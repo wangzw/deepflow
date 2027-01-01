@@ -185,7 +185,11 @@ func (r *reading) queues() error {
 			u.ForEngineer = append(u.ForEngineer, it)
 		case q.Owner.Kind == string(flow.ObjectTask) && q.Box == BoxArchitect:
 			t := r.s.Tasks[id]
-			t.Queue = append(t.Queue, queueEntry(q))
+			e, err := queueEntry(q)
+			if err != nil {
+				return err
+			}
+			t.Queue = append(t.Queue, e)
 		case q.Owner.Kind == string(flow.ObjectTask) && q.Box == BoxMailbox:
 			t := r.s.Tasks[id]
 			t.Mailbox = append(t.Mailbox, core.MailboxEntry{Kind: flow.MailboxKind(q.Kind), Units: q.Units, Since: q.CreatedAt})
@@ -195,8 +199,9 @@ func (r *reading) queues() error {
 }
 
 // queueEntry is the inverse of the writer's queue: a held-back entry waits
-// for the question or the pending item it stores.
-func queueEntry(q store.QueueItem) core.QueueEntry {
+// for the question or the pending item it stores, and the payload holds what
+// the entry is about.
+func queueEntry(q store.QueueItem) (core.QueueEntry, error) {
 	e := core.QueueEntry{No: q.No, Origin: flow.QueueOrigin(q.Kind), Units: q.Units, Since: q.CreatedAt, Taken: q.TakenRun}
 	if q.HeldReason != "" {
 		e.HeldBack = &flow.HeldBack{Kind: flow.HeldBackKind(q.HeldReason)}
@@ -210,7 +215,14 @@ func queueEntry(q store.QueueItem) core.QueueEntry {
 	if d := q.Dependency; d != nil {
 		e.Dependency = ptr(dependency(*d))
 	}
-	return e
+	if len(q.Payload) > 0 {
+		var p queuePayload
+		if err := json.Unmarshal(q.Payload, &p); err != nil {
+			return e, fmt.Errorf("payload of queue entry %d: %w", q.No, err)
+		}
+		e.Ref = p.Ref
+	}
+	return e, nil
 }
 
 // deliveries fills the deliveries of each item held in the order they were

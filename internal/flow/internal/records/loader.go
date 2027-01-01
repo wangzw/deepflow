@@ -187,6 +187,9 @@ func (r *reading) load(scope core.Scope) error {
 	if err = r.urgentChain(units); err != nil {
 		return err
 	}
+	if err = r.queuedUnits(); err != nil {
+		return err
+	}
 	r.units, r.tasks = keys(r.s.Units), keys(r.s.Tasks)
 	r.items = append(slices.Clone(r.units), r.tasks...)
 	for _, id := range r.units {
@@ -261,6 +264,31 @@ func (r *reading) runningEngineers() ([]ids.ItemID, error) {
 		out = append(out, ids.ItemID(a.Object.ID))
 	}
 	return out, nil
+}
+
+// queuedUnits holds, with the ledger's values, the units that the open
+// entries of the architect queues of the tasks held name, which order the
+// entries by priority and user pause though they may have ended or belong to
+// another task.
+func (r *reading) queuedUnits() error {
+	owners := make([]store.Object, 0, len(r.s.Tasks))
+	for _, id := range keys(r.s.Tasks) {
+		owners = append(owners, object(flow.ObjectTask, id))
+	}
+	if len(owners) == 0 {
+		return nil
+	}
+	items, err := r.repo.QueueItems(r.ctx, r.tx, store.QueueFilter{
+		Projects: []ids.ProjectID{r.s.Project}, Owners: owners, Boxes: []string{BoxArchitect}, OpenOnly: true,
+	})
+	if err != nil {
+		return err
+	}
+	var named []ids.ItemID
+	for _, q := range items {
+		named = append(named, q.Units...)
+	}
+	return r.ledgerUnits(named)
 }
 
 // counterparts returns the units and the tasks that the dependencies, the

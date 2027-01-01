@@ -68,7 +68,7 @@ func (r rig) storeStall(ctx context.Context, tx *gorm.DB, x core.StallWrite, at 
 func TestModelApplyMatchesStore(t *testing.T) {
 	r := open(t)
 	spec := &flow.SubmitRequirement{Project: project, Statement: "a page", TargetBranch: "main"}
-	entry := core.QueueEntry{Origin: flow.OriginQuestion, Units: units, Since: at(1)}
+	entry := core.QueueEntry{Origin: flow.OriginQuestion, Units: units, Since: at(1), Ref: "question-a"}
 	mail := core.MailboxEntry{Kind: flow.MailboxLanded, Units: units, Since: at(1)}
 	item := core.EngineerItem{Kind: flow.EngineerItemAnswers, Since: at(1)}
 	question := core.Delivery{Kind: core.DeliveryQuestion, Ref: "question-a", Session: "session-a"}

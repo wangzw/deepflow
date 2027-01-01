@@ -15,6 +15,12 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
+// queuePayload is the payload of an architect queue item: what the entry is
+// about.
+type queuePayload struct {
+	Ref string `json:"ref"`
+}
+
 // queue adds the entry when its No is 0, as the store numbers it, and
 // otherwise changes the stored entry with that No.
 func (a *applier) queue(w core.QueueWrite) error {
@@ -34,7 +40,13 @@ func (a *applier) queue(w core.QueueWrite) error {
 		q = items[i]
 	}
 	q.Kind, q.Units, q.CreatedAt, q.Dependency = string(e.Origin), e.Units, e.Since, nil
-	q.HeldReason, q.AwaitQuestions, q.AwaitPendings = "", nil, nil
+	q.HeldReason, q.AwaitQuestions, q.AwaitPendings, q.Payload = "", nil, nil, nil
+	if e.Ref != "" {
+		var err error
+		if q.Payload, err = json.Marshal(queuePayload{Ref: e.Ref}); err != nil {
+			return err
+		}
+	}
 	if h := e.HeldBack; h != nil {
 		q.HeldReason = string(h.Kind)
 		switch h.Kind {

@@ -568,3 +568,45 @@ func TestWriteRunRecord(t *testing.T) {
 	stored(store.RunRecord{Project: project, Object: unitA, Role: engineer, Processed: "run-e1", RecordedAt: at(4)},
 		store.RunRecord{Project: project, Object: unitA, Role: reviewer, Run: "run-r2", Processed: "run-r1", RecordedAt: at(5)})
 }
+
+// TestWriteQueueRef checks that what an entry is about is stored in the
+// item's payload when the entry is added and when it is changed, that an
+// entry without it stores no payload, and that an entry whose No is 0 is an
+// add, as the store numbers it.
+func TestWriteQueueRef(t *testing.T) {
+	r := open(t)
+	asked := core.QueueEntry{Origin: flow.OriginQuestion, Units: units, Since: at(1), Ref: "question-a"}
+	plain := core.QueueEntry{Origin: flow.OriginNeverMet, Units: units, Since: at(1)}
+	r.apply(at(1), core.QueueWrite{Task: "task-a", Entry: asked}, core.QueueWrite{Task: "task-a", Entry: plain})
+	got, err := r.s.QueueItems(r.ctx, nil, store.QueueFilter{Boxes: []string{records.BoxArchitect}})
+	same(t, "added entries", got, err,
+		store.QueueItem{
+			Project: project, No: 1, Owner: task, Box: records.BoxArchitect, Kind: string(flow.OriginQuestion),
+			Units: units, Payload: json.RawMessage(`{"ref":"question-a"}`), CreatedAt: at(1),
+		},
+		store.QueueItem{
+			Project: project, No: 2, Owner: task, Box: records.BoxArchitect, Kind: string(flow.OriginNeverMet),
+			Units: units, CreatedAt: at(1),
+		})
+
+	asked.No, asked.Ref = 1, "question-b"
+	plain.No, plain.Ref = 2, "pending-c"
+	r.apply(at(2), core.QueueWrite{Task: "task-a", Entry: asked}, core.QueueWrite{Task: "task-a", Entry: plain})
+	got, err = r.s.QueueItems(r.ctx, nil, store.QueueFilter{Boxes: []string{records.BoxArchitect}})
+	same(t, "changed entries", got, err,
+		store.QueueItem{
+			Project: project, No: 1, Owner: task, Box: records.BoxArchitect, Kind: string(flow.OriginQuestion),
+			Units: units, Payload: json.RawMessage(`{"ref":"question-b"}`), CreatedAt: at(1),
+		},
+		store.QueueItem{
+			Project: project, No: 2, Owner: task, Box: records.BoxArchitect, Kind: string(flow.OriginNeverMet),
+			Units: units, Payload: json.RawMessage(`{"ref":"pending-c"}`), CreatedAt: at(1),
+		})
+
+	asked.Ref = ""
+	r.apply(at(3), core.QueueWrite{Task: "task-a", Entry: asked})
+	got, err = r.s.QueueItems(r.ctx, nil, store.QueueFilter{Boxes: []string{records.BoxArchitect}})
+	if err != nil || len(got) != 2 || len(got[0].Payload) != 0 {
+		t.Errorf("entry whose ref was cleared: %+v, %v, want no payload", got, err)
+	}
+}

@@ -571,7 +571,7 @@ func resultCases() []routeCase {
 	}
 	pending := []kinds.PendingItem{{Kind: "decision", Question: "which?"}}
 	architect := &kinds.ArchitectResult{
-		Conclusion: kinds.Conclusion{Matter: "7", Outcome: kinds.OutcomeChangePlan},
+		Conclusion: kinds.Conclusion{Matter: "7", Outcome: kinds.OutcomeVerify},
 		Decisions:  []kinds.Decision{{Question: "which?"}}, AddUnits: []kinds.NewUnit{{Ref: "u1", Title: "new"}},
 		Modify: []kinds.ItemChange{{Item: rWork, Title: "renamed"}}, Cancel: []kinds.Cancellation{{Item: rRepair4}, {Item: rWork}},
 		Plans: []kinds.PlanFile{{Unit: rUnit, Path: "plan.md"}, {UnitRef: "u1", Path: "new.md"}}, WithdrawPlans: []ids.ItemID{rClosing},
@@ -595,6 +595,10 @@ func resultCases() []routeCase {
 	failed := &kinds.ArchitectResult{
 		Conclusion:   kinds.Conclusion{Matter: "9", Outcome: kinds.OutcomeVerify},
 		Verification: &kinds.Verification{Result: kinds.VerificationResultFailed, Text: "no"},
+	}
+	misplaced := &kinds.ArchitectResult{
+		Conclusion:   kinds.Conclusion{Matter: "10", Outcome: kinds.OutcomeBreakdown},
+		Verification: &kinds.Verification{Result: kinds.VerificationResultPassed, Text: "ok"}, NoMoreUnits: true,
 	}
 	noMatter := runIn(rArchitect, failed).Payload.(core.RunInput)
 	noMatter.Run = rEngineerRun
@@ -658,6 +662,10 @@ func resultCases() []routeCase {
 		{
 			"architect concludes a matter without units", routed(core.InputRunOutcome, noMatter),
 			[]core.Route{taskRoute(tellTask, rTask), otherRoute(matter, task), taskRoute("验收不通过", rTask)},
+		},
+		{
+			"architect gives a verification with the conclusion of another matter", runIn(rArchitect, misplaced),
+			[]core.Route{taskRoute("architect 没有合法的结果", rTask)},
 		},
 		{"architect only replies", runIn(rArchitect, &kinds.ArchitectReplyOnly{}), []core.Route{taskRoute(tellTask, rTask)}},
 
@@ -773,6 +781,8 @@ func actionCases() []routeCase {
 		act(core.ActionCheckRequirement, core.StatusRetryLimit, requirement, otherRoute(check, requirement)),
 		act(core.ActionStartArchitect, core.StatusRetryLimit, task, otherRoute(start, task)),
 		act(core.ActionOpenTaskIssue, core.StatusDone, task, otherRoute(issue, task)),
+		act(core.ActionAnswerQuestion, core.StatusDone, task, otherRoute("由引擎答复提问", task)),
+		act(core.ActionAnswerQuestion, core.StatusRetryLimit, task, otherRoute("由引擎答复提问", task)),
 		act(core.ActionSetTrainParams, core.StatusDone, project, otherRoute("设定列车参数", project)),
 		act(core.ActionPauseProjectOnTrain, core.StatusDone, project, otherRoute("暂停和恢复", project)),
 		act(core.ActionCreateProjectSandbox, core.StatusNoSandboxPlace, project,

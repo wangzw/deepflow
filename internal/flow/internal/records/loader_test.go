@@ -339,7 +339,10 @@ func TestLoadTaskRecords(t *testing.T) {
 
 	tv := taskValues("task-a", project)
 	tv.Origin = port.Origin{Requirement: "req-a"}
-	l := ledgerItems{tasks: map[ids.ItemID]port.TaskValues{"task-a": tv, "task-b": taskValues("task-b", project)}}
+	l := ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted)},
+		tasks: map[ids.ItemID]port.TaskValues{"task-a": tv, "task-b": taskValues("task-b", project)},
+	}
 	agent := agentRuns(run("run-t", "session-t", port.SessionKindArchitect, project, "task-a", 2))
 	s := r.load(l, agent, core.Scope{Tasks: []ids.ItemID{"task-a", "task-b"}})
 	sameJSON(t, "task view", s.Tasks["task-a"], &core.TaskView{
@@ -504,5 +507,52 @@ func TestLoadReadFailure(t *testing.T) {
 				t.Errorf("Load with a failing %s read: %v, want boom", c.name, err)
 			}
 		})
+	}
+}
+
+// TestLoadQueueEntryRef checks that an entry of the architect's queue is read
+// back with what it is about, as the writer stores it, and that an entry
+// without it has none.
+func TestLoadQueueEntryRef(t *testing.T) {
+	r := open(t)
+	asked := core.QueueEntry{Origin: flow.OriginQuestion, Units: units, Since: at(1), Ref: "question-a"}
+	plain := core.QueueEntry{Origin: flow.OriginNeverMet, Units: units, Since: at(1)}
+	r.apply(at(1), core.QueueWrite{Task: "task-a", Entry: asked}, core.QueueWrite{Task: "task-a", Entry: plain})
+	asked.No, plain.No = 1, 2
+	l := ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted)},
+		tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))},
+	}
+	s := r.load(l, agentRuns(), core.Scope{Tasks: []ids.ItemID{"task-a"}})
+	sameJSON(t, "queue", s.Tasks["task-a"].Queue, []core.QueueEntry{asked, plain})
+}
+
+// TestLoadQueueEntryUnits checks that the units an open entry of the
+// architect's queue names are held with the ledger's values, priority and
+// user pause among them, though they have ended or belong to another task,
+// and that the units of an entry already settled are not.
+func TestLoadQueueEntryUnits(t *testing.T) {
+	r := open(t)
+	paused := unitValues("unit-e", "task-a", project, port.StatusLanded)
+	paused.Priority = port.PriorityHigh
+	l := ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{
+			"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted), "unit-e": paused,
+			"unit-o": unitValues("unit-o", "task-o", project, port.StatusStarted),
+			"unit-s": unitValues("unit-s", "task-a", project, port.StatusLanded),
+		},
+		tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted),
+			info("unit-e", "task-a", port.StatusLanded), info("unit-s", "task-a", port.StatusLanded))},
+	}
+	r.apply(at(1),
+		core.QueueWrite{Task: "task-a", Entry: core.QueueEntry{Origin: flow.OriginQuestion, Units: []ids.ItemID{"unit-e", "unit-o"}, Since: at(1)}},
+		core.QueueWrite{Task: "task-a", Entry: core.QueueEntry{Origin: flow.OriginNeverMet, Units: []ids.ItemID{"unit-s"}, Since: at(1)}})
+	r.apply(at(2), core.QueueWrite{Task: "task-a", Removed: true, Entry: core.QueueEntry{
+		No: 2, Origin: flow.OriginNeverMet, Units: []ids.ItemID{"unit-s"}, Since: at(1),
+	}})
+	s := r.load(l, agentRuns(), core.Scope{Tasks: []ids.ItemID{"task-a"}})
+	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)), []ids.ItemID{"unit-a", "unit-e", "unit-o"})
+	if u := s.Units["unit-e"]; u == nil || u.Ledger.Priority != port.PriorityHigh || u.Ledger.Status != port.StatusLanded {
+		t.Errorf("unit-e of the entry: %+v, want its ledger values", u)
 	}
 }

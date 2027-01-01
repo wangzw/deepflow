@@ -26,6 +26,7 @@ const (
 	rowAsked      TableInput = "engineer 或别的 architect 的提问"
 
 	nameMatter  TableInput = "对交办的事的结论"
+	nameInvalid TableInput = "没有合法的结果，包括没有交回、不合法、丢失和服务端错误"
 	nameStart   TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
 	nameCheck   TableInput = "需求和受理结论的核对"
 	nameIssue   TableInput = "任务 issue 的开、重新打开、关联和取消关联"
@@ -121,7 +122,7 @@ func (rt router) outcome(p RunInput) ([]Route, error) {
 	case out.Kind == port.OutcomeLoginExpired, out.Kind == port.OutcomeRateLimited:
 		return route("因登录过期、限流或额度用完而失败", nil)
 	case out.Kind != port.OutcomeNotStarted:
-		return route("没有合法的结果，包括没有交回、不合法、丢失和服务端错误", invalidRows)
+		return route(nameInvalid, invalidRows)
 	case out.NotStartedReason == port.NotStartedBackendUnreachable:
 		return route(nameBackend, nil)
 	case out.NotStartedReason != port.NotStartedCredentialsMissing:
@@ -135,7 +136,10 @@ func (rt router) outcome(p RunInput) ([]Route, error) {
 // result routes the items of a valid result in the order of "输入的清单": an
 // engineer's pending items; the replies, whose row also handles a user
 // message the result left unanswered; the conclusion, with the fault a
-// dispatcher looked into and the task of the unit it found the cause in.
+// dispatcher looked into and the task of the unit it found the cause in. An
+// architect's result that carries a verification but concludes another
+// matter than the verification (design-agent "结论的标识") is no valid
+// result: it goes to the row of architect 没有合法的结果.
 func (rt router) result(p RunInput, kind port.SessionKind, o port.Owner) ([]Route, error) {
 	var routes []Route
 	if kind == port.SessionKindEngineer {
@@ -149,6 +153,9 @@ func (rt router) result(p RunInput, kind port.SessionKind, o port.Owner) ([]Rout
 	}
 	reply := ownedRoute(p.Session, kind, o, "结果里另带的对提问的答复和对用户的话的答复", tellRows)
 	if a, ok := p.Result.(*kinds.ArchitectResult); ok {
+		if a.Verification != nil && a.Conclusion.Outcome != kinds.OutcomeVerify {
+			return one(ownedRoute(p.Session, kind, o, nameInvalid, invalidRows))
+		}
 		return rt.architect(p.Run, o.Item, a, reply)
 	}
 	routes = append(routes, reply)
