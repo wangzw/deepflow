@@ -174,8 +174,14 @@ func (r *reading) queues() error {
 		id := ids.ItemID(q.Owner.ID)
 		switch {
 		case q.Owner.Kind == string(flow.ObjectUnit) && q.Box == BoxHandover:
+			it := core.EngineerItem{Kind: flow.EngineerItemKind(q.Kind), Since: q.CreatedAt}
+			if len(q.Payload) > 0 {
+				if err := json.Unmarshal(q.Payload, &it.Text); err != nil {
+					return fmt.Errorf("text of %s item %d: %w", q.Kind, q.No, err)
+				}
+			}
 			u := &r.s.Units[id].Flow
-			u.ForEngineer = append(u.ForEngineer, core.EngineerItem{Kind: flow.EngineerItemKind(q.Kind), Since: q.CreatedAt})
+			u.ForEngineer = append(u.ForEngineer, it)
 		case q.Owner.Kind == string(flow.ObjectTask) && q.Box == BoxArchitect:
 			t := r.s.Tasks[id]
 			t.Queue = append(t.Queue, queueEntry(q))

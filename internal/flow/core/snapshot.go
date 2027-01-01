@@ -320,6 +320,10 @@ type EngineerItem struct {
 	Kind flow.EngineerItemKind
 	// Since is when it was recorded (会话的队列和信箱).
 	Since time.Time
+	// Text is what the engine wrote for the thing, such as the findings of a
+	// submission check, handed over with it; empty when the thing carries no
+	// words (会话的队列和信箱).
+	Text string
 }
 
 // Delivery is the delivery state of one question, answer or user's words

@@ -222,7 +222,7 @@ func TestLoadUnitRecords(t *testing.T) {
 		CheckFailures: []core.CheckFailure{{At: at(1), Reason: "lint"}},
 		Holds:         map[port.HoldID]core.HoldMark{"hold-a": {Report: 7}, "hold-b": {Loop: core.LoopReviewReturns, ReReview: true}},
 	}
-	waiting := core.EngineerItem{Kind: flow.EngineerItemAnswers, Since: at(1)}
+	waiting := core.EngineerItem{Kind: flow.EngineerItemCheckFailure, Since: at(1), Text: "lint failed"}
 	delivered := core.EngineerItem{Kind: flow.EngineerItemScheduledLook, Since: at(1)}
 	answer := core.Delivery{Kind: core.DeliveryAnswer, Ref: "question-a", Session: "session-a", Held: true}
 	question := core.Delivery{Kind: core.DeliveryQuestion, Ref: "question-b", Session: "session-a", Delivered: true}

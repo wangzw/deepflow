@@ -177,7 +177,9 @@ func readyRule(at string, link, unfinished bool) core.RegisterRule {
 		case bad:
 			return stalled(at, "a finished prepare-worktree carries no worktree data")
 		case !ok || u == nil:
-			return applied(at)
+			plan := applied(at)
+			plan.Flow = append(plan.Flow, core.RetryLimitStall(in)...)
+			return plan
 		}
 		plan := applied(at)
 		plan.Flow = append(plan.Flow, core.WorktreeWrite{Unit: unit, Record: readyRecord(s, u, p)})

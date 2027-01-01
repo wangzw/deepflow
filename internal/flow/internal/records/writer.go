@@ -88,9 +88,9 @@ func (wr *Writer) Write(ctx context.Context, tx *gorm.DB, project ids.ProjectID,
 	case core.QueueWrite:
 		err = a.queue(w)
 	case core.MailboxWrite:
-		err = a.item(object(flow.ObjectTask, w.Task), BoxMailbox, string(w.Entry.Kind), w.Entry.Units, w.Entry.Since, w.Removed)
+		err = a.item(object(flow.ObjectTask, w.Task), BoxMailbox, string(w.Entry.Kind), w.Entry.Units, "", w.Entry.Since, w.Removed)
 	case core.EngineerItemWrite:
-		err = a.item(object(flow.ObjectUnit, w.Unit), BoxHandover, string(w.Item.Kind), nil, w.Item.Since, w.Removed)
+		err = a.item(object(flow.ObjectUnit, w.Unit), BoxHandover, string(w.Item.Kind), nil, w.Item.Text, w.Item.Since, w.Removed)
 	case core.DeliveryWrite:
 		err = a.delivery(w)
 	case core.WorktreeWrite:

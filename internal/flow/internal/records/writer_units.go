@@ -66,12 +66,17 @@ func (a *applier) queue(w core.QueueWrite) error {
 	return a.repo.PutQueueItem(a.ctx, a.tx, q)
 }
 
-// item adds a mailbox or handover item, or with removed settles the open item
-// of owner with that box, kind and time as delivered.
-func (a *applier) item(owner store.Object, box, kind string, units []ids.ItemID, since time.Time, removed bool) error {
+// item adds a mailbox or handover item, its text as the payload, or with
+// removed settles the open item of owner with that box, kind and time as
+// delivered.
+func (a *applier) item(owner store.Object, box, kind string, units []ids.ItemID, text string, since time.Time, removed bool) error {
 	if !removed {
-		_, err := a.repo.AddQueueItem(a.ctx, a.tx, store.QueueItem{
-			Project: a.project, Owner: owner, Box: box, Kind: kind, Units: units, CreatedAt: since,
+		payload, err := encode(text, text == "")
+		if err != nil {
+			return err
+		}
+		_, err = a.repo.AddQueueItem(a.ctx, a.tx, store.QueueItem{
+			Project: a.project, Owner: owner, Box: box, Kind: kind, Units: units, Payload: payload, CreatedAt: since,
 		})
 		return err
 	}

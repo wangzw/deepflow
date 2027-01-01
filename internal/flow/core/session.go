@@ -270,8 +270,9 @@ func (c CarriedItem) validate(role port.SessionKind) error {
 	return nil
 }
 
-// Material is a text the engine composed for a judging session, handed to it
-// as a file. It holds no repository content.
+// Material is a text the engine composed for a session, handed to it as a
+// file: to a judging session, or to an engineer on a resume. It holds no
+// repository content.
 type Material struct {
 	Name, Text string
 }

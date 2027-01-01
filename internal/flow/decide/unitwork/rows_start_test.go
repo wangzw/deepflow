@@ -581,8 +581,8 @@ func TestQuotaChangeRows(t *testing.T) {
 			t.Errorf("%s: plan %+v", state, p)
 		}
 	}
-	if _, ok := r.Units.Lookup("名额或策略参数变化", flow.UnitEnded); ok {
-		t.Error("a cell for an ended unit, which the late table holds")
+	if e, ok := r.Units.Lookup("名额或策略参数变化", flow.UnitEnded); !ok || e.Where != core.WhereLate {
+		t.Errorf("the cell for an ended unit is %+v, want the late table's", e)
 	}
 }
 
@@ -617,6 +617,20 @@ func TestRegisterCells(t *testing.T) {
 	add("依赖或等待不再满足", core.WhereGeneral, "design-flow#各状态通用的规定|依赖或等待不再满足", all8...)
 	add("worktree 备好", core.WhereImpossible, "design-flow#不会出现的输入|worktree 备好",
 		flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport)
+	afterStart := []flow.UnitState{flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport}
+	beforeImplementing := []flow.UnitState{flow.UnitAwaitingPlan, flow.UnitPlanPending, flow.UnitAwaitingStart}
+	add(inSubmitOrReport, core.WhereOwn, "design-flow#实施中|可以送审或报告", flow.UnitImplementing)
+	add(inCheckResult, core.WhereOwn, "design-flow#实施中|送审核对的结果", flow.UnitImplementing)
+	add(inCheckResult, core.WhereImpossible, "design-flow#不会出现的输入|送审核对的结果", append(beforeImplementing, afterStart...)...)
+	add(inStuck, core.WhereOwn, "design-flow#实施中|做不下去", flow.UnitImplementing)
+	add(inStuck, core.WhereImpossible, "design-flow#不会出现的输入|做不下去", flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain)
+	add(inBranchGone, core.WhereGeneral, "design-flow#各状态通用的规定|工作分支不在了", append([]flow.UnitState{flow.UnitImplementing}, afterStart...)...)
+	add(inBranchGone, core.WhereImpossible, "design-flow#不会出现的输入|工作分支不在了", beforeImplementing...)
+	add(inNeverMet, core.WhereGeneral, "design-flow#各状态通用的规定|依赖或等待不会满足", all8...)
+	late := "design-flow#迟到或重复的输入|依赖或等待变为满足、依赖或等待不再满足、依赖或等待不会满足、定义冲突的对方结束、名额或策略参数变化"
+	for _, in := range []core.TableInput{inMet, inUnmetInput, inNeverMet, "定义冲突的对方结束", inQuota} {
+		add(in, core.WhereLate, late, flow.UnitEnded)
+	}
 
 	if got := len(r.Units.Cells()); got != len(want) {
 		t.Errorf("%d cells registered, want %d", got, len(want))
@@ -630,7 +644,7 @@ func TestRegisterCells(t *testing.T) {
 			t.Errorf("%s/%s: %s %q rule %v", c.input, c.state, e.Where, e.Row, e.Rule != nil)
 		}
 	}
-	for state, positions := range map[flow.UnitState][]int{flow.UnitAwaitingStart: {5, 6, 7}, flow.UnitImplementing: {9}} {
+	for state, positions := range map[flow.UnitState][]int{flow.UnitAwaitingStart: {5, 6, 7}, flow.UnitImplementing: {8, 9, 10, 11, 12, 13, 14}} {
 		var got []int
 		for _, e := range r.UnitNext.Rows(state) {
 			got = append(got, e.Position)

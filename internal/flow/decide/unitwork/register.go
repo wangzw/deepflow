@@ -31,7 +31,9 @@ var (
 // and dependency changes to r. It returns what the registries return,
 // wrapping core.ErrDuplicate or core.ErrInvalid.
 func Register(r *core.Rules) error {
-	for _, add := range []func(*core.Rules) error{registerStart, registerWorktree, registerDependencies} {
+	for _, add := range []func(*core.Rules) error{
+		registerStart, registerWorktree, registerDependencies, registerCheck, registerImplementing,
+	} {
 		if err := add(r); err != nil {
 			return err
 		}
