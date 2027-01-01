@@ -523,8 +523,9 @@ func TestExploreIsReproducible(t *testing.T) {
 }
 
 // TestExploreQuick explores each scenario of the gate's tier exhaustively within its ceiling with every property
-// checker, after checking that the canonical key covers every field of a configuration; when every scenario ran,
-// it also checks that together they produce every input, result and event variant the core handles.
+// checker and checks the explanation of every state a round returns, after checking that the canonical key covers
+// every field of a configuration; when every scenario ran, it also checks that together they produce every input,
+// result and event variant the core handles.
 func TestExploreQuick(t *testing.T) {
 	checkKeyCovers(t)
 	scenarios := quickScenarios()
@@ -545,7 +546,12 @@ func TestExploreQuick(t *testing.T) {
 		t.Run(q.name, func(t *testing.T) {
 			t.Parallel()
 			var seen coverSet
+			plain := q.scenario
+			explained := explainRounds(&q.scenario)
 			g := runScenario(t, q, func(s step) { seen.union(coverage(s)) })
+			if err := explained(); err != nil {
+				t.Fatal(explainViolation(plain, err))
+			}
 			if !slices.ContainsFunc(g.marks, func(m uint64) bool { return m&(1<<markAllLanded) != 0 }) {
 				t.Fatal("no configuration has every unit landed")
 			}

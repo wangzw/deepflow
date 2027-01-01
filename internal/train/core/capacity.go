@@ -50,10 +50,15 @@ func CapacityClaims(s State) []CapacityClaim {
 			Segment: g.ID, Urgent: g.Urgent, Priority: e.Priority, Sequence: e.Sequence, Usage: usage, Retry: retry,
 		})
 	}
-	slices.SortStableFunc(claims, func(a, b CapacityClaim) int {
-		return cmp.Or(cmp.Compare(claimRank(a), claimRank(b)), cmp.Compare(a.Sequence, b.Sequence))
-	})
+	slices.SortStableFunc(claims, CompareClaims)
 	return claims
+}
+
+// CompareClaims orders two capacity claims as CapacityClaims does: urgent first, then high priority before regular,
+// then by sequence number. It returns a negative number when a comes first, a positive one when b does, and zero
+// otherwise.
+func CompareClaims(a, b CapacityClaim) int {
+	return cmp.Or(cmp.Compare(claimRank(a), claimRank(b)), cmp.Compare(a.Sequence, b.Sequence))
 }
 
 func claimRank(c CapacityClaim) int {
