@@ -350,7 +350,8 @@ func (l *hubLoop) step() bool {
 
 // reread reads the blocks whose sources changed since last, or every block
 // before the first result. A usage block read less than usageInterval ago is
-// left to the usage timer.
+// left to the usage timer, which waits at most usageInterval even when the
+// clock was moved back.
 func (l *hubLoop) reread() bool {
 	var deferUsage time.Duration
 	read, err := l.cfg.readBlocks(l.h.ctx, l.h.key.project, func(v seqVector) []BlockName {
@@ -359,7 +360,7 @@ func (l *hubLoop) reread() bool {
 		}
 		names := affectedBlocks(changedSources(l.last, v))
 		if i := slices.Index(names, BlockUsage); i >= 0 {
-			if wait := l.lastUsage.Add(usageInterval).Sub(l.cfg.Clock.Now()); wait > 0 {
+			if wait := min(l.lastUsage.Add(usageInterval).Sub(l.cfg.Clock.Now()), usageInterval); wait > 0 {
 				names, deferUsage = slices.Delete(names, i, i+1), wait
 			}
 		}

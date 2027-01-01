@@ -515,6 +515,33 @@ func TestHubThrottlesUsage(t *testing.T) {
 	awaitArmed(t, hr.clock, 1)
 }
 
+// TestHubUsageWaitBounded checks that a usage read deferred by the throttle
+// waits at most usageInterval, even when the clock was moved back after the
+// last usage read.
+func TestHubUsageWaitBounded(t *testing.T) {
+	hr := newHubRig(t)
+	sub := hr.subscribe(t, inTenant(t), "")
+	serial := hr.snapshot(t, sub, "").result.serial
+	hr.clock.Set(rigStart.Add(-time.Hour))
+
+	mark := hr.reads.len()
+	hr.seqs[SourceTelemetry].Bump()
+	advanceWhenArmed(t, hr.clock, 2, coalesceWindow)
+	awaitArmed(t, hr.clock, 2)
+	want := hr.clock.Now().Add(usageInterval)
+	if d, _ := hr.clock.NextDeadline(); !d.Equal(want) {
+		t.Fatalf("usage deferred to %s, want %s", d, want)
+	}
+	if n := hr.reads.len() - mark; n != 0 {
+		t.Fatalf("%d reads for a telemetry change within the interval", n)
+	}
+	hr.clock.Set(want)
+	awaitResult(t, sub, serial)
+	if got := readsOf(hr.reads.since(mark), ""); !maps.Equal(got, once([]BlockName{BlockUsage})) {
+		t.Errorf("at the deferred read: reread %v, want usage", got)
+	}
+}
+
 // TestHubSnapshotSerialized checks that snapshot requests wait for a reread in
 // progress, that the requests waiting then share one read in whose
 // transaction the conversations are opened, and that serials follow the
