@@ -7,13 +7,15 @@ import (
 
 	"github.com/vislake/speed/pkg/hostrun"
 
+	flowsteps "github.com/wangzw/deepflow/internal/flow/steps"
 	"github.com/wangzw/deepflow/internal/stepkit"
-	"github.com/wangzw/deepflow/internal/train/steps"
+	trainsteps "github.com/wangzw/deepflow/internal/train/steps"
 )
 
 func main() {
 	ctx, stop := hostrun.SignalContext(context.Background())
-	code := stepkit.Main(ctx, steps.Subcommands(os.Stdout, os.Stderr), os.Args[1:], os.Stdout, os.Stderr)
+	subcommands := append(trainsteps.Subcommands(os.Stdout, os.Stderr), flowsteps.Subcommands(os.Stdout, os.Stderr)...)
+	code := stepkit.Main(ctx, subcommands, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

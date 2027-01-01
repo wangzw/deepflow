@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	flowsteps "github.com/wangzw/deepflow/internal/flow/steps"
 	"github.com/wangzw/deepflow/internal/stepkit"
 	"github.com/wangzw/deepflow/internal/train/steps"
 )
@@ -94,7 +95,12 @@ func TestStepBinaryListsSubcommands(t *testing.T) {
 		name, _, _ := strings.Cut(line, "\t")
 		names = append(names, name)
 	}
-	want := []string{"train-basic-check", "train-drop", "train-fetch", "train-hold", "train-push", "train-replay", "train-restore", "train-sweep"}
+	want := []string{
+		"flow-change-size", "flow-check-target", "flow-checkout", "flow-export-fix", "flow-fetch",
+		"flow-ls-remote", "flow-verify-submission", "flow-worktree-check", "flow-worktree-create",
+		"flow-worktree-remove",
+		"train-basic-check", "train-drop", "train-fetch", "train-hold", "train-push", "train-replay", "train-restore", "train-sweep",
+	}
 	if code != int(stepkit.ExitOK) || !slices.Equal(names, want) {
 		t.Errorf("list: code %d, names %v, stderr %q; want 0 and %v", code, names, stderr, want)
 	}
@@ -266,5 +272,110 @@ func TestStepProgramRunsTrainSteps(t *testing.T) {
 
 	if after := state(); after != before {
 		t.Errorf("the main clone changed:\nbefore %q\nafter  %q", before, after)
+	}
+}
+
+// TestStepProgramRunsFlowSteps runs the built program's flow steps against a bare remote
+// addressed by a file URL, with the arguments the requests build, and checks that every
+// result decodes and that no output shows the URL.
+func TestStepProgramRunsFlowSteps(t *testing.T) {
+	bin := buildStep(t)
+	root := t.TempDir()
+	env := stepEnv(t, root)
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = dir, env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	remote := filepath.Join(root, "remote.git")
+	mainClone := filepath.Join(root, "main")
+	loc := filepath.Join(mainClone, "worktrees", "unit")
+	url := "file://" + remote
+	git(root, "init", "-q", "--bare", remote)
+	git(root, "init", "-q", mainClone)
+	if err := os.WriteFile(filepath.Join(mainClone, ".git", "info", "exclude"), []byte("/worktrees/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mainClone, "base.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(mainClone, "add", "base.txt")
+	git(mainClone, "commit", "-q", "-m", "base")
+	start := git(mainClone, "rev-parse", "HEAD")
+	git(mainClone, "push", "-q", url, "main")
+
+	run := func(n flowsteps.Name, args []string, wantCode stepkit.ExitCode) flowsteps.Document {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(bin, args...)
+		cmd.Stdout, cmd.Stderr, cmd.Env = &stdout, &stderr, env
+		err := cmd.Run()
+		code := 0
+		var exitErr *exec.ExitError
+		switch {
+		case errors.As(err, &exitErr):
+			code = exitErr.ExitCode()
+		case err != nil:
+			t.Fatalf("%s: %v", n, err)
+		}
+		if strings.Contains(stdout.String(), url) {
+			t.Errorf("%s: stdout shows the URL: %q", n, stdout.String())
+		}
+		if code != int(wantCode) {
+			t.Fatalf("%s: exit %d, want %d; stdout %q, stderr %q", n, code, wantCode, stdout.String(), stderr.String())
+		}
+		doc, err := flowsteps.Decode(n, code, stdout.Bytes())
+		if err != nil {
+			t.Fatalf("%s: %v; stdout %q", n, err, stdout.String())
+		}
+		return doc
+	}
+	ok := stepkit.ExitOK
+
+	doc := run(flowsteps.LsRemote, flowsteps.LsRemoteRequest{Repo: mainClone, URL: url}.Args(), ok)
+	if doc.LsRemote == nil || doc.LsRemote.Refs < 1 {
+		t.Errorf("ls-remote: %+v", doc)
+	}
+	doc = run(flowsteps.CheckTarget, flowsteps.CheckTargetRequest{Repo: mainClone, URL: url, Target: "main", Path: "base.txt"}.Args(), ok)
+	if doc.CheckTarget == nil || !doc.CheckTarget.Exists || !doc.CheckTarget.PathExists || doc.CheckTarget.Commit != start {
+		t.Errorf("check-target: %+v", doc)
+	}
+	doc = run(flowsteps.WorktreeCreate, flowsteps.WorktreeCreateRequest{Repo: mainClone, Worktree: loc, Branch: "unit", Start: start}.Args(), ok)
+	if doc.WorktreeCreate == nil || doc.WorktreeCreate.Start != start || doc.WorktreeCreate.AlreadyPresent {
+		t.Errorf("worktree-create: %+v", doc)
+	}
+	if err := os.WriteFile(filepath.Join(loc, "unit.txt"), []byte("unit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(loc, "add", "unit.txt")
+	git(loc, "commit", "-q", "-m", "unit")
+	tip := git(loc, "rev-parse", "HEAD")
+
+	doc = run(flowsteps.VerifySubmission, flowsteps.VerifySubmissionRequest{Repo: mainClone, Worktree: loc, Branch: "unit", Start: start, Tip: tip}.Args(), ok)
+	if doc.VerifySubmission == nil || doc.VerifySubmission.Commits != 1 || len(doc.VerifySubmission.Problems) != 0 {
+		t.Errorf("verify-submission: %+v", doc)
+	}
+	if err := os.WriteFile(filepath.Join(loc, "dirty.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc = run(flowsteps.VerifySubmission, flowsteps.VerifySubmissionRequest{Repo: mainClone, Worktree: loc, Branch: "unit", Start: start, Tip: tip}.Args(), stepkit.ExitCheckFailed)
+	if doc.VerifySubmission == nil || !slices.Contains(doc.VerifySubmission.Problems, flowsteps.ProblemWorktreeDirty) {
+		t.Errorf("verify-submission on a dirty worktree: %+v", doc)
+	}
+	doc = run(flowsteps.ChangeSize, flowsteps.ChangeSizeRequest{Repo: mainClone, Base: start, Tip: tip}.Args(), ok)
+	if doc.ChangeSize == nil || doc.ChangeSize.Size.Files != 1 {
+		t.Errorf("change-size: %+v", doc)
+	}
+	if err := os.Remove(filepath.Join(loc, "dirty.txt")); err != nil {
+		t.Fatal(err)
+	}
+	doc = run(flowsteps.WorktreeRemove, flowsteps.WorktreeRemoveRequest{Repo: mainClone, Worktree: loc, Branch: "unit"}.Args(), ok)
+	if doc.WorktreeRemove == nil || !doc.WorktreeRemove.WorktreeRemoved || !doc.WorktreeRemove.BranchDeleted {
+		t.Errorf("worktree-remove: %+v", doc)
 	}
 }
