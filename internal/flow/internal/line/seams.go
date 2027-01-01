@@ -33,7 +33,9 @@ type Loader interface {
 type RecordWriter interface {
 	// Write applies w, a write of any kind but core.StallWrite,
 	// core.TimerWrite and core.ActionWrite, to the records of project in tx.
-	Write(ctx context.Context, tx *gorm.DB, project ids.ProjectID, w core.FlowWrite) error
+	// at is the Now of the snapshots the step's rules read, the instant the
+	// records of that step carry.
+	Write(ctx context.Context, tx *gorm.DB, project ids.ProjectID, w core.FlowWrite, at time.Time) error
 }
 
 // DecideFunc returns what the engine decides again after the registration

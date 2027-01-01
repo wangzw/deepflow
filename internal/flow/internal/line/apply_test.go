@@ -64,8 +64,8 @@ func (s *seams) add(tx *gorm.DB, c seamCall) {
 	s.txs = append(s.txs, tx)
 }
 
-func (s *seams) Write(_ context.Context, tx *gorm.DB, p ids.ProjectID, w core.FlowWrite) error {
-	s.add(tx, seamCall{Seam: "write", Arg: w, Project: p})
+func (s *seams) Write(_ context.Context, tx *gorm.DB, p ids.ProjectID, w core.FlowWrite, at time.Time) error {
+	s.add(tx, seamCall{Seam: "write", Arg: w, Project: p, At: at})
 	return nil
 }
 
@@ -251,9 +251,9 @@ func TestApplyBoundWrites(t *testing.T) {
 			checkCalls(t, tx, s, []seamCall{
 				{Seam: "ledger", Arg: raise},
 				{Seam: "ledger", Arg: place},
-				{Seam: "write", Arg: mark, Project: project},
+				{Seam: "write", Arg: mark, Project: project, At: stepAt},
 				{Seam: "ledger", Arg: release},
-				{Seam: "write", Arg: entry, Project: project},
+				{Seam: "write", Arg: entry, Project: project, At: stepAt},
 			})
 			if want := [][]port.WriteResult{results[:1], results[:2]}; !reflect.DeepEqual(seen, want) {
 				t.Errorf("results the bound writes got = %v, want %v", seen, want)
@@ -307,10 +307,10 @@ func TestApplyFlowWrites(t *testing.T) {
 		t.Fatalf("apply the step: %v", err)
 	}
 	checkCalls(t, tx, s, []seamCall{
-		{Seam: "write", Arg: entry, Project: project},
+		{Seam: "write", Arg: entry, Project: project, At: stepAt},
 		{Seam: "update", Arg: restart, At: stepAt},
-		{Seam: "write", Arg: record, Project: project},
-		{Seam: "write", Arg: queue, Project: project},
+		{Seam: "write", Arg: record, Project: project, At: stepAt},
+		{Seam: "write", Arg: queue, Project: project, At: stepAt},
 	})
 	if want := append(slices.Clone(n.Flow), queue); !reflect.DeepEqual(out.Flow, want) {
 		t.Errorf("Flow = %+v, want %+v", out.Flow, want)
@@ -386,7 +386,7 @@ func TestApplyRecordsActions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("apply: %v", err)
 		}
-		checkCalls(t, tx, s, []seamCall{{Seam: "write", Arg: record, Project: project}})
+		checkCalls(t, tx, s, []seamCall{{Seam: "write", Arg: record, Project: project, At: stepAt}})
 		if out.Wake || len(out.Actions) > 0 {
 			t.Errorf("applied = %+v, want no action and no wake", out)
 		}

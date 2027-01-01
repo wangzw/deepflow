@@ -156,7 +156,7 @@ func stepWrite(o core.ObjectRef) core.FlowWrite {
 }
 
 func stepOf(o core.ObjectRef) linetest.Write {
-	return linetest.Write{Project: project, Write: stepWrite(o)}
+	return linetest.Write{Project: project, Write: stepWrite(o), At: stepAt}
 }
 
 // registerAll adds a rule that writes to the ledger, puts a timer and
@@ -309,6 +309,29 @@ func TestStepRegistrationThenNextStep(t *testing.T) {
 	}
 	if want := []core.ObjectRef{unitRef, unit2Ref, taskRef}; !slices.Equal(objects, want) {
 		t.Errorf("decided %v, want %v", objects, want)
+	}
+}
+
+// TestStepRecordsCarrySnapshotNow checks that each record write of a step's
+// registration and next steps reaches the record writer with the Now of the
+// snapshots the step's rules read, not the input's instant.
+func TestStepRecordsCarrySnapshotNow(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	s.onUnits(t, planRule(plan(stepWrite(unitRef))))
+	s.nextRows(t, flow.UnitImplementing)
+	s.mustStep(t)
+	loads := s.loader.Loads()
+	if len(loads) != 2 || !loads[0].Snapshot.Now.Equal(loads[1].Snapshot.Now) || loads[0].Snapshot.Now.Equal(pauseControl(1).At) {
+		t.Fatalf("loads %+v, want two at one instant other than the input's", loads)
+	}
+	writes := s.records.Writes()
+	if len(writes) != 4 {
+		t.Fatalf("record writes %+v, want the registration's and three next steps'", writes)
+	}
+	for _, w := range writes {
+		if !w.At.Equal(loads[0].Snapshot.Now) {
+			t.Errorf("record write %T given %v, want the snapshot's Now %v", w.Write, w.At, loads[0].Snapshot.Now)
+		}
 	}
 }
 
@@ -528,7 +551,7 @@ func TestServiceLineStep(t *testing.T) {
 	if loads := s.loader.Loads(); len(loads) != 1 || loads[0].Project != "" || len(*got) > 0 {
 		t.Errorf("loads %+v and next steps %+v; want one load of the empty project and no step", loads, *got)
 	}
-	if w := s.records.Writes(); !reflect.DeepEqual(w, []linetest.Write{{Write: write}}) {
+	if w := s.records.Writes(); !reflect.DeepEqual(w, []linetest.Write{{Write: write, At: stepAt}}) {
 		t.Errorf("records %+v, want the service's write", w)
 	}
 	if p := s.positions(t, ""); !reflect.DeepEqual(p, map[flow.InputSource]int64{flow.SourceOwn: 1}) {

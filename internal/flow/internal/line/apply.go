@@ -158,7 +158,7 @@ func (a *applier) flow(ctx context.Context, tx *gorm.DB, project ids.ProjectID, 
 	case core.ActionWrite:
 		err, wake = a.actions.Update(ctx, tx, w, at), true
 	default:
-		err = a.records.Write(ctx, tx, project, w)
+		err = a.records.Write(ctx, tx, project, w, at)
 	}
 	if err != nil {
 		return fmt.Errorf("flow write %T: %w", w, err)

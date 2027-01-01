@@ -130,10 +130,11 @@ func (l *LedgerWriter) Write(ctx context.Context, _ *gorm.DB, w port.LedgerWrite
 // Writes returns the committed writes in order.
 func (l *LedgerWriter) Writes() []port.LedgerWrite { return l.writes.all() }
 
-// Write is one flow write a RecordWriter kept.
+// Write is one flow write a RecordWriter kept, with the instant it was given.
 type Write struct {
 	Project ids.ProjectID
 	Write   core.FlowWrite
+	At      time.Time
 }
 
 // RecordWriter keeps the flow writes it is given once committed.
@@ -141,9 +142,9 @@ type RecordWriter struct {
 	writes committed[Write]
 }
 
-// Write keeps w.
-func (r *RecordWriter) Write(ctx context.Context, _ *gorm.DB, project ids.ProjectID, w core.FlowWrite) error {
-	return r.writes.add(ctx, Write{Project: project, Write: w})
+// Write keeps w and at.
+func (r *RecordWriter) Write(ctx context.Context, _ *gorm.DB, project ids.ProjectID, w core.FlowWrite, at time.Time) error {
+	return r.writes.add(ctx, Write{Project: project, Write: w, At: at})
 }
 
 // Writes returns the committed writes in order.
