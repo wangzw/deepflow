@@ -156,7 +156,10 @@ type FlowAction struct {
 type QueueEntryFact struct {
 	Object  Object
 	Session ids.SessionID
-	Item    ids.ItemID
+	// Item is the unit the entry concerns, read in the project of Object;
+	// empty when the entry concerns no unit, such as a question from another
+	// architect, and such an entry is a wait of no item.
+	Item ids.ItemID
 	// Origin says where the entry came from, as text.
 	Origin string
 	// Answers is the dependency or wait the entry is about, as flow's queue

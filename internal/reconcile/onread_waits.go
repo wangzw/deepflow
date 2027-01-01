@@ -97,6 +97,9 @@ func DirectWaits(s Snapshot) WaitIndex {
 		add(a.Item, WaitFact{Target: WaitTarget{Kind: WaitAction, Object: action}, Since: a.CreatedAt})
 	}
 	for _, e := range s.Flow.QueueEntries {
+		if e.Item == "" {
+			continue
+		}
 		session := Object{Project: e.Object.Project, Kind: ObjectSession, ID: string(e.Session)}
 		add(onReadItem(e.Object.Project, e.Item),
 			WaitFact{Target: WaitTarget{Kind: WaitSessionQueue, Object: session}, Since: e.Since})

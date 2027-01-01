@@ -160,6 +160,13 @@ func TestDirectWaits(t *testing.T) {
 			[]reconcile.WaitFact{onReadWait(reconcile.WaitSessionQueue, arch, onReadAt(7))},
 		},
 		{
+			"architect queue entry naming no unit",
+			[]reconciletest.SnapshotOption{reconciletest.WithQueueEntry(reconcile.QueueEntryFact{
+				Object: onReadObj("p1", reconcile.ObjectQueueEntry, "qe2"), Session: "arch", Since: onReadAt(7),
+			})},
+			onReadObj("p1", reconcile.ObjectItem, ""), nil,
+		},
+		{
 			"recorded by flow for a session",
 			[]reconciletest.SnapshotOption{onReadWithSessionWaits(reconcile.SessionWaitFact{
 				Object: arch, Waits: []reconcile.WaitFact{otherSession},

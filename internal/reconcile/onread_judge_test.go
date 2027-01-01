@@ -339,6 +339,20 @@ func TestJudgeOnReadFailsOnBadFact(t *testing.T) {
 			[]string{`open item ""`},
 		},
 		{
+			"open item of the zero type",
+			[]reconciletest.SnapshotOption{reconciletest.WithOpenItem(reconcile.OpenItemFact{
+				Object: onReadObj("p1", reconcile.ObjectItem, "u1"),
+			})},
+			[]string{`open item "u1"`},
+		},
+		{
+			"open item of an undefined type",
+			[]reconciletest.SnapshotOption{reconciletest.WithOpenItem(reconcile.OpenItemFact{
+				Object: onReadObj("p1", reconcile.ObjectItem, "u2"), Type: reconcile.ItemKind(9),
+			})},
+			[]string{`open item "u2"`},
+		},
+		{
 			"train entry with a blank in its id",
 			[]reconciletest.SnapshotOption{reconciletest.WithTrainEntry(reconcile.TrainEntryFact{
 				Object: onReadObj("p1", reconcile.ObjectTrainEntry, "e 1"),

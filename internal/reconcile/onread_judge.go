@@ -19,9 +19,9 @@ import (
 // unmeetable fact; sandboxes have no project and are always judged. Each
 // anomaly has one affected object, source SourceReconcile and Since s.Now,
 // and the result is sorted by key, then by object. The error joins one error
-// per fact that cannot be keyed, per invalid DependencyRef and per unmeetable
-// fact without its waiting unit, each matching ErrInvalidCauseKey; the result
-// is then nil.
+// per fact that cannot be keyed, per open item of no valid kind, per invalid
+// DependencyRef and per unmeetable fact without its waiting unit, each
+// matching ErrInvalidCauseKey; the result is then nil.
 func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 	waits := DirectWaits(s)
 	var found []Anomaly
@@ -36,9 +36,14 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 	unexplained := func(o Object) bool { return !OnReadExcluded(s, o) && len(waits.Of(o)) == 0 }
 
 	for _, it := range s.Ledger.Open {
+		what := fmt.Sprintf("open item %q", it.Object.ID)
+		if !it.Type.Valid() {
+			errs = append(errs, fmt.Errorf("%s: %w", what, invalidKey("item kind %d is unknown", int(it.Type))))
+			continue
+		}
 		if (it.Type == ItemTask || it.Type == ItemUnit) && unexplained(it.Object) {
 			key, err := ItemUnexplainedKey(ids.ItemID(it.Object.ID))
-			add(fmt.Sprintf("open item %q", it.Object.ID), key, err, Affected{Object: it.Object, Since: it.Since})
+			add(what, key, err, Affected{Object: it.Object, Since: it.Since})
 		}
 	}
 	for _, e := range s.Train.Entries {
