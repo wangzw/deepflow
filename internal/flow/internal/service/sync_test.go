@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/internal/records"
 	"github.com/wangzw/deepflow/internal/flow/internal/service"
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
@@ -46,6 +48,7 @@ type registrar struct {
 	failAfter error
 	twice     bool
 	skip      bool
+	swallow   bool
 	calls     int
 }
 
@@ -61,7 +64,7 @@ func (g *registrar) Register(ctx context.Context, _ flow.RegisterProject, record
 				return err
 			}
 		}
-		if err := record(ctx, tx, g.project, g.reply); err != nil {
+		if err := record(ctx, tx, g.project, g.reply); err != nil && !g.swallow {
 			return err
 		}
 		if g.twice {
@@ -211,6 +214,15 @@ func TestRegisterProject(t *testing.T) {
 				r.checkNothing(req.ID)
 			})
 		}
+		t.Run("record error swallowed by the registrar", func(t *testing.T) {
+			r := open(t)
+			svc, _ := r.withWaiting(&registrar{r: r, reply: applied, swallow: true})
+			got, err := svc.Call(r.ctx, req)
+			if err == nil || !errors.Is(err, core.ErrInvalid) {
+				t.Errorf("Call = %+v, %v; want record's error, classed invalid", got, err)
+			}
+			r.checkNothing(req.ID)
+		})
 		t.Run("cause is kept", func(t *testing.T) {
 			r := open(t)
 			svc, _ := r.withWaiting(&registrar{r: r, err: boom})
@@ -218,6 +230,17 @@ func TestRegisterProject(t *testing.T) {
 				t.Errorf("Call error = %v, want it to wrap the registrar's", err)
 			}
 		})
+	})
+	t.Run("registrar conflict is class and id only", func(t *testing.T) {
+		r := open(t)
+		svc, _ := r.withWaiting(&registrar{r: r, err: fmt.Errorf("%w: %s", flow.ErrIDConflict, hostSecret)})
+		_, err := svc.Call(r.ctx, req)
+		if !errors.Is(err, flow.ErrIDConflict) {
+			t.Fatalf("Call error = %v, want ErrIDConflict", err)
+		}
+		if strings.Contains(err.Error(), hostSecret) {
+			t.Errorf("error text %q carries the registrar's text", err)
+		}
 	})
 	t.Run("repeat and conflict", func(t *testing.T) {
 		r := open(t)

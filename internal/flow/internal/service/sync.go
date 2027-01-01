@@ -22,8 +22,9 @@ import (
 // one the registrar gave.
 func (s *Service) register(ctx context.Context, req flow.ControlRequest) (flow.ControlReply, error) {
 	var (
-		calls atomic.Int32
-		out   flow.ControlReply
+		calls     atomic.Int32
+		out       flow.ControlReply
+		recordErr error
 	)
 	record := func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, reply flow.ControlReply) error {
 		if calls.Add(1) > 1 {
@@ -31,6 +32,7 @@ func (s *Service) register(ctx context.Context, req flow.ControlRequest) (flow.C
 		}
 		stored, err := s.recordRegistration(ctx, tx, req, project, reply)
 		out = stored
+		recordErr = err
 		return err
 	}
 	c, ok := req.Control.(flow.RegisterProject)
@@ -40,9 +42,11 @@ func (s *Service) register(ctx context.Context, req flow.ControlRequest) (flow.C
 	err := s.registrar.Register(ctx, c, record)
 	switch {
 	case errors.Is(err, flow.ErrIDConflict):
-		return flow.ControlReply{}, err
+		return flow.ControlReply{}, fmt.Errorf("%w: %q", flow.ErrIDConflict, req.ID)
 	case err != nil:
 		return flow.ControlReply{}, classified(req.ID, "its registration", err)
+	case recordErr != nil:
+		return flow.ControlReply{}, classified(req.ID, "its registration", recordErr)
 	case calls.Load() != 1:
 		return flow.ControlReply{}, classified(req.ID, "its registration", fmt.Errorf("%w: registrar did not record it", core.ErrInvalid))
 	}
