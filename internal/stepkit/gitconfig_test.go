@@ -496,11 +496,17 @@ func neutralisedCases(t *testing.T) []struct {
 	signing := func(fx *fixture, key string) [][2]string {
 		return [][2]string{{key, "true"}, {"gpg.program", fx.program("program", "")}}
 	}
-	// signed writes a commit on top of HEAD that carries a signature header.
-	signed := func(fx *fixture, repo string) string {
+	// verifying makes git log show whether a signature is good, which runs the program
+	// named by key, plus any extra entries.
+	verifying := func(fx *fixture, key string, extra ...[2]string) [][2]string {
+		return append([][2]string{{"format.pretty", "%G?"}, {key, fx.program("program", "")}}, extra...)
+	}
+	// signed writes a commit on top of HEAD whose signature header has the given armor
+	// label, which selects the signature format git checks it with.
+	signed := func(fx *fixture, repo, armor string) string {
 		body := "tree " + fx.git(repo, "rev-parse", "HEAD^{tree}") + "\nparent " + fx.git(repo, "rev-parse", "HEAD") +
 			"\nauthor t <t@e> 1700000000 +0000\ncommitter t <t@e> 1700000000 +0000\n" +
-			"gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n\nsigned\n"
+			"gpgsig -----BEGIN " + armor + "-----\n \n iQEzBAABCAAdFiEE\n -----END " + armor + "-----\n\nsigned\n"
 		return fx.gitInput(repo, body, "hash-object", "-t", "commit", "-w", "--stdin")
 	}
 	// remote returns a registered repository holding HEAD of repo as main.
@@ -565,10 +571,39 @@ func neutralisedCases(t *testing.T) []struct {
 			return remoteStep(fx, repo, neutralised{config: signing(fx, "push.gpgSign"), url: url}, "push", "HEAD:refs/heads/signed")
 		}},
 		{"log.showSignature", func(fx *fixture, repo string) neutralised {
-			return local(fx, repo, signing(fx, "log.showSignature"), "log", "-1", signed(fx, repo))
+			return local(fx, repo, signing(fx, "log.showSignature"), "log", "-1", signed(fx, repo, "PGP SIGNATURE"))
 		}},
 		{"merge.verifySignatures", func(fx *fixture, repo string) neutralised {
-			return local(fx, repo, signing(fx, "merge.verifySignatures"), "merge", "-q", "--ff-only", signed(fx, repo))
+			return local(fx, repo, signing(fx, "merge.verifySignatures"), "merge", "-q", "--ff-only", signed(fx, repo, "PGP SIGNATURE"))
+		}},
+		{"gpg.program through format.pretty", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, verifying(fx, "gpg.program"), "log", "-1", signed(fx, repo, "PGP SIGNATURE"))
+		}},
+		{"gpg.program through pretty.<name>", func(fx *fixture, repo string) neutralised {
+			config := [][2]string{{"format.pretty", "checked"}, {"pretty.checked", "%G?"}, {"gpg.program", fx.program("program", "")}}
+			return local(fx, repo, config, "log", "-1", signed(fx, repo, "PGP SIGNATURE"))
+		}},
+		{"gpg.x509.program", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, verifying(fx, "gpg.x509.program"), "log", "-1", signed(fx, repo, "SIGNED MESSAGE"))
+		}},
+		{"gpg.ssh.program", func(fx *fixture, repo string) neutralised {
+			signers := fx.path("allowed_signers")
+			fx.write(signers, "")
+			config := verifying(fx, "gpg.ssh.program", [2]string{"gpg.ssh.allowedSignersFile", signers})
+			return local(fx, repo, config, "log", "-1", signed(fx, repo, "SSH SIGNATURE"))
+		}},
+		{"submodule.recurse", func(fx *fixture, repo string) neutralised {
+			sub := fx.repo("sub")
+			fx.commitFile(sub, "f", "content\n")
+			fx.git(repo, "submodule", "add", "-q", sub, "s")
+			fx.git(repo, "commit", "-q", "-m", "add submodule")
+			fx.git(repo, "submodule", "deinit", "-q", "-f", "s")
+			fx.git(repo, "checkout", "-q", "--detach", "HEAD~1")
+			modules := filepath.Join(repo, ".git", "modules", "s")
+			fx.git(fx.dir, "config", "-f", filepath.Join(modules, "config"), "filter.x.smudge", fx.program("program", ""))
+			fx.write(filepath.Join(modules, "info", "attributes"), "* filter=x\n")
+			config := [][2]string{{"submodule.recurse", "true"}, {"submodule.s.url", sub}}
+			return local(fx, repo, config, "checkout", "-q", "main")
 		}},
 		{"core.alternateRefsCommand", func(fx *fixture, repo string) neutralised {
 			url := remote(fx, repo)
@@ -653,4 +688,32 @@ func TestGitNeutralisesExternalProgramConfig(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("automatic maintenance", func(t *testing.T) {
+		t.Parallel()
+		fx := newFixture(t)
+		repo := fx.repo("repo")
+		fx.git(repo, "config", "gc.auto", "1")
+		fx.git(repo, "config", "maintenance.auto", "true")
+		plainTrace, stepTrace := fx.path("plain.trace"), fx.path("step.trace")
+		if _, err := fx.run(repo, "", []string{"GIT_TRACE=" + plainTrace}, "commit", "-q", "--allow-empty", "-m", "plain"); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(plainTrace); !strings.Contains(string(data), "maintenance run --auto") {
+			t.Fatalf("control: plain git did not start automatic maintenance; the fixture is broken (trace %q)", data)
+		}
+		g := fx.runner("", "GIT_TRACE="+stepTrace)
+		if _, err := g.Run(t.Context(), repo, "commit", "-q", "--allow-empty", "-m", "step"); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(stepTrace); strings.Contains(string(data), "maintenance run") {
+			t.Errorf("Git started automatic maintenance (trace %q)", data)
+		}
+		for key, want := range map[string]string{"gc.auto": "0", "maintenance.auto": "false"} {
+			out, err := g.Run(t.Context(), repo, "config", "--get", key)
+			if got := strings.TrimSpace(string(out)); err != nil || got != want {
+				t.Errorf("%s = %q, %v; want %q", key, got, err, want)
+			}
+		}
+	})
 }

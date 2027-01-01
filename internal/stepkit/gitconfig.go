@@ -40,11 +40,13 @@ type configEntry struct {
 }
 
 // neutralisedConfig is appended to the command-scope configuration of every git process.
-// Each entry cancels a key that makes git run a program, whatever scope set it. Besides
-// these, core.sshCommand=ssh is appended when the base environment has no
-// GIT_SSH_COMMAND, hook.<name>.enabled=false for every hook name configured in any
-// scope, and an empty credential.helper goes before the inherited entries so that only
-// the helpers the base environment names remain.
+// Each entry cancels a key that makes git run a program, whatever scope set it: the
+// signature programs also run when a pretty format shows a signature check, recursion
+// would run git in submodules whose configuration is not checked, and automatic
+// maintenance starts git gc. Besides these, core.sshCommand=ssh is appended when the base
+// environment has no GIT_SSH_COMMAND, hook.<name>.enabled=false for every hook name
+// configured in any scope, and an empty credential.helper goes before the inherited
+// entries so that only the helpers the base environment names remain.
 var neutralisedConfig = []configEntry{
 	{"core.hooksPath", "/dev/null"},
 	{"core.fsmonitor", "false"},
@@ -58,8 +60,14 @@ var neutralisedConfig = []configEntry{
 	{"push.gpgSign", "false"},
 	{"log.showSignature", "false"},
 	{"merge.verifySignatures", "false"},
+	{"gpg.program", "false"},
+	{"gpg.x509.program", "false"},
+	{"gpg.ssh.program", "false"},
 	{"core.alternateRefsCommand", ""},
 	{"fetch.bundleURI", ""},
+	{"submodule.recurse", "false"},
+	{"gc.auto", "0"},
+	{"maintenance.auto", "false"},
 }
 
 type subsectionRule int
