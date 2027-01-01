@@ -36,8 +36,8 @@ const WATCHDOG = 60000;
  * 60 seconds without any event, or an event onEvent refuses closes the
  * EventSource (the browser never reconnects by itself) and retries after 1,
  * 2, 5 and 10 seconds, then every 10 seconds; the schedule restarts at a
- * snapshot. A hidden page closes the connection; a visible one reconnects at
- * once.
+ * snapshot. A hidden page closes the connection; a visible one is
+ * "connecting" again at once, whatever the state before it was hidden.
  *
  * @param {object} options
  * @param {StreamParams} options.params
@@ -144,7 +144,8 @@ export function connect({ params, onEvent, onChange }) {
       stop();
       set("away", since);
     } else if (state === "away") {
-      restart();
+      set("connecting", since);
+      attempt();
     }
   });
 
