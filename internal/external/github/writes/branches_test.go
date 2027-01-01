@@ -175,6 +175,25 @@ func TestFastForwardOutcomes(t *testing.T) {
 		})
 	}
 
+	t.Run("422 no common ancestor", func(t *testing.T) {
+		w, tr, fg := newBranchWriter(t)
+		fg.SetHead(testRepo, ffBranch, ffExpected)
+		tr.on(http.MethodPatch, ffRefPath, nil, refusal(http.StatusUnprocessableEntity, textNotFastForward))
+		tr.on(http.MethodGet, ffCommitPath, nil, *commitFound())
+		tr.on(http.MethodGet, ffComparePath, nil, notFound())
+		out, err := w.applyFastForward(ctx, testRepo, ffOp())
+		var rejected *external.RejectedError
+		if !errors.As(err, &rejected) || rejected.Text != textNotFastForward || !errors.Is(err, external.ErrRejected) {
+			t.Errorf("error = %v, want the original refusal %q", err, textNotFastForward)
+		}
+		if errors.Is(err, external.ErrNotFound) {
+			t.Errorf("error = %v, must not be ErrNotFound", err)
+		}
+		if out != (forge.Outcome{}) {
+			t.Errorf("outcome = %+v with an error", out)
+		}
+	})
+
 	unreachable := fmt.Errorf("fake: %w", external.ErrUnreachable)
 	t.Run("head read fails", func(t *testing.T) {
 		w, tr, fg := newBranchWriter(t)

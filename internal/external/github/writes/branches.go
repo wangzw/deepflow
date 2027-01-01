@@ -138,8 +138,9 @@ func (w *Writer) classifyRefusal(ctx context.Context, repo forge.Repo, r reposit
 }
 
 // descends reports whether commit next exists and descends from commit base.
-// A next that does not exist is false; any other failed read returns its
-// error.
+// A next that does not exist, and two commits the comparison cannot relate
+// (no common ancestor, answered 404), are false; any other failed read
+// returns its error.
 func (w *Writer) descends(ctx context.Context, r repository, base, next string) (bool, error) {
 	if _, _, err := w.transport.Get(ctx, r.path("git", "commits", next), nil, false); err != nil {
 		if errors.Is(err, external.ErrNotFound) {
@@ -150,6 +151,9 @@ func (w *Writer) descends(ctx context.Context, r repository, base, next string) 
 	path := r.path("compare", base+"..."+next)
 	_, body, err := w.transport.Get(ctx, path, nil, false)
 	if err != nil {
+		if errors.Is(err, external.ErrNotFound) {
+			return false, nil
+		}
 		return false, err
 	}
 	var c compareReply
