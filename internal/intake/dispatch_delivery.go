@@ -44,9 +44,10 @@ func applyConfirmed(ctx context.Context, tx *gorm.DB, ch AssistantChange) (appli
 }
 
 // applySessionEnded completes the discard of the conversation whose session
-// ended: discarded_at is set and the stuck wish dropped, with no report owed
-// to flow. A conversation that is not being discarded, or a session no
-// conversation has, changes nothing.
+// ended: discarded_at is set, the stuck wish dropped, with no report owed to
+// flow, and every open row of the conversation ends abandoned. A
+// conversation that is not being discarded, or a session no conversation
+// has, changes nothing.
 func (d *assistantDispatcher) applySessionEnded(ctx context.Context, tx *gorm.DB, ch AssistantChange) (applied, error) {
 	if ch.Session == "" {
 		return applied{}, nil
@@ -64,7 +65,15 @@ func (d *assistantDispatcher) applySessionEnded(ctx context.Context, tx *gorm.DB
 	if c.DiscardRequestedAt == nil || c.DiscardedAt != nil {
 		return a, nil
 	}
-	return a, setConversation(ctx, tx, conv, map[string]any{
-		"discarded_at": d.c.Clock.Now(), "stuck_raised": false, "stuck_run_id": "",
-	})
+	now := d.c.Clock.Now()
+	if err = setConversation(ctx, tx, conv, map[string]any{
+		"discarded_at": now, "stuck_raised": false, "stuck_run_id": "",
+	}); err != nil {
+		return applied{}, err
+	}
+	if err = tx.WithContext(ctx).Model(&runRow{}).Where("conversation_id = ? AND outcome = ''", string(conv)).
+		Updates(map[string]any{"outcome": string(OutcomeAbandoned), "outcome_reason": reasonDiscarding, "ended_at": now}).Error; err != nil {
+		return applied{}, fmt.Errorf("intake: end the open rows of %s: %w", conv, err)
+	}
+	return a, nil
 }

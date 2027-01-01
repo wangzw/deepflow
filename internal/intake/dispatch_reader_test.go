@@ -334,6 +334,40 @@ func TestReaderWaitsForRunRecord(t *testing.T) {
 	})
 }
 
+// TestReaderNotHeldByDiscardedConversation checks that a completed discard
+// ends the conversation's open row, one marked and not recorded included, so
+// that a later change naming a run no row records is passed over instead of
+// waited for.
+func TestReaderNotHeldByDiscardedConversation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		ctx, conv := r.talking(t, "hello")
+		r.wake(t, conv)
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid())))
+		r.say(t, ctx, conv, "again")
+		r.agent.ResumeAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{dispatchKeyOf(t, conv, 2): {Err: errors.New("connection reset")}}
+		intake.DispatchWake(r.d, conv)
+		dispatchSettled(t, "a retry timer", r.retryArmed)
+		dispatchSet(t, ctx, r.h, conv, map[string]any{"discard_requested_at": dispatchNow, "discard_key": "discard-1"})
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, intake.AssistantChange{Kind: intake.ChangeSessionEnded, At: dispatchNow, Session: dispatchSession}))
+		if c := dispatchConversationRow(t, ctx, r.h, conv); c.DiscardedAt == nil {
+			t.Fatalf("conversation = %+v, want discarded", c)
+		}
+
+		last := r.agent.Publish(tenantA, dispatchOutcome("run-x", dispatchValid()))
+		r.clock.Advance(intake.DefaultRetryAfter)
+		synctest.Wait()
+		if pos, want := dispatchPosition(t, ctx, r.h), strconv.FormatUint(last, 10); pos != want {
+			t.Errorf("position = %q, want %s, past the change naming run-x", pos, want)
+		}
+		for _, run := range dispatchRuns(t, ctx, r.h, conv) {
+			if run.Outcome == "" {
+				t.Errorf("row %s of the discarded conversation is open", run.Key)
+			}
+		}
+	})
+}
+
 // TestReaderPerTenant checks that each tenant's stream is applied in that
 // tenant only, with a position of its own.
 func TestReaderPerTenant(t *testing.T) {
