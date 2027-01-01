@@ -242,15 +242,28 @@ var rejectionCoverage = map[NotApplicableReason]int{
 	WaiveIncomplete: coverRejectedWaiveIncomplete,
 }
 
+// coverSet holds one bit for each variant of coverageNames.
+type coverSet [(coverVariants + 63) / 64]uint64
+
+func (c *coverSet) add(i int) { c[i/64] |= 1 << (i % 64) }
+
+func (c *coverSet) has(i int) bool { return c[i/64]&(1<<(i%64)) != 0 }
+
+func (c *coverSet) union(o coverSet) {
+	for i := range c {
+		c[i] |= o[i]
+	}
+}
+
 // coverage returns the variants transition s produces, one bit each.
-func coverage(s step) uint64 {
-	var m uint64
+func coverage(s step) coverSet {
+	var m coverSet
 	in := -1
 	switch x := s.input.(type) {
 	case Submit:
 		in = coverSubmit
 		if s.reply != nil && s.reply.Outcome == EntryLanded {
-			m |= 1 << coverSubmitLanded
+			m.add(coverSubmitLanded)
 		}
 	case Update:
 		in = coverUpdate
@@ -330,69 +343,69 @@ func coverage(s step) uint64 {
 	case CheckFailed:
 		in = coverCheckFailed
 		if x.RequestClosed {
-			m |= 1 << coverCheckRequestClosed
+			m.add(coverCheckRequestClosed)
 		}
 		for _, f := range x.Failures {
 			if f.Retryable {
-				m |= coverBit(failureCoverage, f.Class)
+				coverBit(&m, failureCoverage, f.Class)
 			} else {
-				m |= 1 << coverCheckNotRetryable
+				m.add(coverCheckNotRetryable)
 			}
 		}
 	}
 	if in >= 0 {
-		m |= 1 << in
+		m.add(in)
 	}
 	if r := s.reply; r != nil {
 		var na NotApplicableError
 		if errors.As(r.Err, &na) {
-			m |= coverBit(rejectionCoverage, na.Reason)
+			coverBit(&m, rejectionCoverage, na.Reason)
 		}
 		if r.AsRebuild {
-			m |= 1 << coverAsRebuild
+			m.add(coverAsRebuild)
 		}
 	}
 	for _, ev := range s.events {
 		switch ev := ev.(type) {
 		case Boarded:
-			m |= 1 << coverBoarded
+			m.add(coverBoarded)
 			if ev.BasicCheckFailure != "" {
-				m |= 1 << coverBoardedBasicCheckFailure
+				m.add(coverBoardedBasicCheckFailure)
 			}
 		case Landed:
-			m |= 1 << coverLanded
+			m.add(coverLanded)
 			if ev.Waiver != nil {
-				m |= 1 << coverLandedWaived
+				m.add(coverLandedWaived)
 			}
 		case AuthorNeeded:
-			m |= coverBit(reportCoverage, ev.Reason)
+			coverBit(&m, reportCoverage, ev.Reason)
 		case JudgementNeeded:
-			m |= coverBit(reportCoverage, ev.Reason)
+			coverBit(&m, reportCoverage, ev.Reason)
 		case Voided:
-			m |= coverBit(voidCoverage, ev.Reason)
+			coverBit(&m, voidCoverage, ev.Reason)
 		case Yielded:
 			if ev.Cause == YieldHold {
-				m |= 1 << coverYieldHold
+				m.add(coverYieldHold)
 			} else {
-				m |= 1 << coverYieldAlight
+				m.add(coverYieldAlight)
 			}
 			if ev.NotRestored {
-				m |= 1 << coverYieldNotRestored
+				m.add(coverYieldNotRestored)
 			}
 		case SandboxUnusable:
 			if c, ok := blockCoverage[ev.Cause]; ok {
-				m |= 1 << c[1]
+				m.add(c[1])
 			}
 		}
 	}
 	return m
 }
 
-func coverBit[K comparable](variants map[K]int, k K) uint64 {
+// coverBit adds to m the variant that variants gives k, if any.
+func coverBit[K comparable](m *coverSet, variants map[K]int, k K) {
 	if i, ok := variants[k]; ok {
-		return 1 << i
+		m.add(i)
 	}
-	return 0
 }
 
 // runScenario explores q with every checker and logs its statistics; observe is passed to check.
@@ -427,14 +440,14 @@ func TestExploreQuick(t *testing.T) {
 	checkKeyCovers(t)
 	scenarios := quickScenarios()
 	var mu sync.Mutex
-	var covered uint64
+	var covered coverSet
 	var done int
 	t.Cleanup(func() {
 		if done < len(scenarios) {
 			return
 		}
 		for i, name := range coverageNames {
-			if covered&(1<<i) == 0 {
+			if !covered.has(i) {
 				t.Errorf("no scenario produces %s", name)
 			}
 		}
@@ -442,14 +455,14 @@ func TestExploreQuick(t *testing.T) {
 	for _, q := range scenarios {
 		t.Run(q.name, func(t *testing.T) {
 			t.Parallel()
-			var seen uint64
-			g := runScenario(t, q, func(s step) { seen |= coverage(s) })
+			var seen coverSet
+			g := runScenario(t, q, func(s step) { seen.union(coverage(s)) })
 			if !slices.ContainsFunc(g.marks, func(m uint64) bool { return m&(1<<markAllLanded) != 0 }) {
 				t.Fatal("no configuration has every unit landed")
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			covered |= seen
+			covered.union(seen)
 			done++
 		})
 	}
