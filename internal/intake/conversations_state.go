@@ -210,11 +210,11 @@ func conversationTitle(words string) string {
 	return string(runes[:conversationTitleRunes]) + "…"
 }
 
-// conversationSummaries derives the summaries of rows, asking the live
-// replies for the conversations whose Starting depends on them. It must be
-// called outside the transaction facts were read in.
-func (s *conversationService) conversationSummaries(ctx context.Context, facts []*conversationFacts) ([]ConversationSummary, error) {
-	out := make([]ConversationSummary, len(facts))
+// conversationViews derives the view of every element of facts, asking the
+// live replies for the conversations whose Starting depends on them. It must
+// be called outside the transaction facts were read in.
+func (s *conversationService) conversationViews(ctx context.Context, facts []*conversationFacts) ([]conversationView, error) {
+	views := make([]conversationView, len(facts))
 	for i, f := range facts {
 		v := deriveConversation(f)
 		if v.LiveRun != "" {
@@ -224,6 +224,21 @@ func (s *conversationService) conversationSummaries(ctx context.Context, facts [
 			}
 			v.Starting = live.Text == ""
 		}
+		views[i] = v
+	}
+	return views, nil
+}
+
+// conversationSummaries derives the summaries of facts; the same call rules
+// as conversationViews apply.
+func (s *conversationService) conversationSummaries(ctx context.Context, facts []*conversationFacts) ([]ConversationSummary, error) {
+	views, err := s.conversationViews(ctx, facts)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ConversationSummary, len(facts))
+	for i, f := range facts {
+		v := views[i]
 		out[i] = ConversationSummary{
 			ID:        ids.ConversationID(f.Row.ID),
 			Project:   ids.ProjectID(f.Row.ProjectID),
