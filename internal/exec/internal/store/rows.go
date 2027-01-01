@@ -108,9 +108,9 @@ type Fetch struct {
 	// service-level sandbox.
 	Project ids.ProjectID
 	Origin  exec.OriginID
-	At     time.Time
-	Names  []string
-	OK     bool
+	At      time.Time
+	Names   []string
+	OK      bool
 	// Missing is empty when OK is true.
 	Missing []exec.MissingCredential
 }
