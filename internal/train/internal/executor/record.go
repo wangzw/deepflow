@@ -25,11 +25,12 @@ var errStale = errors.New("executor: the action record is not the unfinished try
 // actions (two for a Cleanup with both fields), and one for each ref action the change from before to after calls
 // for. A record's subject is what core.ActionSubject gives on before or, when before is nil because the target had
 // no state yet, on after: the entries and segments the first decision's actions concern are those it created,
-// which only after holds. A key with no record gets a new one; an unfinished record with the same content is left
-// alone; a finished one is renewed under the project's next Seq, keeping its attempts and failures when it ended
-// in a failure; a record with other content that cannot be renewed is left as it is and logged at error. When
-// Record wrote a record, the executor is woken for project after tx commits. ctx and tx are those of the store's
-// Transact; a core action type Record does not know is an error, as is any error of the store.
+// which only after holds. A key with no record gets a new one, due at once; an unfinished record with the same
+// content is left alone; a finished one is renewed under the project's next Seq, keeping its attempts, failures and
+// back-off when it ended in a failure, and an observation of the target branch is due no sooner than the poll
+// interval of after past the finish; a record with other content that cannot be renewed is left as it is and
+// logged at error. When Record wrote a record, the executor is woken for project after tx commits. ctx and tx are
+// those of the store's Transact; a core action type Record does not know is an error, as is any error of the store.
 func (e *Executor) Record(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string,
 	before, after *core.State, actions []core.Action, now time.Time,
 ) error {
@@ -58,6 +59,9 @@ func (e *Executor) Record(ctx context.Context, tx *gorm.DB, project ids.ProjectI
 		var prev *store.ActionRecord
 		if p, ok := byKey[s.key]; ok {
 			prev = &p
+			if s.kind == train.ActionReadTip && !p.FinishedAt.IsZero() {
+				r.NextTryAt = p.FinishedAt.Add(stateOf(after).Params.PollInterval)
+			}
 		}
 		var changed bool
 		if r, changed, err = e.put(ctx, tx, r, prev); err != nil {
@@ -79,7 +83,7 @@ func decisionSpecs(before, after *core.State, actions []core.Action, now time.Ti
 	}
 	var specs []spec
 	for _, a := range actions {
-		encoded, err := encodeAction(a, now)
+		encoded, err := encodeAction(a, stateOf(after), now)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +101,8 @@ func decisionSpecs(before, after *core.State, actions []core.Action, now time.Ti
 }
 
 // put writes r, given prev, the project's record of r's key or nil, and returns the record as it stands after put
-// and whether put wrote it.
+// and whether put wrote it. A renewal is due at r's NextTryAt or, when it keeps prev's failures, at prev's when that
+// is later.
 func (e *Executor) put(ctx context.Context, tx *gorm.DB, r store.ActionRecord, prev *store.ActionRecord) (store.ActionRecord, bool, error) {
 	if prev == nil {
 		return e.repo.AddAction(ctx, tx, r)
@@ -121,7 +126,7 @@ func (e *Executor) put(ctx context.Context, tx *gorm.DB, r store.ActionRecord, p
 		return *prev, false, nil
 	}
 	keep := !prev.FirstFailedAt.IsZero()
-	if keep {
+	if keep && prev.NextTryAt.After(r.NextTryAt) {
 		r.NextTryAt = prev.NextTryAt
 	}
 	renewed, err := e.repo.RenewAction(ctx, tx, r, keep)

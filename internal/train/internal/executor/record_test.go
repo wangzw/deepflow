@@ -257,18 +257,62 @@ func TestRecordFirstDecisionOfTarget(t *testing.T) {
 	}
 }
 
+// TestObservationPaced checks that an observation emitted again under the key of a finished record is due the poll
+// interval after that record finished, or when the back-off kept from its failures ends if that is later, and that
+// an observation under a new key is due at once.
+func TestObservationPaced(t *testing.T) {
+	env := newTestEnv(t)
+	line := env.line(t)
+	interval := func(d time.Duration) {
+		main := line.state["main"]
+		main.Params.PollInterval = d
+		line.state["main"] = main
+	}
+	interval(time.Minute)
+	deliver(t, env, line, submit(), nil)
+	first := env.record(t, "tip/c0")
+	if !first.NextTryAt.IsZero() {
+		t.Errorf("first observation due at %v, want at once", first.NextTryAt)
+	}
+
+	read := core.TipReadDone{Key: "tip/c0", Tip: "c0", Exists: true}
+	deliver(t, env, line, read, env.exec.finish(first, outcome{}, line.now))
+	paced := env.record(t, "tip/c0")
+	if paced.Seq <= first.Seq || !paced.FinishedAt.IsZero() || !paced.NextTryAt.Equal(line.now.Add(time.Minute)) {
+		t.Errorf("observation emitted again after a success: %+v; want it renewed, due a minute after the finish", paced)
+	}
+
+	// A failure's back-off of five seconds ends before the interval.
+	unreachable := classify(port.ErrUnreachable)
+	line.now = line.now.Add(time.Hour)
+	deliver(t, env, line, read, env.exec.finish(paced, outcome{failure: &unreachable}, line.now))
+	failed := env.record(t, "tip/c0")
+	if failed.Seq <= paced.Seq || failed.Attempts != 1 || !failed.NextTryAt.Equal(line.now.Add(time.Minute)) {
+		t.Errorf("observation emitted again after a failure: %+v; want it due a minute after the finish", failed)
+	}
+
+	// A second failure's back-off of ten seconds ends after the interval.
+	interval(time.Second)
+	line.now = line.now.Add(time.Hour)
+	deliver(t, env, line, read, env.exec.finish(failed, outcome{failure: &unreachable}, line.now))
+	backedOff := env.record(t, "tip/c0")
+	if backedOff.Seq <= failed.Seq || backedOff.Attempts != 2 || !backedOff.NextTryAt.Equal(line.now.Add(10*time.Second)) {
+		t.Errorf("observation emitted again after a second failure: %+v; want it due when the kept back-off ends", backedOff)
+	}
+
+	moved := core.TipReadDone{Key: "tip/c0", Tip: "c9", Exists: true, Commits: []core.CommitOnBranch{{Commit: "c0", On: true}}}
+	deliver(t, env, line, moved, env.exec.finish(backedOff, outcome{}, line.now))
+	if next := env.record(t, "tip/c9"); !next.NextTryAt.IsZero() {
+		t.Errorf("observation against the moved tip due at %v, want at once", next.NextTryAt)
+	}
+}
+
 type derivedRef struct {
 	key     string
 	kind    train.ActionKind
 	entry   int64
 	segment int64
 	payload any
-}
-
-// coreKeyForms are the first elements of the keys the core writes.
-var coreKeyForms = []string{
-	"fetch", "replay", "credentials", "basic_check", "base_check", "push", "check", "conclude", "retry", "ff", "tip",
-	"restore", "contains", "yield_resume", "yield_credentials", "cancel", "cleanup",
 }
 
 // recordKinds gives the kind of the record of an action of each key form the core writes, but cleanup, whose
@@ -280,6 +324,7 @@ var recordKinds = map[string]train.ActionKind{
 	"ff": train.ActionFastForward, "tip": train.ActionReadTip, "restore": train.ActionRestore,
 	"contains": train.ActionCheckContains, "yield_resume": train.ActionResumeSandbox,
 	"yield_credentials": train.ActionCheckCredentials, "cancel": train.ActionCancelCheck,
+	"retry-tip": train.ActionRetryTipCheck, "page": train.ActionCheckLanded,
 }
 
 // recordWalk delivers inputs on a line and checks the records of the actions each delivery emits: one under each
@@ -324,8 +369,8 @@ func (w *recordWalk) deliver(in core.Input) {
 	}
 }
 
-// TestRecordCoversKeyForms checks that Record writes a record of its kind and subject for an action of every key
-// form the core writes, each emitted on a line as the core decides.
+// TestRecordCoversKeyForms checks that Record writes a record of its kind and subject for an action of every form
+// of core.ActionKeyForms, each emitted on a line as the core decides.
 func TestRecordCoversKeyForms(t *testing.T) {
 	seen := map[string]bool{}
 	start := func(t *testing.T) *recordWalk {
@@ -334,8 +379,12 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		main := line.state["main"]
 		main.Params.MaxCheckRetries, main.Params.MaxStepFailures = 1, 3
 		line.state["main"] = main
-		// A tip read observes the target branch and concerns no boarding entry or segment.
-		w := &recordWalk{t: t, env: env, line: line, want: [2]int64{4, 7}, forms: map[string][2]int64{"tip": {}}, seen: seen}
+		// A tip read, a retry of the tip's checks and a page of the rollback walk concern the target branch alone, no
+		// boarding entry or segment.
+		w := &recordWalk{
+			t: t, env: env, line: line, want: [2]int64{4, 7}, forms: map[string][2]int64{"tip": {}, "retry-tip": {}, "page": {}},
+			seen: seen,
+		}
 		w.deliver(submit())
 		return w
 	}
@@ -376,6 +425,23 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		}
 		if len(w.line.emitted) != 2 || w.line.action("cleanup/train/7/req-1") == nil || w.line.action("tip/t1") == nil {
 			t.Fatalf("emitted %+v, want the cleanup of segment 7 and the tip read", w.line.emitted)
+		}
+	})
+	t.Run("retry of the tip's checks after an infrastructure failure", func(t *testing.T) {
+		w := start(t)
+		w.deliver(core.TipReadDone{
+			Key: "tip/c0", Tip: "c0", Exists: true, TipFailures: []core.CheckFailure{{Check: "unit", Class: core.FailureTimeout}},
+		})
+		if w.line.action("retry-tip/c0/1") == nil {
+			t.Fatalf("emitted %+v, want a retry of the checks of c0", w.line.emitted)
+		}
+	})
+	t.Run("page of the rollback walk", func(t *testing.T) {
+		w := start(t)
+		// The target branch moved to x1, which does not contain the recorded tip c0.
+		w.deliver(core.TipReadDone{Key: "tip/c0", Tip: "x1", Exists: true, Commits: []core.CommitOnBranch{{Commit: "c0"}}})
+		if !slices.ContainsFunc(w.line.emitted, func(a core.Action) bool { _, ok := a.(core.CheckLandedPage); return ok }) {
+			t.Fatalf("emitted %+v, want a page of the rollback walk", w.line.emitted)
 		}
 	})
 	t.Run("retry after an infrastructure failure", func(t *testing.T) {
@@ -422,14 +488,15 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		})
 	})
 
-	for _, form := range coreKeyForms {
+	forms := core.ActionKeyForms()
+	for _, form := range forms {
 		if !seen[form] {
 			t.Errorf("no action of key form %q was recorded; teach the codec, ActionSubject and this test", form)
 		}
 	}
 	for form := range seen {
-		if !slices.Contains(coreKeyForms, form) {
-			t.Errorf("an action of key form %q was emitted; list it in coreKeyForms and recordKinds", form)
+		if !slices.Contains(forms, form) {
+			t.Errorf("an action of key form %q was emitted; list it in core.ActionKeyForms and recordKinds", form)
 		}
 	}
 }
@@ -500,7 +567,7 @@ func TestDerivedRefActions(t *testing.T) {
 			}
 			checkPayload(t, s.payload, w.payload)
 			form, _, _ := strings.Cut(string(s.key), "/")
-			if slices.Contains(coreKeyForms, form) {
+			if slices.Contains(core.ActionKeyForms(), form) {
 				t.Errorf("%s: ref action key %q uses a form the core writes", c.name, s.key)
 			}
 		}

@@ -11,9 +11,10 @@ type subject struct {
 	segment SegmentID
 }
 
-// targetKeyForms are the key forms of the actions this test checks that observe the target branch: wherever they
-// are emitted, they concern no boarding entry and no segment.
-var targetKeyForms = []string{"tip"}
+// targetKeyForms are the key forms of the actions this test checks that concern the target branch alone, its
+// observation, a retry of its tip's checks and a page of its rollback walk: wherever they are emitted, they concern
+// no boarding entry and no segment.
+var targetKeyForms = []string{"tip", "retry-tip", "page"}
 
 // subjectWalk drives a harness and checks that ActionSubject gives want for every action a call emits, or the zero
 // subject for one of targetKeyForms, on the state before the call, noting the key form of each action it checks.
@@ -60,9 +61,9 @@ func (w *subjectWalk) fetched(key ActionKey) Decision {
 }
 
 // TestActionSubjectCoversKeyForms checks that ActionSubject names the boarding entry and segment of an action of
-// every key form the core waits for, and of cancel and cleanup, each emitted by Apply or Round: an action of a build
-// concerns its entry and the segment the build was given, a preparation to yield concerns the priority entry and
-// no segment, a tip read concerns neither, and a cleanup of a check request the state does not hold concerns none.
+// every form of ActionKeyForms, each emitted by Apply or Round: an action of a build concerns its entry and the
+// segment the build was given, a preparation to yield concerns the priority entry and no segment, an action on the
+// target branch alone concerns neither, and a cleanup of a check request the state does not hold concerns none.
 func TestActionSubjectCoversKeyForms(t *testing.T) {
 	checked := map[string]bool{}
 	start := func(t *testing.T) *subjectWalk {
@@ -149,6 +150,17 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 		w.apply(timedOut(checking(w).Key()))
 		only[RetryCheck](t, w.round())
 	})
+	t.Run("retry of the tip's checks after an infrastructure failure", func(t *testing.T) {
+		w := start(t)
+		find[RetryTipCheck](t, w.apply(TipReadDone{
+			Key: observeKey("T0"), Tip: "T0", Exists: true, TipFailures: []CheckFailure{{Check: "unit", Class: FailureTimeout}},
+		}))
+	})
+	t.Run("page of the rollback walk", func(t *testing.T) {
+		w := start(t)
+		// The target branch moved to X1, which does not contain the recorded tip T0.
+		find[CheckLandedPage](t, w.apply(TipReadDone{Key: observeKey("T0"), Tip: "X1", Exists: true, Commits: []CommitOnBranch{{Commit: "T0"}}}))
+	})
 	t.Run("check on the base after a restore", func(t *testing.T) {
 		w := start(t)
 		check := atBasicCheck(w)
@@ -185,7 +197,7 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 		}
 	})
 
-	forms := slices.Concat(actionKeyForms, targetKeyForms, []string{"cancel", "cleanup"})
+	forms := ActionKeyForms()
 	for _, form := range forms {
 		if !checked[form] {
 			t.Errorf("no action of key form %q was checked; teach ActionSubject and this test", form)
@@ -193,7 +205,34 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 	}
 	for form := range checked {
 		if !slices.Contains(forms, form) {
-			t.Errorf("an action of key form %q was emitted; list it here and teach ActionSubject", form)
+			t.Errorf("an action of key form %q was emitted; list it in ActionKeyForms and teach ActionSubject", form)
+		}
+	}
+}
+
+// TestActionKeyFormsMatchExplorer checks that ActionKeyForms holds every key form the explorer knows, besides them
+// only the forms of the actions no input answers, each once, and that it returns a new slice on each call.
+func TestActionKeyFormsMatchExplorer(t *testing.T) {
+	forms := ActionKeyForms()
+	explored := slices.Concat(actionKeyForms, plainKeyForms, []string{"page"})
+	unanswered := []string{"cancel", "cleanup", "retry-tip"}
+	for _, form := range explored {
+		if !slices.Contains(forms, form) {
+			t.Errorf("ActionKeyForms lacks the explorer's key form %q", form)
+		}
+	}
+	for _, form := range forms {
+		if !slices.Contains(explored, form) && !slices.Contains(unanswered, form) {
+			t.Errorf("ActionKeyForms holds %q, a form the explorer does not know and not one of an unanswered action", form)
+		}
+	}
+	if distinct := slices.Compact(slices.Sorted(slices.Values(forms))); len(distinct) != len(forms) {
+		t.Errorf("ActionKeyForms %q repeats a form", forms)
+	}
+	if len(forms) > 0 {
+		forms[0] = "changed"
+		if ActionKeyForms()[0] == "changed" {
+			t.Error("ActionKeyForms returned the slice a caller changed")
 		}
 	}
 }

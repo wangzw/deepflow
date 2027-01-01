@@ -15,12 +15,24 @@ import (
 type unknownAction struct{ core.Fetch }
 
 // TestActionEncodingRoundTrip checks that every core action type encodes to its kind and a payload that decodes
-// to the action's fields, that a replay's committer time is the time its record was first written, that a
-// Cleanup splits into a close and a delete record, either absent when its field is empty, and that an unknown
-// action type is an error naming it.
+// to the action's fields, with the changed files of a read conclusion's segment and whether an observed branch
+// was found missing taken from the state after the decision; that a replay's committer time is the time its record
+// was first written, that a Cleanup splits into a close and a delete record, either absent when its field is empty,
+// and that an unknown action type is an error naming it.
 func TestActionEncodingRoundTrip(t *testing.T) {
 	now := time.Date(2027, 1, 1, 8, 30, 15, 987654321, time.FixedZone("CST", 8*3600))
 	fix := &core.FixedSegment{Base: "b1", Tip: "f1", Fixes: []core.CommitRef{"x1", "x2"}}
+	after := core.State{
+		Branch: core.TargetBranch{Name: "main", Missing: true},
+		Segments: []core.Segment{
+			{ID: 6, CheckRequest: "req-0", ChangedFiles: []string{"z.go"}},
+			{ID: 7, CheckRequest: "req-1", ChangedFiles: []string{"a.go", "b.go"}},
+		},
+	}
+	observed := core.ReadTip{
+		Target: "main", Candidates: []core.CommitRef{"t7", "v5", "c0"},
+		Branches: []core.BranchTip{{Branch: "train/7", Tip: "t7"}}, Recorded: "c0", ChecksOf: "c0",
+	}
 	cases := []struct {
 		action core.Action
 		kind   train.ActionKind
@@ -50,10 +62,27 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 		},
 		{core.Push{Location: "/loc", Tip: "t1", Branch: "train/7"}, train.ActionPush, pushPayload{Location: "/loc", Tip: "t1", Branch: "train/7"}},
 		{core.StartCheck{Branch: "train/7", Tip: "t1"}, train.ActionStartCheck, startCheckPayload{Branch: "train/7", Tip: "t1"}},
-		{core.ReadConclusion{Request: "req-1"}, train.ActionReadConclusion, requestPayload{Request: "req-1"}},
+		{
+			core.ReadConclusion{Request: "req-1"},
+			train.ActionReadConclusion,
+			conclusionPayload{Request: "req-1", ChangedFiles: []string{"a.go", "b.go"}},
+		},
+		{core.ReadConclusion{Request: "req-9"}, train.ActionReadConclusion, conclusionPayload{Request: "req-9"}},
 		{core.CancelCheck{CheckRequest: "req-1"}, train.ActionCancelCheck, requestPayload{Request: "req-1"}},
 		{core.FastForward{Target: "main", From: "b1", To: "t1"}, train.ActionFastForward, fastForwardPayload{Target: "main", From: "b1", To: "t1"}},
-		{core.ReadTip{Target: "main"}, train.ActionReadTip, branchPayload{Branch: "main"}},
+		{
+			observed, train.ActionReadTip,
+			tipReadPayload{
+				Target: "main", Candidates: []core.CommitRef{"t7", "v5", "c0"},
+				Branches: []branchTipPayload{{Branch: "train/7", Tip: "t7"}}, Recorded: "c0", ChecksOf: "c0", Missing: true,
+			},
+		},
+		{core.RetryTipCheck{Target: "main", Tip: "c0"}, train.ActionRetryTipCheck, retryTipPayload{Target: "main", Tip: "c0"}},
+		{
+			core.CheckLandedPage{Target: "main", Tip: "c0", Below: 5},
+			train.ActionCheckLanded,
+			landedPagePayload{Target: "main", Tip: "c0", Below: 5},
+		},
 		{
 			core.RunBasicCheck{Location: "/loc", Tip: "b1", Command: "make check", Credentials: []string{"NPM_TOKEN"}, Base: true},
 			train.ActionBasicCheck,
@@ -70,7 +99,7 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 		{core.RetryCheck{CheckRequest: "req-1"}, train.ActionRetryCheck, requestPayload{Request: "req-1"}},
 	}
 	for _, c := range cases {
-		specs, err := encodeAction(c.action, now)
+		specs, err := encodeAction(c.action, after, now)
 		if err != nil || len(specs) != 1 {
 			t.Errorf("encodeAction(%T) = %d records, %v; want one", c.action, len(specs), err)
 			continue
@@ -79,6 +108,10 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 			t.Errorf("encodeAction(%T): kind %q, key %q; want %q and the action's empty key", c.action, specs[0].kind, specs[0].key, c.kind)
 		}
 		checkPayload(t, specs[0].payload, c.want)
+	}
+	if specs, err := encodeAction(observed, core.State{}, now); err != nil || len(specs) != 1 ||
+		decoded[tipReadPayload](t, specs[0].payload).Missing {
+		t.Errorf("observation issued by a decision that left the branch present: %+v, %v; want it not missing", specs, err)
 	}
 
 	cleanups := []struct {
@@ -98,7 +131,7 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 		{core.Cleanup{}, nil, nil, nil},
 	}
 	for _, c := range cleanups {
-		specs, err := encodeAction(c.action, now)
+		specs, err := encodeAction(c.action, after, now)
 		if err != nil || len(specs) != len(c.kinds) {
 			t.Errorf("encodeAction(%+v) = %d records, %v; want %d", c.action, len(specs), err, len(c.kinds))
 			continue
@@ -111,7 +144,7 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 		}
 	}
 
-	if _, err := encodeAction(unknownAction{}, now); err == nil || !strings.Contains(err.Error(), "unknownAction") {
+	if _, err := encodeAction(unknownAction{}, after, now); err == nil || !strings.Contains(err.Error(), "unknownAction") {
 		t.Errorf("encodeAction of an unknown type: %v, want an error naming it", err)
 	}
 

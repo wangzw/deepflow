@@ -9,8 +9,8 @@ import (
 // s. An action of a build, its script steps and its checks of the build credentials and of voided tips on the
 // target branch, concerns the build's entry and the segment the build allocated; a preparation to yield concerns
 // the priority entry it is for and no segment, as the held segment it would void from is checked as usual. Both
-// are zero when a concerns none, as an observation of the target branch, which concerns the branch alone, or when
-// it acts on a segment, build or check request that s does not hold.
+// are zero when a concerns none, as an observation of the target branch, a RetryTipCheck and a CheckLandedPage,
+// which concern the branch alone, or when it acts on a segment, build or check request that s does not hold.
 func ActionSubject(s State, a Action) (SequenceNumber, SegmentID) {
 	switch a := a.(type) {
 	case Fetch, Replay, RunBasicCheck, Push, Restore, CheckCredentials, CheckContains, ResumeSandbox:
@@ -21,6 +21,14 @@ func ActionSubject(s State, a Action) (SequenceNumber, SegmentID) {
 		return s.cleanupSubject(a)
 	}
 	return 0, 0
+}
+
+// ActionKeyForms returns the first /-separated field of every action key the core writes, in a new slice.
+func ActionKeyForms() []string {
+	return []string{
+		"fetch", "replay", "credentials", "basic_check", "base_check", "push", "restore", "contains", "yield_resume",
+		"yield_credentials", "check", "conclude", "retry", "ff", "cancel", "cleanup", "tip", "retry-tip", "page",
+	}
 }
 
 // buildSubject reads a key of the form <kind>/<entry>/<segment>, as a build's actions and a preparation to yield
