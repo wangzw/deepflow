@@ -135,13 +135,13 @@ type TelemetrySupport interface {
 	// with a reason, not as an error. Error: ErrUnknownRun.
 	RunCommands(ctx context.Context, run ids.RunID) (TranscriptCommands, error)
 
-	// BackfillUsage writes the run's usage with source backfill and
-	// recomputes, in the same transaction, the usage of the session's next run
-	// that has a cumulative value; a second backfill of the same run replaces
-	// the first. tx is the caller's write transaction and must not be nil.
-	// agent's change sequence rises after that transaction commits, so the
-	// caller opens it through speed's database wrapper. Errors:
-	// ErrInvalidRequest (nil tx), ErrUnknownRun, ErrNotBackfillable.
+	// BackfillUsage writes, with source backfill, the usage of a run that has
+	// an outcome and no total, and changes no other run; a second backfill of
+	// the same run replaces the first. tx is the caller's write transaction and
+	// must not be nil. agent's change sequence rises after that transaction
+	// commits, so the caller opens it with speed's db.Transact; otherwise the
+	// error wraps speed's db.ErrNoAfterCommit. Errors: ErrInvalidRequest (nil
+	// tx), ErrUnknownRun, ErrNotBackfillable (a total or no outcome yet).
 	BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunID, u UsageBackfill) error
 }
 

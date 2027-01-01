@@ -20,6 +20,14 @@ type Store interface {
 	// Error: agent.ErrUnknownRun.
 	Identify(ctx context.Context, run ids.RunID) (agent.Caller, error)
 
+	// IdentifyToken is Identify by the digest of the run's token. Error:
+	// agent.ErrUnknownRun when no run has the digest.
+	IdentifyToken(ctx context.Context, digest string) (agent.Caller, error)
+
+	// SetRunToken stores the digest of the run's token, replacing an earlier
+	// one; the digest is opaque to the store. Error: agent.ErrUnknownRun.
+	SetRunToken(ctx context.Context, run ids.RunID, digest string) error
+
 	// BackfillUsage is agent.TelemetrySupport's method of the same name.
 	BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunID, u agent.UsageBackfill) error
 
@@ -54,11 +62,18 @@ type Store interface {
 	RecordStop(ctx context.Context, run ids.RunID, level StopLevel, at time.Time) (bool, error)
 
 	// RecordOutcome writes, in one transaction, the outcome, model, end time,
-	// the run's usage (Cumulative minus the base: the session's latest earlier
-	// cumulative value plus backfills since, or zero for a fresh transcript),
-	// the answers of result replies whose To is a question, the session's new
-	// state and the change records, outcome before question_answered. A run
-	// that already has an outcome is left as it is.
+	// the end value or why there is none, the run's usage, the answers of
+	// result replies whose To is an unanswered question, the session's new
+	// state and the change records, outcome before question_answered. The
+	// usage is the end value minus the base per model and in cost. The base is
+	// zero for a run begun with FreshTranscript; otherwise it is the end value
+	// of the session's latest earlier run that has one, skipping runs that did
+	// not start or whose end value is missing with EndValueNotLeft, and there
+	// is none when an EndValueUnreadable run comes first. Backfills never
+	// enter a base. Without an end value, a base or a difference that
+	// agent.Usage.Sub accepts, the run has no total. A run that already has an
+	// outcome is left as it is. Errors: agent.ErrUnknownRun,
+	// agent.ErrInvalidRequest.
 	RecordOutcome(ctx context.Context, in OutcomeInput) error
 
 	// EndSession appends session_ended for assistant sessions. The bool is
@@ -171,8 +186,8 @@ type MessageState struct {
 	WrittenAt, ConfirmedAt time.Time
 }
 
-// OutcomeInput is the input of Store.RecordOutcome. Cumulative is nil when
-// there was no result event.
+// OutcomeInput is the input of Store.RecordOutcome. Cumulative is the run's
+// end value, nil when the run has none.
 type OutcomeInput struct {
 	Run          ids.RunID
 	Outcome      agent.Outcome
@@ -180,6 +195,31 @@ type OutcomeInput struct {
 	Model        string
 	Cumulative   *agent.Usage
 	SessionAfter agent.SessionState
+	// EndValueMissing is why Cumulative is nil, zero when it is set.
+	EndValueMissing EndValueMissing
+}
+
+// EndValueMissing is why a run has no end value.
+type EndValueMissing string
+
+// The reasons a run has no end value: it left neither a result event nor a
+// cumulative record in the transcript, or no process ran; or the transcript
+// could not be read.
+const (
+	EndValueNotLeft    EndValueMissing = "not_left"
+	EndValueUnreadable EndValueMissing = "unreadable"
+)
+
+// Valid reports whether m is one of the constants.
+func (m EndValueMissing) Valid() bool {
+	return m == EndValueNotLeft || m == EndValueUnreadable
+}
+
+var endValueMissings = []EndValueMissing{EndValueNotLeft, EndValueUnreadable}
+
+// ParseEndValueMissing accepts exactly the constants' text.
+func ParseEndValueMissing(s string) (EndValueMissing, error) {
+	return parseEnum("end value missing reason", s, endValueMissings)
 }
 
 // QuestionInput is the input of Store.RecordQuestion.
