@@ -71,7 +71,7 @@ When code and a document disagree, fix whichever is wrong in the same commit; a 
 
 These are the basic checks of this repository: mechanical checks that run no test. Run the ones that match what the change touches, before submitting for review and on a merge segment after it is rebuilt and before it is pushed, on the checkout that holds the change, written `<checkout>` below.
 
-- Go code, `go.mod` or the lint configuration changed: `make -C <checkout> fmt-check lint vet build tidy-check deps-check`. `deps-check` runs as a Go test but only reads the import graph; it is a basic check.
+- Go code, `go.mod` or the lint configuration changed: `make -C <checkout> fmt-check lint vet build tidy-check deps-check`. `deps-check` runs as a Go test that type-checks the packages with `go list -export`, so it depends on the build cache and the compiler; it runs no behaviour test and is a basic check.
 - Lint false positives: gosec G101 (hard-coded credentials) on identifiers, enum values or file names that merely contain words such as token or credential, G204 on the step runner line that runs the caller's git arguments, and G703 on paths the deployer configured, which are checked as written, are suppressed only on that line with `//nolint:gosec // G101: <why this is not a credential>` (or G204, G703). Never suppress them by file, directory or configuration exclusions, and never suppress any other rule without the architect's decision. The commit message names each suppressed line.
 - Workflows under `.github/` changed: `make -C <checkout> actionlint`.
 - Shell scripts under `tools/` changed: `make -C <checkout> shellcheck`.
