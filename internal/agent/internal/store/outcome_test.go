@@ -390,6 +390,16 @@ func TestUsageRuleP(t *testing.T) {
 			{fresh: true, end: use(40, mu("opus", 4, 1)), want: use(40, mu("opus", 4, 1))},
 			{end: use(70, mu("opus", 7, 2)), want: use(30, mu("opus", 3, 1))},
 		}, true},
+		{"SIGKILLed fresh run after a larger end value", []step{
+			first,
+			{fresh: true, kind: agent.OutcomeStopped, missing: port.EndValueNotLeft},
+			{end: use(50, mu("opus", 5, 1)), want: use(50, mu("opus", 5, 1))},
+		}, true},
+		{"SIGKILLed fresh run after a smaller end value", []step{
+			{fresh: true, end: use(20, mu("opus", 2, 0)), want: use(20, mu("opus", 2, 0))},
+			{fresh: true, kind: agent.OutcomeLost, missing: port.EndValueNotLeft},
+			{end: use(50, mu("opus", 5, 1)), want: use(50, mu("opus", 5, 1))},
+		}, true},
 		{"negative count difference", []step{
 			first,
 			{end: use(120, mu("opus", 8, 3))},

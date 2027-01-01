@@ -120,13 +120,14 @@ func usageBase(tx *gorm.DB, r RunRow) (base agent.Usage, ok bool, err error) {
 	// Every other run of the session began before r: a session runs one run at
 	// a time, and r has no outcome yet.
 	var found []RunRow
-	err = tx.Where("session_id = ? AND id <> ? AND (end_value_cost IS NOT NULL OR end_value_missing = ?)",
-		string(r.SessionID), string(r.ID), string(port.EndValueUnreadable)).
+	err = tx.Where("session_id = ? AND id <> ? AND (end_value_cost IS NOT NULL OR end_value_missing = ? OR "+
+		"(fresh_transcript = ? AND end_value_missing = ?))",
+		string(r.SessionID), string(r.ID), string(port.EndValueUnreadable), true, string(port.EndValueNotLeft)).
 		Order("started_at DESC, id DESC").Limit(1).Find(&found).Error
 	switch {
 	case err != nil:
 		return agent.Usage{}, false, err
-	case len(found) == 0:
+	case len(found) == 0, found[0].EndValueMissing == string(port.EndValueNotLeft):
 		return agent.Usage{}, true, nil
 	case found[0].EndValueCost == nil:
 		return agent.Usage{}, false, nil

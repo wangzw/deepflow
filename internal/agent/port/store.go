@@ -68,12 +68,13 @@ type Store interface {
 	// usage is the end value minus the base per model and in cost. The base is
 	// zero for a run begun with FreshTranscript; otherwise it is the end value
 	// of the session's latest earlier run that has one, skipping runs that did
-	// not start or whose end value is missing with EndValueNotLeft, and there
-	// is none when an EndValueUnreadable run comes first. Backfills never
-	// enter a base. Without an end value, a base or a difference that
-	// agent.Usage.Sub accepts, the run has no total. A run that already has an
-	// outcome is left as it is. Errors: agent.ErrUnknownRun,
-	// agent.ErrInvalidRequest.
+	// not start or whose end value is missing with EndValueNotLeft. The search
+	// ends with a zero base at an EndValueNotLeft run begun with
+	// FreshTranscript, and with no base at an EndValueUnreadable run.
+	// Backfills never enter a base. Without an end value, a base or a
+	// difference that agent.Usage.Sub accepts, the run has no total. A run
+	// that already has an outcome is left as it is. Errors:
+	// agent.ErrUnknownRun, agent.ErrInvalidRequest.
 	RecordOutcome(ctx context.Context, in OutcomeInput) error
 
 	// EndSession appends session_ended for assistant sessions. The bool is
