@@ -336,6 +336,34 @@ func (w *Failing) PruneControlResults(ctx context.Context, tx *gorm.DB, project 
 	return w.next.PruneControlResults(ctx, tx, project, before)
 }
 
+func (w *Failing) AddControlRecord(ctx context.Context, tx *gorm.DB, r store.ControlRecord) (r0 store.ControlRecord, err error) {
+	if err = w.hit("AddControlRecord"); err != nil {
+		return
+	}
+	return w.next.AddControlRecord(ctx, tx, r)
+}
+
+func (w *Failing) ControlRecordsAfter(ctx context.Context, tx *gorm.DB, after int64, limit int) (r0 []store.ControlRecord, r1 int64, err error) {
+	if err = w.hit("ControlRecordsAfter"); err != nil {
+		return
+	}
+	return w.next.ControlRecordsAfter(ctx, tx, after, limit)
+}
+
+func (w *Failing) ControlRecordTail(ctx context.Context, tx *gorm.DB) (r0 int64, err error) {
+	if err = w.hit("ControlRecordTail"); err != nil {
+		return
+	}
+	return w.next.ControlRecordTail(ctx, tx)
+}
+
+func (w *Failing) LastControlRecord(ctx context.Context, tx *gorm.DB, control ids.IdempotencyKey) (r0 store.ControlRecord, r1 bool, err error) {
+	if err = w.hit("LastControlRecord"); err != nil {
+		return
+	}
+	return w.next.LastControlRecord(ctx, tx, control)
+}
+
 func (w *Failing) Action(ctx context.Context, tx *gorm.DB, key ids.IdempotencyKey) (r0 store.Action, err error) {
 	if err = w.hit("Action"); err != nil {
 		return

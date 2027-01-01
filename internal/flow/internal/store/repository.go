@@ -52,7 +52,8 @@ type Demand interface {
 	PutDispatchStop(ctx context.Context, tx *gorm.DB, d DispatchStop) error
 }
 
-// Processing covers positions, inputs, stalls and control results (IF-0088-4).
+// Processing covers positions, inputs, stalls, control results and the log of
+// control records (IF-0088-4, IF-0106-2).
 type Processing interface {
 	Positions(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) ([]Position, error)
 	Inputs(ctx context.Context, tx *gorm.DB, project ids.ProjectID, after int64, limit int) ([]Input, error)
@@ -68,6 +69,10 @@ type Processing interface {
 	AddControlResult(ctx context.Context, tx *gorm.DB, c ControlResult) (ControlResult, bool, error)
 	PutControlResult(ctx context.Context, tx *gorm.DB, c ControlResult) (ControlResult, error)
 	PruneControlResults(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error)
+	AddControlRecord(ctx context.Context, tx *gorm.DB, r ControlRecord) (ControlRecord, error)
+	ControlRecordsAfter(ctx context.Context, tx *gorm.DB, after int64, limit int) ([]ControlRecord, int64, error)
+	ControlRecordTail(ctx context.Context, tx *gorm.DB) (int64, error)
+	LastControlRecord(ctx context.Context, tx *gorm.DB, control ids.IdempotencyKey) (ControlRecord, bool, error)
 }
 
 // ActionRecords covers actions, the sequences of advancing actions and timers

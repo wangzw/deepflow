@@ -190,6 +190,14 @@ func TestPruneControlResults(t *testing.T) {
 		result("res-b", projectB, true, 1, 5),
 		result("res-a", projectA, true, 2, 4),
 	)
+	record := func(control ids.IdempotencyKey, position int64) *controlRecordRow {
+		return &controlRecordRow{ControlRecord: ControlRecord{
+			Position: position, Control: control, Project: projectA, ControlKind: "pause", Kind: "recorded", Target: "t",
+			Outcome: "applied", At: at(1),
+		}}
+	}
+	seed(t, tn.db.WithContext(tn.first),
+		record("res-e", 1), record("res-a", 2), record("res-d", 3), record("res-c", 4), record("res-b", 5), record("res-a", 6))
 	prune := func() (int, error) {
 		return inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
 			return s.PruneControlResults(ctx, tx, projectA, at(5))
@@ -202,6 +210,14 @@ func TestPruneControlResults(t *testing.T) {
 		t.Errorf("PruneControlResults again: %d, %v; want 0", n, err)
 	}
 	checkSeq(t, "after pruning twice", s, 1)
+	records, _, err := s.ControlRecordsAfter(tn.first, nil, 0, 10)
+	var kept []int64
+	for _, r := range records {
+		kept = append(kept, r.Position)
+	}
+	if want := []int64{3, 4, 5, 6}; err != nil || !slices.Equal(kept, want) {
+		t.Errorf("control record positions left: %v, %v; want %v (the pruned controls' records gone, the tail kept)", kept, err, want)
+	}
 	recs, _, err := s.ControlResultsAfter(tn.first, nil, 0, 10)
 	left := make([]ids.IdempotencyKey, len(recs))
 	for i, r := range recs {
@@ -209,6 +225,58 @@ func TestPruneControlResults(t *testing.T) {
 	}
 	if want := []ids.IdempotencyKey{"res-d", "res-c", "res-b"}; err != nil || !slices.Equal(left, want) {
 		t.Errorf("control results left: %v, %v; want %v", left, err, want)
+	}
+}
+
+// TestPruneControlResultsTwice checks that the control record kept by one
+// pruning because it was the tenant's newest goes at the next pruning once a
+// newer record exists and its control result is gone.
+func TestPruneControlResultsTwice(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	seed(t, tn.db.WithContext(tn.first),
+		&controlResultRow{ControlResult: ControlResult{
+			ID: "res-a", Project: projectA, Kind: "pause", Final: true, CreatedAt: at(0), UpdatedAt: at(1), Position: 1,
+		}},
+		&controlResultRow{ControlResult: ControlResult{
+			ID: "res-b", Project: projectA, Kind: "pause", Final: true, CreatedAt: at(0), UpdatedAt: at(1), Position: 2,
+		}},
+	)
+	record := func(control ids.IdempotencyKey, position int64) *controlRecordRow {
+		return &controlRecordRow{ControlRecord: ControlRecord{
+			Position: position, Control: control, Project: projectA, ControlKind: "pause", Kind: "recorded", Target: "t",
+			Outcome: "applied", At: at(1),
+		}}
+	}
+	seed(t, tn.db.WithContext(tn.first), record("res-b", 1), record("res-a", 2))
+	prune := func() {
+		t.Helper()
+		if _, err := inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
+			return s.PruneControlResults(ctx, tx, projectA, at(5))
+		}); err != nil {
+			t.Fatalf("PruneControlResults: %v", err)
+		}
+	}
+	positions := func() []int64 {
+		t.Helper()
+		records, _, err := s.ControlRecordsAfter(tn.first, nil, 0, 10)
+		if err != nil {
+			t.Fatalf("ControlRecordsAfter: %v", err)
+		}
+		var got []int64
+		for _, r := range records {
+			got = append(got, r.Position)
+		}
+		return got
+	}
+	prune()
+	if want := []int64{1, 2}; !slices.Equal(positions(), want) {
+		t.Errorf("record positions after the first pruning: %v; want %v (the tail kept)", positions(), want)
+	}
+	seed(t, tn.db.WithContext(tn.first), record("res-b", 3))
+	prune()
+	if want := []int64{1, 3}; !slices.Equal(positions(), want) {
+		t.Errorf("record positions after the second pruning: %v; want %v (the row kept before, its result gone, removed)", positions(), want)
 	}
 }
 

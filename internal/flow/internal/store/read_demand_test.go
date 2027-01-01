@@ -236,6 +236,18 @@ func everyRead(s *Store, project ids.ProjectID) []storeRead {
 			return len(recs), err
 		}},
 		{"ControlPosition", func(ctx c, tx *gorm.DB) (int, error) { p, err := s.ControlPosition(ctx, tx); return int(p), err }},
+		{"ControlRecordsAfter", func(ctx c, tx *gorm.DB) (int, error) {
+			recs, _, err := s.ControlRecordsAfter(ctx, tx, 0, 10)
+			return len(recs), err
+		}},
+		{"ControlRecordTail", func(ctx c, tx *gorm.DB) (int, error) { p, err := s.ControlRecordTail(ctx, tx); return int(p), err }},
+		{"LastControlRecord", func(ctx c, tx *gorm.DB) (int, error) {
+			_, ok, err := s.LastControlRecord(ctx, tx, "r")
+			if !ok {
+				return 0, err
+			}
+			return 1, err
+		}},
 		{"Action", func(ctx c, tx *gorm.DB) (int, error) { _, err := s.Action(ctx, tx, "a"); return found(err) }},
 		{"Actions", func(ctx c, tx *gorm.DB) (int, error) { return count(s.Actions(ctx, tx, ActionFilter{})) }},
 		{"Timers", func(ctx c, tx *gorm.DB) (int, error) { return count(s.Timers(ctx, tx, TimerFilter{})) }},

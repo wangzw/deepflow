@@ -95,6 +95,13 @@ type controlResultRow struct {
 
 func (controlResultRow) TableName() string { return "flow_control_results" }
 
+type controlRecordRow struct {
+	tenant.Model
+	ControlRecord
+}
+
+func (controlRecordRow) TableName() string { return "flow_control_records" }
+
 type actionRow struct {
 	tenant.Model
 	Action

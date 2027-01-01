@@ -130,10 +130,35 @@ func (s *Store) PutControlResult(ctx context.Context, tx *gorm.DB, c ControlResu
 
 // PruneControlResults deletes the final control results of project updated
 // before before, except the tenant's control result with the largest
-// position, and returns how many it deleted.
+// position, then every control record whose control result no longer exists,
+// except the tenant's control record with the largest position, and returns
+// how many control results it deleted.
 func (s *Store) PruneControlResults(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
-	return s.prune(ctx, tx, "control result pruning", &controlResultRow{}, "position",
-		"project_id = ? AND final = ? AND updated_at < ?", project, true, before)
+	var n int
+	err := s.change(ctx, tx, "control result pruning", func(tx *gorm.DB) (bool, error) {
+		top, err := largestIn(tx, &controlResultRow{}, "position", "")
+		if err != nil {
+			return false, err
+		}
+		recordTop, err := largestIn(tx, &controlRecordRow{}, "position", "")
+		if err != nil {
+			return false, err
+		}
+		res := tx.Where("project_id = ? AND final = ? AND updated_at < ? AND position < ?", project, true, before, top).
+			Delete(&controlResultRow{})
+		if res.Error != nil {
+			return false, res.Error
+		}
+		n = int(res.RowsAffected)
+		orphans := tx.Where("position < ? AND NOT EXISTS (SELECT 1 FROM flow_control_results r "+
+			"WHERE r.tenant_id = flow_control_records.tenant_id AND r.id = flow_control_records.control_id)",
+			recordTop).Delete(&controlRecordRow{})
+		return n > 0 || orphans.RowsAffected > 0, orphans.Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func validControlResult(c ControlResult) error {

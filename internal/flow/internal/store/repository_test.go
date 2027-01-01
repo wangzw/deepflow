@@ -13,6 +13,7 @@ var (
 	repositoryReads = []string{
 		"Requirements", "Grants", "Directives", "Reports", "Policies", "Pauses", "DispatchStops",
 		"Positions", "Inputs", "Input", "Stalls", "ControlResult", "ControlResultsAfter", "ControlPosition",
+		"ControlRecordsAfter", "ControlRecordTail", "LastControlRecord",
 		"Action", "Actions", "ActionSequences", "Timers", "NextTimer",
 		"QueueItems", "Deliveries", "RepliesAfter", "ReplyPosition",
 		"PlanBatches", "DispatchEntries", "BranchFaults", "TrainUnits", "TrainReports", "Worktrees", "UnitRecords", "HoldMarks",
@@ -21,7 +22,7 @@ var (
 	repositoryWrites = []string{
 		"AddRequirement", "WithdrawRequirement", "AddGrant", "RevokeGrant", "AddDirective", "DeleteDirective",
 		"PutReport", "PutPolicy", "StartPause", "EndPause", "StartDispatchStop", "PutDispatchStop",
-		"SetPosition", "AddInput", "AddStall", "ClearStall", "AddControlResult", "PutControlResult", "PruneControlResults",
+		"SetPosition", "AddInput", "AddStall", "ClearStall", "AddControlResult", "PutControlResult", "PruneControlResults", "AddControlRecord",
 		"AddAction", "PutAction", "PruneActions", "BumpActionSequence", "PutTimer", "DeleteTimer",
 		"AddQueueItem", "PutQueueItem", "PutDelivery",
 		"AddPlanBatch", "PutPlanBatch", "AddDispatchEntry", "PutDispatchEntry", "PutBranchFault",

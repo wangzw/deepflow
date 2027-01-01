@@ -177,6 +177,13 @@ func TestRowsRoundTrip(t *testing.T) {
 			Kind: "pause", Request: doc, Step: "done", Outcome: "applied", Reason: "none", Result: raw(`{"ok":true}`),
 			Final: true, CreatedAt: tm(1), UpdatedAt: tm(2), Position: 1,
 		})
+	checkEmbedded[ControlRecord, controlRecordRow](t, h,
+		ControlRecord{Position: 2, Control: "result-b", ControlKind: "pause", Kind: "recorded", Target: "t", Outcome: "pending"},
+		ControlRecord{Position: 3, Control: "result-a", ControlKind: "pause", Kind: "resulted", Target: "t", Outcome: "applied", Result: raw("")},
+		ControlRecord{
+			Position: 1, Control: "result-c", Project: project, Conversation: ids.New[ids.ConversationID](), ControlKind: "pause",
+			Kind: "resulted", Target: "project", Outcome: "applied", Reason: "none", Result: raw(`{"ok":true}`), At: tm(1),
+		})
 	checkEmbedded[Action, actionRow](t, h,
 		Action{Key: "action-b", Seq: 1, Kind: "notify", Object: Object{Kind: "service"}, Status: "pending"},
 		Action{Key: "action-a", Seq: 2, Kind: "notify", Object: Object{Kind: "service"}, Status: "pending", Payload: raw(""), Result: raw("")},
