@@ -221,9 +221,10 @@ type Action struct {
 	Purpose   string
 	Payload   json.RawMessage `gorm:"serializer:flowjson"`
 	Status    string
-	// Tries counts every execution, Counted those counted toward the retry
-	// limit.
+	// Tries counts the recorded outcomes, Failures those that failed, and
+	// Counted those counted toward the retry limit.
 	Tries          int
+	Failures       int
 	Counted        int
 	RecordedAt     time.Time
 	StartedAt      *time.Time

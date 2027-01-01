@@ -63,7 +63,8 @@ func flowColumns(t *testing.T, handle *gorm.DB) []string {
 // a report and the requester of a train unit's unboarding, written in the
 // earlier shape, into a list of that value, and an empty one into none; that
 // train reports read back without a reason and unrelated; and that the
-// converted tables have the columns of a fresh database.
+// converted tables, with the later migrations applied, have the columns of a
+// fresh database.
 func TestMigration0003ConvertsRows(t *testing.T) {
 	const file = "0003_report_and_train_record_shapes.sql"
 	handle := openBefore(t, file)
@@ -92,12 +93,21 @@ func TestMigration0003ConvertsRows(t *testing.T) {
 			t.Fatalf("%s: %v", in.sql, err)
 		}
 	}
-	body, err := fs.ReadFile(migrations.FS, "sqlite/"+file)
+	entries, err := fs.ReadDir(migrations.FS, "sqlite")
 	if err != nil {
-		t.Fatalf("reading migration %s: %v", file, err)
+		t.Fatalf("reading flow's migrations: %v", err)
 	}
-	if err := handle.Exec(string(body)).Error; err != nil {
-		t.Fatalf("migration %s: %v", file, err)
+	for _, e := range entries {
+		if e.Name() < file {
+			continue
+		}
+		body, err := fs.ReadFile(migrations.FS, "sqlite/"+e.Name())
+		if err != nil {
+			t.Fatalf("reading migration %s: %v", e.Name(), err)
+		}
+		if err := handle.Exec(string(body)).Error; err != nil {
+			t.Fatalf("migration %s: %v", e.Name(), err)
+		}
 	}
 
 	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))

@@ -182,7 +182,7 @@ func TestRowsRoundTrip(t *testing.T) {
 		Action{Key: "action-a", Seq: 2, Kind: "notify", Object: Object{Kind: "service"}, Status: "pending", Payload: raw(""), Result: raw("")},
 		Action{
 			Key: "action-c", Seq: 3, Project: project, Kind: "start-engineer", Object: object, Advancing: true,
-			Purpose: "start", Payload: doc, Status: "done", Tries: 3, Counted: 2, RecordedAt: tm(1), StartedAt: tp(2),
+			Purpose: "start", Payload: doc, Status: "done", Tries: 3, Failures: 2, Counted: 2, RecordedAt: tm(1), StartedAt: tp(2),
 			NextTryAt: tp(3), FirstFailureAt: tp(4), FinishedAt: tp(5), LastError: "busy", Cause: "exec",
 			Result: raw(`{"run":"r"}`),
 		})
