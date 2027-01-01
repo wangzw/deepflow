@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
@@ -263,52 +264,55 @@ func TestUpdateCredentialUsesHeldToken(t *testing.T) {
 // TestCredentialStepsSerialised checks that credential steps of one forge never
 // interleave while another forge's steps do not wait for them.
 func TestCredentialStepsSerialised(t *testing.T) {
-	const otherForge = "https://other-cred.test"
-	r := newCredRig(t, "tok-a", "tok-b")
-	r.k.AddForge(forgetest.NewForge(otherForge, r.clk))
-	r.fetch(t, credForge)
-	r.fetch(t, otherForge)
+	synctest.Test(t, func(t *testing.T) {
+		const otherForge = "https://other-cred.test"
+		r := newCredRig(t, "tok-a", "tok-b")
+		r.k.AddForge(forgetest.NewForge(otherForge, r.clk))
+		r.fetch(t, credForge)
+		r.fetch(t, otherForge)
 
-	entered, release := make(chan struct{}), make(chan struct{})
-	var enterOnce, releaseOnce sync.Once
-	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
-	r.creds.hook = func(c credCall) {
-		if c.method == "Create" && c.name == credentialName(credForge) {
-			enterOnce.Do(func() { close(entered) })
-			<-release
+		entered, release := make(chan struct{}), make(chan struct{})
+		var enterOnce, releaseOnce sync.Once
+		t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+		r.creds.hook = func(c credCall) {
+			if c.method == "Create" && c.name == credentialName(credForge) {
+				enterOnce.Do(func() { close(entered) })
+				<-release
+			}
 		}
-	}
 
-	first, second, other := make(chan error, 1), make(chan error, 1), make(chan error, 1)
-	go func() { first <- r.k.UpdateCredential(r.ctx, credForge) }()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the first step did not reach Create")
-	}
-	go func() { second <- r.k.UpdateCredential(r.ctx, credForge) }()
-	go func() { other <- r.k.UpdateCredential(r.ctx, otherForge) }()
-	select {
-	case err := <-other:
-		if err != nil {
-			t.Fatal(err)
+		first, second, other := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() { first <- r.k.UpdateCredential(r.ctx, credForge) }()
+		synctest.Wait()
+		select {
+		case <-entered:
+		default:
+			t.Fatal("the first step did not reach Create")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the other forge waited for the first forge's step")
-	}
-	time.Sleep(50 * time.Millisecond)
-	if got := r.forgeCalls(credForge); !slices.Equal(got, []string{"Create"}) {
-		t.Fatalf("calls while the first step is inside Create: %v", got)
-	}
-	releaseOnce.Do(func() { close(release) })
-	for _, ch := range []chan error{first, second} {
-		if err := <-ch; err != nil {
-			t.Fatal(err)
+		go func() { second <- r.k.UpdateCredential(r.ctx, credForge) }()
+		go func() { other <- r.k.UpdateCredential(r.ctx, otherForge) }()
+		synctest.Wait()
+		select {
+		case err := <-other:
+			if err != nil {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("the other forge waited for the first forge's step")
 		}
-	}
-	if got, want := r.forgeCalls(credForge), []string{"Create", "Hold", "Get", "Value"}; !slices.Equal(got, want) {
-		t.Fatalf("calls %v, want %v", got, want)
-	}
+		if got := r.forgeCalls(credForge); !slices.Equal(got, []string{"Create"}) {
+			t.Fatalf("calls while the first step is inside Create: %v", got)
+		}
+		releaseOnce.Do(func() { close(release) })
+		for _, ch := range []chan error{first, second} {
+			if err := <-ch; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, want := r.forgeCalls(credForge), []string{"Create", "Hold", "Get", "Value"}; !slices.Equal(got, want) {
+			t.Fatalf("calls %v, want %v", got, want)
+		}
+	})
 }
 
 // TestDisableRecorded checks that the disable step disables the recorded
