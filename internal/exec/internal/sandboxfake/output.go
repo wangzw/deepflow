@@ -93,12 +93,14 @@ func (f *Fake) Output(ctx context.Context, commandID string, q sandbox.OutputQue
 	if q.Stream == "" {
 		q.Stream = sandbox.Stdout
 	}
+	f.mu.Lock()
+	err := f.enter(MethodOutput)
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	for {
 		f.mu.Lock()
-		if err := f.enter(MethodOutput); err != nil {
-			f.mu.Unlock()
-			return nil, err
-		}
 		c := f.visible(commandID)
 		if c == nil {
 			f.mu.Unlock()

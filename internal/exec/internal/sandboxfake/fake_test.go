@@ -246,7 +246,42 @@ func TestFakeOutputDeliveredOnce(t *testing.T) {
 	if _, err := f.Output(cctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("second reader: %v", err)
 	}
+
+	// A call that waits for the open reader is one call: a failure queued
+	// while it waits is not spent by its retries, and reaches the next call
+	// exactly once.
+	calls := f.Calls(MethodOutput)
+	type result struct {
+		r   sandbox.OutputReader
+		err error
+	}
+	waiter := make(chan result)
+	go func() {
+		r, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout})
+		waiter <- result{r, err}
+	}()
+	for f.Calls(MethodOutput) == calls {
+		time.Sleep(time.Millisecond)
+	}
+	boom := errors.New("boom")
+	f.FailNext(MethodOutput, boom)
 	_ = r1.Close()
+	w := <-waiter
+	if w.err != nil {
+		t.Fatalf("waiting Output spent the queued failure: %v", w.err)
+	}
+	_ = w.r.Close()
+	if got := f.Calls(MethodOutput); got != calls+1 {
+		t.Fatalf("waiting Output counted %d calls, want 1", got-calls)
+	}
+	if _, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout}); !errors.Is(err, boom) {
+		t.Fatalf("next Output: %v, want the queued failure", err)
+	}
+	r3, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout})
+	if err != nil {
+		t.Fatalf("failure delivered twice: %v", err)
+	}
+	_ = r3.Close()
 
 	// A command with a terminal has one stream, and discard keeps nothing.
 	c2 := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}, TTY: &sandbox.TerminalSize{Rows: 1, Cols: 1}})
