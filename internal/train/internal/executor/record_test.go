@@ -220,6 +220,39 @@ func checkFailures(t *testing.T, what string, r store.ActionRecord, above int64,
 	}
 }
 
+// TestRecordFirstDecisionOfTarget checks that the first decision on a target with no state yet, whose before is
+// nil, records its actions with the entry and segment that after holds.
+func TestRecordFirstDecisionOfTarget(t *testing.T) {
+	env := newTestEnv(t)
+	line := env.line(t)
+	var check core.Action
+	for _, in := range []core.Input{
+		submit(),
+		core.FetchDone{Key: "fetch/4/7"},
+		core.ReplayDone{Key: "replay/4/7", Tip: "t1"},
+		core.BasicCheckDone{Key: "basic_check/4/7"},
+		core.PushDone{Key: "push/4/7", Branch: "train/main/7"},
+		nil,
+	} {
+		deliver(t, env, line, in, nil)
+		if a := line.action("check/7"); a != nil {
+			check = a
+		}
+	}
+	if check == nil {
+		t.Fatal("no check of segment 7 was emitted")
+	}
+	after := line.state["main"]
+
+	first := newTestEnv(t)
+	first.commit(t, func(ctx context.Context, tx *gorm.DB) error {
+		return first.exec.Record(ctx, tx, testProject, "main", nil, &after, []core.Action{check}, testStart)
+	})
+	if got := first.record(t, "check/7"); got.Entry != 4 || got.Segment != 7 {
+		t.Errorf("check recorded by a target's first decision for entry %d, segment %d; want 4 and 7", got.Entry, got.Segment)
+	}
+}
+
 type derivedRef struct {
 	key     string
 	kind    train.ActionKind

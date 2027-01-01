@@ -22,12 +22,13 @@ import (
 var errStale = errors.New("executor: the action record is not the unfinished try delivered")
 
 // Record writes in tx the action records of one decision on target of project, made at now: one for each of
-// actions (two for a Cleanup with both fields), with the subject core.ActionSubject gives on before, or on after
-// when before is nil, and one for each ref action the change from before to after calls for. before is nil when
-// the target had no state before the decision. A key with no record gets a new one; an unfinished record with the same content is left alone; a
-// finished one is renewed under the project's next Seq, keeping its attempts and failures when it ended in a
-// failure; a record with other content that cannot be renewed is left as it is and logged at error. When Record
-// wrote a record, the executor is woken for project after tx commits. ctx and tx are those of the store's
+// actions (two for a Cleanup with both fields), and one for each ref action the change from before to after calls
+// for. A record's subject is what core.ActionSubject gives on before or, when before is nil because the target had
+// no state yet, on after: the entries and segments the first decision's actions concern are those it created,
+// which only after holds. A key with no record gets a new one; an unfinished record with the same content is left
+// alone; a finished one is renewed under the project's next Seq, keeping its attempts and failures when it ended
+// in a failure; a record with other content that cannot be renewed is left as it is and logged at error. When
+// Record wrote a record, the executor is woken for project after tx commits. ctx and tx are those of the store's
 // Transact; a core action type Record does not know is an error, as is any error of the store.
 func (e *Executor) Record(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string,
 	before, after *core.State, actions []core.Action, now time.Time,
