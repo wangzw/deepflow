@@ -11,6 +11,7 @@ export const zh = Object.freeze({
   "Work": "工作",
   "Usage": "用量",
   "Conversation": "对话",
+  "Conversation (unread replies)": "对话（有未读回复）",
   "Open the conversation": "打开对话",
   "Close the conversation": "关闭对话",
   "Connecting": "正在连接",

@@ -3,6 +3,7 @@
 package webtest
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/cdproto/accessibility"
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
 )
 
 // status selects the header's connection state, the panel after the tabs.
@@ -67,6 +73,38 @@ func wantPillIcons(t *testing.T, s *Skeleton, n int) {
 	if got, icons := s.Count(pills), s.Count(pills+` > svg[aria-hidden="true"]`); got != n || icons != n {
 		t.Errorf("the header shows %d warning or critical pills, %d with an icon; want %d with one each", got, icons, n)
 	}
+}
+
+// accessibleName returns the name the browser computes for assistive
+// technology for the first element matching the CSS selector.
+func accessibleName(s *Skeleton, selector string) string {
+	s.page.t.Helper()
+	ctx, cancel := context.WithTimeout(s.page.ctx, waitLimit)
+	defer cancel()
+	name, err := chromedp.Run(ctx, func(ctx context.Context, tg *chromedp.Target) (string, error) {
+		found, err := cdp.Call(ctx, tg, runtime.Evaluate, runtime.EvaluateParams{Expression: "document.querySelector(" + jsString(selector) + ")"})
+		if err != nil {
+			return "", err
+		}
+		if found.Result == nil || found.Result.ObjectID == "" {
+			return "", fmt.Errorf("no element matches %q", selector)
+		}
+		relatives := false
+		tree, err := cdp.Call(ctx, tg, accessibility.GetPartialAXTree,
+			accessibility.GetPartialAXTreeParams{ObjectID: found.Result.ObjectID, FetchRelatives: &relatives})
+		if err != nil {
+			return "", err
+		}
+		if len(tree.Nodes) == 0 || tree.Nodes[0].Name == nil {
+			return "", fmt.Errorf("%q has no accessible name", selector)
+		}
+		var name string
+		return name, json.Unmarshal(tree.Nodes[0].Name.Value, &name)
+	})
+	if err != nil {
+		s.page.t.Fatalf("webtest: %v", err)
+	}
+	return name
 }
 
 func waitViolations(t *testing.T, s *Skeleton, n int) []string {
@@ -153,6 +191,9 @@ func TestBrowserHeader(t *testing.T) {
 	if got, dots := s.Title(), s.Count("body > header > button > span:empty"); got != "(1) deepflow" || dots != 1 {
 		t.Errorf("title %q with %d dots on the conversation button, want (1) deepflow and 1", got, dots)
 	}
+	if got := accessibleName(s, "body > header > button"); got != "Conversation (unread replies)" {
+		t.Errorf("the conversation button with its dot is named %q, want it to say there are unread replies", got)
+	}
 	var sizes []string
 	s.Eval(`[getComputedStyle(document.querySelector("body > header")).height, getComputedStyle(document.body).fontSize]`, &sizes)
 	if !slices.Equal(sizes, []string{"52px", "14px"}) {
@@ -212,6 +253,17 @@ func TestBrowserHeader(t *testing.T) {
 	s.Stream.Send("snapshot.json")
 	waitText(s, status, "实时")
 	chinese("after a reload")
+	if got := accessibleName(s, "body > header > button"); got != "对话（有未读回复）" {
+		t.Errorf("in Chinese the conversation button with its dot is named %q", got)
+	}
+
+	s.Stream.SendEvent("snapshot", snapshotWith(t, func(data map[string]any) {
+		data["blocks"].(map[string]any)["conversations"] = map[string]any{"conversations": []any{}}
+	}))
+	s.Wait(`document.querySelector("body > header > button > span:empty") === null`)
+	if got := accessibleName(s, "body > header > button"); got != "对话" {
+		t.Errorf("the conversation button without a dot is named %q, want 对话", got)
+	}
 }
 
 func TestBrowserConnectionBanner(t *testing.T) {
