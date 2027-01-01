@@ -31,10 +31,10 @@ func (m *placeHold) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 	if err := checkByForm(in.By); err != nil {
 		return model.Writes{}, err
 	}
-	if err := requireText("Reason", in.Reason); err != nil {
+	if err := requireText("HoldInput.Reason", in.Reason); err != nil {
 		return model.Writes{}, err
 	}
-	if err := checkAwaitingForm(in.Awaiting); err != nil {
+	if err := checkAwaitingForm("HoldInput.Awaiting", in.Awaiting); err != nil {
 		return model.Writes{}, err
 	}
 	item, err := find(b.Items, ledger.RecordKindItem, in.Item)
@@ -42,7 +42,7 @@ func (m *placeHold) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 		return model.Writes{}, err
 	}
 	if item.Kind != ledger.ItemUnit && item.Kind != ledger.ItemTask {
-		return model.Writes{}, formError("Item", "is a %s; only a unit or a task is held", item.Kind)
+		return model.Writes{}, formError("HoldInput.Item", "is a %s; only a unit or a task is held", item.Kind)
 	}
 	if err := checkNotEnded(m.derivation, b, in.Item); err != nil {
 		return model.Writes{}, err
@@ -58,7 +58,7 @@ func (m *placeHold) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 	if err := checkCause(b, in.By.Cause); err != nil {
 		return model.Writes{}, err
 	}
-	if err := checkText(ledgertext.Reason, "Detail", in.Detail); err != nil {
+	if err := checkText(ledgertext.Reason, "HoldInput.Detail", in.Detail); err != nil {
 		return model.Writes{}, err
 	}
 	if err := checkText(ledgertext.Reason, "By.Reason", in.By.Reason); err != nil {
@@ -91,7 +91,7 @@ func (m *updateHold) Apply(b *model.Book, _ model.Env) (model.Writes, error) {
 	if err := checkByForm(in.By); err != nil {
 		return model.Writes{}, err
 	}
-	if err := checkAwaitingForm(in.Awaiting); err != nil {
+	if err := checkAwaitingForm("HoldUpdateInput.Awaiting", in.Awaiting); err != nil {
 		return model.Writes{}, err
 	}
 	hold, err := find(b.Holds, ledger.RecordKindHold, in.Hold)
@@ -99,7 +99,7 @@ func (m *updateHold) Apply(b *model.Book, _ model.Env) (model.Writes, error) {
 		return model.Writes{}, err
 	}
 	if hold.Released != nil {
-		return model.Writes{}, formError("Hold", "is released; a released hold does not change")
+		return model.Writes{}, formError("HoldUpdateInput.Hold", "is released; a released hold does not change")
 	}
 	if err := checkAwaited(b, in.Awaiting); err != nil {
 		return model.Writes{}, err
@@ -159,11 +159,11 @@ func (m *releaseHold) Apply(b *model.Book, env model.Env) (model.Writes, error) 
 	}}}, nil
 }
 
-// checkAwaitingForm returns ErrForm when a names both a pending item and a
-// change.
-func checkAwaitingForm(a ledger.HoldAwaiting) error {
+// checkAwaitingForm returns ErrForm naming field, the path of the input's
+// awaiting, when a names both a pending item and a change.
+func checkAwaitingForm(field string, a ledger.HoldAwaiting) error {
 	if a.Pending != "" && a.Change != "" {
-		return formError("Awaiting", "names both a pending item and a change")
+		return formError(field, "names both a pending item and a change")
 	}
 	return nil
 }

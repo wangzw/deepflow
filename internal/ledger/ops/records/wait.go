@@ -34,11 +34,11 @@ func (m *startWait) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 		return model.Writes{}, err
 	}
 	if unit.Kind != ledger.ItemUnit {
-		return model.Writes{}, formError("Unit", "is a %s; only a unit waits", unit.Kind)
+		return model.Writes{}, formError("WaitInput.Unit", "is a %s; only a unit waits", unit.Kind)
 	}
 	on, onFound := b.Items[in.On]
 	if onFound && on.Kind != ledger.ItemUnit {
-		return model.Writes{}, formError("On", "is a %s; a wait is on a unit", on.Kind)
+		return model.Writes{}, formError("WaitInput.On", "is a %s; a wait is on a unit", on.Kind)
 	}
 	if err := checkNotEnded(m.derivation, b, in.Unit); err != nil {
 		return model.Writes{}, err

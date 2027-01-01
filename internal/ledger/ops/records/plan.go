@@ -31,7 +31,7 @@ func (m *registerPlanVersion) Apply(b *model.Book, env model.Env) (model.Writes,
 		return model.Writes{}, err
 	}
 	if item.Kind != ledger.ItemUnit && item.Kind != ledger.ItemTask {
-		return model.Writes{}, formError("Item", "is a %s; only a unit or a task has a plan", item.Kind)
+		return model.Writes{}, formError("PlanVersionInput.Item", "is a %s; only a unit or a task has a plan", item.Kind)
 	}
 	if err := checkPlanFields(in); err != nil {
 		return model.Writes{}, err
@@ -60,14 +60,14 @@ func (m *registerPlanVersion) Apply(b *model.Book, env model.Env) (model.Writes,
 // checkPlanFields returns ErrForm unless the copy path and digest are given
 // and every credential name is not blank.
 func checkPlanFields(in ledger.PlanVersionInput) error {
-	if err := requireText("CopyPath", in.CopyPath); err != nil {
+	if err := requireText("PlanVersionInput.CopyPath", in.CopyPath); err != nil {
 		return err
 	}
-	if err := requireText("Digest", in.Digest); err != nil {
+	if err := requireText("PlanVersionInput.Digest", in.Digest); err != nil {
 		return err
 	}
 	for _, name := range in.Credentials {
-		if err := requireText("Credentials", name); err != nil {
+		if err := requireText("PlanVersionInput.Credentials", name); err != nil {
 			return err
 		}
 	}

@@ -130,7 +130,7 @@ func TestPlaceHoldRejects(t *testing.T) {
 	pendingMissing := &ledger.NotFoundError{Kind: ledger.RecordKindPending, ID: "pending-30"}
 	counterMissing := &ledger.TargetNotFoundError{Role: ledger.TargetRoleCounterpart, Kind: ledger.RecordKindItem, ID: "unit-78"}
 	causeMissing := &ledger.TargetNotFoundError{Role: ledger.TargetRoleCause, Kind: ledger.RecordKindEvent, ID: "event-10"}
-	detailText := &ledger.TextError{Field: "Detail", Problem: ledger.TextProblemNotOneLine}
+	detailText := &ledger.TextError{Field: "HoldInput.Detail", Problem: ledger.TextProblemNotOneLine}
 	for _, tc := range []struct {
 		name   string
 		edits  []edit

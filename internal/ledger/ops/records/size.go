@@ -33,13 +33,13 @@ func (m *recordSize) Apply(b *model.Book, _ model.Env) (model.Writes, error) {
 	}
 	landed, ok := e.Payload.(ledger.Landed)
 	if !ok {
-		return model.Writes{}, formError("Event", "is a %s event; only a landed event takes a size", e.Kind)
+		return model.Writes{}, formError("SizeInput.Event", "is a %s event; only a landed event takes a size", e.Kind)
 	}
-	if err := checkSize("Size", in.Size); err != nil {
+	if err := checkSize("SizeInput.Size", in.Size); err != nil {
 		return model.Writes{}, err
 	}
 	if landed.Size != nil && *landed.Size != in.Size {
-		return model.Writes{}, formError("Size", "differs from the recorded size: %d files given, %d recorded",
+		return model.Writes{}, formError("SizeInput.Size", "differs from the recorded size: %d files given, %d recorded",
 			in.Size.Files, landed.Size.Files)
 	}
 	if err := checkWaitReferences(b, in.By); err != nil {

@@ -31,7 +31,7 @@ func (m *registerSubmission) Apply(b *model.Book, env model.Env) (model.Writes, 
 		return model.Writes{}, err
 	}
 	if unit.Kind != ledger.ItemUnit {
-		return model.Writes{}, formError("Unit", "is a %s; only a unit is submitted", unit.Kind)
+		return model.Writes{}, formError("SubmissionInput.Unit", "is a %s; only a unit is submitted", unit.Kind)
 	}
 	if err := checkSubmissionFields(in); err != nil {
 		return model.Writes{}, err
@@ -61,17 +61,17 @@ func (m *registerSubmission) Apply(b *model.Book, env model.Env) (model.Writes, 
 // no negative count, exactly when commits are.
 func checkSubmissionFields(in ledger.SubmissionInput) error {
 	if c := in.Commits; c != nil {
-		if err := requireText("Commits.Base", string(c.Base)); err != nil {
+		if err := requireText("SubmissionInput.Commits.Base", string(c.Base)); err != nil {
 			return err
 		}
-		if err := requireText("Commits.Tip", string(c.Tip)); err != nil {
+		if err := requireText("SubmissionInput.Commits.Tip", string(c.Tip)); err != nil {
 			return err
 		}
 	}
 	for _, a := range []struct {
 		field    string
 		artifact *ledger.Artifact
-	}{{"Evidence", in.Evidence}, {"Report", in.Report}, {"Export", in.Export}} {
+	}{{"SubmissionInput.Evidence", in.Evidence}, {"SubmissionInput.Report", in.Report}, {"SubmissionInput.Export", in.Export}} {
 		if a.artifact == nil {
 			continue
 		}
@@ -84,11 +84,11 @@ func checkSubmissionFields(in ledger.SubmissionInput) error {
 	}
 	switch {
 	case in.Commits != nil && in.Size == nil:
-		return formError("Size", "must be given with commits")
+		return formError("SubmissionInput.Size", "must be given with commits")
 	case in.Commits == nil && in.Size != nil:
-		return formError("Size", "must not be given without commits")
+		return formError("SubmissionInput.Size", "must not be given without commits")
 	case in.Size != nil:
-		return checkSize("Size", *in.Size)
+		return checkSize("SubmissionInput.Size", *in.Size)
 	}
 	return nil
 }

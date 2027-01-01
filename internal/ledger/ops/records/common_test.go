@@ -174,3 +174,136 @@ func TestNewEvent(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+// TestRecordRulesNameInputTypeInPaths checks that every form or text refusal
+// of a record rule names the input field by a path rooted at the input's type
+// name, or at By.
+func TestRecordRulesNameInputTypeInPaths(t *testing.T) {
+	derivation := func(ended bool, in ids.ItemID) *fakeDerivation {
+		return &fakeDerivation{ended: map[ids.ItemID]bool{in: ended}}
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		text bool
+		run  func() error
+	}{
+		{name: "wait unit is a task", path: "WaitInput.Unit", run: func() error {
+			in := changed(waitInput(testEngine, "waits"), unitIs("task-3"))
+			return second((&startWait{in: in, derivation: derivation(false, in.Unit), cycles: &fakeCycles{}}).Apply(waitBook(nil)(), testEnv()))
+		}},
+		{name: "wait counterpart is a task", path: "WaitInput.On", run: func() error {
+			in := changed(waitInput(testEngine, "waits"), counterIs("task-4"))
+			return second((&startWait{in: in, derivation: derivation(false, in.Unit), cycles: &fakeCycles{}}).Apply(waitBook(nil)(), testEnv()))
+		}},
+		{name: "wait reason blank", path: "By.Reason", run: func() error {
+			in := changed(waitInput(testEngine, "waits"), blankReason)
+			return second((&startWait{in: in, derivation: derivation(false, in.Unit), cycles: &fakeCycles{}}).Apply(waitBook(nil)(), testEnv()))
+		}},
+		{name: "hold item is a work item", path: "HoldInput.Item", run: func() error {
+			in := edited(placeInput(), func(in *ledger.HoldInput) { in.Item = "work-11" })
+			return second((&placeHold{in: in, derivation: derivation(false, in.Item)}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "hold reason blank", path: "HoldInput.Reason", run: func() error {
+			in := edited(placeInput(), func(in *ledger.HoldInput) { in.Reason = " " })
+			return second((&placeHold{in: in, derivation: derivation(false, in.Item)}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "hold awaits two things", path: "HoldInput.Awaiting", run: func() error {
+			in := edited(placeInput(), func(in *ledger.HoldInput) { in.Awaiting.Change = "the plan" })
+			return second((&placeHold{in: in, derivation: derivation(false, in.Item)}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "hold detail on two lines", path: "HoldInput.Detail", text: true, run: func() error {
+			in := edited(placeInput(), func(in *ledger.HoldInput) { in.Detail = "waits\nfor it" })
+			return second((&placeHold{in: in, derivation: derivation(false, in.Item)}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "hold update of a released hold", path: "HoldUpdateInput.Hold", run: func() error {
+			in := ledger.HoldUpdateInput{Hold: holdReleased, By: ledger.By{Registrant: testEngine}}
+			return second((&updateHold{in: in}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "hold update awaits two things", path: "HoldUpdateInput.Awaiting", run: func() error {
+			in := ledger.HoldUpdateInput{
+				Hold: holdLive, Awaiting: ledger.HoldAwaiting{Pending: pendingNew, Change: "the plan"},
+				By: ledger.By{Registrant: testEngine},
+			}
+			return second((&updateHold{in: in}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "hold release reason blank", path: "By.Reason", run: func() error {
+			in := ledger.HoldReleaseInput{Hold: holdLive, By: ledger.By{Registrant: testEngine}}
+			return second((&releaseHold{in: in}).Apply(holdBook(nil)(), testEnv()))
+		}},
+		{name: "plan item is a work item", path: "PlanVersionInput.Item", run: func() error {
+			in := edited(planInput(), func(in *ledger.PlanVersionInput) { in.Item = "work-11" })
+			return second(applyPlan(in, planBook(nil)(), false))
+		}},
+		{name: "plan copy path blank", path: "PlanVersionInput.CopyPath", run: func() error {
+			in := edited(planInput(), func(in *ledger.PlanVersionInput) { in.CopyPath = "" })
+			return second(applyPlan(in, planBook(nil)(), false))
+		}},
+		{name: "plan digest blank", path: "PlanVersionInput.Digest", run: func() error {
+			in := edited(planInput(), func(in *ledger.PlanVersionInput) { in.Digest = "" })
+			return second(applyPlan(in, planBook(nil)(), false))
+		}},
+		{name: "plan credential blank", path: "PlanVersionInput.Credentials", run: func() error {
+			in := edited(planInput(), func(in *ledger.PlanVersionInput) { in.Credentials = []string{" "} })
+			return second(applyPlan(in, planBook(nil)(), false))
+		}},
+		{name: "size event is not landed", path: "SizeInput.Event", run: func() error {
+			in := edited(sizeInput(), func(in *ledger.SizeInput) { in.Event = startedEvent })
+			return second(applySize(in, sizeBook(nil)()))
+		}},
+		{name: "size negative", path: "SizeInput.Size.TestDeleted", run: func() error {
+			in := edited(sizeInput(), func(in *ledger.SizeInput) { in.Size.TestDeleted = -1 })
+			return second(applySize(in, sizeBook(nil)()))
+		}},
+		{name: "size differs", path: "SizeInput.Size", run: func() error {
+			in := edited(sizeInput(), func(in *ledger.SizeInput) { in.Event = landedWithSize; in.Size = sizeB })
+			return second(applySize(in, sizeBook(nil)()))
+		}},
+		{name: "submission unit is a task", path: "SubmissionInput.Unit", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Unit = "task-3" })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "submission base blank", path: "SubmissionInput.Commits.Base", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Commits = &ledger.CommitRange{Tip: "c0ffee9"} })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "submission tip blank", path: "SubmissionInput.Commits.Tip", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Commits = &ledger.CommitRange{Base: "c0ffee1"} })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "submission evidence without path", path: "SubmissionInput.Evidence.Path", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Evidence = &ledger.Artifact{Digest: "d"} })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "submission report without digest", path: "SubmissionInput.Report.Digest", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Report = &ledger.Artifact{Path: "p"} })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "submission commits without size", path: "SubmissionInput.Size", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Size = nil })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "submission size negative", path: "SubmissionInput.Size.Files", run: func() error {
+			in := edited(submissionInput(), func(in *ledger.SubmissionInput) { in.Size.Files = -1 })
+			return second(applySubmission(in, submissionBook(nil)()))
+		}},
+		{name: "repoint reason too long", path: "By.Reason", text: true, run: func() error {
+			in := edited(repointInput(), func(in *ledger.RepointInput) { in.By.Reason = strings.Repeat("x", 201) })
+			return second(applyRepoint(in, submissionBook(nil)()))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run()
+			if tc.text {
+				got, ok := errors.AsType[*ledger.TextError](err)
+				if !ok || got.Field != tc.path {
+					t.Fatalf("error = %v, want a text error at %s", err, tc.path)
+				}
+				return
+			}
+			if !errors.Is(err, ledger.ErrForm) || !strings.Contains(err.Error(), ": "+tc.path+" ") {
+				t.Fatalf("error = %v, want a form error at %s", err, tc.path)
+			}
+		})
+	}
+}
