@@ -2,9 +2,13 @@ package intake
 
 import (
 	"context"
+	"slices"
 	"sync"
 
+	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // Exports of the dispatch area for the external test package.
@@ -17,6 +21,10 @@ type (
 	FakeDigester   = fakeDigester
 	FakeLive       = fakeLiveReplies
 	FakeSeq        = fakeSeq
+	Dispatcher     = assistantDispatcher
+	Acceptance     = acceptance
+	RunNote        = runNote
+	NoteKind       = noteKind
 )
 
 var (
@@ -28,6 +36,38 @@ var (
 
 // DefaultRetryAfter is the dispatcher's retry interval when none is set.
 const DefaultRetryAfter = defaultRetryAfter
+
+const (
+	AcceptDeliver         = acceptDeliver
+	AcceptResume          = acceptResume
+	NoteFirstStart        = noteFirstStart
+	NoteNewWords          = noteNewWords
+	NoteAfterStop         = noteAfterStop
+	NoteAfterLoginOrQuota = noteAfterLoginOrQuota
+	NoteAfterLimit        = noteAfterLimit
+)
+
+// BareDispatcher returns a dispatcher over c without newDispatcher's checks
+// and without starting anything, for the tests of the functions that run in a
+// caller's transaction.
+func BareDispatcher(c DispatchConfig) *Dispatcher { return &assistantDispatcher{c: c} }
+
+// DispatchAccept calls d's accept.
+func DispatchAccept(ctx context.Context, d *Dispatcher, tx *gorm.DB, conv ids.ConversationID, no EntryNo) (Acceptance, error) {
+	return d.accept(ctx, tx, conv, no)
+}
+
+// DispatchTenantsOf returns, sorted, the tenants d knows conv in.
+func DispatchTenantsOf(d *Dispatcher, conv ids.ConversationID) []tenant.ID {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []tenant.ID
+	for id := range d.tenants[conv] {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
 
 // NewFakeDigester returns the digester double of the intake tests with the
 // tail position and the digest text it answers.
