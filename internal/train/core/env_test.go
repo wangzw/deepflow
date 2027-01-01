@@ -725,6 +725,8 @@ const (
 	keyPresence
 	// keyRank writes a position's rank among the segments the key writes.
 	keyRank
+	// keyAtLeastOne writes the larger of an integer and 1.
+	keyAtLeastOne
 )
 
 type keyField struct {
@@ -740,6 +742,7 @@ var keyRules = map[keyField]keyRule{
 	fieldOf[world]("Now"):                   keySkip,
 	fieldOf[State]("NextSegment"):           keySkip,
 	fieldOf[State]("PausedAt"):              keyPresence,
+	fieldOf[TargetBranch]("CheckUsage"):     keyAtLeastOne,
 	fieldOf[BoardingEntry]("Since"):         keySkip,
 	fieldOf[BoardingEntry]("HeldAt"):        keySkip,
 	fieldOf[BoardingEntry]("BlockingSince"): keyPresence,
@@ -1371,7 +1374,8 @@ func (c *keyChange) walk(v reflect.Value, path string, rule keyRule, commit func
 
 // checkKeyCovers fails when a change to a field of a configuration leaves the canonical key unchanged, unless
 // keyRules leaves that field out: a field added to the state later is written by the key or abstracted on
-// purpose.
+// purpose. It also fails unless the branch's check usage is reduced to at least 1: usage 0 and 1 give the same key,
+// 1 and 2 different ones.
 func checkKeyCovers(t *testing.T) {
 	t.Helper()
 	var sc scenario
@@ -1386,5 +1390,13 @@ func checkKeyCovers(t *testing.T) {
 		if string(sc.key(w, nil)) == base {
 			t.Errorf("changing %s leaves the canonical key unchanged", c.path)
 		}
+	}
+	usage := func(n int) string {
+		w := keyFixture(t)
+		w.State.Branch.CheckUsage = n
+		return string(sc.key(w, nil))
+	}
+	if usage(0) != usage(1) || usage(1) == usage(2) {
+		t.Error("the canonical key does not reduce the check usage to at least 1")
 	}
 }
