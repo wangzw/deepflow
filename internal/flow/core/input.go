@@ -272,7 +272,7 @@ var inputTable = []struct {
 	{InputDeliveryWithdrawal, inputProps{source: SourceDelivery, tables: true}},
 	{InputTimerRevisit, inputProps{source: SourceTimer, tables: true}},
 	{InputTimerDispatchRetry, inputProps{source: SourceTimer}},
-	{InputTimerDeferredInputRetry, inputProps{source: SourceTimer}},
+	{InputTimerDeferredInputRetry, inputProps{source: SourceTimer, serviceLevel: true}},
 	{InputTimerUnboardAgain, inputProps{source: SourceTimer, tables: true}},
 	{InputTimerSandboxIdle, inputProps{source: SourceTimer}},
 	{InputTimerFetchTargetBranch, inputProps{source: SourceTimer, tables: true}},
@@ -354,8 +354,8 @@ type Input struct {
 	// Project is the project whose processing line handles the input. It is
 	// empty only for an input the service-level line handles: a situation, the
 	// end of an assistant run, the discard of a conversation, the interrupt or
-	// termination of a run, and the result of an action on a session or the
-	// service.
+	// termination of a run, the result of an action on a session or the
+	// service, and the retry of an input that line deferred.
 	Project ids.ProjectID
 	// At is when the input arose.
 	At time.Time

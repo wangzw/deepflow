@@ -464,7 +464,7 @@ const (
 
 var inputAt = time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
 
-// validInputs returns one valid input per source, and a service-level input
+// validInputs returns one valid input per source, and service-level inputs
 // without a project.
 func validInputs() map[string]core.Input {
 	project := func(k core.InputKind, p core.Payload) core.Input {
@@ -527,6 +527,10 @@ func validInputs() map[string]core.Input {
 		}),
 		"timer": project(core.InputTimerRevisit, core.TimerInput{
 			Key: "revisit:unit-1:1", Object: core.ObjectRef{Kind: core.ObjectUnit, ID: testUnit}, Due: inputAt,
+		}),
+		"service line's deferred input retry without project": service(core.InputTimerDeferredInputRetry, core.TimerInput{
+			Key: "deferred-input-retry/own/7", Object: core.ObjectRef{Kind: core.ObjectService}, Due: inputAt,
+			Payload: json.RawMessage(`{"source":"own","position":7,"attempts":3,"delay":60000000000}`),
 		}),
 	}
 }
