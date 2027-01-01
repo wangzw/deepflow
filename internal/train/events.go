@@ -106,7 +106,8 @@ type Waiver struct {
 	Evidence Evidence
 }
 
-// Evidence is what a train report shows.
+// Evidence is what a train report shows. NotRestored tells that the build
+// location is handed over without the restore it needs.
 type Evidence struct {
 	Base             Commit
 	ConflictCommit   Commit
@@ -116,6 +117,7 @@ type Evidence struct {
 	ChangedFiles     []string
 	Basis            string
 	UnlandedInBase   bool
+	NotRestored      bool
 }
 
 // FailedCheck is one failed check.
@@ -158,9 +160,11 @@ type ReportPayload struct {
 	CanRetry, CanWaive bool
 }
 
-// YieldedPayload is the payload of EventYielded.
+// YieldedPayload is the payload of EventYielded. NotRestored tells that the
+// build location is handed over without the restore it needs.
 type YieldedPayload struct {
-	Cause YieldCause
+	Cause       YieldCause
+	NotRestored bool
 }
 
 // TargetBrokenPayload is the payload of EventTargetBroken.

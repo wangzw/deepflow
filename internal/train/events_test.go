@@ -20,6 +20,7 @@ func fullEvidence() Evidence {
 		ChangedFiles:     []string{"x.go"},
 		Basis:            "basis",
 		UnlandedInBase:   true,
+		NotRestored:      true,
 	}
 }
 
@@ -47,7 +48,7 @@ func TestEventPayloadRoundTrip(t *testing.T) {
 		}},
 		{EventNeedsAuthor, ReportPayload{Report: 3, Reason: ReportReason("r"), Evidence: fullEvidence(), CanRetry: true, CanWaive: true}},
 		{EventNeedsJudgement, ReportPayload{Report: 5, Reason: ReportReason("r"), Evidence: fullEvidence(), CanRetry: true, CanWaive: true}},
-		{EventYielded, YieldedPayload{Cause: YieldAlight}},
+		{EventYielded, YieldedPayload{Cause: YieldAlight, NotRestored: true}},
 		{EventTargetBroken, TargetBrokenPayload{
 			Target: "main", FailedChecks: []FailedCheck{fullFailedCheck()},
 			FailedCommit: "f", LastPassed: "p", LandedSince: []ids.ItemID{unit}, Continued: true,
