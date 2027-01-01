@@ -58,6 +58,12 @@ func (r *recorder) Record(_ context.Context, _ *gorm.DB, _ ids.ProjectID, target
 	return nil
 }
 
+func (r *recorder) Grants(context.Context, *gorm.DB, ids.ProjectID, map[string]*core.State,
+	time.Time,
+) (map[string]core.CapacityGrant, error) {
+	return nil, nil
+}
+
 // last returns the latest recorded action of type A and its target.
 func last[A core.Action](r *recorder) (A, string) {
 	r.mu.Lock()

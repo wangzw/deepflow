@@ -66,7 +66,7 @@ func TestStartProcessesEveryProject(t *testing.T) {
 	}
 	var got []visit
 	for range 2 {
-		c := <-rec.seen
+		c := rec.next(t)
 		got = append(got, visit{c.tenant, c.project})
 	}
 	if err = lines.Stop(context.Background()); err != nil {
@@ -97,7 +97,7 @@ func TestTargetWrittenWithFirstEntry(t *testing.T) {
 	if err = b.newLines(rec).Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if c := <-rec.seen; c.target != "release" || c.before == nil || entryOf(t, *c.before, "x").Status != core.EntryBuilding {
+	if c := rec.next(t); c.target != "release" || c.before == nil || entryOf(t, *c.before, "x").Status != core.EntryBuilding {
 		t.Errorf("new Lines processed %s from %+v, want release with x building", c.target, c.before)
 	}
 }

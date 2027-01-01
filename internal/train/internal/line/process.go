@@ -37,6 +37,13 @@ type ActionRecorder interface {
 	// had none, and after it. Its error rolls the transaction back.
 	Record(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string,
 		before, after *core.State, actions []core.Action, now time.Time) error
+	// Grants is called once per processing in its transaction, after the
+	// operation and before the first round, with the state of every target
+	// branch by name, and returns the check capacity each may use in the
+	// processing's rounds; a branch the result omits gets the zero grant. Its
+	// error rolls the transaction back.
+	Grants(ctx context.Context, tx *gorm.DB, project ids.ProjectID, states map[string]*core.State,
+		now time.Time) (map[string]core.CapacityGrant, error)
 }
 
 // Config is what New needs; every field is required.
@@ -162,6 +169,9 @@ func (p *processor) process(ctx context.Context, tx *gorm.DB, project ids.Projec
 			return 0, err
 		}
 	}
+	if err = pr.grant(ctx); err != nil {
+		return 0, err
+	}
 	if err = pr.rounds(ctx); err != nil {
 		return 0, err
 	}
@@ -279,6 +289,23 @@ func (p *Processing) index(target string) (int, bool) {
 	return slices.BinarySearchFunc(p.states, core.BranchRef(target), func(s core.State, name core.BranchRef) int {
 		return cmp.Compare(s.Branch.Name, name)
 	})
+}
+
+// grant asks the recorder for the check capacity of every target branch and
+// sets each state's Capacity to its grant, for the rounds of this processing.
+func (p *Processing) grant(ctx context.Context) error {
+	states := make(map[string]*core.State, len(p.states))
+	for i := range p.states {
+		states[string(p.states[i].Branch.Name)] = &p.states[i]
+	}
+	grants, err := p.proc.actions.Grants(ctx, p.tx, p.id, states, p.now)
+	if err != nil {
+		return fmt.Errorf("train line: project %s: grant the check capacity: %w", p.id, err)
+	}
+	for i := range p.states {
+		p.states[i].Capacity = grants[string(p.states[i].Branch.Name)]
+	}
+	return nil
 }
 
 // rounds runs a round on every branch in name order, then one more on each

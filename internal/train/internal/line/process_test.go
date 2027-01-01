@@ -57,6 +57,55 @@ type recorder struct {
 	hook  func(ctx context.Context, tx *gorm.DB, c call)
 	fail  error
 	seen  chan call
+
+	grants    []grantCall
+	grantWith func(states map[string]*core.State) map[string]core.CapacityGrant
+	grantFail error
+}
+
+// grantCall is one call of recorder.Grants: the branches it got, and the
+// state of each as it was then.
+type grantCall struct {
+	tx     *gorm.DB
+	states map[string]core.State
+}
+
+func (r *recorder) Grants(_ context.Context, tx *gorm.DB, _ ids.ProjectID, states map[string]*core.State,
+	_ time.Time,
+) (map[string]core.CapacityGrant, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := grantCall{tx: tx, states: make(map[string]core.State, len(states))}
+	for name, s := range states {
+		c.states[name] = *s
+	}
+	r.grants = append(r.grants, c)
+	if r.grantFail != nil {
+		return nil, r.grantFail
+	}
+	if r.grantWith == nil {
+		return nil, nil
+	}
+	return r.grantWith(states), nil
+}
+
+func (r *recorder) grantCalls() []grantCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.grants)
+}
+
+// next waits for the next decision the recorder sends on seen, and fails the
+// test when none comes within a minute.
+func (r *recorder) next(t *testing.T) call {
+	t.Helper()
+	select {
+	case c := <-r.seen:
+		return c
+	case <-time.After(time.Minute):
+		t.Fatal("no decision was recorded")
+		return call{}
+	}
 }
 
 func (r *recorder) Record(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string,
@@ -1201,4 +1250,62 @@ func TestBoardedEventCarriesBranchLink(t *testing.T) {
 	if wantReads := []string{x, x, y}; !slices.Equal(reads, wantReads) {
 		t.Errorf("link reads %q, want %q: the failed and the committed read of x's branch, one of y's", reads, wantReads)
 	}
+}
+
+// TestGrantsOncePerProcessing checks that the recorder is asked for the
+// capacity once per processing, in its transaction, with the state of every
+// branch after the input, that the grant governs the checks the rounds start,
+// and that a failing grant writes nothing.
+func TestGrantsOncePerProcessing(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	b.seedTip("release")
+	b.mustSubmit("main", "x")
+	calls := b.rec.grantCalls()
+	if len(calls) != 1 || calls[0].tx == nil {
+		t.Fatalf("grant calls after one submit = %+v, want one, in the transaction", calls)
+	}
+	got := calls[0].states
+	if len(got) != 2 || got["release"].Branch.Name != "release" || len(got["main"].Entries) != 1 {
+		t.Errorf("grants asked for %+v, want main with x boarded and release", got)
+	}
+	b.process()
+	if n := len(b.rec.grantCalls()); n != 2 {
+		t.Errorf("grant calls after a processing without input = %d, want 2 in all", n)
+	}
+
+	b.rec.grantWith = func(states map[string]*core.State) map[string]core.CapacityGrant {
+		return map[string]core.CapacityGrant{"main": {Provided: true, Grant: 0}}
+	}
+	for len(b.pending) > 0 && !slices.ContainsFunc(b.pending, func(p pending) bool { return is[core.StartCheck](p.action) }) {
+		next := b.pending[0]
+		b.pending = b.pending[1:]
+		if in := b.result(next); in != nil {
+			if err := b.deliver(next.target, in); err != nil {
+				t.Fatalf("deliver %T: %v", in, err)
+			}
+		}
+	}
+	b.process()
+	if got := b.branch("main").Segments; len(got) != 1 || got[0].Status != core.SegmentAwaitingCheck {
+		t.Errorf("segments with a grant of zero = %+v, want one awaiting check", got)
+	}
+	if slices.ContainsFunc(b.pending, func(p pending) bool { return is[core.StartCheck](p.action) }) {
+		t.Errorf("a check started with a grant of zero provided: %+v", b.pending)
+	}
+
+	b.rec.grantWith = nil
+	b.process()
+	b.take(is[core.StartCheck])
+
+	b.rec.grantFail = errors.New("no capacity reading")
+	mark, seq, before := b.rec.mark(), b.store.ChangeSeq(), b.dump()
+	if err := b.handle(nil, nil); !errors.Is(err, b.rec.grantFail) {
+		t.Fatalf("processing with the grant failing = %v, want %v", err, b.rec.grantFail)
+	}
+	if b.store.ChangeSeq() != seq || len(b.rec.since(mark)) != 0 || !reflect.DeepEqual(b.dump(), before) {
+		t.Errorf("a failed grant wrote something: seq %d -> %d, %d decisions", seq, b.store.ChangeSeq(), len(b.rec.since(mark)))
+	}
+	b.rec.grantFail = nil
+	b.process()
 }
