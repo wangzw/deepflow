@@ -469,13 +469,13 @@ R2 如果没有交回合法的结果，近况的位置留在 p1，下一次恢�
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 新建、列出、读取和丢弃对话 | 部分实现 | `internal/intake/conversations_*.go`：新建、列出、读取和丢弃对话，列出时由记录算出状态；对话、助理会话的运行、内容和处理位置四个种类。由模块装配接上 `external` 和 `flow`，服务启动时把丢弃中的对话再交给 `flow` |
-| 用户的话和助理会话的启动、恢复 | 部分实现 | `internal/intake` |
-| 近况 | 部分实现 | `internal/intake` |
-| 正在回复的文字 | 部分实现 | `internal/intake` |
-| 等变化 | 部分实现 | `internal/intake/conversations_*.go`：新建、说话和丢弃在事务提交之后加一；序号由模块装配建立，交给 `intake` 的各个部分 |
-| 查询工具和种类的登记 | 部分实现 | `internal/intake/query_*.go`：五个查询工具、种类的登记表和项目目录里的文件这个种类；由模块装配交来各模块的种类，接上下层模块，挂到 MCP 服务上 |
-| 每张表都有种类的检查 | 未实现 | — |
-| 认出调用方和工具调用的日志 | 部分实现 | `internal/intake/guard*.go`：经 `agent` 读出调用方，按租户、会话的种类和对话是否丢弃中放行，记工具调用的日志。由模块装配接上 `agent`，装进每个工具 |
-| 发话工具和答复 | 部分实现 | `internal/intake/tell_*.go`：发话工具，对方是助理会话的登记进对方的对话并交给它，其余的交给 `flow`；按处理位置读 `flow` 的答复和发话结果的变化；发话和答复这个种类。由模块装配接上 `flow`，启动读取，挂到 MCP 服务上；对方是助理会话时，它的答复在处理它的运行结局时登记；`internal/intake/dispatch_relay.go`：读到对方这次运行的合法结果时，把答复登记进发问的那段对话 |
-| 控制工具 | 部分实现 | `internal/intake/control_*.go`：转发骨架、控制的结果的读取和全部二十六项控制的工具；由模块装配接上 `flow` 和 `reconcile`，挂到 MCP 服务上 |
+| 新建、列出、读取和丢弃对话 | 已实现 | `internal/intake/conversations_*.go`：新建、列出、读取和丢弃对话，列出时由记录算出状态；对话、助理会话的运行、内容和处理位置四个种类；服务启动时把丢弃中的对话再交给 `flow`。`internal/intake/assembly`：接上 `external` 和 `flow` |
+| 用户的话和助理会话的启动、恢复 | 已实现 | `internal/intake/dispatch_*.go`；`internal/intake/assembly`：接上 `agent` 和 `flow`，会话的监听打开之后开始派发 |
+| 近况 | 已实现 | `internal/intake/digest_*.go`；`internal/intake/assembly`：接上 `ledger`、`reconcile` 和 `flow` |
+| 正在回复的文字 | 已实现 | `internal/intake/live_*.go`；`internal/intake/assembly`：接上 `agent`，对话和派发共用一份 |
+| 等变化 | 已实现 | `internal/intake/conversations_*.go`：新建、说话和丢弃在事务提交之后加一；序号由 `internal/intake/assemble.go` 建立，交给 `intake` 的各个部分 |
+| 查询工具和种类的登记 | 已实现 | `internal/intake/query_*.go`：五个查询工具、种类的登记表和项目目录里的文件这个种类；`internal/intake/assembly`：收集各模块登记的种类，接上下层模块，把工具挂到 MCP 服务上 |
+| 每张表都有种类的检查 | 已实现 | `internal/host/wire_intake_test.go`：已经接入服务的各模块，每张表都有登记了的种类 |
+| 认出调用方和工具调用的日志 | 已实现 | `internal/intake/guard*.go`：经 `agent` 读出调用方，按租户、会话的种类和对话有没有被丢弃来放行，记工具调用的日志；`internal/intake/assembly`：接上 `agent`，装进每个工具 |
+| 发话工具和答复 | 已实现 | `internal/intake/tell_*.go`：发话工具，对方是助理会话的登记进对方的对话并交给它，其余的交给 `flow`；按处理位置读 `flow` 的答复和发话结果的变化；发话和答复这个种类；对方是助理会话时，它的答复在处理它的运行结局时登记。`internal/intake/dispatch_relay.go`：读到对方这次运行的合法结果时，把答复登记进发问的那段对话。`internal/intake/assembly`：接上 `flow`，启动读取，挂到 MCP 服务上 |
+| 控制工具 | 已实现 | `internal/intake/control_*.go`：转发骨架、控制的结果的读取和全部二十六项控制的工具；`internal/intake/assembly`：接上 `flow` 和 `reconcile`，挂到 MCP 服务上 |

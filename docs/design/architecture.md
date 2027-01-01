@@ -815,7 +815,7 @@ flowchart LR
 |---|---|
 | [host](modules/design-host.md) | 部分实现 |
 | [dashboard](modules/design-dashboard.md) | 部分实现 |
-| [intake](modules/design-intake.md) | 部分实现 |
+| [intake](modules/design-intake.md) | 已实现 |
 | [stats](modules/design-stats.md) | 已实现 |
 | [reconcile](modules/design-reconcile.md) | 部分实现 |
 | [flow](modules/design-flow.md) | 部分实现 |

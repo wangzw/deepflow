@@ -222,7 +222,7 @@ sequenceDiagram
 | 数据目录 | `paths.data-dir` | `host`、`exec` | | 放数据库和它的快照、日志以及命令的输出 |
 | 服务的程序目录 | `paths.program-dir` | `exec` | | [自带程序](design-exec.md#自带程序)和 CA 证书所在的目录，以只读方式挂载进每个沙箱。它在沙箱里的挂载路径是固定的，不随这项设置改变 |
 | 存放项目的目录 | `paths.project-roots` | `exec`、`external` | | 部署者声明的[挂载源](../../glossary.md)，可以有几个，要登记的项目都在其中，`external` 拒绝登记不在其中的目录。写成从挂载源的名字到目录的映射，名字的写法见[挂载源](#挂载源) |
-| 服务一级的固定目录 | `paths.service-dir` | `intake`、`agent`、`exec` | | 全局的助理会话的起始目录 |
+| 服务一级的固定目录 | `paths.service-dir` | `agent`、`exec` | | 全局的助理会话的起始目录 |
 | 记忆目录的上级目录 | `paths.memory-root` | `external`、`agent`、`exec` | | 各项目的和服务一级的[记忆目录](../../glossary.md)都建在它下面，位于各项目的仓库之外。`exec` 核对目录时，不让要登记的项目目录落在它里面或包含它 |
 | Claude Code 的配置目录 | `paths.claude-config-dir` | `agent`、`exec` | 主目录下的 `.claude` | 运行服务的用户的默认位置 |
 | 凭证目录 | `paths.credentials-dir` | `exec` | | 存放用户按名字备好的凭证，`exec` 核对凭证时从它同步进凭据模块 |
@@ -245,7 +245,7 @@ sequenceDiagram
 
 | 设置 | 键 | 使用的模块 | 缺省 | 说明 |
 |---|---|---|---|---|
-| 缺省的镜像 | `sandbox.default-image` | `intake`、`flow` | | 全局的助理会话用它，策略参数里没有指定镜像的项目也用它；必须在允许使用的镜像之内 |
+| 缺省的镜像 | `sandbox.default-image` | `agent`、`flow` | | 全局的助理会话用它，策略参数里没有指定镜像的项目也用它；必须在允许使用的镜像之内 |
 | 允许使用的镜像 | `sandbox.allowed-images` | speed 的沙箱模块 | `["*"]`，即放行全部镜像 | 镜像的列表，每一项的写法由 speed 的沙箱模块规定，列表不能是空的；写得不合规定的项，在校验时一起列出 |
 | 本部署的名字 | `sandbox.deployment` | speed 的沙箱模块 | | 沙箱模块凭它认出自己的容器，由小写字母、数字和连字符组成，不超过 32 个字符 |
 | 各架构的监督程序的位置 | `sandbox.supervisors` | speed 的沙箱模块 | 服务本身的架构对应程序目录里的 `supervisor` | 从架构名到文件的映射，架构名取 `amd64` 或 `arm64`。随服务发布 |
@@ -334,10 +334,10 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 15 | [flow](design-flow.md)：每个项目的处理线从处理位置继续，没做完的动作重新执行，其中包括用一次抓取对齐远端跟踪引用 | 抓取不到的照常重试 |
 | 16 | [reconcile](design-reconcile.md#一次核对)：开始计时，满一个间隔才做第一次核对 | |
 | 17 | [stats](design-stats.md)：没有要做的 | |
-| 18 | [intake](design-intake.md#错误与失败语义)：从处理位置接着读助理会话的运行结果、控制的结果和答复 | 查不清的一条留着，不挡住别的 |
+| 18 | [intake](design-intake.md#错误与失败语义)：从处理位置接着读控制的结果和答复 | 查不清的一条留着，不挡住别的 |
 | 19 | [dashboard](design-dashboard.md)：没有要做的 | |
 | 20 | 打开会话的监听和浏览器的监听 | 端口被占用的，按相反的次序停下各模块并退出 |
-| 21 | [intake](design-intake.md#错误与失败语义)：重发没有得到返回的助理会话的启动和恢复 | 查不清的一条留着，不挡住别的 |
+| 21 | [intake](design-intake.md#错误与失败语义)：从处理位置接着读助理会话的运行结果，重发没有得到返回的助理会话的启动和恢复 | 查不清的一条留着，不挡住别的 |
 
 第 1 到 8 步和第 20 步由 `host` 和 speed 的模块完成。连上 Docker 在施加迁移之前：speed 的沙箱模块在构造时就连接 Docker，连不上的，服务在改动数据库之前就退出。第 9 到 19 步列出的是业务模块的一种可能的次序，实际的次序由依赖得出：speed 先启动提供方，同时就绪的模块按名字排，`host` 不另外规定。第 21 步等两个监听都打开之后才做。下面各条里，前五条由依赖保证，第六条由监听在全部模块启动之后才打开保证，最后一条由第 21 步的等待保证。
 
@@ -464,8 +464,8 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go`：程序目录里的自带程序，其中平台的命令行工具的包装按 `external` 的装配给出的工具名核对 |
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
-| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `stats`、`telemetry`、`exec` 和 `external`，其余业务模块还没有接入 |
-| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；业务模块的处理函数还没有挂上 |
+| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `stats`、`telemetry`、`exec`、`external` 和 `intake`，其余业务模块还没有接入 |
+| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；`intake` 的工具挂在会话的监听上的工具端点，其余业务模块的处理函数还没有挂上 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
 | 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
 | 启停记录 | 部分实现 | `internal/host/lifecycle.go` `RecordLifecycle`；`internal/host/migrations/sqlite/0001_host_lifecycle_records.sql`；`internal/host/lifecyclekind.go` 查询种类 `host.lifecycle` |
