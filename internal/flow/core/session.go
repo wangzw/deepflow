@@ -332,8 +332,8 @@ func (b SessionBrief) fieldsSet() briefField {
 // Validate returns ErrInvalid, naming the field, when Purpose is not valid;
 // when a field is set for a purpose that does not use it; when PlanVersion is
 // negative; when EndedArchitect, Origin or DispatcherKind is set and not
-// valid; or when a carried item is not valid or is of a kind the purpose's
-// role does not take.
+// valid; when Start fails BranchStart.Validate; or when a carried item is not
+// valid or is of a kind the purpose's role does not take.
 func (b SessionBrief) Validate() error {
 	i, ok := b.Purpose.row()
 	if !ok {
@@ -355,6 +355,11 @@ func (b SessionBrief) Validate() error {
 		return invalid("origin %q", b.Origin)
 	case b.DispatcherKind != "" && !b.DispatcherKind.Valid():
 		return invalid("dispatcher kind %q", b.DispatcherKind)
+	}
+	if b.Start != nil {
+		if err := b.Start.Validate(); err != nil {
+			return err
+		}
 	}
 	for j, c := range b.Carried {
 		if err := c.validate(purposeTable[i].role); err != nil {

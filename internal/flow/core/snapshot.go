@@ -190,6 +190,15 @@ type WorktreeRecord struct {
 	// StartUnit is the unit whose submission the start lies on, empty when
 	// it lies on the target branch (单元的 worktree).
 	StartUnit ids.ItemID
+	// Path is the worktree's path relative to the project root and Branch
+	// the work branch, empty before the worktree is prepared (单元的 worktree).
+	Path, Branch string
+	// RequestedBy says whether the plan or the engineer asked for the
+	// worktree (单元的 worktree).
+	RequestedBy WorktreeRequester
+	// PreparedAt is when the worktree last became ready, nil before
+	// (单元的 worktree).
+	PreparedAt *time.Time
 }
 
 // EngineRecord is a unit's engine record (design-flow "核心数据结构", row
@@ -897,6 +906,33 @@ func (WorktreeOwner) Values() []WorktreeOwner { return slices.Clone(worktreeOwne
 // text is ErrInvalid.
 func ParseWorktreeOwner(s string) (WorktreeOwner, error) {
 	return parseEnum("worktree owner", worktreeOwners, s)
+}
+
+// WorktreeRequester is who asked for a unit's worktree (design-flow
+// "核心数据结构", row 单元的 worktree).
+type WorktreeRequester string
+
+// The worktree requesters: the unit's plan, or its engineer's result.
+const (
+	WorktreeByPlan     WorktreeRequester = "plan"
+	WorktreeByEngineer WorktreeRequester = "engineer"
+)
+
+var worktreeRequesters = []WorktreeRequester{WorktreeByPlan, WorktreeByEngineer}
+
+// Valid reports whether r is one of the constants.
+func (r WorktreeRequester) Valid() bool { return slices.Contains(worktreeRequesters, r) }
+
+// String returns the text of r.
+func (r WorktreeRequester) String() string { return string(r) }
+
+// Values returns every worktree requester in declaration order.
+func (WorktreeRequester) Values() []WorktreeRequester { return slices.Clone(worktreeRequesters) }
+
+// ParseWorktreeRequester accepts exactly the texts of the constants; any
+// other text is ErrInvalid.
+func ParseWorktreeRequester(s string) (WorktreeRequester, error) {
+	return parseEnum("worktree requester", worktreeRequesters, s)
 }
 
 // ReportStep is how far the engine has handled an open train report

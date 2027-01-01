@@ -291,6 +291,29 @@ func TestWithStall(t *testing.T) {
 	}
 }
 
+// TestWithWorktree checks that the option replaces the worktree record the
+// unit's state filled in, keeps the state, and leaves the default units as
+// they are.
+func TestWithWorktree(t *testing.T) {
+	at := now
+	r := core.WorktreeRecord{
+		Needed: true, Ready: true, StartCommit: coretest.StartCommit, Path: ".workflow/units/u/worktree",
+		Branch: "unit/u", RequestedBy: core.WorktreeByEngineer, PreparedAt: &at,
+	}
+	for _, state := range []flow.UnitState{flow.UnitAwaitingStart, flow.UnitImplementing, flow.UnitApproved} {
+		s := coretest.NewSnapshot(project, now, coretest.WithUnit(unit, state, coretest.WithWorktree(r)))
+		if got := s.Units[unit].Flow.Worktree; got == nil || !reflect.DeepEqual(*got, r) {
+			t.Errorf("%s: worktree %+v, want %+v", state, got, r)
+		}
+		if got, err := s.UnitState(unit); err != nil || got != state {
+			t.Errorf("%s: UnitState = %q, %v", state, got, err)
+		}
+	}
+	if w := coretest.NewSnapshot(project, now, coretest.WithUnit(unit, flow.UnitImplementing)).Units[unit].Flow.Worktree; w != nil {
+		t.Errorf("default implementing unit has worktree %+v", w)
+	}
+}
+
 // TestUnitApprovedDefaults checks that the default approved unit has an issue
 // and a ready worktree, as a unit whose hand-over is next has, and still
 // derives approved.

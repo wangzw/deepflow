@@ -251,6 +251,15 @@ func WithRun(state flow.RunState) UnitEdit {
 	return func(u *core.UnitView) { u.Flow.Run = state }
 }
 
+// WithWorktree gives the unit the worktree record r, in place of the one its
+// state filled in.
+func WithWorktree(r core.WorktreeRecord) UnitEdit {
+	return func(u *core.UnitView) {
+		w := r
+		u.Flow.Worktree = &w
+	}
+}
+
 // Advancing gives the unit an unfinished advancing action of the kind.
 func Advancing(kind core.ActionKind) UnitEdit {
 	return func(u *core.UnitView) {

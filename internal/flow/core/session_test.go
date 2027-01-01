@@ -242,6 +242,7 @@ func TestSessionBriefValidate(t *testing.T) {
 			b.DispatcherKind = "x"
 			return b
 		}(), "dispatcher kind"},
+		"start on a unit without a commit": {bad(func(b *core.SessionBrief) { b.Start = &core.BranchStart{Source: wtUnit} }), "start on unit"},
 	} {
 		err := tc.brief.Validate()
 		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), tc.field) {
