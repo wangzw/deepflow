@@ -232,6 +232,61 @@ func TestTellResultChangeUpdatesEntry(t *testing.T) {
 	}
 }
 
+// TestTellChangeAndReplyBeforeRegistration checks that a result change and a
+// reply flow reports for a tell that intake has handed over but not yet
+// registered are not passed over: once the registration has committed, the
+// tell shows the change, settled, and the reply answers it, with no failed
+// pass and no skip.
+func TestTellChangeAndReplyBeforeRegistration(t *testing.T) {
+	e := newTellReplyEnv(t)
+	caller := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
+	target, item := ids.New[ids.SessionID](), ids.New[ids.ItemID]()
+	read := make(chan struct{}, 8)
+	e.flow.OnReplies = func() { read <- struct{}{} }
+	r := e.reader()
+	r.SetPause(time.Hour)
+	stop := func() {}
+	e.flow.OnTell = func(req intake.TellFlowRequest) {
+		e.flow.QueueChange(intake.TellResultChange{Key: req.Key, Outcome: intake.TellHandedToEngine, Reason: "the run ended before reading"})
+		e.flow.QueueReply(intake.TellReply{ID: "reply-1", Key: req.Key, Session: target, Item: item, Text: "rebased", Words: "flow's copy"})
+		stop = tellStart(t, e.ctx, r)
+		tellAwait(t, read, "the reader's read of flow's replies before the registration")
+	}
+
+	var registered tellBumps
+	tell, err := intake.TellFlowTarget(e.ctx, e.h, e.flow, &registered, intake.TellFlowTargetRequest{
+		From: caller, Run: ids.New[ids.RunID](), Key: "k-1", Target: target, Text: "please rebase", At: born,
+	})
+	if err != nil || tell.Tell == nil || tell.Tell.Outcome != intake.TellDelivered {
+		t.Fatalf("tell = %+v, %v; want delivered", tell, err)
+	}
+	tellAwait(t, e.bumps.bumped, "the reader's bump")
+	stop()
+
+	rows := tellRows(t, e.ctx, e.h, caller)
+	if len(rows) != 2 {
+		t.Fatalf("entries = %+v, want the tell and its answer", rows)
+	}
+	if got := rows[0]; got.No != int64(tell.No) || got.Outcome != string(intake.TellHandedToEngine) ||
+		got.Reason != "the run ended before reading" || !got.Settled {
+		t.Errorf("entry 1 = %s %q %q settled %v answering %d; want tell %d handed to the engine with the reason, settled",
+			got.Kind, got.Outcome, got.Reason, got.Settled, got.AnswersNo, tell.No)
+	}
+	want := tellAnswerView{"reply-1", "rebased", "please rebase", string(target), string(item), int64(tell.No), true}
+	if got := tellAnswerViewOf(rows[1]); rows[1].Kind != string(intake.EntryAnswer) || got != want {
+		t.Errorf("entry 2 = %s %q %+v, want an answer %+v", rows[1].Kind, rows[1].Outcome, got, want)
+	}
+	if p, q := tellPosition(t, e.ctx, e.h, "flow-replies"), tellPosition(t, e.ctx, e.h, "flow-tell-results"); p != "1" || q != "1" {
+		t.Errorf("positions = %q, %q; want 1 and 1", p, q)
+	}
+	if registered.n != 1 || e.bumps.count() != 1 {
+		t.Errorf("%d bumps of the registration, %d of the reader; want 1 and 1", registered.n, e.bumps.count())
+	}
+	if logged := tellLogged(e.logs); len(logged) != 0 {
+		t.Errorf("logged %q, want nothing", logged)
+	}
+}
+
 // TestReplyReaderResumesFromPosition checks that a failed pass leaves
 // neither entries nor positions and is retried, that an unknown conversation
 // is skipped while the position moves, and that a new reader continues

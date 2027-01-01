@@ -27,11 +27,14 @@ func (r *tellReplyReader) SetBatch(n int)                         { r.batch = n 
 // TellReplyFlow is tellFakeFlow for the reply reader's tests. It records the
 // positions Replies is asked for. OnResults, when set, runs before each
 // TellResults call and fails it with the error it returns; OnWait, when set,
-// runs when WaitChange is called.
+// runs when WaitChange is called; OnTell and OnReplies, when set, run before
+// a Tell call is answered and before each Replies call.
 type TellReplyFlow struct {
 	tellFakeFlow
 	OnResults func() error
 	OnWait    func(seen uint64)
+	OnTell    func(req TellFlowRequest)
+	OnReplies func()
 
 	afterMu sync.Mutex
 	after   []string
@@ -52,7 +55,17 @@ func (f *TellReplyFlow) RepliesAfter() []string {
 	return append([]string(nil), f.after...)
 }
 
+func (f *TellReplyFlow) Tell(ctx context.Context, req TellFlowRequest) (TellFlowResult, error) {
+	if f.OnTell != nil {
+		f.OnTell(req)
+	}
+	return f.tellFakeFlow.Tell(ctx, req)
+}
+
 func (f *TellReplyFlow) Replies(ctx context.Context, tx *gorm.DB, after string, limit int) (TellReplyPage, error) {
+	if f.OnReplies != nil {
+		f.OnReplies()
+	}
 	f.afterMu.Lock()
 	f.after = append(f.after, after)
 	f.afterMu.Unlock()

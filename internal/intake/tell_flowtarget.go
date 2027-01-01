@@ -36,9 +36,11 @@ type tellFlowRequest struct {
 // key "<From>:<Key>", outside any transaction, then registers flow's result
 // as a tell in From, settled unless TellDelivered, and bumps seq once after
 // the commit. A tell already in From under req.Key is returned without
-// calling flow. ErrTellUnknownSession becomes an error wrapping
-// ErrInvalidRequest; any other failure of flow wraps errTellFlowFailed. On
-// an error nothing is registered.
+// calling flow. From before flow is called until the registration has ended,
+// the key is in tellRegistering, so the reply reader does not move past what
+// flow reports for it in between. ErrTellUnknownSession becomes an error
+// wrapping ErrInvalidRequest; any other failure of flow wraps
+// errTellFlowFailed. On an error nothing is registered.
 func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, req tellFlowRequest) (Entry, error) {
 	scoped, err := toolKey(req.From, req.Key)
 	if err != nil {
@@ -67,6 +69,8 @@ func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, 
 	if err != nil || found {
 		return prior, err
 	}
+	leave := tellRegistering.enter(scoped)
+	defer leave()
 	res, err := flow.Tell(ctx, TellFlowRequest{
 		Key: scoped, Conversation: req.From, Session: req.Target, Text: req.Text, Words: words,
 	})
