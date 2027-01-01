@@ -581,9 +581,15 @@ func TestConnWriteDeadlineEachWrite(t *testing.T) {
 
 	from = time.Now()
 	hr.seqs[SourceIntake].Bump()
-	advanceWhenArmed(t, hr.clock, 5, coalesceWindow)
+	// Both connections rearm their ping only after the update is recorded.
+	awaitDeadlines(t, hr.clock, rigStart.Add(2*coalesceWindow), rigStart.Add(2*coalesceWindow),
+		rigStart.Add(coalesceWindow+pingInterval), rigStart.Add(coalesceWindow+pingInterval), rigMidnight)
+	hr.clock.Advance(coalesceWindow)
 	a.sink.awaitEvents(t, 3)
 	wrote(from)
+	// The hub's read for intake, after the two snapshots' reads, must record
+	// the sequences before the ledger moves below, or it reads that change too.
+	hr.awaitReads(t, BlockConversations, "", 3)
 
 	from = time.Now()
 	awaitDeadlines(t, hr.clock, rigStart.Add(coalesceWindow+pingInterval), rigStart.Add(2*coalesceWindow+pingInterval), rigMidnight)
@@ -606,7 +612,9 @@ func TestConnWriteDeadlineEachWrite(t *testing.T) {
 	a.sink.failSends(errors.New("connection reset"))
 	hr.readers[BlockUnits].script(unitsValue("two"), nil)
 	hr.seqs[SourceLedger].Bump()
-	advanceWhenArmed(t, hr.clock, 4, coalesceWindow)
+	awaitDeadlines(t, hr.clock, rigStart.Add(3*coalesceWindow+pingInterval),
+		rigStart.Add(2*coalesceWindow+2*pingInterval), rigStart.Add(2*coalesceWindow+2*pingInterval), rigMidnight)
+	hr.clock.Advance(coalesceWindow)
 	if err := a.end(t); err != nil {
 		t.Fatalf("a connection whose write failed ended with %v, want no error", err)
 	}
