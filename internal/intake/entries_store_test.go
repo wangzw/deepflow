@@ -43,7 +43,7 @@ func inTenant(t *testing.T, id tenant.ID) context.Context {
 
 func commit(t *testing.T, ctx context.Context, h *gorm.DB, fn func(tx *gorm.DB) error) {
 	t.Helper()
-	if err := h.WithContext(ctx).Transaction(fn); err != nil {
+	if err := db.Transact(ctx, h, func(_ context.Context, tx *gorm.DB) error { return fn(tx) }); err != nil {
 		t.Fatalf("transaction: %v", err)
 	}
 }
@@ -213,13 +213,17 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 		}
 	}
 
-	tx := h.WithContext(ctxA).Begin()
-	rolled, _, err := intake.AppendEntry(ctxA, tx, words(convX, "rolled back", ""))
-	if err != nil {
-		t.Fatalf("append in a transaction: %v", err)
-	}
-	if err = tx.Rollback().Error; err != nil {
-		t.Fatalf("rollback: %v", err)
+	errRollback := errors.New("roll back")
+	var rolled intake.Entry
+	err := db.Transact(ctxA, h, func(ctx context.Context, tx *gorm.DB) error {
+		var appendErr error
+		if rolled, _, appendErr = intake.AppendEntry(ctx, tx, words(convX, "rolled back", "")); appendErr != nil {
+			return appendErr
+		}
+		return errRollback
+	})
+	if !errors.Is(err, errRollback) {
+		t.Fatalf("append in a rolled-back transaction: error %v, want %v", err, errRollback)
 	}
 	var left int64
 	if err = h.WithContext(ctxA).Model(&intake.EntryRow{}).Where("conversation_id = ? AND no = ?", string(convX), int64(rolled.No)).
