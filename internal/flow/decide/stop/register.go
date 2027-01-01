@@ -2,6 +2,7 @@ package stop
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
@@ -15,6 +16,10 @@ const (
 	inputHold         core.TableInput = "搁置条目"
 	inputRelease      core.TableInput = "解除条目"
 	inputHoldReleased core.TableInput = "一条搁置解除"
+	inputPauseResume  core.TableInput = "暂停和恢复项目"
+	inputPause        core.TableInput = "暂停项目"
+	inputResume       core.TableInput = "恢复项目"
+	inputTrainPause   core.TableInput = "暂停和恢复"
 )
 
 var (
@@ -35,7 +40,36 @@ func Register(r *core.Rules) error {
 	if err := registerHolds(r); err != nil {
 		return fmt.Errorf("stop: %w", err)
 	}
+	if err := registerPauses(r); err != nil {
+		return fmt.Errorf("stop: %w", err)
+	}
 	return nil
+}
+
+// registerPauses adds the rows of pausing and resuming the project: the
+// cells of the unit and task tables, the inputs about the project, and the
+// result of asking train to pause or resume it.
+func registerPauses(r *core.Rules) error {
+	for _, st := range liveUnitStates {
+		if err := r.Units.Add(inputPauseResume, st, core.WhereGeneral, rowPauseUnit, pauseUnit(true)); err != nil {
+			return err
+		}
+	}
+	if err := r.Units.Add(inputPauseResume, flow.UnitEnded, core.WhereGeneral, rowPauseUnit, pauseUnit(false)); err != nil {
+		return err
+	}
+	for _, st := range append(slices.Clone(openTaskStates), flow.TaskWithdrawing, flow.TaskEnded) {
+		if err := r.Tasks.Add(inputPauseResume, st, core.WhereOwn, rowPauseTask, pauseTask); err != nil {
+			return err
+		}
+	}
+	if err := r.Other.Add(inputPause, rowPauseProject, pauseProject); err != nil {
+		return err
+	}
+	if err := r.Other.Add(inputResume, rowResumeProject, resumeProject); err != nil {
+		return err
+	}
+	return r.Other.Add(inputTrainPause, rowProjectTrain, projectTrainResult)
 }
 
 // registerHolds adds the rows of halting a unit, holding an item and
