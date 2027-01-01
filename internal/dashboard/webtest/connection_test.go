@@ -144,7 +144,8 @@ func TestBrowserReconnectSchedule(t *testing.T) {
 
 // TestBrowserConnectionParams checks the query of each attempt, that new
 // parameters rebuild the connection at once and keep the held state until
-// the new snapshot, and that a hidden page closes the connection.
+// the new snapshot, that a hidden page closes the connection, and that a page
+// visible again is connecting, also when it was disconnected before hiding.
 func TestBrowserConnectionParams(t *testing.T) {
 	p := openWatch(t, `{project: null, conversation: null}`)
 	queries := func(n int) string {
@@ -209,6 +210,19 @@ func TestBrowserConnectionParams(t *testing.T) {
 	if n := len(p.Stream.Attempts()); n != 5 {
 		t.Errorf("attempts = %d, want 5: hidden gives none, visible one", n)
 	}
+
+	p.Stream.Drop()
+	waitTimers(t, p, time.Second)
+	lost := connOf(p).Since
+	if lost == nil {
+		t.Fatal("a dropped connection left disconnectedSince unset")
+	}
+	wantConn(t, p, "disconnected", lost)
+	p.Clock.SetHidden(true)
+	wantConn(t, p, "away", lost)
+	p.Clock.SetHidden(false)
+	wantConn(t, p, "connecting", lost)
+	p.Stream.WaitAttempts(6)
 }
 
 func eventData(t *testing.T, fixture string) map[string]any {
