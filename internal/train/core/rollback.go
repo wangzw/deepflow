@@ -96,6 +96,7 @@ func (d *decider) targetMissing() {
 	if head := s.headSegment(); head != nil && head.Landing != "" && !head.LandingUnknown {
 		return
 	}
+	found := !s.Branch.Missing
 	s.Branch.Missing = true
 	for _, i := range s.trainOrder() {
 		g := &s.Segments[i]
@@ -106,17 +107,22 @@ func (d *decider) targetMissing() {
 		}
 		d.voidOne(g, VoidTargetMissing, next)
 	}
-	d.reportMissing()
+	d.reportMissing(found)
 }
 
-// reportMissing reports, while the target branch is missing, every unfinished boarding entry that has no report
-// and no script step running on its build location; its build in progress is dropped with a pushed branch. An
-// entry with a report, answered or not, is reported once the answer has taken effect.
-func (d *decider) reportMissing() {
+// reportMissing reports, while the target branch is missing, the unfinished boarding entries that have no report
+// and no script step running on their build location: every such entry when the branch is found missing, and
+// afterwards a building entry once its step has ended and a queued entry when its turn to build comes. A reported
+// entry's build in progress is dropped with a pushed branch.
+func (d *decider) reportMissing(found bool) {
 	s := &d.state
+	next := s.nextToBuild()
 	for i := range s.Entries {
 		e := &s.Entries[i]
 		if !e.unfinished() || e.Report != 0 || e.Build != nil && e.Build.StepKey != "" {
+			continue
+		}
+		if !found && e.Status == EntryQueued && e != next {
 			continue
 		}
 		if e.Build != nil {
@@ -124,4 +130,22 @@ func (d *decider) reportMissing() {
 		}
 		d.issueReport(e, ReasonTargetMissing, Evidence{Base: s.Branch.RecordedTip, Basis: "the target branch does not exist"})
 	}
+}
+
+// nextToBuild returns the queued boarding entry whose build would start next if the target branch existed: the
+// urgent one during a breakage, otherwise the queue head; nil when no build would start.
+func (s *State) nextToBuild() *BoardingEntry {
+	t := *s
+	t.Branch.Missing = false
+	var e *BoardingEntry
+	switch {
+	case t.Branch.Broken:
+		e = t.urgentNext()
+	case t.buildMayStart():
+		e = t.queueHead()
+	}
+	if e == nil || e.Held {
+		return nil
+	}
+	return e
 }

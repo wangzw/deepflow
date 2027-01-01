@@ -304,6 +304,19 @@ func TestTargetMissing(t *testing.T) {
 			t.Fatalf("decision %+v, state %+v", d, h.state)
 		}
 	})
+	t.Run("after an answer an entry is reported when its build turn comes", func(t *testing.T) {
+		h := twoOnTrain(t)
+		h.apply(missingResult(h))
+		h.state.entryBySequence(1).Dependencies = []Dependency{{Unit: "W", Step: DependencyLanded}}
+		h.apply(RebuildAnswer{Report: 1})
+		h.apply(RebuildAnswer{Report: 2})
+		wantEvents(t, h.round(), missingReport(3, "V"))
+		if d := h.round(); len(d.Events) != 0 {
+			t.Fatalf("an entry reported before its build turn: %+v", d.Events)
+		}
+		h.state.entryBySequence(1).Dependencies = nil
+		wantEvents(t, h.round(), missingReport(4, "U"))
+	})
 	t.Run("a submit while missing is reported and no build starts", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(missingResult(h))

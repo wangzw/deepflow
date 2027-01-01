@@ -121,7 +121,7 @@ func (d *decider) decision() Decision {
 // the branch unless an observation is in flight.
 func (d *decider) readTip() {
 	if d.state.Branch.Missing {
-		d.reportMissing()
+		d.reportMissing(false)
 	}
 	if d.state.Branch.TipRead == "" {
 		d.observe()
