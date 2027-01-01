@@ -17,6 +17,7 @@ import (
 const (
 	redacted       = "[redacted]"
 	maxOutputBytes = 64 << 10
+	maxStderrRunes = 200
 	pipeWaitDelay  = 2 * time.Second
 )
 
@@ -78,13 +79,26 @@ func failureText(ctx context.Context, f forge.Forge, path string, runErr error, 
 	text := path + ": " + what
 	line, _, _ := strings.Cut(strings.TrimSpace(stderr), "\n")
 	line = strings.TrimSpace(line)
+	// Scrub before cutting: a cut token may no longer match its pattern.
 	for _, re := range f.TokenPatterns() {
 		line = re.ReplaceAllString(line, redacted)
 	}
-	if line != "" {
+	if line = firstRunes(line, maxStderrRunes); line != "" {
 		text += ": " + line
 	}
 	return text
+}
+
+// firstRunes returns s cut after its first n runes.
+func firstRunes(s string, n int) string {
+	count := 0
+	for i := range s {
+		if count == n {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }
 
 // commandEnv applies the command's Unset and Set to env.
