@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/port"
@@ -105,8 +106,18 @@ func resumeEnding(err error) (Ending, string) {
 	return EndNotStarted, "resuming the project sandbox failed"
 }
 
+const maxDetail = 64 << 10
+
 // endDetail is a Result's Detail: the step, the ending and what happened, never exec's
-// error text.
+// error text, cut to maxDetail bytes without splitting a character.
 func endDetail(step steps.Name, ending Ending, what string) string {
-	return fmt.Sprintf("script step %s: %s: %s", step, ending, what)
+	d := fmt.Sprintf("script step %s: %s: %s", step, ending, what)
+	if len(d) <= maxDetail {
+		return d
+	}
+	cut := maxDetail
+	for cut > 0 && !utf8.RuneStart(d[cut]) {
+		cut--
+	}
+	return d[:cut]
 }

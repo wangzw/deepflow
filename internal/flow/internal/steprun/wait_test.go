@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
 
@@ -566,6 +567,61 @@ func TestReadStderr(t *testing.T) {
 		}
 		if got.Ending != EndResult || string(got.Stderr) != "abc" || !got.StderrCut {
 			t.Errorf("Ending %s, Stderr %q, cut %v", got.Ending, got.Stderr, got.StderrCut)
+		}
+	})
+}
+
+// TestResultDetailBound checks that Result.Detail is cut to at most 64 KiB without
+// splitting a character, whether the long text comes from an error document or from a
+// decode error, and that a shorter Detail is kept whole.
+func TestResultDetailBound(t *testing.T) {
+	t.Parallel()
+	ctx := tenantContext(t)
+	const limit = 64 << 10
+	const prefix = "script step flow-change-size: result: outcome error, reason object-error: "
+
+	errorDoc := func(reason, detail string) []byte {
+		return document(t, map[string]any{
+			"schema": 1, "step": "flow-change-size", "outcome": "error", "reason": reason, "detail": detail,
+		})
+	}
+	run := func(t *testing.T, stdout []byte) Result {
+		t.Helper()
+		e := &porttest.Exec{CommandFunc: commandAnswers(statusAnswer{st: exitedWith(1)}), ReadOutputFunc: serve(stdout, readChunk)}
+		got, _, err := waitOnce(ctx, e, changeSizeRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	t.Run("under the bound", func(t *testing.T) {
+		t.Parallel()
+		got := run(t, errorDoc("object-error", "commit abc is absent"))
+		if want := prefix + "commit abc is absent"; got.Detail != want {
+			t.Errorf("Detail = %q, want %q", got.Detail, want)
+		}
+	})
+
+	t.Run("a character across the bound", func(t *testing.T) {
+		t.Parallel()
+		kept := strings.Repeat("a", limit-len(prefix)-1)
+		got := run(t, errorDoc("object-error", kept+"é"+strings.Repeat("b", 100)))
+		if got.Ending != EndResult || len(got.Detail) > limit || !utf8.ValidString(got.Detail) {
+			t.Errorf("Ending %s, Detail %d bytes, valid UTF-8 %v; want %s, at most %d bytes of valid UTF-8",
+				got.Ending, len(got.Detail), utf8.ValidString(got.Detail), EndResult, limit)
+		}
+		if got.Detail != prefix+kept {
+			t.Errorf("Detail is not the %d bytes before the split character", len(prefix+kept))
+		}
+	})
+
+	t.Run("a long decode error", func(t *testing.T) {
+		t.Parallel()
+		got := run(t, errorDoc(strings.Repeat("é", limit), "x"))
+		if got.Ending != EndNoResult || len(got.Detail) > limit || len(got.Detail) < limit-utf8.UTFMax || !utf8.ValidString(got.Detail) {
+			t.Errorf("Ending %s, Detail %d bytes, valid UTF-8 %v; want %s, cut near %d bytes, valid UTF-8",
+				got.Ending, len(got.Detail), utf8.ValidString(got.Detail), EndNoResult, limit)
 		}
 	})
 }
