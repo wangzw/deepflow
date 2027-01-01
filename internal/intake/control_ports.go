@@ -91,9 +91,9 @@ type requirementSubmitted struct {
 	Requirement ids.RequirementID
 }
 
-// grantTerms are the terms of a grant. Exactly one of Until and UntilRevoked
-// is set; whether Until lies in the future and whether the credential names
-// are usable are flow's checks.
+// grantTerms are the terms of a grant. Exactly one of Until, not the zero
+// time, and UntilRevoked is set; whether Until lies in the future and whether
+// the credential names are usable are flow's checks.
 type grantTerms struct {
 	Scope        string
 	Until        *time.Time

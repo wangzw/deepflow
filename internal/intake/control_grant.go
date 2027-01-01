@@ -18,7 +18,8 @@ type controlGrantIn struct {
 }
 
 // controlGrantTerms checks the shape of g, which is named field in errors, and
-// returns the terms. Whether the period lies in the future and whether the
+// returns the terms: a scope, and exactly one of a non-zero until and
+// untilRevoked. Whether the period lies in the future and whether the
 // credential names are usable are flow's checks.
 func controlGrantTerms(field string, g controlGrantIn) (grantTerms, error) {
 	if strings.TrimSpace(g.Scope) == "" {
@@ -26,6 +27,9 @@ func controlGrantTerms(field string, g controlGrantIn) (grantTerms, error) {
 	}
 	if (g.Until == nil) == !g.UntilRevoked {
 		return grantTerms{}, controlInvalid(field+".until", "give exactly one of until and untilRevoked")
+	}
+	if g.Until != nil && g.Until.IsZero() {
+		return grantTerms{}, controlInvalid(field+".until", "must not be the zero time")
 	}
 	return grantTerms{
 		Scope:        g.Scope,

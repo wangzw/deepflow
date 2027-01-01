@@ -23,6 +23,7 @@ func TestAnswerPendingAlreadyAnswered(t *testing.T) {
 			{`{"key":"k",` + p + `,"choice":"agree","grant":{"scope":"deploy"}}`, "grant.until"},
 			{`{"key":"k",` + p + `,"choice":"agree","grant":{"scope":"deploy","until":"2027-02-01T00:00:00Z","untilRevoked":true}}`, "grant.until"},
 			{`{"key":"k",` + p + `,"choice":"agree","grant":{"until":"2027-02-01T00:00:00Z"}}`, "grant.scope"},
+			{`{"key":"k",` + p + `,"choice":"agree","grant":{"scope":"deploy","until":"0001-01-01T00:00:00Z"}}`, "grant.until"},
 		} {
 			code, out := h.call(t, answer, tc.body)
 			wantInvalid(t, code, out, tc.field)
@@ -105,6 +106,7 @@ func TestGrantAndInstructionTools(t *testing.T) {
 			{`{"key":"k",` + proj + `,"untilRevoked":true}`, "scope"},
 			{`{"key":"k",` + proj + `,"scope":"s"}`, "until"},
 			{`{"key":"k",` + proj + `,"scope":"s","until":"2027-02-01T00:00:00Z","untilRevoked":true}`, "until"},
+			{`{"key":"k",` + proj + `,"scope":"s","until":"0001-01-01T00:00:00Z"}`, "until"},
 		} {
 			code, out := h.call(t, give, tc.body)
 			wantInvalid(t, code, out, tc.field)
