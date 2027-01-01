@@ -415,13 +415,16 @@ func TestWakeStartsNewProjectLine(t *testing.T) {
 // TestRestartContinuesFromPositions checks that lines started on the
 // database of stopped lines, which committed one input and failed the next
 // before its commit, handle the rest once from the stored positions, and
-// that their start-up pass records nothing new for the settled project.
+// that their start-up pass, a whole-project load before they route input 2,
+// records nothing new for the settled project.
 func TestRestartContinuesFromPositions(t *testing.T) {
 	r := newLinesRig(t)
 	r.addPolicy(t, project)
 	r.addInputs(t, pauseControl(1), pauseControl(2), pauseControl(3))
 	var mu sync.Mutex
 	var routed []string
+	// wholeAt holds, for each whole-project load, how many routings came before it.
+	var wholeAt []int
 	failed, failedOnce := newCounter(), false
 	r.router.Func = func(_ context.Context, _ *gorm.DB, in core.Input) ([]core.Route, error) {
 		mu.Lock()
@@ -432,6 +435,9 @@ func TestRestartContinuesFromPositions(t *testing.T) {
 	r.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		if scope.Whole {
+			wholeAt = append(wholeAt, len(routed))
+		}
 		if scope.Whole && len(routed) > 0 && routed[len(routed)-1] == pauseControl(2).Identity && !failedOnce {
 			failedOnce = true
 			failed.hit()
@@ -460,6 +466,9 @@ func TestRestartContinuesFromPositions(t *testing.T) {
 	if err := first.Stop(context.Background()); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+	mu.Lock()
+	restart := len(wholeAt)
+	mu.Unlock()
 	r.start(t)
 	r.await(t, "the rest of the inputs", func() bool { return r.own(t, project) == 3 })
 	var holds []port.LedgerWrite
@@ -482,6 +491,9 @@ func TestRestartContinuesFromPositions(t *testing.T) {
 	want := []string{pauseControl(1).Identity, pauseControl(2).Identity, pauseControl(2).Identity, pauseControl(3).Identity}
 	if !slices.Equal(routed, want) {
 		t.Errorf("handled %v, want %v", routed, want)
+	}
+	if after := wholeAt[restart:]; len(after) == 0 || after[0] != 2 {
+		t.Errorf("the restarted lines' whole-project loads came after %v routings, want the first after 2, before input 2 is routed again", after)
 	}
 }
 
