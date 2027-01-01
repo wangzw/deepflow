@@ -155,6 +155,10 @@ func TestFetchUpdatesRemoteTrackingOnly(t *testing.T) {
 			t.Fatalf("packs %v after train-fetch, want %v", got, packs)
 		}
 		f.advance(targetBranch, "c2")
+		// Below the unpack limit git explodes a fetch into loose objects and leaves no pack,
+		// so the control keeps every fetched pack whatever the defaults are.
+		f.git(f.main, "config", "transfer.unpackLimit", "1")
+		f.git(f.main, "config", "fetch.unpackLimit", "1")
 		f.git(f.main, "fetch", "-q", "--no-tags", f.url, "+refs/heads/main:refs/remotes/origin/main")
 		if got := f.packs(f.main); len(got) == len(packs) {
 			t.Fatalf("control: plain git fetch created no pack (packs %v)", got)
