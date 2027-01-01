@@ -165,6 +165,7 @@ export function headerPanels(h) {
         type: "button",
         "aria-expanded": h.chat.open ? "true" : "false",
         "aria-controls": "side",
+        "aria-label": h.chat.dot ? h.t("Conversation (unread replies)") : null,
         title: h.t(h.chat.open ? "Close the conversation" : "Open the conversation"),
         [ATTR.focusKey]: "chat",
         on: { click: () => h.on.toggle() },
