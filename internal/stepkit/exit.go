@@ -1,6 +1,9 @@
 package stepkit
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 // ExitCode is the process exit status of a script step.
 type ExitCode int
@@ -17,6 +20,9 @@ const (
 	ExitCheckFailed ExitCode = 12
 )
 
+// failureCodes are the codes of the table that report a failure.
+var failureCodes = []ExitCode{ExitStepError, ExitConflict, ExitNoChange, ExitCheckFailed}
+
 type codedError struct {
 	code ExitCode
 	err  error
@@ -25,10 +31,14 @@ type codedError struct {
 func (e *codedError) Error() string { return e.err.Error() }
 func (e *codedError) Unwrap() error { return e.err }
 
-// Fail wraps err so that ExitCodeOf reports code. A nil err stays nil.
+// Fail wraps err so that ExitCodeOf reports code. ExitOK and codes outside the table are
+// reported as ExitStepError. A nil err stays nil.
 func Fail(code ExitCode, err error) error {
 	if err == nil {
 		return nil
+	}
+	if !slices.Contains(failureCodes, code) {
+		code = ExitStepError
 	}
 	return &codedError{code: code, err: err}
 }
