@@ -16,6 +16,7 @@ type (
 	DigestItems    = digestItems
 	DigestItem     = digestItem
 	DigestCategory = digestCategory
+	Digest         = digest
 )
 
 const DigestSourceCap = digestSourceCap
@@ -35,4 +36,9 @@ func DigestTail(ctx context.Context, d *digestService, tx *gorm.DB) (digestPosit
 // DigestCollect calls the unexported collect of d.
 func DigestCollect(ctx context.Context, d *digestService, tx *gorm.DB, req digestRequest) (digestItems, error) {
 	return d.collect(ctx, tx, req)
+}
+
+// DigestRender calls the unexported render of d.
+func DigestRender(ctx context.Context, d *digestService, tx *gorm.DB, req digestRequest) (digest, error) {
+	return d.render(ctx, tx, req)
 }
