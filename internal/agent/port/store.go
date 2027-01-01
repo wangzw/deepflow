@@ -234,12 +234,14 @@ type QuestionInput struct {
 
 // RunState is what the runner needs to follow one run.
 type RunState struct {
-	Run             agent.RunRecord
-	Session         agent.SessionRecord
-	Launch          LaunchConfig
-	BriefVersion    string
-	Message         string
-	CommandLine     []string
+	Run          agent.RunRecord
+	Session      agent.SessionRecord
+	Launch       LaunchConfig
+	BriefVersion string
+	Message      string
+	CommandLine  []string
+	// Messages lists the run's messages in registration order. The first is
+	// the run's first input, registered with empty text.
 	Messages        []MessageState
 	FreshTranscript bool
 }

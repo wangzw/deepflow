@@ -84,7 +84,8 @@ type Outcome struct {
 	Kind OutcomeKind
 	// Result is set for valid_result, and for stopped when a valid result file was written.
 	Result *Result
-	// Problems holds one English line each, for invalid_result and no_result.
+	// Problems holds one English line each, for invalid_result and no_result,
+	// and for not_started at most one line explaining why the run did not start.
 	Problems []string
 	// ResetAt is set for rate_limited when Claude Code gave a reset time.
 	ResetAt time.Time
