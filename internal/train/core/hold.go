@@ -50,15 +50,6 @@ func (d *decider) release(in Release) {
 		d.reject(ErrLocationNotYielded)
 		return
 	}
-	for i := range d.state.Reports {
-		if r := &d.state.Reports[i]; r.Entry == e.Sequence && r.Answer == nil {
-			from := e.HeldAt
-			if r.IssuedAt.After(from) {
-				from = r.IssuedAt
-			}
-			r.Stopped += d.now.Sub(from)
-		}
-	}
 	e.Held, e.HeldAt, e.BlockingSince = false, time.Time{}, time.Time{}
 	d.settle(e)
 	if e.Status == EntryBuilding && e.Build != nil && e.Build.Base != d.state.nextBase() {

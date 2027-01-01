@@ -72,6 +72,7 @@ func Apply(s State, in Input, now time.Time) Decision {
 	case LandAsLandedAnswer:
 		d.answer(in.Report, Answer{Kind: AnswerLandAsLanded})
 	}
+	d.updateDeadlineClocks()
 	return d.decision()
 }
 
@@ -89,6 +90,7 @@ func Round(s State, now time.Time) Decision {
 	d.startChecks()
 	d.advanceBuilding()
 	d.markBlocking()
+	d.updateDeadlineClocks()
 	return d.decision()
 }
 
