@@ -26,6 +26,18 @@ var catalogue = []struct {
 	{"Title", Title, Plain, 80},
 }
 
+// valueOf returns a valid value of n characters, built of ch, for a field of the class:
+// one line for inline and plain; for block, paragraphs that take 100 characters
+// each with their line ends, so n must then be a multiple of 100.
+func valueOf(kind Kind, ch string, n int) string {
+	if kind != Block {
+		return strings.Repeat(ch, n)
+	}
+	return strings.Repeat(strings.Repeat(ch, 98)+"\n\n", n/100)
+}
+
+// TestLimitsTable checks the total limit of every spec through Check: a value at
+// the limit passes and one more character fails on the whole value.
 func TestLimitsTable(t *testing.T) {
 	if len(catalogue) != 11 {
 		t.Fatalf("catalogue has %d specs, want 11", len(catalogue))
@@ -35,17 +47,21 @@ func TestLimitsTable(t *testing.T) {
 			if got := c.spec.Max(); got != c.max {
 				t.Fatalf("Max() = %d, want %d", got, c.max)
 			}
+			if c.kind == Block && c.max%100 != 0 {
+				t.Fatalf("block limit %d is not a multiple of 100", c.max)
+			}
 			if c.max == 0 {
-				if err := c.spec.checkLength("f", strings.Repeat("x", 5000)); err != nil {
+				if err := c.spec.Check("f", valueOf(c.kind, "x", 5000)); err != nil {
 					t.Fatalf("no total limit, got %v", err)
 				}
 				return
 			}
 			for _, ch := range []string{"x", "字"} {
-				if err := c.spec.checkLength("f", strings.Repeat(ch, c.max)); err != nil {
+				full := valueOf(c.kind, ch, c.max)
+				if err := c.spec.Check("f", full); err != nil {
 					t.Fatalf("%d x %q: %v", c.max, ch, err)
 				}
-				err := c.spec.checkLength("f", strings.Repeat(ch, c.max+1))
+				err := c.spec.Check("f", full+ch)
 				var e *Error
 				if !errors.As(err, &e) {
 					t.Fatalf("%d x %q: got %v, want *Error", c.max+1, ch, err)
@@ -69,17 +85,17 @@ func TestCatalogueClasses(t *testing.T) {
 	}
 }
 
+// TestBlankIsUnwritten checks that Check accepts white space alone in every
+// field, line ends included and longer than any limit.
 func TestBlankIsUnwritten(t *testing.T) {
+	long := strings.Repeat(" \t\n", 600)
 	for _, c := range catalogue {
-		for _, blank := range []string{"", "   ", "\t\t", "\n\n", " \t\r\n "} {
-			if err := c.spec.checkLength("f", blank); err != nil {
-				t.Errorf("%s %q: %v", c.name, blank, err)
-			}
+		if len(long) <= c.max {
+			t.Fatalf("%s: long blank of %d characters is within the limit", c.name, len(long))
 		}
-		if c.max > 0 {
-			long := strings.Repeat(" ", c.max+50)
-			if err := c.spec.checkLength("f", long); err != nil {
-				t.Errorf("%s long blank: %v", c.name, err)
+		for _, blank := range []string{"", "   ", "\t\t", "\n\n", " \t\r\n ", long} {
+			if err := c.spec.Check("f", blank); err != nil {
+				t.Errorf("%s %q: %v", c.name, blank, err)
 			}
 		}
 	}
