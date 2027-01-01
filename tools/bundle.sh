@@ -107,6 +107,7 @@ build_inside() {
 		make install DESTDIR=/out "$@" >/work/git-install.log)
 
 	# OpenSSH: the ssh client only.
+	# Known upstream warning: OpenSSH's own Makefile prints "ignoring prerequisites on suffix rule definition".
 	fetch "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$SSH_VERSION.tar.gz" ssh.tar.gz
 	got=$(openssl dgst -sha256 -binary ssh.tar.gz | openssl base64)
 	[ "$got" = "$SSH_SHA256_B64" ] || {
