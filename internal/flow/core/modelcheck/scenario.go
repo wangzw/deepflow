@@ -52,8 +52,9 @@ type Scenario struct {
 	// worlds; a cell's rule serving only one of the rows that share its
 	// cell shows here.
 	Rows []string
-	// NoAgreement switches the agreement check off; only a scenario that
-	// runs with it in the deep tier may (decision 1442).
+	// NoAgreement switches off the check that what design-flow "处理一条输入"
+	// re-decides agrees with deciding every open object; only a scenario the
+	// deep tier also runs with the check may set it.
 	NoAgreement bool
 	// Order switches the check of property 5 on; nil leaves it off.
 	Order *Order
@@ -90,14 +91,14 @@ type runner struct {
 
 // Run explores sc breadth first. On every world and move it checks the
 // built-in properties 1, 2, 3, 7, 13 and 19, property 5 when sc.Order is set,
-// and sc.Properties, and, unless switched off, decision 1442's agreement of
-// the decided set with deciding every open object. Once the exploration is
-// complete, it checks that the goal is reachable from every world by normal
-// moves and time passing, the adverse budget classes left out (property 7),
-// and that every row of sc.Rows was named. It reports each failure through
-// t.Errorf, a failed check with its shortest trace, and a failure of
-// property 5 also with the shortest trace of the world it differs from; it
-// logs the statistics and returns them.
+// and sc.Properties, and, unless switched off, the agreement of the decided
+// set of design-flow "处理一条输入" with deciding every open object. Once the
+// exploration is complete, it checks that the goal is reachable from every
+// world by normal moves and time passing, the adverse budget classes left
+// out (property 7), and that every row of sc.Rows was named. It reports each
+// failure through t.Errorf, a failed check with its shortest trace, and a
+// failure of property 5 also with the shortest trace of the world it differs
+// from; it logs the statistics and returns them.
 func Run(t testing.TB, sc Scenario) Stats {
 	t.Helper()
 	r, err := newRunner(sc)

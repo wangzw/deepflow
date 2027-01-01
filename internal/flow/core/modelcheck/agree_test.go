@@ -14,7 +14,7 @@ import (
 
 // skipWaiting is core.DecidedSet without the units waiting to start that the
 // input is not about: it misses the unit the quota lets start when the
-// running one submits (decision 1442, class 5).
+// running one submits (design-flow "处理一条输入").
 func skipWaiting(s *core.Snapshot, in core.Input, objs []core.ObjectRef, reg core.Registered, rel core.Relations) core.Decided {
 	d := core.DecidedSet(s, in, objs, reg, rel)
 	d.Items = slices.DeleteFunc(d.Items, func(id ids.ItemID) bool {
@@ -24,10 +24,11 @@ func skipWaiting(s *core.Snapshot, in core.Input, objs []core.ObjectRef, reg cor
 	return d
 }
 
-// TestAgreement checks decision 1442's comparison on the short flow of two
-// units: core.DecidedSet agrees with deciding every open object; a decided
-// set that misses the waiting unit is reported naming it, with the shortest
-// trace; with the comparison switched off, property 7 finds the unit stuck.
+// TestAgreement checks the comparison of the decided set of design-flow
+// "处理一条输入" with deciding every open object on the short flow of two
+// units: core.DecidedSet agrees; a decided set that misses the waiting unit
+// is reported naming it, with the shortest trace; with the comparison
+// switched off, property 7 finds the unit stuck.
 func TestAgreement(t *testing.T) {
 	modelcheck.Run(t, toyFlow{n: 2, short: true}.scenario(t))
 	waiting := string(toyUnits[1].id)

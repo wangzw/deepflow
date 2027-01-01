@@ -11,12 +11,12 @@ import (
 
 // agree compares got, which processed an input deciding again what the
 // decided set gives, with want, which processed the same input from the
-// same world deciding again every open object (decision 1442; design-flow
-// "处理一条输入"): the two worlds must have equal keys. Both apply next steps
-// worked out on one snapshot in the same order, and a step that waits applies
-// nothing, so equal lists of the objects whose step does more than wait give
-// equal worlds; otherwise the keys decide. A difference names the objects
-// whose step does more than wait in one of the two only.
+// same world deciding again every open object (design-flow "处理一条输入"):
+// the two worlds must have equal keys. Both apply next steps worked out on
+// one snapshot in the same order, and a step that waits applies nothing, so
+// equal lists of the objects whose step does more than wait give equal
+// worlds; otherwise the keys decide. A difference names the objects whose
+// step does more than wait in one of the two only.
 //
 // The decided set reads the relations core.RelationsOf derives, which give
 // Info for open work items only, so an ended work item among the changed
@@ -30,7 +30,7 @@ func agree(got, want Move) error {
 		return nil
 	}
 	in := got.Step.Input
-	return fmt.Errorf("decision 1442: after input %s %s the decided set and every open object give different worlds; "+
+	return fmt.Errorf("agreement: after input %s %s the decided set and every open object give different worlds; "+
 		"next steps only over every open object: %s; only over the decided set: %s", in.Kind, in.Identity, only(w, g), only(g, w))
 }
 
