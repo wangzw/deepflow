@@ -58,8 +58,9 @@ type QueueEntry struct {
 // HeldBack is why an entry stays in its queue untaken.
 type HeldBack struct {
 	Kind HeldBackKind
-	// Ref identifies the question or the pending item waited for; it is empty
-	// for HeldBackUserPause.
+	// Ref identifies what is waited for: for HeldBackQuestion the run of the
+	// architect that asked, since the conclusion that waits names no question;
+	// for HeldBackPending the pending item; it is empty for HeldBackUserPause.
 	Ref string
 }
 

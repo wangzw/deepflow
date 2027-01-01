@@ -11,7 +11,9 @@ const (
 )
 
 // Register adds the rules of this package to r: the task's next step, the
-// two next-step rows of a unit awaiting its plan. It returns the error of the
+// two next-step rows of a unit awaiting its plan, the table of inputs of the
+// task, the dispatch of the conclusion on a matter and the matters this
+// package owns. It returns the error of the
 // registry that refuses a rule, wrapping core.ErrDuplicate or core.ErrInvalid.
 func Register(r *core.Rules) error {
 	for _, row := range []struct {
@@ -42,5 +44,11 @@ func Register(r *core.Rules) error {
 			return err
 		}
 	}
-	return registerInputs(r)
+	if err := registerInputs(r); err != nil {
+		return err
+	}
+	if err := registerConclusions(r); err != nil {
+		return err
+	}
+	return registerMatters(r)
 }

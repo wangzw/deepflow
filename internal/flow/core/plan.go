@@ -317,11 +317,15 @@ type EngineRecordWrite struct {
 }
 
 // TaskRecordWrite puts the engine record of Task: whether the architect has
-// returned a result since the task was registered or last reopened; Ended
-// removes it once the task has ended (row 任务的引擎记录).
+// returned a result since the task was registered or last reopened, and the
+// runs that returned a valid result without concluding the matter they were
+// given; Ended removes it once the task has ended (row 任务的引擎记录). It
+// replaces the whole record, so a write that keeps the marks of earlier runs
+// lists them again.
 type TaskRecordWrite struct {
 	Task              ids.ItemID
 	ArchitectReturned bool
+	Unconcluded       []ids.RunID
 	Ended             bool
 }
 

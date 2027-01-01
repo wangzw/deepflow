@@ -141,6 +141,7 @@ func (r *reading) taskRecords() error {
 	for _, rec := range recs {
 		t := r.s.Tasks[rec.Task]
 		t.ArchitectReturned, t.Recorded = rec.ArchitectReturned, true
+		t.Unconcluded = slices.Clone(rec.UnconcludedRuns)
 	}
 	reqs := []ids.RequirementID{}
 	for _, t := range r.s.Tasks {

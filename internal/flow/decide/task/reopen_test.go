@@ -2,6 +2,7 @@ package task_test
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -26,7 +27,7 @@ func TestTaskReopen(t *testing.T) {
 		if ev, ok := f.Ledger[0].(port.RecordEvent); !ok || ev.Payload != (port.Reopened{}) || ev.By != by {
 			t.Errorf("ledger %+v", f.Ledger)
 		}
-		if len(f.Flow) != 1 || f.Flow[0] != core.FlowWrite(core.TaskRecordWrite{Task: theTask}) {
+		if len(f.Flow) != 1 || !reflect.DeepEqual(f.Flow[0], core.FlowWrite(core.TaskRecordWrite{Task: theTask})) {
 			t.Errorf("flow %+v", f.Flow)
 		}
 		if got := len(f.Actions) == 1 && f.Actions[0].Kind == core.ActionReopenTaskIssue; got != issue {

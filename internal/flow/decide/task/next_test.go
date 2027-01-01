@@ -252,7 +252,10 @@ func TestTaskEndStep(t *testing.T) {
 				m, ok := w.(core.MailboxWrite)
 				return ok && m.Removed && m.Entry.Kind == mail.Kind
 			}) ||
-			!slices.Contains(n.Flow, core.FlowWrite(core.TaskRecordWrite{Task: theTask, Ended: true})) {
+			!slices.ContainsFunc(n.Flow, func(w core.FlowWrite) bool {
+				r, ok := w.(core.TaskRecordWrite)
+				return ok && r.Task == theTask && r.Ended
+			}) {
 			t.Errorf("flow writes %+v", n.Flow)
 		}
 		kindsOf := map[core.ActionKind]string{}

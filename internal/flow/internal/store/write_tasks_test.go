@@ -31,7 +31,9 @@ func TestTaskRecordPutAndRead(t *testing.T) {
 	rec := TaskRecord{Project: projectA, Task: "task-a", UpdatedAt: at(1)}
 	returned := rec
 	returned.ArchitectReturned, returned.UpdatedAt = true, at(2)
-	for _, want := range []TaskRecord{rec, returned, rec} {
+	unconcluded := returned
+	unconcluded.UnconcludedRuns = []ids.RunID{"run-1", "run-2"}
+	for _, want := range []TaskRecord{rec, returned, unconcluded, returned, rec} {
 		if err := putIn(tn.first, s, s.PutTaskRecord, want); err != nil {
 			t.Fatalf("PutTaskRecord: %v", err)
 		}

@@ -439,6 +439,11 @@ type TaskView struct {
 	// Recorded says flow holds the task's engine record; an ended task whose
 	// record remains has an unfinished close-out (任务的引擎记录).
 	Recorded bool
+	// Unconcluded are the runs of the architect that returned a valid result
+	// without concluding the matter they were given, oldest first; they
+	// count as runs without a valid result until a run concludes
+	// (任务的引擎记录).
+	Unconcluded []ids.RunID
 	// Queue is the architect's queue in the order the entries were queued
 	// (会话的队列和信箱).
 	Queue []QueueEntry

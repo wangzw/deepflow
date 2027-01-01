@@ -521,7 +521,10 @@ type TaskRecord struct {
 	// ArchitectReturned is whether the architect has returned a result since
 	// the task was registered or last reopened.
 	ArchitectReturned bool
-	UpdatedAt         time.Time `gorm:"autoUpdateTime:false"`
+	// UnconcludedRuns are the runs of the architect that returned a valid
+	// result without concluding the matter they were given, oldest first.
+	UnconcludedRuns []ids.RunID `gorm:"serializer:flowjson"`
+	UpdatedAt       time.Time   `gorm:"autoUpdateTime:false"`
 }
 
 // PendingReturn is a return waiting for its check.
