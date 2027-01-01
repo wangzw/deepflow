@@ -1,0 +1,439 @@
+{
+ "sanitized": {
+  "claude_code_version": "2.1.352",
+  "mapping": {
+   "probe project": "/work/project",
+   "memory directory": "/work/memory",
+   "configuration directory": "/home/deepflow/.claude",
+   "home": "/home/deepflow",
+   "encoded project directory": "-work-project",
+   "user name": "deepflow",
+   "container host name": "sandbox"
+  },
+  "removed": [
+   "e-mail addresses, account and organization identifiers, machine identifiers",
+   "personal skill, slash-command, plugin, MCP server and agent names: personal-<kind>-<n>; built-in names (those a run with an empty configuration directory lists) stay",
+   "rate_limit_event usageScopes keys: usage-scope-<n>",
+   "transcripts: session-owner and credential_org identifiers set to the zero UUID; instructions text: <user instructions removed>; prompt_snapshot, skill_listing, session_context, remote_session_change, api-request-blob message and api-request-shape shape replaced by a placeholder of the same JSON type"
+  ],
+  "kept": "session ids, tool ids, uuids, timestamps, model names and usage numbers"
+ },
+ "layout": "config/ is a configuration directory with root /home/deepflow/.claude and project /work/project, holding the state after the listed commands exited; midrun/<label>/ has the same layout and holds copies taken at the moment given per file",
+ "files": [
+  {
+   "file": "config/projects/-work-project/01a2cf7e-3c81-7efa-9bfe-d85f423d1725.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf7e-3c81-7efa-9bfe-d85f423d1725",
+   "scenario": "Main Bash call exiting 3, foreground subagent whose Bash call exits 4.",
+   "questions": [
+    "Q20",
+    "Q22"
+   ],
+   "stream_samples": [
+    "transcript-command-exit-status.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 55
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf7e-3c81-7efa-9bfe-d85f423d1725/subagents/agent-a71ea41d90b262e8c.jsonl",
+   "kind": "subagent",
+   "session_id": "01a2cf7e-3c81-7efa-9bfe-d85f423d1725",
+   "scenario": "Main Bash call exiting 3, foreground subagent whose Bash call exits 4.",
+   "questions": [
+    "Q20",
+    "Q22"
+   ],
+   "stream_samples": [
+    "transcript-command-exit-status.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 23
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf7e-3c81-7efa-9bfe-d85f423d1725/subagents/agent-a71ea41d90b262e8c.meta.json",
+   "kind": "subagent-meta",
+   "session_id": "01a2cf7e-3c81-7efa-9bfe-d85f423d1725",
+   "scenario": "Main Bash call exiting 3, foreground subagent whose Bash call exits 4.",
+   "questions": [
+    "Q20",
+    "Q22"
+   ],
+   "stream_samples": [
+    "transcript-command-exit-status.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": null
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf66-3fbb-70c3-a1de-032ed70a967f.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf66-3fbb-70c3-a1de-032ed70a967f",
+   "scenario": "Background subagent with one Bash call.",
+   "questions": [
+    "Q14",
+    "Q20",
+    "Q22"
+   ],
+   "stream_samples": [
+    "usage-background-subagent.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 54
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf66-3fbb-70c3-a1de-032ed70a967f/subagents/agent-a4937eb43dc3d7920.jsonl",
+   "kind": "subagent",
+   "session_id": "01a2cf66-3fbb-70c3-a1de-032ed70a967f",
+   "scenario": "Background subagent with one Bash call.",
+   "questions": [
+    "Q14",
+    "Q20",
+    "Q22"
+   ],
+   "stream_samples": [
+    "usage-background-subagent.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 23
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf66-3fbb-70c3-a1de-032ed70a967f/subagents/agent-a4937eb43dc3d7920.meta.json",
+   "kind": "subagent-meta",
+   "session_id": "01a2cf66-3fbb-70c3-a1de-032ed70a967f",
+   "scenario": "Background subagent with one Bash call.",
+   "questions": [
+    "Q14",
+    "Q20",
+    "Q22"
+   ],
+   "stream_samples": [
+    "usage-background-subagent.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": null
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf5e-8425-7dbe-be1e-27f5d5a70676.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf5e-8425-7dbe-be1e-27f5d5a70676",
+   "scenario": "Two messages taken in the middle of a turn (absorbed_mid_turn); the second carries a client uuid.",
+   "questions": [
+    "Q21"
+   ],
+   "stream_samples": [
+    "stdin-two-messages-client-uuid.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 53
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf60-59e0-7c22-aae9-1ac96969ad28.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf60-59e0-7c22-aae9-1ac96969ad28",
+   "scenario": "A message that arrived during the wrap-up became the next turn.",
+   "questions": [
+    "Q21"
+   ],
+   "stream_samples": [
+    "stdin-message-at-wrap-up.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 52
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf86-fa78-7fd9-b380-32db581e99fb.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf86-fa78-7fd9-b380-32db581e99fb",
+   "scenario": "SIGKILL with a queued message, then a resume; the orphan enqueue stays before the new one.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigkill-with-queued-message.jsonl",
+    "resume-after-sigkill-with-queued.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 50
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf87-1b8e-7a88-a5aa-26bedb93c22a.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf87-1b8e-7a88-a5aa-26bedb93c22a",
+   "scenario": "SIGTERM with a queued message, then a resume.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigterm-with-queued-message.jsonl",
+    "resume-after-sigterm-with-queued.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 60
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144b-73df-bb60-e304e9575bb2.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144b-73df-bb60-e304e9575bb2",
+   "scenario": "Interrupt during a Bash call, then a resume.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "interrupt-during-bash.jsonl",
+    "resume-after-interrupt-bash.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 55
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144b-71f5-88f6-f38d8973e6c6.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144b-71f5-88f6-f38d8973e6c6",
+   "scenario": "Interrupt during text generation, then a resume.",
+   "questions": [
+    "Q21"
+   ],
+   "stream_samples": [
+    "interrupt-during-text.jsonl",
+    "resume-after-interrupt-text.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 51
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144b-78be-b905-b94fc72c68af.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144b-78be-b905-b94fc72c68af",
+   "scenario": "Interrupt during a foreground subagent, then a resume.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "interrupt-during-subagent.jsonl",
+    "resume-after-interrupt-subagent.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 58
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144b-78be-b905-b94fc72c68af/subagents/agent-a453026c80dcf3e64.jsonl",
+   "kind": "subagent",
+   "session_id": "01a2cf75-144b-78be-b905-b94fc72c68af",
+   "scenario": "Interrupt during a foreground subagent, then a resume.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "interrupt-during-subagent.jsonl",
+    "resume-after-interrupt-subagent.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 20
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144b-78be-b905-b94fc72c68af/subagents/agent-a453026c80dcf3e64.meta.json",
+   "kind": "subagent-meta",
+   "session_id": "01a2cf75-144b-78be-b905-b94fc72c68af",
+   "scenario": "Interrupt during a foreground subagent, then a resume.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "interrupt-during-subagent.jsonl",
+    "resume-after-interrupt-subagent.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": null
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144c-765e-a857-b319903c6e7b.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144c-765e-a857-b319903c6e7b",
+   "scenario": "SIGTERM during a Bash call, then a resume.",
+   "questions": [
+    "Q13",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigterm-during-bash.jsonl",
+    "resume-after-sigterm.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 58
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144c-71eb-adce-f4fc027746fb.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144c-71eb-adce-f4fc027746fb",
+   "scenario": "SIGKILL during a Bash call, then a resume with the synthetic interrupted tool result.",
+   "questions": [
+    "Q13",
+    "Q18",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigkill-during-bash.jsonl",
+    "resume-after-sigkill.jsonl"
+   ],
+   "copied": "after the resumed command exited",
+   "lines": 49
+  },
+  {
+   "file": "config/projects/-work-project/01a2cfa2-0f2a-7bc5-b8ab-857484a84c21.jsonl",
+   "kind": "main",
+   "session_id": "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+   "scenario": "A completed run, a SIGKILLed run and a resume: two cost-state records.",
+   "questions": [
+    "Q13"
+   ],
+   "stream_samples": [
+    "usage-session-k-run1.jsonl",
+    "usage-session-k-run2-sigkill.jsonl",
+    "usage-session-k-run3-resume.jsonl"
+   ],
+   "copied": "after the last command exited",
+   "lines": 78
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf75-144e-75a6-b312-cc0817a98502.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144e-75a6-b312-cc0817a98502",
+   "scenario": "Two live processes on one session interleaved in one transcript.",
+   "questions": [
+    "Q19"
+   ],
+   "stream_samples": [
+    "resume-while-live-first.jsonl",
+    "resume-while-live-second.jsonl"
+   ],
+   "copied": "after both commands exited",
+   "lines": 62
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf61-243f-7e30-b775-245c6ed294d1.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf61-243f-7e30-b775-245c6ed294d1",
+   "scenario": "Process ended by an unparsable stdin line in the middle of a Bash call: tool use and cost-state, no result.",
+   "questions": [
+    "Q11",
+    "Q13"
+   ],
+   "stream_samples": [
+    "stdin-partial-line-then-full-line.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 34
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf68-2f10-7df3-a398-829c3285a3f4.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf68-2f10-7df3-a398-829c3285a3f4",
+   "scenario": "API error entry for authentication_failed.",
+   "questions": [
+    "Q15",
+    "Q21"
+   ],
+   "stream_samples": [
+    "error-authentication-failed.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 26
+  },
+  {
+   "file": "config/projects/-work-project/01a2cf6b-0e5e-787e-8673-66170feb0557.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf6b-0e5e-787e-8673-66170feb0557",
+   "scenario": "API error after ten retries; system api_error entries.",
+   "questions": [
+    "Q15",
+    "Q21"
+   ],
+   "stream_samples": [
+    "error-server-error-500.jsonl"
+   ],
+   "copied": "after the command exited",
+   "lines": 46
+  },
+  {
+   "file": "midrun/queued-unread/projects/-work-project/01a2cf5e-8425-7dbe-be1e-27f5d5a70676.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf5e-8425-7dbe-be1e-27f5d5a70676",
+   "scenario": "While the Bash call ran: the second message has an enqueue entry and nothing else yet.",
+   "questions": [
+    "Q21"
+   ],
+   "stream_samples": [
+    "stdin-two-messages-client-uuid.jsonl"
+   ],
+   "copied": "mid-run, right after the third stdin write (4469 ms), while the Bash call ran",
+   "lines": 33
+  },
+  {
+   "file": "midrun/after-sigkill-with-queued/projects/-work-project/01a2cf86-fa78-7fd9-b380-32db581e99fb.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf86-fa78-7fd9-b380-32db581e99fb",
+   "scenario": "State left by SIGKILL with a queued message, before the resume.",
+   "questions": [
+    "Q21",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigkill-with-queued-message.jsonl"
+   ],
+   "copied": "after the SIGKILLed command exited, before the resume",
+   "lines": 32
+  },
+  {
+   "file": "midrun/after-sigkill/projects/-work-project/01a2cf75-144c-71eb-adce-f4fc027746fb.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144c-71eb-adce-f4fc027746fb",
+   "scenario": "State left by SIGKILL during a Bash call: ends with the tool use, no cost-state.",
+   "questions": [
+    "Q13",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigkill-during-bash.jsonl"
+   ],
+   "copied": "after the SIGKILLed command exited, before the resume",
+   "lines": 31
+  },
+  {
+   "file": "midrun/after-sigterm/projects/-work-project/01a2cf75-144c-765e-a857-b319903c6e7b.jsonl",
+   "kind": "main",
+   "session_id": "01a2cf75-144c-765e-a857-b319903c6e7b",
+   "scenario": "State left by SIGTERM during a Bash call: cost-state before the cut-off tool result.",
+   "questions": [
+    "Q13",
+    "Q22"
+   ],
+   "stream_samples": [
+    "sigterm-during-bash.jsonl"
+   ],
+   "copied": "after the SIGTERMed command exited, before the resume",
+   "lines": 42
+  },
+  {
+   "file": "midrun/after-sigkill-completed-run/projects/-work-project/01a2cfa2-0f2a-7bc5-b8ab-857484a84c21.jsonl",
+   "kind": "main",
+   "session_id": "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+   "scenario": "A completed run followed by a SIGKILLed run: one cost-state record, from the first run.",
+   "questions": [
+    "Q13"
+   ],
+   "stream_samples": [
+    "usage-session-k-run1.jsonl",
+    "usage-session-k-run2-sigkill.jsonl"
+   ],
+   "copied": "after the SIGKILLed command exited, before the resume",
+   "lines": 60
+  }
+ ]
+}

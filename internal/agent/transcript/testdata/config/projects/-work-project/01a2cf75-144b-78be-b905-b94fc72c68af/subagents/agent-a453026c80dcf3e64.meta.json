@@ -1,0 +1,1 @@
+{"agentType":"general-purpose","isBuiltIn":true,"description":"Run sleep then echo marker","toolUseId":"toolu_011JmVVRUPXzdeGZs3xSZtaa","spawnDepth":1,"requestShape":"foreground","requestNonInteractive":true,"model":"haiku","pickedEffortModel":"claude-haiku-5-5"}

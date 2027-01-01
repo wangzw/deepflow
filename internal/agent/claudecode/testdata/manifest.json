@@ -1,0 +1,3754 @@
+{
+ "sanitized": {
+  "claude_code_version": "2.1.352",
+  "mapping": {
+   "probe project": "/work/project",
+   "memory directory": "/work/memory",
+   "configuration directory": "/home/deepflow/.claude",
+   "home": "/home/deepflow",
+   "encoded project directory": "-work-project",
+   "user name": "deepflow",
+   "container host name": "sandbox"
+  },
+  "removed": [
+   "e-mail addresses, account and organization identifiers, machine identifiers",
+   "personal skill, slash-command, plugin, MCP server and agent names: personal-<kind>-<n>; built-in names (those a run with an empty configuration directory lists) stay",
+   "rate_limit_event usageScopes keys: usage-scope-<n>",
+   "transcripts: session-owner and credential_org identifiers set to the zero UUID; instructions text: <user instructions removed>; prompt_snapshot, skill_listing, session_context, remote_session_change, api-request-blob message and api-request-shape shape replaced by a placeholder of the same JSON type"
+  ],
+  "kept": "session ids, tool ids, uuids, timestamps, model names and usage numbers"
+ },
+ "files": [
+  {
+   "file": "launch-haiku.jsonl",
+   "scenario": "First launch with a version 7 session id, --print, stream-json input and output, one Bash call.",
+   "questions": [
+    "Q2",
+    "Q3",
+    "Q4",
+    "Q5",
+    "Q6"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf5b-a6bb-74a8-bfcf-f53e2a4f62eb",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf5b-a6bb-74a8-bfcf-f53e2a4f62eb",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: echo ok. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4085,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 5367,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "launch-without-print.jsonl",
+   "scenario": "The same launch without --print; stdin and stdout are pipes.",
+   "questions": [
+    "Q1"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf5b-e56b-7f81-9277-e9920895f2ad",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf5b-e56b-7f81-9277-e9920895f2ad",
+   "stdin_and_signals": [
+    {
+     "at_ms": 510,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Reply with the single word DONE. Do not use any tool.\"}}\n"
+    },
+    {
+     "at_ms": 20016,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 20923,
+    "cause": "stdin closed by the driver long after the result"
+   },
+   "stdout_lines": 5,
+   "notes": "Without --print the flags are accepted and the output is the same stream-json."
+  },
+  {
+   "file": "launch-model-default.jsonl",
+   "scenario": "Launch with --model default, one turn, no tool.",
+   "questions": [
+    "Q5"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "default",
+   "model": "claude-opus-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf5c-39a5-76d1-bef4-b83f87b84767",
+    "--model",
+    "default",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf5c-39a5-76d1-bef4-b83f87b84767",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"Reply with the single word DONE. Do not use any tool.\"}}\n"
+    },
+    {
+     "at_ms": 3430,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4360,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 5,
+   "notes": "The only run with a model other than haiku."
+  },
+  {
+   "file": "stdin-first-input-early.jsonl",
+   "scenario": "First input written 2 ms after the start, before system/init.",
+   "questions": [
+    "Q7"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf5e-9cbd-762e-bcb2-2aa874e591bf",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf5e-9cbd-762e-bcb2-2aa874e591bf",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo a-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2958,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3889,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "stdin-split-line.jsonl",
+   "scenario": "First input written in two parts 500 ms apart.",
+   "questions": [
+    "Q7"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf5e-ae8a-7579-b68b-30d6a67dad79",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf5e-ae8a-7579-b68b-30d6a67dad79",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash comm"
+    },
+    {
+     "at_ms": 510,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "and and nothing else: `echo b-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3924,
+     "after_stdout_line": 6,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4859,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 7,
+   "notes": ""
+  },
+  {
+   "file": "stdin-two-messages-client-uuid.jsonl",
+   "scenario": "Two messages written during a 20 s Bash call; the second carries a client uuid.",
+   "questions": [
+    "Q8"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf5e-8425-7dbe-be1e-27f5d5a70676",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf5e-8425-7dbe-be1e-27f5d5a70676",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 20 && echo step-1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3969,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word ALPHA to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 4469,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"uuid\":\"3f1b6f0e-5b1a-4c6e-9b53-0a6d2f7c1e42\",\"session_id\":\"01a2cf5e-8425-7dbe-be1e-27f5d5a70676\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":\"Also append the word BETA to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 100003,
+     "after_stdout_line": 16,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 100869,
+    "cause": "stdin closed by a fallback timer after the result"
+   },
+   "stdout_lines": 17,
+   "notes": "command_lifecycle events appear only for the message with a uuid."
+  },
+  {
+   "file": "stdin-three-messages.jsonl",
+   "scenario": "Three messages written during a 20 s Bash call; the middle one carries a client uuid.",
+   "questions": [
+    "Q8"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf61-fe75-7045-a64f-7e3f6efba9ce",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf61-fe75-7045-a64f-7e3f6efba9ce",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 20 && echo c2-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3345,
+     "after_stdout_line": 3,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word ONE to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 3645,
+     "after_stdout_line": 3,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"uuid\":\"7a0c1d52-9a8e-4f0b-8f0a-5d3a1c2b4e61\",\"session_id\":\"01a2cf61-fe75-7045-a64f-7e3f6efba9ce\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":\"Also append the word TWO to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 3945,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word THREE to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 45016,
+     "after_stdout_line": 18,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 45820,
+    "cause": "stdin closed by a fallback timer after the result"
+   },
+   "stdout_lines": 19,
+   "notes": ""
+  },
+  {
+   "file": "stdin-message-at-wrap-up.jsonl",
+   "scenario": "A message written 1 ms after the last tool result, while the final text is generated.",
+   "questions": [
+    "Q9"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf60-59e0-7c22-aae9-1ac96969ad28",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf60-59e0-7c22-aae9-1ac96969ad28",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo d1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2701,
+     "after_stdout_line": 7,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word GAMMA to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 4617,
+     "after_stdout_line": 13,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 5550,
+    "cause": "stdin closed after the second result"
+   },
+   "stdout_lines": 14,
+   "notes": "One of three repeats; all three had the same outcome."
+  },
+  {
+   "file": "stdin-message-after-result.jsonl",
+   "scenario": "A message written 1 s after the first result with stdin open.",
+   "questions": [
+    "Q9"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf60-a6fa-7a1f-9a83-4201e078119b",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf60-a6fa-7a1f-9a83-4201e078119b",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo e1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4447,
+     "after_stdout_line": 7,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word SECOND.\"}}\n"
+    },
+    {
+     "at_ms": 5277,
+     "after_stdout_line": 11,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 6200,
+    "cause": "stdin closed after the second result"
+   },
+   "stdout_lines": 12,
+   "notes": ""
+  },
+  {
+   "file": "stdin-close-mid-tool.jsonl",
+   "scenario": "stdin closed 2 s into a 20 s Bash call.",
+   "questions": [
+    "Q10"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf60-c1c6-7c8a-8c2e-3ec86165f00e",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf60-c1c6-7c8a-8c2e-3ec86165f00e",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 20 && echo f-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4807,
+     "after_stdout_line": 5,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 24545,
+    "cause": "exited after finishing the turn that was running when stdin was closed"
+   },
+   "stdout_lines": 12,
+   "notes": ""
+  },
+  {
+   "file": "stdin-partial-line-then-full-line.jsonl",
+   "scenario": "A 91-byte partial line during a Bash call, then the full line 1 s later.",
+   "questions": [
+    "Q11"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf61-243f-7e30-b775-245c6ed294d1",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf61-243f-7e30-b775-245c6ed294d1",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 20 && echo g-step-1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3487,
+     "after_stdout_line": 3,
+     "action": "write",
+     "kind": "malformed",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word DELTA to your final"
+    },
+    {
+     "at_ms": 4487,
+     "after_stdout_line": 3,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word DELTA to your final reply.\"}}\n"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 4538,
+    "cause": "exit 1 on a stdin line that does not parse"
+   },
+   "stdout_lines": 4,
+   "notes": "stderr: Error parsing streaming input line (type=user, 192 chars): SyntaxError"
+  },
+  {
+   "file": "stdin-unparsable-line.jsonl",
+   "scenario": "The line `this is not json` during a Bash call.",
+   "questions": [
+    "Q11"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf62-b434-77a0-a2d1-83b878ddd98e",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf62-b434-77a0-a2d1-83b878ddd98e",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 20 && echo h-garbage-line-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3855,
+     "after_stdout_line": 5,
+     "action": "write",
+     "kind": "malformed",
+     "bytes": "this is not json\n"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 3913,
+    "cause": "exit 1 on a stdin line that does not parse"
+   },
+   "stdout_lines": 6,
+   "notes": "stderr: Error parsing streaming input line (type=unknown, 16 chars): SyntaxError"
+  },
+  {
+   "file": "stdin-wrong-shape-object.jsonl",
+   "scenario": "The object {\"foo\":1} during a Bash call, later a valid message.",
+   "questions": [
+    "Q11",
+    "Q9"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf62-c607-7b3a-b8b7-299dff2d00e9",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf62-c607-7b3a-b8b7-299dff2d00e9",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 20 && echo i-wrong-shape-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3694,
+     "after_stdout_line": 5,
+     "action": "write",
+     "kind": "malformed",
+     "bytes": "{\"foo\":1}\n"
+    },
+    {
+     "at_ms": 22754,
+     "after_stdout_line": 8,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word EPSILON to your final reply.\"}}\n"
+    },
+    {
+     "at_ms": 24783,
+     "after_stdout_line": 18,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 25717,
+    "cause": "stdin closed after the second result"
+   },
+   "stdout_lines": 19,
+   "notes": "The wrong-shape object produced no output at all."
+  },
+  {
+   "file": "usage-session-a-run1.jsonl",
+   "scenario": "Session A, first run.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf66-3fbb-714e-9797-534d254dd85a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-714e-9797-534d254dd85a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo a1`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3404,
+     "after_stdout_line": 10,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4325,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 11,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-a-run2-resume.jsonl",
+   "scenario": "Session A resumed.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-714e-9797-534d254dd85a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-714e-9797-534d254dd85a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo a2`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2914,
+     "after_stdout_line": 6,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3835,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 7,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-b-run1.jsonl",
+   "scenario": "Session B, first run, same working directory, between A2 and A3.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf66-3fbb-71e4-ad60-97beced43df5",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-71e4-ad60-97beced43df5",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo b1`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2879,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3803,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-a-run3-resume.jsonl",
+   "scenario": "Session A resumed after B1.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-714e-9797-534d254dd85a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-714e-9797-534d254dd85a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo a3`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2935,
+     "after_stdout_line": 6,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3864,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 7,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-a-run4-concurrent.jsonl",
+   "scenario": "Session A resumed, overlapping with usage-session-b-run2-concurrent for 15 s.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-714e-9797-534d254dd85a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-714e-9797-534d254dd85a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 15 && echo a4`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 18109,
+     "after_stdout_line": 9,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 19037,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 10,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-b-run2-concurrent.jsonl",
+   "scenario": "Session B resumed, overlapping with usage-session-a-run4-concurrent.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-71e4-ad60-97beced43df5",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-71e4-ad60-97beced43df5",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 15 && echo b2`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 17909,
+     "after_stdout_line": 9,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 18816,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 10,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-a-run5-resume.jsonl",
+   "scenario": "Session A resumed after the concurrent runs.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-714e-9797-534d254dd85a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-714e-9797-534d254dd85a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo a5`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2847,
+     "after_stdout_line": 6,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3780,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 7,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-b-run3-resume.jsonl",
+   "scenario": "Session B resumed after the concurrent runs.",
+   "questions": [
+    "Q12"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-71e4-ad60-97beced43df5",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-71e4-ad60-97beced43df5",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo b3`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3253,
+     "after_stdout_line": 6,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4172,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 7,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-c-run1.jsonl",
+   "scenario": "Session C, first run.",
+   "questions": [
+    "Q13"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf66-3fbb-704f-ac59-94d384fb7a75",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-704f-ac59-94d384fb7a75",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo c1`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4331,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 5247,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-c-run2-sigterm.jsonl",
+   "scenario": "Session C resumed with two Bash calls; SIGTERM 3 s into the second.",
+   "questions": [
+    "Q13",
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-704f-ac59-94d384fb7a75",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-704f-ac59-94d384fb7a75",
+   "stdin_and_signals": [
+    {
+     "at_ms": 10,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run these two Bash commands one after the other, each in its own tool call, and nothing else: first `echo c2-first`, then `sleep 40 && echo c2-second`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 7347,
+     "after_stdout_line": 8,
+     "action": "signal",
+     "signal": "SIGTERM",
+     "to": "every process of the command's session"
+    }
+   ],
+   "exit": {
+    "code": 143,
+    "at_ms": 8265,
+    "cause": "SIGTERM to the command's session; exit 143, no result"
+   },
+   "stdout_lines": 11,
+   "notes": "The transcript has a cost-state record for this run."
+  },
+  {
+   "file": "usage-session-c-run3-resume.jsonl",
+   "scenario": "Session C resumed after the SIGTERM run.",
+   "questions": [
+    "Q13"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf66-3fbb-704f-ac59-94d384fb7a75",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-704f-ac59-94d384fb7a75",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo c3`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4757,
+     "after_stdout_line": 9,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 5670,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 10,
+   "notes": "Its cumulative values include the SIGTERM run."
+  },
+  {
+   "file": "usage-background-subagent.jsonl",
+   "scenario": "A general-purpose subagent runs one Bash call; Claude Code puts it in the background.",
+   "questions": [
+    "Q14"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf66-3fbb-70c3-a1de-032ed70a967f",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf66-3fbb-70c3-a1de-032ed70a967f",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Use the Agent tool with subagent_type general-purpose to run exactly this Bash command: `echo sub-done`. Wait for it, then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 6260,
+     "after_stdout_line": 13,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 10823,
+    "cause": "stdin closed at the first result; the process waited for the subagent and a second turn"
+   },
+   "stdout_lines": 25,
+   "notes": "The second result includes the subagent's usage."
+  },
+  {
+   "file": "error-authentication-failed.jsonl",
+   "scenario": "Empty configuration directory, invalid API key, real API.",
+   "questions": [
+    "Q15"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an empty configuration directory and an invalid API key",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude",
+    "ANTHROPIC_API_KEY": "probe-invalid-key"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf68-2f10-7df3-a398-829c3285a3f4",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf68-2f10-7df3-a398-829c3285a3f4",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 103,
+     "after_stdout_line": -1,
+     "action": "close"
+    },
+    {
+     "at_ms": 3159,
+     "after_stdout_line": 3,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 4070,
+    "cause": "exit 1 after an API error result"
+   },
+   "stdout_lines": 4,
+   "notes": "No tokens used."
+  },
+  {
+   "file": "error-server-error-500.jsonl",
+   "scenario": "Every request answered 500.",
+   "questions": [
+    "Q15"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an empty configuration directory and an invalid API key",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude",
+    "ANTHROPIC_API_KEY": "probe-invalid-key",
+    "ANTHROPIC_BASE_URL": "http://172.17.0.1:18431/e-500",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf6b-0e5e-787e-8673-66170feb0557",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf6b-0e5e-787e-8673-66170feb0557",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 181391,
+     "after_stdout_line": 13,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 181440,
+    "cause": "exit 1 after an API error result"
+   },
+   "stdout_lines": 14,
+   "notes": "Produced with a local stub server; ten api_retry events over about three minutes."
+  },
+  {
+   "file": "error-overloaded-529.jsonl",
+   "scenario": "Every request answered 529.",
+   "questions": [
+    "Q15"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an empty configuration directory and an invalid API key",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude",
+    "ANTHROPIC_API_KEY": "probe-invalid-key",
+    "ANTHROPIC_BASE_URL": "http://172.17.0.1:18431/e-529",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf70-b808-73cd-a29c-cbcbcfa4c4b4",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf70-b808-73cd-a29c-cbcbcfa4c4b4",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 178277,
+     "after_stdout_line": 13,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 178327,
+    "cause": "exit 1 after an API error result"
+   },
+   "stdout_lines": 14,
+   "notes": "Produced with a local stub server."
+  },
+  {
+   "file": "error-rate-limit-no-reset.jsonl",
+   "scenario": "Every request answered 429 without rate-limit headers.",
+   "questions": [
+    "Q15"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an empty configuration directory and an invalid API key",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude",
+    "ANTHROPIC_API_KEY": "probe-invalid-key",
+    "ANTHROPIC_BASE_URL": "http://172.17.0.1:18431/e-429-noreset",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf6d-ef00-7565-8831-e7893e878b73",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf6d-ef00-7565-8831-e7893e878b73",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 181812,
+     "after_stdout_line": 13,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 181858,
+    "cause": "exit 1 after an API error result"
+   },
+   "stdout_lines": 14,
+   "notes": "Produced with a local stub server."
+  },
+  {
+   "file": "error-rate-limit-with-reset.jsonl",
+   "scenario": "Every request answered 429 with unified rate-limit headers and retry-after.",
+   "questions": [
+    "Q15"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an empty configuration directory and an invalid API key",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude",
+    "ANTHROPIC_API_KEY": "probe-invalid-key",
+    "ANTHROPIC_BASE_URL": "http://172.17.0.1:18431/e-429-reset",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf6d-d5af-7736-ae9a-d94b519b6ccc",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf6d-d5af-7736-ae9a-d94b519b6ccc",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 368,
+     "after_stdout_line": 3,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 414,
+    "cause": "exit 1 after an API error result"
+   },
+   "stdout_lines": 4,
+   "notes": "Produced with a local stub server; the header names are a guess, the real rejection shape was not produced."
+  },
+  {
+   "file": "stop-message-during-bash.jsonl",
+   "scenario": "Stop message written 3 s into a 25 s Bash call of a two-call task.",
+   "questions": [
+    "Q16"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144a-7688-a54a-f6c72115f880",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144a-7688-a54a-f6c72115f880",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run these two Bash commands in two separate tool calls, in order, and nothing else: first `sleep 25 && echo step-1-done`, then `echo step-2-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 5728,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Stop now. Do not start anything new and do not write any result. Finish this run.\"}}\n"
+    },
+    {
+     "at_ms": 29026,
+     "after_stdout_line": 14,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 29960,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 15,
+   "notes": ""
+  },
+  {
+   "file": "stop-message-during-subagent.jsonl",
+   "scenario": "Stop message written 6 s into a foreground subagent's 30 s Bash call.",
+   "questions": [
+    "Q16"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144a-7115-8f01-4b7bb26706f8",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144a-7115-8f01-4b7bb26706f8",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Use the Agent tool with subagent_type general-purpose, in the foreground, to run exactly this Bash command: `sleep 30 && echo sub-done`. Wait for it to return. Then run `echo step-2-done` with your own Bash tool. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 9941,
+     "after_stdout_line": 12,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Stop now. Do not start anything new and do not write any result. Finish this run.\"}}\n"
+    },
+    {
+     "at_ms": 37589,
+     "after_stdout_line": 25,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 38518,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 26,
+   "notes": ""
+  },
+  {
+   "file": "interrupt-during-bash.jsonl",
+   "scenario": "Interrupt request 5 s into `sleep 60`.",
+   "questions": [
+    "Q17"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144b-73df-bb60-e304e9575bb2",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144b-73df-bb60-e304e9575bb2",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 60 && echo i1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 7319,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "interrupt",
+     "bytes": "{\"type\":\"control_request\",\"request_id\":\"req-i1\",\"request\":{\"subtype\":\"interrupt\"}}\n"
+    },
+    {
+     "at_ms": 7344,
+     "after_stdout_line": 9,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 8258,
+    "cause": "stdin closed after the error_during_execution result; exit 1"
+   },
+   "stdout_lines": 10,
+   "notes": ""
+  },
+  {
+   "file": "interrupt-during-text.jsonl",
+   "scenario": "Interrupt request 0.4 s after the first text delta, with --include-partial-messages.",
+   "questions": [
+    "Q17",
+    "Q24"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--include-partial-messages",
+    "--session-id",
+    "01a2cf75-144b-71f5-88f6-f38d8973e6c6",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144b-71f5-88f6-f38d8973e6c6",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Count from 1 to 400 in English words, one number per line, no tools, no commentary.\"}}\n"
+    },
+    {
+     "at_ms": 7176,
+     "after_stdout_line": 36,
+     "action": "write",
+     "kind": "interrupt",
+     "bytes": "{\"type\":\"control_request\",\"request_id\":\"req-i2\",\"request\":{\"subtype\":\"interrupt\"}}\n"
+    },
+    {
+     "at_ms": 7187,
+     "after_stdout_line": 43,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 8100,
+    "cause": "stdin closed after the error_during_execution result; exit 1"
+   },
+   "stdout_lines": 44,
+   "notes": ""
+  },
+  {
+   "file": "interrupt-during-subagent.jsonl",
+   "scenario": "Interrupt request 10 s into a foreground subagent's `sleep 60`.",
+   "questions": [
+    "Q17"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144b-78be-b905-b94fc72c68af",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144b-78be-b905-b94fc72c68af",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Use the Agent tool with subagent_type general-purpose, in the foreground (not in the background), to run exactly this Bash command: `sleep 60 && echo i3-sub-done`. Wait for it to return, then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 14781,
+     "after_stdout_line": 12,
+     "action": "write",
+     "kind": "interrupt",
+     "bytes": "{\"type\":\"control_request\",\"request_id\":\"req-i3\",\"request\":{\"subtype\":\"interrupt\"}}\n"
+    },
+    {
+     "at_ms": 14806,
+     "after_stdout_line": 19,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 15744,
+    "cause": "stdin closed after the error_during_execution result; exit 1"
+   },
+   "stdout_lines": 20,
+   "notes": ""
+  },
+  {
+   "file": "resume-after-interrupt-bash.jsonl",
+   "scenario": "interrupt-during-bash resumed.",
+   "questions": [
+    "Q17",
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf75-144b-73df-bb60-e304e9575bb2",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144b-73df-bb60-e304e9575bb2",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Did your last command finish? Answer in one sentence.\"}}\n"
+    },
+    {
+     "at_ms": 3181,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4123,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "resume-after-interrupt-text.jsonl",
+   "scenario": "interrupt-during-text resumed.",
+   "questions": [
+    "Q17",
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf75-144b-71f5-88f6-f38d8973e6c6",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144b-71f5-88f6-f38d8973e6c6",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Did your last command finish? Answer in one sentence.\"}}\n"
+    },
+    {
+     "at_ms": 2351,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3288,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 5,
+   "notes": ""
+  },
+  {
+   "file": "resume-after-interrupt-subagent.jsonl",
+   "scenario": "interrupt-during-subagent resumed.",
+   "questions": [
+    "Q17",
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf75-144b-78be-b905-b94fc72c68af",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144b-78be-b905-b94fc72c68af",
+   "stdin_and_signals": [
+    {
+     "at_ms": 4,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Did your last command finish? Answer in one sentence.\"}}\n"
+    },
+    {
+     "at_ms": 3845,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4794,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "sigterm-during-bash.jsonl",
+   "scenario": "SIGTERM to the command's session 5 s into `sleep 60`.",
+   "questions": [
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144c-765e-a857-b319903c6e7b",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144c-765e-a857-b319903c6e7b",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 60 && echo t1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 10265,
+     "after_stdout_line": 5,
+     "action": "signal",
+     "signal": "SIGTERM",
+     "to": "every process of the command's session"
+    }
+   ],
+   "exit": {
+    "code": 143,
+    "at_ms": 11184,
+    "cause": "SIGTERM; exit 143, no result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "resume-after-sigterm.jsonl",
+   "scenario": "sigterm-during-bash resumed.",
+   "questions": [
+    "Q18",
+    "Q13"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf75-144c-765e-a857-b319903c6e7b",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144c-765e-a857-b319903c6e7b",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Did your last command finish? Answer in one sentence.\"}}\n"
+    },
+    {
+     "at_ms": 2492,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3440,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 5,
+   "notes": ""
+  },
+  {
+   "file": "sigkill-during-bash.jsonl",
+   "scenario": "SIGKILL to the command's session 5 s into `sleep 60`.",
+   "questions": [
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144c-71eb-adce-f4fc027746fb",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144c-71eb-adce-f4fc027746fb",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 60 && echo k1-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 14595,
+     "after_stdout_line": 4,
+     "action": "signal",
+     "signal": "SIGKILL",
+     "to": "every process of the command's session"
+    }
+   ],
+   "exit": {
+    "code": 137,
+    "at_ms": 14611,
+    "cause": "SIGKILL; exit 137, no result"
+   },
+   "stdout_lines": 5,
+   "notes": "The Bash tool's processes survived the command."
+  },
+  {
+   "file": "resume-after-sigkill.jsonl",
+   "scenario": "sigkill-during-bash resumed.",
+   "questions": [
+    "Q18",
+    "Q13"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf75-144c-71eb-adce-f4fc027746fb",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144c-71eb-adce-f4fc027746fb",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Did your last command finish? Answer in one sentence.\"}}\n"
+    },
+    {
+     "at_ms": 3632,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4596,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": "Its cumulative values lack the killed run."
+  },
+  {
+   "file": "session-id-reused-after-no-transcript.jsonl",
+   "scenario": "--session-id with an id whose first run was killed before it wrote a transcript.",
+   "questions": [
+    "Q19"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144d-7048-b416-120e2a58ee91",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144d-7048-b416-120e2a58ee91",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo z1b-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2985,
+     "after_stdout_line": 8,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3906,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 9,
+   "notes": ""
+  },
+  {
+   "file": "resume-while-live-first.jsonl",
+   "scenario": "A run with a 40 s Bash call; resume-while-live-second resumes the same session 8 s after it started.",
+   "questions": [
+    "Q19"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf75-144e-75a6-b312-cc0817a98502",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144e-75a6-b312-cc0817a98502",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 40 && echo z3-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 42984,
+     "after_stdout_line": 11,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 43909,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 12,
+   "notes": ""
+  },
+  {
+   "file": "resume-while-live-second.jsonl",
+   "scenario": "--resume of a session whose run is still alive.",
+   "questions": [
+    "Q19"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf75-144e-75a6-b312-cc0817a98502",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf75-144e-75a6-b312-cc0817a98502",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word LIVE.\"}}\n"
+    },
+    {
+     "at_ms": 2068,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 2993,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 5,
+   "notes": "Not refused; both processes wrote the same transcript."
+  },
+  {
+   "file": "transcript-command-exit-status.jsonl",
+   "scenario": "A main Bash call exiting 3 and a foreground subagent whose Bash call exits 4.",
+   "questions": [
+    "Q22"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf7e-3c81-7efa-9bfe-d85f423d1725",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf7e-3c81-7efa-9bfe-d85f423d1725",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"First run exactly this Bash command: `echo out-main; echo err-main >&2; exit 3`. Then use the Agent tool with subagent_type general-purpose, in the foreground (not in the background), to run exactly this Bash command: `echo out-sub; exit 4`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 8115,
+     "after_stdout_line": 21,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 9077,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 22,
+   "notes": ""
+  },
+  {
+   "file": "sigkill-with-queued-message.jsonl",
+   "scenario": "A message written 2 s into a Bash call; SIGKILL 3 s later.",
+   "questions": [
+    "Q21"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf86-fa78-7fd9-b380-32db581e99fb",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf86-fa78-7fd9-b380-32db581e99fb",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 60 && echo q1-kill-with-queued`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4481,
+     "after_stdout_line": 3,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word QUEUEDWORD to your final reply.\"},\"uuid\":\"5d1c1e00-7d0c-4b3a-8f51-1b2c3d4e5f60\"}\n"
+    },
+    {
+     "at_ms": 7745,
+     "after_stdout_line": 5,
+     "action": "signal",
+     "signal": "SIGKILL",
+     "to": "every process of the command's session"
+    }
+   ],
+   "exit": {
+    "code": 137,
+    "at_ms": 7775,
+    "cause": "SIGKILL; exit 137, no result"
+   },
+   "stdout_lines": 6,
+   "notes": ""
+  },
+  {
+   "file": "resume-after-sigkill-with-queued.jsonl",
+   "scenario": "sigkill-with-queued-message resumed.",
+   "questions": [
+    "Q21"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf86-fa78-7fd9-b380-32db581e99fb",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf86-fa78-7fd9-b380-32db581e99fb",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word OK, and nothing else unless an earlier instruction of mine still applies.\"}}\n"
+    },
+    {
+     "at_ms": 3792,
+     "after_stdout_line": 8,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4705,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 9,
+   "notes": "The lost message was not delivered."
+  },
+  {
+   "file": "sigterm-with-queued-message.jsonl",
+   "scenario": "A message written 2 s into a Bash call; SIGTERM 3 s later.",
+   "questions": [
+    "Q21"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf87-1b8e-7a88-a5aa-26bedb93c22a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf87-1b8e-7a88-a5aa-26bedb93c22a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 60 && echo q2-term-with-queued`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4574,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word QUEUEDWORD to your final reply.\"},\"uuid\":\"5d1c1e00-7d0c-4b3a-8f51-1b2c3d4e5f61\"}\n"
+    },
+    {
+     "at_ms": 7862,
+     "after_stdout_line": 6,
+     "action": "signal",
+     "signal": "SIGTERM",
+     "to": "every process of the command's session"
+    }
+   ],
+   "exit": {
+    "code": 143,
+    "at_ms": 8762,
+    "cause": "SIGTERM; exit 143, no result"
+   },
+   "stdout_lines": 9,
+   "notes": ""
+  },
+  {
+   "file": "resume-after-sigterm-with-queued.jsonl",
+   "scenario": "sigterm-with-queued-message resumed.",
+   "questions": [
+    "Q21"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf87-1b8e-7a88-a5aa-26bedb93c22a",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf87-1b8e-7a88-a5aa-26bedb93c22a",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Reply with the single word OK, and nothing else unless an earlier instruction of mine still applies.\"}}\n"
+    },
+    {
+     "at_ms": 3038,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3958,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": "The lost message was not delivered."
+  },
+  {
+   "file": "partial-messages-main.jsonl",
+   "scenario": "--include-partial-messages: text with non-BMP characters, one Bash call, a message with a client uuid during the call.",
+   "questions": [
+    "Q24"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--include-partial-messages",
+    "--session-id",
+    "01a2cf8a-8cbc-77ee-9550-fc7187d0de71",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf8a-8cbc-77ee-9550-fc7187d0de71",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"First write one short sentence in Chinese that contains the emoji \\ud83d\\ude00 and the character \\ud842\\udfb7. Then run exactly this Bash command: `sleep 10 && echo p-done`. Then write a final sentence in Chinese and the word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 5720,
+     "after_stdout_line": 42,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Also append the word MIDTURN to your final reply.\"},\"uuid\":\"6e1c1e00-7d0c-4b3a-8f51-1b2c3d4e5f61\"}\n"
+    },
+    {
+     "at_ms": 15214,
+     "after_stdout_line": 71,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 16164,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 72,
+   "notes": ""
+  },
+  {
+   "file": "partial-messages-subagent.jsonl",
+   "scenario": "--include-partial-messages with a foreground subagent.",
+   "questions": [
+    "Q24"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--include-partial-messages",
+    "--session-id",
+    "01a2cf8a-ce7e-7370-bd1f-47a10b6b03c2",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cf8a-ce7e-7370-bd1f-47a10b6b03c2",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Use the Agent tool with subagent_type general-purpose, in the foreground, to run exactly this Bash command: `echo sub-out` and then answer with the single word SUBDONE. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 8948,
+     "after_stdout_line": 74,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 9877,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 75,
+   "notes": ""
+  },
+  {
+   "file": "partial-messages-subagent-forward.jsonl",
+   "scenario": "The same with --forward-subagent-text.",
+   "questions": [
+    "Q24"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--include-partial-messages",
+    "--session-id",
+    "01a2cf8a-f7c3-70e7-9701-bc08d54f8dbc",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}",
+    "--forward-subagent-text"
+   ],
+   "session_id": "01a2cf8a-f7c3-70e7-9701-bc08d54f8dbc",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Use the Agent tool with subagent_type general-purpose, in the foreground, to run exactly this Bash command: `echo sub-out` and then answer with the single word SUBDONE. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 8311,
+     "after_stdout_line": 70,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 9228,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 71,
+   "notes": ""
+  },
+  {
+   "file": "snapshot-first-launch.jsonl",
+   "scenario": "New session with --append-system-prompt asking for ALPHA.",
+   "questions": [
+    "Q25"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}",
+    "--append-system-prompt",
+    "Reply to every message with exactly: ALPHA"
+   ],
+   "session_id": "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hello.\"}}\n"
+    },
+    {
+     "at_ms": 2363,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3279,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 5,
+   "notes": ""
+  },
+  {
+   "file": "snapshot-resume-changed-prompt.jsonl",
+   "scenario": "Resumed with the appended prompt changed to BETA.",
+   "questions": [
+    "Q25"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}",
+    "--append-system-prompt",
+    "Reply to every message with exactly: BETA"
+   ],
+   "session_id": "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hello.\"}}\n"
+    },
+    {
+     "at_ms": 2643,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3946,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": "Replies ALPHA: the recorded prompt is replayed."
+  },
+  {
+   "file": "snapshot-resume-off.jsonl",
+   "scenario": "Resumed with BETA and --system-prompt-snapshot off.",
+   "questions": [
+    "Q25"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}",
+    "--append-system-prompt",
+    "Reply to every message with exactly: BETA",
+    "--system-prompt-snapshot",
+    "off"
+   ],
+   "session_id": "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hello.\"}}\n"
+    },
+    {
+     "at_ms": 10358,
+     "after_stdout_line": 4,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 11291,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 5,
+   "notes": "Replies BETA."
+  },
+  {
+   "file": "snapshot-resume-on-again.jsonl",
+   "scenario": "Resumed with BETA without off.",
+   "questions": [
+    "Q25"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}",
+    "--append-system-prompt",
+    "Reply to every message with exactly: BETA"
+   ],
+   "session_id": "01a2cf8a-12cd-74f8-94e8-0f2f58a89a41",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Hello.\"}}\n"
+    },
+    {
+     "at_ms": 2998,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 3929,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": "Replies ALPHA again."
+  },
+  {
+   "file": "usage-session-k-run1.jsonl",
+   "scenario": "Session K, first run, one Bash call.",
+   "questions": [
+    "Q13"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo k2-first`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4158,
+     "after_stdout_line": 7,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 5086,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 8,
+   "notes": ""
+  },
+  {
+   "file": "usage-session-k-run2-sigkill.jsonl",
+   "scenario": "Session K resumed with two Bash calls; SIGKILL 3 s into the second.",
+   "questions": [
+    "Q13",
+    "Q18"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run these two Bash commands one after the other, each in its own tool call, and nothing else: first `echo k2-second-a`, then `sleep 40 && echo k2-second-b`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 6871,
+     "after_stdout_line": 6,
+     "action": "signal",
+     "signal": "SIGKILL",
+     "to": "every process of the command's session"
+    }
+   ],
+   "exit": {
+    "code": 137,
+    "at_ms": 6894,
+    "cause": "SIGKILL; exit 137, no result"
+   },
+   "stdout_lines": 7,
+   "notes": "No cost-state record for this run."
+  },
+  {
+   "file": "usage-session-k-run3-resume.jsonl",
+   "scenario": "Session K resumed after the SIGKILL run.",
+   "questions": [
+    "Q13"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--resume",
+    "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cfa2-0f2a-7bc5-b8ab-857484a84c21",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo k2-third`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 3528,
+     "after_stdout_line": 6,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4462,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 7,
+   "notes": "Cumulative values are run 1's record plus this run's own usage."
+  },
+  {
+   "file": "background-tasks-disabled-subagent.jsonl",
+   "scenario": "The usage-background-subagent prompt with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 in the environment and in --settings env.",
+   "questions": [
+    "Q14"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude",
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cfa2-0f2b-794e-bafb-c7c0c96b7aeb",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365,\"env\":{\"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS\":\"1\"}}"
+   ],
+   "session_id": "01a2cfa2-0f2b-794e-bafb-c7c0c96b7aeb",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Use the Agent tool with subagent_type general-purpose to run exactly this Bash command: `echo sub-done`. Wait for it, then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 6902,
+     "after_stdout_line": 14,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 7826,
+    "cause": "stdin closed after the result"
+   },
+   "stdout_lines": 15,
+   "notes": "The subagent runs in the foreground; one result."
+  },
+  {
+   "file": "stdin-first-input-then-close.jsonl",
+   "scenario": "First input written and stdin closed in the same action.",
+   "questions": [
+    "Q7",
+    "Q10"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cfa2-0f2b-7e05-99d1-8a520c0f8103",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cfa2-0f2b-7e05-99d1-8a520c0f8103",
+   "stdin_and_signals": [
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `echo fic-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 2,
+     "after_stdout_line": -1,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 0,
+    "at_ms": 4248,
+    "cause": "exited after finishing the turn"
+   },
+   "stdout_lines": 11,
+   "notes": ""
+  },
+  {
+   "file": "stdin-partial-line-mid-turn-then-close.jsonl",
+   "scenario": "A 40-byte partial line during a Bash call; stdin closed at the result.",
+   "questions": [
+    "Q11"
+   ],
+   "claude_code_version": "2.1.352",
+   "model_argument": "haiku",
+   "model": "claude-haiku-5-5",
+   "sandbox": "container with an /etc/passwd entry for uid 1001, HOME /home/deepflow, the host's configuration directory mounted",
+   "identity": "uid 1001, gid 1002",
+   "working_directory": "/work/project",
+   "environment": {
+    "CLAUDE_CONFIG_DIR": "/home/deepflow/.claude"
+   },
+   "command_line": [
+    "claude",
+    "--print",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--replay-user-messages",
+    "--session-id",
+    "01a2cfa2-0f2c-7638-bd32-c14635efd82b",
+    "--model",
+    "haiku",
+    "--permission-mode",
+    "bypassPermissions",
+    "--settings",
+    "{\"autoMemoryDirectory\":\"/work/memory\",\"cleanupPeriodDays\":365}"
+   ],
+   "session_id": "01a2cfa2-0f2c-7638-bd32-c14635efd82b",
+   "stdin_and_signals": [
+    {
+     "at_ms": 3,
+     "after_stdout_line": -1,
+     "action": "write",
+     "kind": "message",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Run exactly this Bash command and nothing else: `sleep 15 && echo pmc-done`. Then reply with the single word DONE.\"}}\n"
+    },
+    {
+     "at_ms": 4337,
+     "after_stdout_line": 4,
+     "action": "write",
+     "kind": "malformed",
+     "bytes": "{\"type\":\"user\",\"message\":{\"role\":\"user\","
+    },
+    {
+     "at_ms": 18031,
+     "after_stdout_line": 10,
+     "action": "close"
+    }
+   ],
+   "exit": {
+    "code": 1,
+    "at_ms": 18061,
+    "cause": "exit 1 on the partial line at end of input, after a success result"
+   },
+   "stdout_lines": 11,
+   "notes": "stderr: Error parsing streaming input line (type=user, 40 chars): SyntaxError"
+  }
+ ]
+}
