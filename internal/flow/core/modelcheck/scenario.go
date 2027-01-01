@@ -203,24 +203,47 @@ func (r *runner) system() *System[*World, edge] {
 // inputs in the same order. Under the order check, the world an event names
 // a fact in keeps the fact.
 func (r *runner) next(w *World, emit func(Transition[*World, edge])) error {
-	var moves, whole []Move
+	var moves []Move
 	if err := r.model.Moves(w, func(mv Move) { moves = append(moves, mv) }); err != nil {
 		return err
 	}
+	edges := make([]edge, len(moves))
+	for i, mv := range moves {
+		edges[i] = edge{Move: mv}
+	}
 	if r.whole != nil {
+		var whole []Move
 		if err := r.whole.deliveries(w, func(mv Move) { whole = append(whole, mv) }); err != nil {
 			return fmt.Errorf("over every open object: %w", err)
 		}
+		if err := pair(edges, whole); err != nil {
+			return err
+		}
 	}
-	for _, mv := range moves {
-		if r.order != nil && mv.Fact != "" {
-			addFact(mv.To, mv.Fact)
+	for _, e := range edges {
+		if r.order != nil && e.Fact != "" {
+			addFact(e.To, e.Fact)
 		}
-		e := edge{Move: mv}
-		if mv.Step != nil && mv.Step.Before != nil && len(whole) > 0 {
-			e.whole, whole = &whole[0], whole[1:]
+		emit(Transition[*World, edge]{Kind: r.kinds[e.Class], Label: e, To: e.To})
+	}
+	return nil
+}
+
+// pair gives each edge that processes an input the move of whole that
+// processed the same input over every open object; whole holds one move per
+// input, in the same order. It returns an error when the counts differ.
+func pair(edges []edge, whole []Move) error {
+	var inputs []int
+	for i, e := range edges {
+		if e.Step != nil && e.Step.Before != nil {
+			inputs = append(inputs, i)
 		}
-		emit(Transition[*World, edge]{Kind: r.kinds[mv.Class], Label: e, To: mv.To})
+	}
+	if len(inputs) != len(whole) {
+		return fmt.Errorf("agreement: %d inputs processed over the decided set and %d over every open object", len(inputs), len(whole))
+	}
+	for k, i := range inputs {
+		edges[i].whole = &whole[k]
 	}
 	return nil
 }
