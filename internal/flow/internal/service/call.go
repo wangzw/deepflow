@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/vislake/speed/pkg/db"
 	"gorm.io/gorm"
@@ -17,7 +18,8 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
 )
 
-// Call executes req (design-flow "给 `intake` 的控制"). A request failing
+// Call executes req (design-flow "给 `intake` 的控制"). A project registration
+// and a tell return with their final outcome (see register and awaitTell). A request failing
 // Validate is flow.ErrInvalidRequest and is not recorded. A control already
 // recorded under req.ID returns its stored reply, or flow.ErrIDConflict when
 // it is of another kind or target. A control naming an object that does not
@@ -33,12 +35,19 @@ func (s *Service) Call(ctx context.Context, req flow.ControlRequest) (flow.Contr
 	if err := req.Validate(); err != nil {
 		return flow.ControlReply{}, err
 	}
-	if reply, done, err := s.repeat(ctx, req); done || err != nil {
-		return reply, err
+	reply, done, err := s.repeat(ctx, req)
+	if err != nil {
+		return flow.ControlReply{}, err
 	}
 	kind := req.Control.Kind()
+	if done {
+		if kind == flow.ControlTellSession && reply.Outcome == flow.OutcomePending {
+			return s.awaitTell(ctx, req)
+		}
+		return reply, nil
+	}
 	if kind == flow.ControlRegisterProject {
-		return flow.ControlReply{}, errNotImplemented
+		return s.register(ctx, req)
 	}
 	sub, err := s.subjectOf(ctx, req.Control)
 	if err != nil {
@@ -58,10 +67,14 @@ func (s *Service) Call(ctx context.Context, req flow.ControlRequest) (flow.Contr
 		}
 		detail = d
 	}
+	pending := flow.ControlReply{Outcome: flow.OutcomePending, Detail: detail}
 	if kind == flow.ControlTellSession {
-		return flow.ControlReply{}, errNotImplemented
+		if _, err := s.write(ctx, req, sub.project, pending, true); err != nil {
+			return flow.ControlReply{}, err
+		}
+		return s.awaitTell(ctx, req)
 	}
-	return s.write(ctx, req, sub.project, flow.ControlReply{Outcome: flow.OutcomePending, Detail: detail}, true)
+	return s.write(ctx, req, sub.project, pending, true)
 }
 
 func notApplied(reason string) flow.ControlReply {
@@ -113,22 +126,10 @@ func (s *Service) write(ctx context.Context, req flow.ControlRequest, project id
 	input bool,
 ) (flow.ControlReply, error) {
 	kind := req.Control.Kind()
-	if err := reply.Validate(kind); err != nil {
-		return flow.ControlReply{}, classified(req.ID, "its reply", fmt.Errorf("%w: %w", core.ErrInvalid, err))
-	}
-	raw, err := flow.EncodeControl(req.Control)
-	if err != nil {
-		return flow.ControlReply{}, classified(req.ID, "encoding it", err)
-	}
-	result, err := records.EncodeControlDetail(reply.Detail)
-	if err != nil {
-		return flow.ControlReply{}, classified(req.ID, "encoding its reply", err)
-	}
 	now := s.clock.Now()
-	c := store.ControlResult{
-		ID: req.ID, Project: project, Conversation: req.Conversation, Words: req.Words, Kind: string(kind), Request: raw,
-		Step: records.StepRecorded, Outcome: string(reply.Outcome), Reason: reply.Reason, Result: result,
-		Final: reply.Outcome != flow.OutcomePending, CreatedAt: now, UpdatedAt: now,
+	c, err := controlRow(req, project, reply, records.StepRecorded, now)
+	if err != nil {
+		return flow.ControlReply{}, err
 	}
 	out := reply
 	err = s.store.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
@@ -158,6 +159,31 @@ func (s *Service) write(ctx context.Context, req flow.ControlRequest, project id
 		return flow.ControlReply{}, classified(req.ID, "recording it", err)
 	}
 	return out, nil
+}
+
+// controlRow returns the control result of req with reply at step. A tell is
+// stored pending, although flow.ControlReply.Validate refuses that, until its
+// outcome is written.
+func controlRow(req flow.ControlRequest, project ids.ProjectID, reply flow.ControlReply, step string, now time.Time) (store.ControlResult, error) {
+	kind := req.Control.Kind()
+	if kind != flow.ControlTellSession || reply.Outcome != flow.OutcomePending {
+		if err := reply.Validate(kind); err != nil {
+			return store.ControlResult{}, classified(req.ID, "its reply", fmt.Errorf("%w: %w", core.ErrInvalid, err))
+		}
+	}
+	raw, err := flow.EncodeControl(req.Control)
+	if err != nil {
+		return store.ControlResult{}, classified(req.ID, "encoding it", err)
+	}
+	result, err := records.EncodeControlDetail(reply.Detail)
+	if err != nil {
+		return store.ControlResult{}, classified(req.ID, "encoding its reply", err)
+	}
+	return store.ControlResult{
+		ID: req.ID, Project: project, Conversation: req.Conversation, Words: req.Words, Kind: string(kind), Request: raw,
+		Step: step, Outcome: string(reply.Outcome), Reason: reply.Reason, Result: result,
+		Final: reply.Outcome != flow.OutcomePending, CreatedAt: now, UpdatedAt: now,
+	}, nil
 }
 
 // callError is an error of Call whose text names the control and the class
