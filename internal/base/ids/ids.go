@@ -4,9 +4,9 @@
 // Every identifier is canonical RFC 9562 UUID text. The owner of a type
 // generates values with New: external generates ProjectID; flow generates
 // RequirementID and ReportID; intake generates ConversationID; ledger
-// generates ItemID, EventID, SubmissionID, ApprovalID, DecisionID and
-// PendingID; agent generates SessionID and RunID; exec generates SandboxID
-// and CommandID. Every other module treats the values as opaque.
+// generates ItemID, EventID, HoldID, SubmissionID, ApprovalID, DecisionID
+// and PendingID; agent generates SessionID and RunID; exec generates
+// SandboxID and CommandID. Every other module treats the values as opaque.
 package ids
 
 import (
@@ -36,6 +36,9 @@ type ItemID string
 // EventID identifies an event on the ledger.
 type EventID string
 
+// HoldID identifies a hold on the ledger.
+type HoldID string
+
 // SubmissionID identifies a submission for review.
 type SubmissionID string
 
@@ -63,8 +66,8 @@ type CommandID string
 // ID is the set of identifier types; it is used only as a type parameter.
 type ID interface {
 	ProjectID | RequirementID | ReportID | ConversationID | ItemID | EventID |
-		SubmissionID | ApprovalID | DecisionID | PendingID | SessionID | RunID |
-		SandboxID | CommandID
+		HoldID | SubmissionID | ApprovalID | DecisionID | PendingID | SessionID |
+		RunID | SandboxID | CommandID
 }
 
 // ErrInvalid is matched by every error that Parse and ParseKey return.
