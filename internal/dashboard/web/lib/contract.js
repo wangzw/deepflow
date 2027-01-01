@@ -90,7 +90,9 @@ export const TIME_FORMATS = Object.freeze(["ago", "since", "until"]);
 /**
  * DOM attributes: `key` on keyed siblings; `focusKey`, `openKey` and
  * `scrollKey` mark what the skeleton preserves across an update; `time` and
- * `timeFormat` are set by {@link Ctx}.time.
+ * `timeFormat` are set by {@link Ctx}.time; `liveRun` marks the element whose
+ * first child is a text node that receives the text of a `reply` event of
+ * that run directly, so a `reply` does not call `panels` while it exists.
  */
 export const ATTR = Object.freeze({
   key: "data-key",
@@ -99,6 +101,7 @@ export const ATTR = Object.freeze({
   scrollKey: "data-scroll-key",
   time: "data-time",
   timeFormat: "data-time-format",
+  liveRun: "data-live-run",
 });
 
 /** Component class names styled by the skeleton's CSS. */

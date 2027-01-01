@@ -4,6 +4,7 @@
 // asks of ctx. webtest.Page drives it through globalThis.__webtest.
 
 import { ATTR, TIME_FORMATS, checkView } from "../web/lib/contract.js";
+import { applyEvent, initialState, withPage } from "../web/skeleton/state.js";
 
 const query = new URLSearchParams(location.search);
 const lang = query.get("lang") === "zh" ? "zh" : "en";
@@ -17,6 +18,9 @@ const record = {
   calls: [],
   apply,
   setAPI,
+  get state() {
+    return state;
+  },
 };
 globalThis.__webtest = record;
 
@@ -25,6 +29,7 @@ let state = null;
 let renderQueued = false;
 const uiValues = new Map();
 const localValues = new Map();
+let talkSeq = 0;
 const apiResults = new Map();
 
 function message(err) {
@@ -153,7 +158,13 @@ const ctx = Object.freeze({
     },
   }),
   navigate: (params) => recordCall("navigate", [params]),
-  talk: (text) => recordCall("talk", [text]),
+  talk: (text) => {
+    recordCall("talk", [text]);
+    talkSeq += 1;
+    uiValues.set("chat.open", true);
+    uiValues.set("chat.seed", { text, seq: talkSeq });
+    scheduleRender();
+  },
   api: Object.freeze(Object.fromEntries(API_OPS.map((op) => [op, apiCall(op)]))),
 });
 
@@ -215,62 +226,41 @@ function render() {
   document.getElementById("harness-view").replaceChildren(...built);
 }
 
+// fromSnapshot merges the snapshot into the held state as the page does; the
+// first one starts from the state before any event.
 function fromSnapshot(data) {
-  return {
-    now: Date.parse(data.now),
-    today: data.today,
-    pageVersion: data.page_version,
-    connection: "live",
-    disconnectedSince: null,
-    params: {
-      project: data.project,
-      view: view.name,
-      layout: null,
-      conversation: data.conversation === null ? null : data.conversation.id,
-    },
-    blocks: data.blocks,
-    conversation: data.conversation,
-  };
+  const held = state ?? initialState({
+    project: data.project,
+    view: view.name,
+    layout: null,
+    conversation: data.conversation === null ? null : data.conversation.id,
+  });
+  return withPage(applyEvent(held, { event: "snapshot", data }).state, { connection: "live" });
 }
 
-function withEntry(conv, data) {
-  if (conv === null || conv.id !== data.conversation) {
-    return conv;
+// liveElement is the element that takes the reply text of run directly, when
+// the view has put one on the page.
+function liveElement(run) {
+  for (const node of document.querySelectorAll(`[${ATTR.liveRun}]`)) {
+    if (node.getAttribute(ATTR.liveRun) === run && node.firstChild instanceof Text) {
+      return node;
+    }
   }
-  const entries = conv.entries.filter((entry) => entry.no !== data.entry.no).concat([data.entry]);
-  entries.sort((a, b) => a.no - b.no);
-  const ended = data.entry.kind === "reply" && conv.live !== null && data.entry.reply.run === conv.live.run;
-  return { ...conv, entries, live: ended ? null : conv.live };
+  return null;
 }
 
-function withReply(conv, data) {
-  if (conv === null || conv.id !== data.conversation) {
-    return conv;
-  }
-  const live = conv.live !== null && conv.live.run === data.run ? conv.live : { run: data.run, from: 0, text: "" };
-  const length = live.from + live.text.length;
-  if (data.from !== length) {
-    throw new Error(`reply of ${data.run} starts at ${data.from}, the page holds ${length}`);
-  }
-  return { ...conv, live: { run: live.run, from: live.from, text: live.text + data.text } };
-}
-
+// nextState merges the event as the page does; a reply for a run with a live
+// element appends its text there, and the caller does not render.
 function nextState(event) {
-  const data = event.data;
-  switch (event.event) {
-    case "snapshot":
-      return fromSnapshot(data);
-    case "update":
-      return { ...state, now: Date.parse(data.now), today: data.today, blocks: { ...state.blocks, ...data.blocks } };
-    case "message":
-      return { ...state, conversation: withEntry(state.conversation, data) };
-    case "reply":
-      return { ...state, conversation: withReply(state.conversation, data) };
-    case "ping":
-      return state;
-    default:
-      throw new Error(`unknown event ${JSON.stringify(event.event)}`);
+  if (event.event === "snapshot") {
+    return { state: fromSnapshot(event.data), direct: null };
   }
+  const { state: next, mismatch } = applyEvent(state, event);
+  if (mismatch) {
+    throw new Error(`reply of ${event.data.run} does not start where the page's text ends`);
+  }
+  const direct = event.event === "reply" ? liveElement(event.data.run) : null;
+  return { state: next, direct: direct === null ? null : { node: direct, text: event.data.text } };
 }
 
 async function loadEvent(path) {
@@ -284,7 +274,13 @@ async function loadEvent(path) {
 // apply loads the event fixture at path and applies it; on failure the state
 // and the panels stay as they were.
 async function apply(path) {
-  const next = deepFreeze(nextState(await loadEvent(path)));
+  const event = await loadEvent(path);
+  const { state: next, direct } = nextState(event);
+  if (direct !== null) {
+    state = next;
+    direct.node.firstChild.appendData(direct.text);
+    return;
+  }
   const previous = state;
   state = next;
   try {
@@ -316,7 +312,7 @@ async function mount() {
   if (first.event !== "snapshot") {
     throw new Error(`fixture ${query.get("fixture")} is a ${first.event} event, not a snapshot`);
   }
-  state = deepFreeze(fromSnapshot(first.data));
+  state = fromSnapshot(first.data);
   render();
 }
 

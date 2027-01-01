@@ -1,6 +1,6 @@
 // A small view that follows the mount contract; the harness's own tests mount it.
 
-import { signature } from "../web/lib/contract.js";
+import { ATTR, signature } from "../web/lib/contract.js";
 import { el, insertServerHTML } from "../web/lib/dom.js";
 
 function panel(key, title, ...body) {
@@ -65,7 +65,7 @@ export default {
         key: "live",
         signature: signature([ctx.lang, live]),
         build: () => panel("live", ctx.t("Reply"),
-          el("p", { class: "live" }, live === null ? ctx.t("No reply in progress") : live.text)),
+          el("p", { class: "live", [ATTR.liveRun]: live === null ? null : live.run }, live === null ? ctx.t("No reply in progress") : live.text)),
       },
     ];
   },
