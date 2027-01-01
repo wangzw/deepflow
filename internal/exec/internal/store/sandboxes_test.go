@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/db"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -166,9 +167,9 @@ func TestDedicatedSandboxUnique(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				s := newTestSandbox(ids.IdempotencyKey("race-"+string(rune('a'+i))+string(project)), project, exec.KindDedicated)
-				errs[i] = tn.db.WithContext(tn.first).Transaction(func(tx *gorm.DB) error {
+				errs[i] = db.Transact(tn.first, tn.db, func(ctx context.Context, tx *gorm.DB) error {
 					var err error
-					_, created[i], err = CreateSandbox(tn.first, tx, s)
+					_, created[i], err = CreateSandbox(ctx, tx, s)
 					return err
 				})
 			}()

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/db"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -114,9 +115,9 @@ func TestCommandInsertOrGetByKey(t *testing.T) {
 			defer wg.Done()
 			attempt := raced
 			attempt.ID = ids.New[ids.CommandID]()
-			errs[i] = tn.db.WithContext(tn.first).Transaction(func(tx *gorm.DB) error {
+			errs[i] = db.Transact(tn.first, tn.db, func(ctx context.Context, tx *gorm.DB) error {
 				var err error
-				results[i], _, err = InsertCommand(tn.first, tx, attempt)
+				results[i], _, err = InsertCommand(ctx, tx, attempt)
 				return err
 			})
 		}()

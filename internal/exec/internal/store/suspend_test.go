@@ -113,14 +113,14 @@ func TestSuspendAndStartExclusive(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			suspendErr = tn.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			suspendErr = db.Transact(ctx, tn.db, func(ctx context.Context, tx *gorm.DB) error {
 				return BeginSuspend(ctx, tx, sb.ID)
 			})
 		}()
 		go func() {
 			defer wg.Done()
 			<-start
-			insertErr = tn.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			insertErr = db.Transact(ctx, tn.db, func(ctx context.Context, tx *gorm.DB) error {
 				_, _, err := InsertCommand(ctx, tx, newTestCommand(key, sb.ID, exec.CommandStarting))
 				return err
 			})
