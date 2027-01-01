@@ -1,4 +1,4 @@
-// Package queue holds what the receiver, the writer and the completion of telemetry share: the records offered for writing, the bounded queue they wait in, and the port that waits for them to be written.
+// Package queue holds what the receiver, the writer and the completion of telemetry share: the records offered for writing, the bounded queue they wait in, and the ports with which the completion waits for the writer (Flusher) and has it run a write (Applier).
 package queue
 
 import (

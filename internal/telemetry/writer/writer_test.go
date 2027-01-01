@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"reflect"
@@ -58,6 +59,9 @@ type fakeTenants struct {
 	t   *testing.T
 	ids []tenant.ID
 
+	// strict makes EnterRegistered refuse the tenants List does not return.
+	strict bool
+
 	mu     sync.Mutex
 	refuse map[tenant.ID]bool
 }
@@ -74,7 +78,7 @@ func (f *fakeTenants) EnterRegistered(ctx context.Context, id tenant.ID) (contex
 	f.mu.Lock()
 	refused := f.refuse[id]
 	f.mu.Unlock()
-	if refused || !tenant.IsIdentifier(string(id)) {
+	if refused || !tenant.IsIdentifier(string(id)) || (f.strict && !slices.Contains(f.ids, id)) {
 		return nil, fmt.Errorf("enter %q: %w", id, tenant.ErrInvalidTenant)
 	}
 	return tenanttest.Enter(f.t, ctx, id), nil
@@ -695,5 +699,103 @@ func TestStopDrainsQueue(t *testing.T) {
 	err := r.apply(tenantA, func(context.Context, *gorm.DB) error { return nil })
 	if !errors.Is(err, queue.ErrStopped) {
 		t.Errorf("Apply after Stop = %v, want queue.ErrStopped", err)
+	}
+}
+
+// TestIdleRoundsSkipCleanup checks that a tenant whose last clean-up step
+// deleted nothing is not cleaned again until a minute later, and that a full
+// step is followed by another at once.
+func TestIdleRoundsSkipCleanup(t *testing.T) {
+	r := newRig(t, tenantA)
+	r.w.cleanupStep = 2
+	var statements atomic.Int64
+	err := r.db.Callback().Query().After("gorm:query").Register("test:count-cleanup", func(tx *gorm.DB) {
+		if tx.Statement.Table == "telemetry_raw_events" && strings.Contains(tx.Statement.SQL.String(), "state") {
+			statements.Add(1)
+		}
+	})
+	if err != nil {
+		t.Fatalf("register callback: %v", err)
+	}
+	ctx := log.WithLogger(t.Context(), slog.New(slog.NewTextHandler(testLog{t}, nil)))
+	cleanups := func(rounds int) (int64, bool) {
+		before := statements.Load()
+		more := false
+		for range rounds {
+			more = r.w.round(ctx)
+		}
+		return statements.Load() - before, more
+	}
+
+	const old ids.RunID = "run-old"
+	r.offer(requests(tenantA, old, t0.Add(-2*retention), 1, 2, 3, 4, 5))
+	if n, _ := cleanups(1); n != 1 {
+		t.Fatalf("clean-up statements in the first round = %d, want 1", n)
+	}
+	if err := db.Transact(tenanttest.Enter(t, t.Context(), tenantA), r.db, func(ctx context.Context, tx *gorm.DB) error {
+		return store.Complete(ctx, tx, old, telemetry.StateIntact)
+	}); err != nil {
+		t.Fatalf("complete %s: %v", old, err)
+	}
+
+	if n, _ := cleanups(3); n != 0 {
+		t.Errorf("clean-up statements in idle rounds = %d, want 0", n)
+	}
+	if got := r.events(tenantA, old); len(got) != 5 {
+		t.Errorf("%d expired events left before the minute, want 5", len(got))
+	}
+	r.clk.Advance(time.Minute - time.Second)
+	if n, _ := cleanups(1); n != 0 {
+		t.Errorf("clean-up statements just before the minute = %d, want 0", n)
+	}
+	r.clk.Advance(time.Second)
+	for i, left := range []int{3, 1, 0} {
+		_, more := cleanups(1)
+		if got := r.events(tenantA, old); len(got) != left {
+			t.Fatalf("after step %d: %d events left, want %d", i+1, len(got), left)
+		}
+		if wantMore := i < 2; more != wantMore {
+			t.Errorf("round %d reports more work = %v, want %v", i+1, more, wantMore)
+		}
+	}
+	if n, _ := cleanups(2); n != 1 {
+		t.Errorf("clean-up statements after the last step = %d, want 1 (the step that finds nothing), then the wait", n)
+	}
+}
+
+// TestUnlistedTenantDropsDiscardedOnce checks that the drop counts of a
+// tenant the roster does not list are logged once and not recorded again,
+// while other tenants are written as usual.
+func TestUnlistedTenantDropsDiscardedOnce(t *testing.T) {
+	const ghost tenant.ID = "tenant-ghost"
+	r := newRig(t, tenantA)
+	r.tenants.strict = true
+	var lines strings.Builder
+	ctx := log.WithLogger(t.Context(), slog.New(slog.NewTextHandler(io.MultiWriter(testLog{t}, &lines), nil)))
+
+	r.offer(requests(ghost, "run-ghost", t0, 1, 2, 3))
+	r.offer(requests(tenantA, "run-a", t0, 1, 2))
+	for range 4 {
+		r.w.round(ctx)
+	}
+	if drops := r.q.TakeDrops(); len(drops) != 0 {
+		t.Errorf("queue holds drops %+v after the rounds, want none", drops)
+	}
+	discards := 0
+	for _, l := range strings.Split(lines.String(), "\n") {
+		if strings.Contains(l, "discarded") {
+			discards++
+			for _, want := range []string{"tenant=" + string(ghost), "run=run-ghost", "count=3"} {
+				if !strings.Contains(l, want) {
+					t.Errorf("discard line %q lacks %q", l, want)
+				}
+			}
+		}
+	}
+	if discards != 1 {
+		t.Errorf("%d discard lines, want 1", discards)
+	}
+	if got := r.events(tenantA, "run-a"); len(got) != 2 {
+		t.Errorf("events of the listed tenant = %v, want 2", got)
 	}
 }

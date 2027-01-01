@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +30,9 @@ const (
 	pause       = 50 * time.Millisecond
 	cleanupStep = 500
 	interval    = time.Second
+	// idleCleanup is how long a tenant whose last clean-up step deleted
+	// nothing waits before it is cleaned again.
+	idleCleanup = time.Minute
 )
 
 // Tenants lists the tenants and enters one whatever its status. speed's
@@ -98,6 +102,9 @@ type Writer struct {
 	batchEvents int
 	pause       time.Duration
 	cleanupStep int
+	idleCleanup time.Duration
+	// nextCleanup holds, per tenant, when it is next cleaned; only rounds touch it.
+	nextCleanup map[tenant.ID]time.Time
 
 	quit    chan struct{}
 	fwd     chan struct{}
@@ -149,6 +156,8 @@ func New(cfg Config) (*Writer, error) {
 		batchEvents: batchEvents,
 		pause:       pause,
 		cleanupStep: cleanupStep,
+		idleCleanup: idleCleanup,
+		nextCleanup: map[tenant.ID]time.Time{},
 		quit:        make(chan struct{}),
 		fwd:         make(chan struct{}),
 		stopped:     make(chan struct{}),
@@ -484,8 +493,14 @@ func (w *Writer) write(ctx context.Context, batches []queue.Batch, drops []queue
 			logDrop(ctx, "", d)
 		}
 	}
+	if listed {
+		w.discardUnlisted(ctx, order, tenants)
+	}
 	failed := false
 	for _, wk := range order {
+		if len(wk.batches) == 0 && len(wk.drops) == 0 && len(wk.service) == 0 {
+			continue
+		}
 		if wk.ctx == nil && wk.err == nil {
 			wk.entered = w.enter(ctx, wk.id)
 		}
@@ -494,6 +509,23 @@ func (w *Writer) write(ctx context.Context, batches []queue.Batch, drops []queue
 		}
 	}
 	return failed
+}
+
+// discardUnlisted drops the drop counts of tenants the roster does not list:
+// they can never be entered, so the counts have nowhere to be stored and are
+// only logged, once.
+func (w *Writer) discardUnlisted(ctx context.Context, order []*work, tenants []entered) {
+	for _, wk := range order {
+		if len(wk.drops) == 0 || slices.ContainsFunc(tenants, func(t entered) bool { return t.id == wk.id }) {
+			continue
+		}
+		for _, d := range wk.drops {
+			log.FromContext(ctx).Error("telemetry writer discarded drop counts of a tenant that is not listed",
+				"tenant", wk.id, "run", d.Run, "day", d.Day.UTC().Format(time.DateOnly),
+				"reason", d.Reason, "count", d.Count)
+		}
+		wk.drops = nil
+	}
 }
 
 // writeTenant writes one tenant's work in one transaction, each batch in a
@@ -569,12 +601,16 @@ func logDrop(ctx context.Context, id tenant.ID, d queue.Drop) {
 }
 
 // cleanup deletes one step of expired raw events per tenant and reports
-// whether a step was full, so that more may be waiting.
+// whether a step was full, so that more may be waiting. A tenant whose step
+// deleted nothing is left alone for idleCleanup.
 func (w *Writer) cleanup(ctx context.Context, tenants []entered) bool {
 	before := w.cfg.Clock.Now().Add(-w.cfg.RawEventRetention)
 	more := false
 	for _, t := range tenants {
 		if t.err != nil {
+			continue
+		}
+		if next, ok := w.nextCleanup[t.id]; ok && w.cfg.Clock.Now().Before(next) {
 			continue
 		}
 		deleted := 0
@@ -594,6 +630,11 @@ func (w *Writer) cleanup(ctx context.Context, tenants []entered) bool {
 		}
 		if deleted >= w.cleanupStep {
 			more = true
+		}
+		if deleted == 0 {
+			w.nextCleanup[t.id] = w.cfg.Clock.Now().Add(w.idleCleanup)
+		} else {
+			delete(w.nextCleanup, t.id)
 		}
 	}
 	return more
