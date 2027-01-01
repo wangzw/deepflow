@@ -178,6 +178,31 @@ func TestListUsesOrder(t *testing.T) {
 	})
 }
 
+// TestListUsesSSHAgentAnswers checks that a listing merging the credential helper's answers with the
+// credential manager's signatures gives each use its kind: an ssh-agent answer, a signing request
+// that ended at the helper, is a signature without fingerprints, paged or not.
+func TestListUsesSSHAgentAnswers(t *testing.T) {
+	f := openList(t, "")
+	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
+	sandbox := f.sandbox(t, ctx, "sb-1")
+	f.audit.record(t, ctx,
+		tokenRow{backend: "sb-1", outcome: "success", host: "git.example", aliases: "deploy"}.entry(),
+		tokenRow{backend: "sb-1", outcome: "failed", protocol: "ssh-agent", aliases: "deploy,mirror", reason: "error,upstream"}.entry(),
+		signatureRow{backend: "sb-1", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:k1"}.entry(),
+		tokenRow{backend: "sb-1", outcome: "no-credential", protocol: "ssh-agent"}.entry(),
+		tokenRow{backend: "sb-1", outcome: "no-credential", host: "other.example", aliases: "deploy"}.entry(),
+	)
+	want := []exec.CredentialUse{
+		{Kind: exec.UseToken, BackendID: "sb-1", Host: "other.example", Credential: "deploy", Outcome: exec.UseNoCredential},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Outcome: exec.UseNoCredential},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-1", Outcome: exec.UseSucceeded, KeyFingerprint: "SHA256:k1"},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "deploy,mirror", Outcome: exec.UseFailed, Cause: "error,upstream"},
+		{Kind: exec.UseToken, BackendID: "sb-1", Host: "git.example", Credential: "deploy", Outcome: exec.UseSucceeded},
+	}
+	checkUses(t, withoutTimes(t, f.list(t, ctx, sandbox, exec.UseQuery{}).Uses), want)
+	checkUses(t, withoutTimes(t, f.listAll(t, ctx, sandbox, exec.UseQuery{Limit: 2})), want)
+}
+
 // TestListUsesBackendIDs checks that a rebuilt sandbox lists the rows of its old and new backend ids
 // in one newest-first list, and that a backend id given to a sandbox twice lists its rows once.
 func TestListUsesBackendIDs(t *testing.T) {

@@ -110,9 +110,9 @@ type keyedStream struct {
 }
 
 // streamsOf returns the streams of a sandbox's backend ids, each id once in the order the sandbox was
-// given them: the token rows of each run of up to journal.MaxObjects ids under "t" and the run's
-// index, and the signatures of each id under "s" and the id's index. A sandbox only gains ids, so the
-// keys of a listing's streams stay the same from page to page.
+// given them: the credential helper's answers of each run of up to journal.MaxObjects ids under "t"
+// and the run's index, and the signatures of each id under "s" and the id's index. A sandbox only
+// gains ids, so the keys of a listing's streams stay the same from page to page.
 func streamsOf(backends []store.Backend) []keyedStream {
 	var backendIDs []string
 	seen := make(map[string]bool, len(backends))

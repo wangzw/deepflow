@@ -140,8 +140,8 @@ func (f auditFixture) record(t *testing.T, ctx context.Context, entries ...audit
 }
 
 // tokenRow is the row speed's credential delivery writes when the credential helper answers in the
-// sandbox whose backend id is backend; an empty protocol is git, and other empty fields are left out
-// of the detail, as speed does.
+// sandbox whose backend id is backend; an empty protocol is git's credential helper protocol, and
+// other empty fields are left out of the detail, as speed does.
 type tokenRow struct {
 	backend, outcome, protocol, host, aliases, reason string
 }
@@ -149,7 +149,7 @@ type tokenRow struct {
 func (r tokenRow) entry() audit.Entry {
 	protocol := r.protocol
 	if protocol == "" {
-		protocol = "git"
+		protocol = "git-credential"
 	}
 	detail := map[string]string{"path": "/usr/local/bin/git-credential-speed", "protocol": protocol}
 	for key, value := range map[string]string{"host": r.host, "aliases": r.aliases, "reason": r.reason} {

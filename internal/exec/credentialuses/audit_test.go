@@ -64,8 +64,9 @@ func checkUses(t *testing.T, got, want []exec.CredentialUse) {
 	}
 }
 
-// TestAuditTokenRows checks that a sandbox's platform-token answers are read newest first, across
-// pages, and mapped field by field, the reasons of an ssh-agent answer that failed included.
+// TestAuditTokenRows checks that a sandbox's credential helper answers are read newest first, across
+// pages, and mapped field by field, and that an ssh-agent answer that failed is a signature with the
+// failing aliases and their reasons.
 func TestAuditTokenRows(t *testing.T) {
 	f := openAudit(t)
 	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
@@ -83,7 +84,7 @@ func TestAuditTokenRows(t *testing.T) {
 
 	got, times := readAll(t, ctx, f.reader, tokenStream("sb-1"), time.Time{}, time.Time{})
 	checkUses(t, got, []exec.CredentialUse{
-		{Kind: exec.UseToken, BackendID: "sb-1", Credential: "deploy,mirror", Outcome: exec.UseFailed, Cause: "error,upstream"},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "deploy,mirror", Outcome: exec.UseFailed, Cause: "error,upstream"},
 		{Kind: exec.UseToken, BackendID: "sb-1", Host: "other.example", Credential: "deploy", Outcome: exec.UseNoCredential},
 		{Kind: exec.UseToken, BackendID: "sb-1", Host: "git.example", Credential: "deploy,mirror", Outcome: exec.UseSucceeded},
 	})
@@ -115,8 +116,8 @@ func TestAuditSignatureRows(t *testing.T) {
 	})
 }
 
-// TestAuditOutcomes checks the mapping of each row outcome and result, and that a row missing the
-// detail keys the mapping reads is mapped as far as it goes.
+// TestAuditOutcomes checks the mapping of each row outcome and result, ssh-agent answers being
+// signatures, and that a row missing the detail keys the mapping reads is mapped as far as it goes.
 func TestAuditOutcomes(t *testing.T) {
 	f := openAudit(t)
 	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
@@ -124,6 +125,9 @@ func TestAuditOutcomes(t *testing.T) {
 		tokenRow{backend: "sb-1", outcome: "success"}.entry(),
 		tokenRow{backend: "sb-1", outcome: "no-credential"}.entry(),
 		tokenRow{backend: "sb-1", outcome: "failed", protocol: "ssh-agent", reason: "upstream"}.entry(),
+		// speed's answer to an ssh-agent signing request no alias holds the key of, or that came after
+		// the sandbox's credentials were withdrawn: no aliases and no reason.
+		tokenRow{backend: "sb-1", outcome: "no-credential", protocol: "ssh-agent"}.entry(),
 		tokenRow{backend: "sb-1", outcome: "denied"}.entry(),
 		signatureRow{backend: "sb-1", outcome: "success", result: "ok"}.entry(),
 		signatureRow{backend: "sb-1", outcome: "failed", result: "upstream"}.entry(),
@@ -143,7 +147,8 @@ func TestAuditOutcomes(t *testing.T) {
 	checkUses(t, tokens, []exec.CredentialUse{
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseSucceeded},
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseFailed},
-		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseFailed, Cause: "upstream"},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Outcome: exec.UseNoCredential},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Outcome: exec.UseFailed, Cause: "upstream"},
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseNoCredential},
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseSucceeded},
 	})

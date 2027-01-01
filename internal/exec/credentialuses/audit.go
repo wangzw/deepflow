@@ -26,9 +26,13 @@ const (
 
 	outcomeNoCredential = "no-credential" //nolint:gosec // G101: an audit outcome name, not a credential
 
-	detailHost    = "host"
-	detailAliases = "aliases"
-	detailReason  = "reason"
+	detailProtocol = "protocol"
+	detailHost     = "host"
+	detailAliases  = "aliases"
+	detailReason   = "reason"
+
+	// protocolSSHAgent is the protocol of an answer to a signing request from the sandbox's SSH agent.
+	protocolSSHAgent = "ssh-agent"
 
 	detailHolderKind         = "holder_kind"
 	detailHolderID           = "holder_id"
@@ -40,9 +44,11 @@ const (
 	resultOK = "ok"
 )
 
-// stream is what one audit read selects: the platform-token answers written for the sandbox backend
-// ids, at most journal.MaxObjects of them named in one query's Objects, or the SSH signatures written
-// for one backend id, selected by their holder detail because a signature row has no object.
+// stream is what one audit read selects. The exec.UseToken stream selects the credential helper's
+// answers written for the sandbox backend ids, at most journal.MaxObjects of them named in one query's
+// Objects: platform-token uses, and SSH signing requests that ended at the helper, which are mapped to
+// signatures. The exec.UseSignature stream selects the signatures the credential manager handled for
+// one backend id, by their holder detail because a signature row has no object.
 type stream struct {
 	kind       exec.UseKind
 	backendIDs []string
@@ -80,7 +86,7 @@ func readStream(ctx context.Context, reader journal.Reader, s stream, since, unt
 		for i, id := range ids {
 			q.Objects[i] = sandboxKind + ":" + id
 		}
-		mapRow = tokenUse
+		mapRow = helperUse
 	case exec.UseSignature:
 		if len(ids) != 1 {
 			return streamPage{}, fmt.Errorf("read audit rows: a signature stream reads one backend id, not %d", len(ids))
@@ -102,24 +108,32 @@ func readStream(ctx context.Context, reader journal.Reader, s stream, since, unt
 	return page, nil
 }
 
-func tokenUse(r journal.Row) exec.CredentialUse {
+// helperUse maps a credential helper's answer. An answer to the SSH agent is a signing request that
+// ended at the helper, the keys of its aliases unreadable, none of them holding the key asked for or
+// the sandbox's credentials withdrawn, so it is a signature without fingerprints; any other answer is
+// a platform-token use.
+func helperUse(r journal.Row) exec.CredentialUse {
 	backendID, _ := strings.CutPrefix(r.Object, sandboxKind+":")
-	outcome := exec.UseFailed
-	switch r.Outcome {
-	case audit.OutcomeSuccess:
-		outcome = exec.UseSucceeded
-	case outcomeNoCredential:
-		outcome = exec.UseNoCredential
-	}
-	return exec.CredentialUse{
+	use := exec.CredentialUse{
 		Kind:       exec.UseToken,
 		At:         r.OccurredAt.UTC(),
 		BackendID:  backendID,
-		Host:       r.Detail[detailHost],
 		Credential: r.Detail[detailAliases],
-		Outcome:    outcome,
+		Outcome:    exec.UseFailed,
 		Cause:      r.Detail[detailReason],
 	}
+	switch r.Outcome {
+	case audit.OutcomeSuccess:
+		use.Outcome = exec.UseSucceeded
+	case outcomeNoCredential:
+		use.Outcome = exec.UseNoCredential
+	}
+	if r.Detail[detailProtocol] == protocolSSHAgent {
+		use.Kind = exec.UseSignature
+	} else {
+		use.Host = r.Detail[detailHost]
+	}
+	return use
 }
 
 func signatureUse(r journal.Row) exec.CredentialUse {
