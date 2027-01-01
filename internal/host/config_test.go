@@ -110,6 +110,13 @@ func requiredDefaults(home string) Config {
 			KnownHosts:        filepath.Join(home, ".ssh", "known_hosts"),
 			EncryptionKeyFile: "/srv/deepflow/data/encryption.key",
 		},
+		MountSources: []MountSource{
+			{Name: "_claude-config", Root: filepath.Join(home, ".claude"), Setting: keyClaudeConfigDir, Auto: true},
+			{Name: "_memory", Root: "/srv/deepflow/memory", Setting: keyMemoryRoot, Auto: true},
+			{Name: "_programs", Root: "/opt/deepflow/bin", Setting: keyProgramDir, Auto: true},
+			{Name: "_service", Root: "/srv/deepflow/service", Setting: keyServiceDir, Auto: true},
+			{Name: "work", Root: "/srv/projects", Setting: keyProjectRoots + ".work"},
+		},
 		Network: NetworkConfig{
 			ListenAddress:        netip.MustParseAddrPort("172.30.0.1:7400"),
 			BrowserListenAddress: netip.MustParseAddrPort("127.0.0.1:7401"),
@@ -390,6 +397,7 @@ func TestConfigListsAllProblems(t *testing.T) {
 		setting(tree, keyListenAddress, "127.0.0.1:7400")
 		setting(tree, keyBrowserListenAddress, "127.0.0.1:7400")
 		setting(tree, keyDataDir, "data")
+		setting(tree, keyServiceDir, "/opt/deepflow/bin/service")
 		path := writeConfig(t, document(t, tree))
 
 		_, err := LoadConfig(ctx, path)
@@ -404,6 +412,7 @@ func TestConfigListsAllProblems(t *testing.T) {
 			{keyListenAddress, "127.0.0.1:7400"},
 			{keyDataDir, "data"},
 			{keyMemoryRoot, "(not set)"},
+			{keyProgramDir, "/opt/deepflow/bin"},
 			{keyHelperRetry, "1h"},
 		}
 		if len(ce.Problems) != len(want) {
@@ -496,6 +505,7 @@ func TestConfigIgnoresEnvironment(t *testing.T) {
 	t.Setenv("HOME", other)
 	want.Paths.ClaudeConfigDir = filepath.Join(other, ".claude")
 	want.Paths.KnownHosts = filepath.Join(other, ".ssh", "known_hosts")
+	want.MountSources[0].Root = filepath.Join(other, ".claude")
 	got, err = DecodeConfig(ctx, data)
 	if err != nil {
 		t.Fatalf("DecodeConfig with another HOME: %v", err)

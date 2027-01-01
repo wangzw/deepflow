@@ -29,13 +29,15 @@ import (
 type Config struct {
 	// File is the absolute path of the file LoadConfig read; DecodeConfig
 	// leaves it empty.
-	File      string
-	Paths     PathsConfig
-	Network   NetworkConfig
-	Sandbox   SandboxConfig
-	Sessions  SessionsConfig
-	Telemetry TelemetryConfig
-	Log       LogConfig
+	File  string
+	Paths PathsConfig
+	// MountSources are the directories sandboxes may mount, sorted by name.
+	MountSources []MountSource
+	Network      NetworkConfig
+	Sandbox      SandboxConfig
+	Sessions     SessionsConfig
+	Telemetry    TelemetryConfig
+	Log          LogConfig
 }
 
 // PathsConfig holds the directories and files of the host.
@@ -615,10 +617,13 @@ func (d *configDecoder) given(key string) bool {
 
 func (d *configDecoder) build(c *configCarrier) Config {
 	paths := d.buildPaths(&c.Paths)
+	network := d.buildNetwork(&c.Network)
+	sandbox := d.buildSandbox(&c.Sandbox, paths.ProgramDir)
 	return Config{
-		Paths:   paths,
-		Network: d.buildNetwork(&c.Network),
-		Sandbox: d.buildSandbox(&c.Sandbox, paths.ProgramDir),
+		Paths:        paths,
+		MountSources: d.mountSources(&paths),
+		Network:      network,
+		Sandbox:      sandbox,
 		Sessions: SessionsConfig{
 			CheckInterval:               c.Sessions.CheckInterval,
 			LeftoverSandboxGrace:        c.Sessions.LeftoverSandboxGrace,
