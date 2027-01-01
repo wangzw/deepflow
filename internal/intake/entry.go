@@ -95,7 +95,10 @@ const (
 
 // Tell are the fields of an EntryTell entry.
 type Tell struct {
-	Key     string
+	Key string
+	// Session is the target. It is empty while the entry holds only what flow
+	// reported for a tell whose registration was lost, until a retry with the
+	// same key registers the tell on it.
 	Session ids.SessionID
 	Outcome TellOutcome
 	Reason  string

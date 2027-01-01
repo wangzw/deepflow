@@ -145,7 +145,8 @@ func tellAnswerViewOf(r intake.EntryRow) tellAnswerView {
 // TestReplyRegisteredWithoutRun checks that flow's reply lands as a settled
 // answer in the asking conversation with the tell's number and words, that
 // the tell is settled, and that no run starts and one bump follows the
-// commit; a reply to an unregistered tell keeps flow's copy of the words.
+// commit; a reply to an unregistered tell answers the settled entry kept
+// under its key with flow's copy of the words.
 func TestReplyRegisteredWithoutRun(t *testing.T) {
 	e := newTellReplyEnv(t)
 	conv := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
@@ -154,8 +155,8 @@ func TestReplyRegisteredWithoutRun(t *testing.T) {
 	e.flow.QueueReply(intake.TellReply{ID: "reply-1", Key: tellScoped(conv, "k-1"), Session: answering, Item: item, Text: "unit 7", Words: "flow's copy", At: born})
 	e.flow.QueueReply(intake.TellReply{ID: "reply-2", Key: tellScoped(conv, "k-lost"), Session: answering, Item: item, Text: "done", Words: "words never registered", At: born})
 	e.bumps.probe = func() {
-		if rows := tellRows(t, e.ctx, e.h, conv); len(rows) != 3 || !rows[0].Settled {
-			t.Errorf("at the bump: %d entries committed, want the tell settled and two answers", len(rows))
+		if rows := tellRows(t, e.ctx, e.h, conv); len(rows) != 4 || !rows[0].Settled {
+			t.Errorf("at the bump: %d entries committed, want the tell settled, the kept tell and two answers", len(rows))
 		}
 	}
 
@@ -164,20 +165,24 @@ func TestReplyRegisteredWithoutRun(t *testing.T) {
 		t.Fatalf("pass = %v, %v; want a pass that is not full", full, err)
 	}
 	rows := tellRows(t, e.ctx, e.h, conv)
-	if len(rows) != 3 {
-		t.Fatalf("entries = %d, want the tell and two answers", len(rows))
+	if len(rows) != 4 {
+		t.Fatalf("entries = %d, want the tell, its answer, the kept tell and its answer", len(rows))
 	}
 	if tell := rows[0]; !tell.Settled || tell.Outcome != string(intake.TellDelivered) {
 		t.Errorf("tell = %+v, want delivered and settled", tell)
 	}
-	want := []tellAnswerView{
-		{"reply-1", "unit 7", "which unit is next?", string(answering), string(item), int64(tellNo), true},
-		{"reply-2", "done", "words never registered", string(answering), string(item), 0, true},
+	if kept := rows[2]; kept.Kind != string(intake.EntryTell) || kept.Key != "k-lost" || kept.Text != "words never registered" ||
+		kept.SessionID != "" || kept.Outcome != "" || !kept.Settled || !kept.CreatedAt.Equal(tellReplyAt) {
+		t.Errorf("entry 3 = %+v, want a settled tell kept under k-lost with flow's copy of the words", kept)
+	}
+	want := map[int]tellAnswerView{
+		1: {"reply-1", "unit 7", "which unit is next?", string(answering), string(item), int64(tellNo), true},
+		3: {"reply-2", "done", "words never registered", string(answering), string(item), rows[2].No, true},
 	}
 	for i, w := range want {
-		row := rows[i+1]
+		row := rows[i]
 		if got := tellAnswerViewOf(row); row.Kind != string(intake.EntryAnswer) || got != w || !row.CreatedAt.Equal(tellReplyAt) {
-			t.Errorf("answer %d = %s %+v at %v, want %+v at %v", i+1, row.Kind, got, row.CreatedAt, w, tellReplyAt)
+			t.Errorf("entry %d = %s %+v at %v, want %+v at %v", i+1, row.Kind, got, row.CreatedAt, w, tellReplyAt)
 		}
 	}
 	if a, w := e.disp.Accepts(), e.disp.Wakes(); len(a) != 0 || len(w) != 0 || e.bumps.count() != 1 {
@@ -192,7 +197,7 @@ func TestReplyRegisteredWithoutRun(t *testing.T) {
 		t.Errorf("positions = %q, %q; want 2 and none", p, q)
 	}
 
-	if _, err := r.Pass(e.ctx); err != nil || len(tellRows(t, e.ctx, e.h, conv)) != 3 || e.bumps.count() != 1 {
+	if _, err := r.Pass(e.ctx); err != nil || len(tellRows(t, e.ctx, e.h, conv)) != 4 || e.bumps.count() != 1 {
 		t.Errorf("pass with nothing new: %v, %d bumps; want nothing written", err, e.bumps.count())
 	}
 	if logged := tellLogged(e.logs); len(logged) != 0 {
@@ -201,8 +206,9 @@ func TestReplyRegisteredWithoutRun(t *testing.T) {
 }
 
 // TestTellResultChangeUpdatesEntry checks that a delivered tell changed to
-// handed-to-engine is updated and settled, and that changes naming no tell,
-// no conversation or an unknown outcome are skipped with a log line.
+// handed-to-engine is updated and settled, that a change naming no registered
+// tell is kept, settled, under its key, and that changes naming no
+// conversation or an unknown outcome are skipped with a log line.
 func TestTellResultChangeUpdatesEntry(t *testing.T) {
 	e := newTellReplyEnv(t)
 	conv := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
@@ -219,14 +225,19 @@ func TestTellResultChangeUpdatesEntry(t *testing.T) {
 	if row.Outcome != string(intake.TellHandedToEngine) || row.Reason != "the run ended before reading" || !row.Settled {
 		t.Errorf("tell = %+v, want handed to the engine with the reason, settled", row)
 	}
-	if n := len(tellRows(t, e.ctx, e.h, conv)); n != 1 || e.bumps.count() != 1 {
-		t.Errorf("%d entries, %d bumps; want 1 and 1", n, e.bumps.count())
+	rows := tellRows(t, e.ctx, e.h, conv)
+	if len(rows) != 2 || e.bumps.count() != 1 {
+		t.Fatalf("%d entries, %d bumps; want 2 and 1", len(rows), e.bumps.count())
+	}
+	if kept := rows[1]; kept.Kind != string(intake.EntryTell) || kept.Key != "k-gone" || kept.Text != "" || kept.SessionID != "" ||
+		kept.Outcome != string(intake.TellEnded) || !kept.Settled || !kept.CreatedAt.Equal(tellReplyAt) {
+		t.Errorf("entry 2 = %+v, want a settled tell kept under k-gone, ended", kept)
 	}
 	if p, q := tellPosition(t, e.ctx, e.h, "flow-replies"), tellPosition(t, e.ctx, e.h, "flow-tell-results"); p != "" || q != "4" {
 		t.Errorf("positions = %q, %q; want none and 4", p, q)
 	}
 	skip := intake.TellSkipMessage + ": "
-	want := []string{skip + "no such tell", skip + "the key names no conversation", skip + `unknown outcome "lost"`}
+	want := []string{skip + "the key names no conversation", skip + `unknown outcome "lost"`}
 	if logged := tellLogged(e.logs); !slices.Equal(logged, want) {
 		t.Errorf("logged %q, want %q", logged, want)
 	}
@@ -281,6 +292,82 @@ func TestTellChangeAndReplyBeforeRegistration(t *testing.T) {
 	}
 	if registered.n != 1 || e.bumps.count() != 1 {
 		t.Errorf("%d bumps of the registration, %d of the reader; want 1 and 1", registered.n, e.bumps.count())
+	}
+	if logged := tellLogged(e.logs); len(logged) != 0 {
+		t.Errorf("logged %q, want nothing", logged)
+	}
+}
+
+// TestTellReportsKeptAfterFailedRegistration checks that a result change and
+// a reply flow reports for a tell whose registration failed are kept, and
+// that the session's retry with the same key registers the tell on them: the
+// tell shows the change, settled, with the caller's words and target, and the
+// reply answers it, with nothing skipped. A tell kept for a reply alone takes
+// flow's outcome at the retry and stays settled.
+func TestTellReportsKeptAfterFailedRegistration(t *testing.T) {
+	e := newTellReplyEnv(t)
+	caller := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
+	target, item := ids.New[ids.SessionID](), ids.New[ids.ItemID]()
+	errInjected := errors.New("injected registration failure")
+	armed := false
+	if err := e.h.Callback().Create().Before("gorm:create").Register("tell_test:fail_registration", func(tx *gorm.DB) {
+		if armed && tx.Statement.Table == "intake_entries" {
+			_ = tx.AddError(errInjected)
+		}
+	}); err != nil {
+		t.Fatalf("register the failure: %v", err)
+	}
+	var registered tellBumps
+	tell := func(key string) (intake.Entry, error) {
+		return intake.TellFlowTarget(e.ctx, e.h, e.flow, &registered, intake.TellFlowTargetRequest{
+			From: caller, Run: ids.New[ids.RunID](), Key: key, Target: target, Text: "please rebase", At: born,
+		})
+	}
+	failed := func(key string) {
+		t.Helper()
+		armed = true
+		defer func() { armed = false }()
+		if _, err := tell(key); !errors.Is(err, errInjected) {
+			t.Fatalf("tell %s with a failing registration: error %v, want %v", key, err, errInjected)
+		}
+	}
+	failed("k-1")
+
+	scoped := tellScoped(caller, "k-1")
+	e.flow.QueueChange(intake.TellResultChange{Key: scoped, Outcome: intake.TellHandedToEngine, Reason: "the run ended before reading"})
+	e.flow.QueueReply(intake.TellReply{ID: "reply-1", Key: scoped, Session: target, Item: item, Text: "rebased", Words: "flow's copy"})
+	if _, err := e.reader().Pass(e.ctx); err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	got, err := tell("k-1")
+	if err != nil || got.Tell == nil || got.Tell.Outcome != intake.TellHandedToEngine || !got.Settled {
+		t.Fatalf("retried tell = %+v, %v; want handed to the engine, settled", got, err)
+	}
+
+	rows := tellRows(t, e.ctx, e.h, caller)
+	if len(rows) != 2 {
+		t.Fatalf("entries = %+v, want the tell and its answer", rows)
+	}
+	if r := rows[0]; r.No != int64(got.No) || r.Kind != string(intake.EntryTell) || r.Key != "k-1" || r.Text != "please rebase" ||
+		r.SessionID != string(target) || r.Outcome != string(intake.TellHandedToEngine) || r.Reason != "the run ended before reading" || !r.Settled {
+		t.Errorf("entry 1 = %+v, want tell %d to %s handed to the engine with the reason, settled", r, got.No, target)
+	}
+	want := tellAnswerView{"reply-1", "rebased", "flow's copy", string(target), string(item), int64(got.No), true}
+	if a := tellAnswerViewOf(rows[1]); rows[1].Kind != string(intake.EntryAnswer) || a != want {
+		t.Errorf("entry 2 = %s %+v, want an answer %+v", rows[1].Kind, a, want)
+	}
+
+	failed("k-2")
+	e.flow.QueueReply(intake.TellReply{ID: "reply-2", Key: tellScoped(caller, "k-2"), Session: target, Item: item, Text: "on it", Words: "please rebase"})
+	if _, err = e.reader().Pass(e.ctx); err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	second, err := tell("k-2")
+	if err != nil || second.Tell == nil || second.Tell.Outcome != intake.TellDelivered || second.Tell.Session != target || !second.Settled {
+		t.Fatalf("retried tell k-2 = %+v, %v; want delivered to %s, settled", second, err, target)
+	}
+	if rows = tellRows(t, e.ctx, e.h, caller); len(rows) != 4 || rows[3].AnswersNo != int64(second.No) {
+		t.Errorf("entries = %+v, want reply-2 answering tell %d", rows, second.No)
 	}
 	if logged := tellLogged(e.logs); len(logged) != 0 {
 		t.Errorf("logged %q, want nothing", logged)
@@ -400,7 +487,7 @@ func TestReplyReaderTenantIsolation(t *testing.T) {
 		t.Errorf("tenant B's positions = %q, %q; want b-7 and none", p, q)
 	}
 	skip := intake.TellSkipMessage + ": "
-	if logged := tellLogged(logsA); !slices.Equal(logged, []string{skip + "no such conversation", skip + "no such tell"}) {
+	if logged := tellLogged(logsA); !slices.Equal(logged, []string{skip + "no such conversation", skip + "no such conversation"}) {
 		t.Errorf("logged %q, want the reply and the change of B's conversation skipped", logged)
 	}
 }

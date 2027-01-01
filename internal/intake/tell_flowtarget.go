@@ -35,12 +35,16 @@ type tellFlowRequest struct {
 // tellFlowTarget hands req.Text with the words of req.Run to flow under the
 // key "<From>:<Key>", outside any transaction, then registers flow's result
 // as a tell in From, settled unless TellDelivered, and bumps seq once after
-// the commit. A tell already in From under req.Key is returned without
-// calling flow. From before flow is called until the registration has ended,
-// the key is in tellRegistering, so the reply reader does not move past what
-// flow reports for it in between. ErrTellUnknownSession becomes an error
-// wrapping ErrInvalidRequest; any other failure of flow wraps
-// errTellFlowFailed. On an error nothing is registered.
+// the commit. A tell already registered in From under req.Key is returned
+// without calling flow. An entry the reply reader keeps under req.Key for
+// what flow reported after a registration was lost (tellKeep) is where the
+// tell is registered: it takes req's target and text, and flow's outcome and
+// reason unless a reported change set them. From before flow is called until
+// the registration has ended, the key is in tellRegistering, so the reply
+// reader does not move past what flow reports for it in between.
+// ErrTellUnknownSession becomes an error wrapping ErrInvalidRequest; any
+// other failure of flow wraps errTellFlowFailed. On an error nothing is
+// registered.
 func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, req tellFlowRequest) (Entry, error) {
 	scoped, err := toolKey(req.From, req.Key)
 	if err != nil {
@@ -55,11 +59,11 @@ func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, 
 		var row entryRow
 		lookErr := tx.Where("conversation_id = ? AND kind = ? AND key = ?", string(req.From), string(EntryTell), req.Key).
 			Take(&row).Error
-		if lookErr == nil {
+		if lookErr == nil && row.SessionID != "" {
 			prior, found = entryFromRow(row), true
 			return nil
 		}
-		if !errors.Is(lookErr, gorm.ErrRecordNotFound) {
+		if lookErr != nil && !errors.Is(lookErr, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("intake: look up tell %q: %w", req.Key, lookErr)
 		}
 		var wordsErr error
@@ -86,22 +90,32 @@ func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, 
 		return Entry{}, fmt.Errorf("%w: tell %s: unknown outcome %q", errTellFlowFailed, req.Target, res.Outcome)
 	}
 	var (
-		tell    Entry
-		created bool
+		tell  Entry
+		wrote bool
 	)
 	err = db.Transact(ctx, h, func(ctx context.Context, tx *gorm.DB) error {
-		var appendErr error
-		tell, created, appendErr = appendEntry(ctx, tx, newEntry{
+		var regErr error
+		tell, wrote, regErr = appendEntry(ctx, tx, newEntry{
 			Conversation: req.From, Kind: EntryTell, Time: req.At, Text: req.Text, Key: req.Key,
 			Session: req.Target, Outcome: string(res.Outcome), Reason: res.Reason,
 			Settled: res.Outcome != TellDelivered,
 		})
-		return appendErr
+		if regErr != nil || wrote || tell.Tell.Session != "" {
+			return regErr
+		}
+		ch := entryChange{Text: &req.Text, Session: &req.Target}
+		if tell.Tell.Outcome == "" {
+			outcome := string(res.Outcome)
+			ch.Outcome, ch.Reason = &outcome, &res.Reason
+		}
+		tell, regErr = updateEntry(ctx, tx, req.From, tell.No, ch)
+		wrote = regErr == nil
+		return regErr
 	})
 	if err != nil {
 		return Entry{}, err
 	}
-	if created {
+	if wrote {
 		seq.Bump()
 	}
 	return tell, nil

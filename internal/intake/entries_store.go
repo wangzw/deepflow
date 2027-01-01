@@ -42,10 +42,12 @@ type newEntry struct {
 
 // entryChange names the fields updateEntry sets; a nil field is left alone.
 type entryChange struct {
+	Text     *string
 	Delivery *Delivery
 	Run      *ids.RunID
 	Outcome  *string
 	Reason   *string
+	Session  *ids.SessionID
 	Settled  *bool
 }
 
@@ -112,6 +114,9 @@ func appendEntry(ctx context.Context, tx *gorm.DB, e newEntry) (Entry, bool, err
 func updateEntry(ctx context.Context, tx *gorm.DB, conv ids.ConversationID, no EntryNo, ch entryChange) (Entry, error) {
 	db := tx.WithContext(ctx)
 	set := map[string]any{"updated_at": time.Now()}
+	if ch.Text != nil {
+		set["text"] = *ch.Text
+	}
 	if ch.Delivery != nil {
 		set["delivery"] = string(*ch.Delivery)
 	}
@@ -123,6 +128,9 @@ func updateEntry(ctx context.Context, tx *gorm.DB, conv ids.ConversationID, no E
 	}
 	if ch.Reason != nil {
 		set["reason"] = *ch.Reason
+	}
+	if ch.Session != nil {
+		set["session_id"] = string(*ch.Session)
 	}
 	if ch.Settled != nil {
 		set["settled"] = *ch.Settled
