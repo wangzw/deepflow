@@ -302,7 +302,7 @@ func TestCommandKindCursorCarriesNoSeq(t *testing.T) {
 	if p.Next == "" {
 		t.Fatal("no next cursor")
 	}
-	at, id, err := decodeCursor(p.Next)
+	at, id, err := decodeCursor(commandKindName, p.Next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,5 +322,44 @@ func TestCommandKindCursorCarriesNoSeq(t *testing.T) {
 	}
 	if _, err = NewCommandKind(fx.db).List(fx.first, nil, querykind.ListRequest{Cursor: encodeFetchCursor(store.FetchPosition{At: epoch, Command: last.ID, Seq: 1}), Limit: 1}); !errors.Is(err, querykind.ErrInvalidFilter) {
 		t.Errorf("a cursor with a sequence number: error %v, want ErrInvalidFilter", err)
+	}
+}
+
+func TestKindsRefuseEachOthersCursor(t *testing.T) {
+	fx := openCommandFixture(t)
+	sandboxs, commands := NewSandboxKind(fx.db), NewCommandKind(fx.db)
+	list := func(kind querykind.Kind, cursor string) (querykind.Page, error) {
+		return kind.List(fx.first, nil, querykind.ListRequest{Cursor: cursor, Limit: 1})
+	}
+	fromSandbox, err := list(sandboxs, "")
+	if err != nil || fromSandbox.Next == "" {
+		t.Fatalf("sandbox page: next %q, error %v", fromSandbox.Next, err)
+	}
+	fromCommand, err := list(commands, "")
+	if err != nil || fromCommand.Next == "" {
+		t.Fatalf("command page: next %q, error %v", fromCommand.Next, err)
+	}
+	fetch := encodeFetchCursor(store.FetchPosition{At: epoch, Command: fx.commands[0].ID, Seq: 1})
+	for _, c := range []struct {
+		name   string
+		kind   querykind.Kind
+		cursor string
+	}{
+		{"sandbox cursor given to command", commands, fromSandbox.Next},
+		{"command cursor given to sandbox", sandboxs, fromCommand.Next},
+		{"fetch cursor given to sandbox", sandboxs, fetch},
+		{"fetch cursor given to command", commands, fetch},
+	} {
+		if _, err := list(c.kind, c.cursor); !errors.Is(err, querykind.ErrInvalidFilter) {
+			t.Errorf("%s: error %v, want ErrInvalidFilter", c.name, err)
+		}
+	}
+	for name, c := range map[string]struct {
+		kind querykind.Kind
+		next string
+	}{"sandbox": {sandboxs, fromSandbox.Next}, "command": {commands, fromCommand.Next}} {
+		if _, err := list(c.kind, c.next); err != nil {
+			t.Errorf("%s cursor given to its own kind: %v", name, err)
+		}
 	}
 }
