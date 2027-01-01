@@ -53,6 +53,8 @@ type Scenario struct {
 	// NoAgreement switches the agreement check off; only a scenario that
 	// runs with it in the deep tier may (decision 1442).
 	NoAgreement bool
+	// Order switches the check of property 5 on; nil leaves it off.
+	Order *Order
 }
 
 // markGoal is the mark bit of the worlds at the scenario's goal.
@@ -80,16 +82,20 @@ type runner struct {
 	reach Kinds
 	goal  func(*World) bool
 	named map[string]bool
+	// order is the check of property 5, nil when it is off.
+	order *orderCheck
 }
 
 // Run explores sc breadth first. On every world and move it checks the
-// built-in properties 1, 2, 3, 7, 13 and 19 and sc.Properties, and, unless
-// switched off, decision 1442's agreement of the decided set with deciding
-// every open object. Once the exploration is complete, it checks that the
-// goal is reachable from every world by normal moves and time passing, the
-// adverse budget classes left out (property 7), and that every row of
-// sc.Rows was named. It reports each failure through t.Errorf, a failed check
-// with its shortest trace, logs the statistics and returns them.
+// built-in properties 1, 2, 3, 7, 13 and 19, property 5 when sc.Order is set,
+// and sc.Properties, and, unless switched off, decision 1442's agreement of
+// the decided set with deciding every open object. Once the exploration is
+// complete, it checks that the goal is reachable from every world by normal
+// moves and time passing, the adverse budget classes left out (property 7),
+// and that every row of sc.Rows was named. It reports each failure through
+// t.Errorf, a failed check with its shortest trace, and a failure of
+// property 5 also with the shortest trace of the world it differs from; it
+// logs the statistics and returns them.
 func Run(t testing.TB, sc Scenario) Stats {
 	t.Helper()
 	r, err := newRunner(sc)
@@ -101,7 +107,7 @@ func Run(t testing.TB, sc Scenario) Stats {
 	st := g.Stats()
 	t.Logf("scenario %s: %s rows-named=%d", sc.Name, st, len(r.named))
 	if err != nil {
-		t.Errorf("scenario %s: %v", sc.Name, err)
+		t.Errorf("scenario %s: %v%s", sc.Name, err, otherTrace(g, err))
 		return st
 	}
 	if err := g.CannotReach(-1, markGoal, r.reach, "property 7: reaching the end"); err != nil {
@@ -140,6 +146,13 @@ func newRunner(sc Scenario) (*runner, error) {
 		kinds: map[string]Kind{"": 0},
 		goal:  sc.Goal,
 		named: map[string]bool{},
+	}
+	if sc.Order != nil {
+		if slices.ContainsFunc(sc.Sources, func(s Source) bool { return s.Name == factsEnv }) {
+			return nil, fmt.Errorf("a source is named %q, the order check's entry of the world's Env", factsEnv)
+		}
+		r.order = newOrderCheck(sc.Order)
+		r.props = append(r.props, Property{Name: "property 5", State: r.order.check})
 	}
 	if !sc.NoAgreement && st.Decided != nil {
 		whole := *r.model
@@ -183,7 +196,8 @@ func (r *runner) system() *System[*World, edge] {
 
 // next emits the moves out of w; each move that processes an input carries
 // the same input processed over every open object. Both models process the
-// inputs in the same order.
+// inputs in the same order. Under the order check, the world an event names
+// a fact in keeps the fact.
 func (r *runner) next(w *World, emit func(Transition[*World, edge])) error {
 	var moves, whole []Move
 	if err := r.model.Moves(w, func(mv Move) { moves = append(moves, mv) }); err != nil {
@@ -195,6 +209,9 @@ func (r *runner) next(w *World, emit func(Transition[*World, edge])) error {
 		}
 	}
 	for _, mv := range moves {
+		if r.order != nil && mv.Fact != "" {
+			addFact(mv.To, mv.Fact)
+		}
 		e := edge{Move: mv}
 		if mv.Step != nil && mv.Step.Before != nil && len(whole) > 0 {
 			e.whole, whole = &whole[0], whole[1:]

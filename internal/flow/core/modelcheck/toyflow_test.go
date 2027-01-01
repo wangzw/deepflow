@@ -388,7 +388,8 @@ func beginRun(role modelcheck.Role) func(*modelcheck.World, modelcheck.ActionRec
 }
 
 // sessionEvents ends each run in progress whose result is not pending: the
-// engineer's with a submission, the review's with an approval.
+// engineer's with a submission, the review's with an approval. Each names
+// the fact it is.
 func sessionEvents(w *modelcheck.World) []modelcheck.Event {
 	var out []modelcheck.Event
 	for _, tu := range toyUnits {
@@ -405,7 +406,8 @@ func sessionEvents(w *modelcheck.World) []modelcheck.Event {
 				continue
 			}
 			in := coretest.Run(project, w.Snapshot.Now, r.run, r.session, "", nil)
-			out = append(out, modelcheck.Event{Label: tu.name + " " + r.what, Apply: func(*modelcheck.World) ([]core.Input, error) {
+			fact := tu.name + " " + r.what
+			out = append(out, modelcheck.Event{Label: fact, Fact: fact, Apply: func(*modelcheck.World) ([]core.Input, error) {
 				return []core.Input{in}, nil
 			}})
 		}
@@ -413,7 +415,8 @@ func sessionEvents(w *modelcheck.World) []modelcheck.Event {
 	return out
 }
 
-// trainEvents lands each unit on train that has no landing in the stream.
+// trainEvents lands each unit on train that has no landing in the stream, a
+// fact each.
 func trainEvents(w *modelcheck.World) []modelcheck.Event {
 	var out []modelcheck.Event
 	for i, tu := range toyUnits {
@@ -425,7 +428,7 @@ func trainEvents(w *modelcheck.World) []modelcheck.Event {
 			Project: project, Seq: int64(i + 1), Kind: port.TrainEventLanded, At: w.Snapshot.Now,
 			Entry: &port.EntryRef{Unit: tu.id, Approval: u.Flow.Train.Approval}, Payload: port.LandedPayload{},
 		}
-		out = append(out, modelcheck.Event{Label: tu.name + " lands", Apply: func(w *modelcheck.World) ([]core.Input, error) {
+		out = append(out, modelcheck.Event{Label: tu.name + " lands", Fact: tu.name + " lands", Apply: func(w *modelcheck.World) ([]core.Input, error) {
 			w.TrainEvents = append(w.TrainEvents, e)
 			return nil, nil
 		}})
