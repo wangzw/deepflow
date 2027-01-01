@@ -590,6 +590,7 @@ func (d *assistantDispatcher) record(ctx context.Context, k lineKey, key ids.Ide
 		return step{after: d.retryAfter()}
 	}
 	if recorded {
+		d.wakeReader()
 		d.c.Live.watch(ctx, k.conv, started.Run)
 	}
 	if late {
@@ -641,6 +642,7 @@ func (d *assistantDispatcher) notStarted(ctx context.Context, k lineKey, key ids
 	if late {
 		d.setOwesDiscard(k, true)
 	}
+	d.wakeReader()
 	d.afterApply(ctx, k.tenant, a)
 	return step{again: true}
 }
@@ -661,6 +663,7 @@ func (d *assistantDispatcher) abandon(ctx context.Context, k lineKey, key ids.Id
 			slog.String("key", string(key)))
 		return step{after: d.retryAfter()}
 	}
+	d.wakeReader()
 	return step{}
 }
 
