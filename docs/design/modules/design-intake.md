@@ -154,7 +154,7 @@
 
 每个模块除了表里的接口，还提供自己登记的种类和查它们的方法。下层不调用 `intake`，各模块的种类由 [host](design-host.md#依赖) 在装配时登记给 `intake`；`host` 自己的启停记录和服务的日志也这样登记。
 
-助理会话正在输出的文字要逐字显示，靠 Claude Code（[REF-claude-code](../../references.md)）的 `--include-partial-messages`，由 `agent` 在启动助理会话时加上。它与流式输入、回显输入的参数一起使用时的事件格式尚未验证。
+助理会话正在输出的文字要逐字显示，靠 Claude Code（[REF-claude-code](../../references.md)）的 `--include-partial-messages`，由 `agent` 在启动助理会话时加上。它可以与流式输入、回显输入的参数一起使用，这一点已经实测，见 [agent 对 Claude Code 行为的依赖](design-agent.md#对-claude-code-行为的依赖)。
 
 ## UML 图
 

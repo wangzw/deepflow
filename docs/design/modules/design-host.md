@@ -128,6 +128,8 @@ speed 的 MCP 模块以无状态方式应答，不发会话标识。服务重启
 | 要用 SSH 访问远端的，主机上有 SSH agent，它与服务以同一个用户运行，监听在配置文件里按名字声明的那个套接字上 | 不影响启动，经 SSH 的访问报它自己的错误 |
 | 要用 SSH 访问远端的，用到的密钥已经加进 SSH agent，并且没有限定目标主机，用 `ssh-add -h` 限定了的密钥不支持；远端主机的密钥已经在主机的 `known_hosts` 里 | 同上 |
 | 缺省的镜像里，`/.speed-scratch` 这个路径上没有目录以外的文件，投放的助手程序放在这个目录里 | 服务启动得了，用这个镜像的沙箱建不起来 |
+| 用户不在主机上用自己的 Claude Code 恢复 deepflow 的会话 | 会话正在运行时，两个进程交错写同一份会话记录，会话的上下文和用量随之错乱 |
+| 用户在主机上运行、使用同一个配置目录的 Claude Code，生效的 `cleanupPeriodDays` 都不短于服务的会话记录保留期，通常在这个配置目录的用户设置里写一次即可 | 隔了较久没有运行的会话，会话记录会被主机上别的 Claude Code 进程删掉，下一次从头开始，之前的上下文不在了 |
 
 沙箱模块的 `default-pids` 不需要部署者设置，由 `host` 写入；服务自己要挂载的目录也不需要部署者声明成挂载源，见[挂载源](#挂载源)。
 
@@ -245,7 +247,7 @@ sequenceDiagram
 | 销毁遗留的沙箱之前的宽限 | `sessions.leftover-sandbox-grace` | `reconcile` | `10m` | 遗留的沙箱不一定还认得出项目，所以不是策略参数 |
 | 全局的助理会话的时限 | `sessions.assistant-silent-for`、`sessions.assistant-stop-grace` | `reconcile` | `30m`、`5m` | 前一项是多久没有输出算长时间没有输出，后一项是要求停下之后等多久算不肯停下 |
 | 全局的助理会话连续交不出合法结果的上限 | `sessions.assistant-invalid-result-limit` | `intake` | 3 | 它不属于任何项目，取不到策略参数 |
-| Claude Code 会话记录的保留期 | `sessions.transcript-retention-days` | `agent` | 365 | 以天计，每次运行经设置传入，要长过任务持续的时间 |
+| Claude Code 会话记录的保留期 | `sessions.transcript-retention-days` | `agent` | 365 | 以天计，每次运行经设置传入，要长过任务持续的时间；用户自己的 Claude Code 的保留期不能比它短，见部署要求 |
 
 遥测和日志：
 
