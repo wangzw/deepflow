@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"reflect"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ const (
 
 	getCheckRuns = "GET " + checkRunsEP + "?filter=latest&page=1&per_page=100"
 	getRuns      = "GET " + runsEP + "?head_sha=" + headSHA + "&page=1&per_page=100"
-	getStatus    = "GET " + statusEP
+	getStatus    = "GET " + statusEP + "?page=1&per_page=100"
 	getPull      = "GET " + pullEP
 )
 
@@ -65,7 +66,7 @@ func scriptRequired(f *fakeTransport) {
 func scriptSamples(f *fakeTransport) {
 	f.replyFile(checkRunsEP, checkRunsQuery("1"), "q2-f6b-admin-checks")
 	f.replyFile(runsEP, runsQuery("1"), "q5-broken-runs")
-	f.replyFile(statusEP, nil, "q5-commit-status")
+	f.replyFile(statusEP, statusQuery("1"), "q5-commit-status")
 }
 
 func TestBranchConclusion(t *testing.T) {
@@ -127,7 +128,7 @@ func TestSegmentConclusion(t *testing.T) {
 		f.replyJSON(branchAPI, nil, map[string]any{"protected": false})
 		f.replyFile(checkRunsEP, checkRunsQuery("1"), "q2-f6b-admin-checks")
 		f.replyFile(runsEP, runsQuery("1"), "q5-broken-runs")
-		f.replyFile(statusEP, nil, "q5-commit-status")
+		f.replyFile(statusEP, statusQuery("1"), "q5-commit-status")
 		f.replyJSON(pullEP, nil, map[string]any{"state": "open"})
 		j := &stubJudge{c: stubConclusion}
 		got, err := New(f, j.judge).SegmentConclusion(t.Context(), probeRepo, external.CheckRequestRef{Ref: "1"}, headSHA, "main")
@@ -191,7 +192,7 @@ func TestCheckDataPaging(t *testing.T) {
 	}
 	f.replyJSON(runsEP, runsQuery("1"), map[string]any{"workflow_runs": first})
 	f.replyJSON(runsEP, runsQuery("2"), map[string]any{"workflow_runs": []any{wf(1000)}})
-	f.replyJSON(statusEP, nil, map[string]any{"total_count": 0, "statuses": []any{}})
+	f.replyJSON(statusEP, statusQuery("1"), map[string]any{"total_count": 0, "statuses": []any{}})
 	j := &stubJudge{}
 	if _, err := New(f, j.judge).BranchConclusion(t.Context(), probeRepo, "main", headSHA); err != nil {
 		t.Fatalf("BranchConclusion: %v", err)
@@ -214,13 +215,78 @@ func TestCheckDataStatusIncomplete(t *testing.T) {
 	f.replyJSON(branchAPI, nil, map[string]any{"protected": false})
 	f.replyJSON(checkRunsEP, checkRunsQuery("1"), map[string]any{"check_runs": []any{}})
 	f.replyJSON(runsEP, runsQuery("1"), map[string]any{"workflow_runs": []any{}})
-	f.replyJSON(statusEP, nil, map[string]any{"total_count": 2, "statuses": []any{map[string]any{"context": "a", "state": "success"}}})
+	f.replyJSON(statusEP, statusQuery("1"), map[string]any{"total_count": 2, "statuses": []any{map[string]any{"context": "a", "state": "success"}}})
+	f.replyJSON(statusEP, statusQuery("2"), map[string]any{"total_count": 2, "statuses": []any{}})
 	j := &stubJudge{}
 	if _, err := New(f, j.judge).BranchConclusion(t.Context(), probeRepo, "main", headSHA); err == nil {
-		t.Error("a status reply holding fewer statuses than it counts was accepted")
+		t.Error("status pages holding fewer statuses than the total_count were accepted")
 	}
 	if len(j.calls) != 0 {
 		t.Error("judge called")
+	}
+}
+
+func statusQuery(page string) url.Values { return values("per_page", "100", "page", page) }
+
+func statusEntries(from, to int) []any {
+	var s []any
+	for i := from; i < to; i++ {
+		s = append(s, map[string]any{"context": fmt.Sprint("ctx-", i), "state": "success"})
+	}
+	return s
+}
+
+func scriptEmptyChecks(f *fakeTransport) {
+	f.replyJSON(branchAPI, nil, map[string]any{"protected": false})
+	f.replyJSON(checkRunsEP, checkRunsQuery("1"), map[string]any{"check_runs": []any{}})
+	f.replyJSON(runsEP, runsQuery("1"), map[string]any{"workflow_runs": []any{}})
+}
+
+func TestCommitStatusesPaging(t *testing.T) {
+	f := newFake(t)
+	scriptEmptyChecks(f)
+	f.replyJSON(statusEP, statusQuery("1"), map[string]any{"total_count": 101, "statuses": statusEntries(0, 100)})
+	f.replyJSON(statusEP, statusQuery("2"), map[string]any{"total_count": 101, "statuses": statusEntries(100, 101)})
+	j := &stubJudge{}
+	if _, err := New(f, j.judge).BranchConclusion(t.Context(), probeRepo, "main", headSHA); err != nil {
+		t.Fatalf("BranchConclusion: %v", err)
+	}
+	if len(j.calls) != 1 || len(j.calls[0].Statuses) != 101 {
+		t.Fatalf("judge calls = %d, statuses = %d; want 1 call with 101 statuses", len(j.calls), len(j.calls[0].Statuses))
+	}
+	if last := j.calls[0].Statuses[100]; last.Context != "ctx-100" {
+		t.Errorf("last status = %+v", last)
+	}
+	wantRequests(t, f, getBranch, getCheckRuns, getRuns,
+		getStatus, "GET "+statusEP+"?page=2&per_page=100")
+}
+
+func TestCommitStatusesEmptyPageBeforeTotal(t *testing.T) {
+	f := newFake(t)
+	scriptEmptyChecks(f)
+	f.replyJSON(statusEP, statusQuery("1"), map[string]any{"total_count": 150, "statuses": statusEntries(0, 100)})
+	f.replyJSON(statusEP, statusQuery("2"), map[string]any{"total_count": 150, "statuses": []any{}})
+	j := &stubJudge{}
+	if _, err := New(f, j.judge).BranchConclusion(t.Context(), probeRepo, "main", headSHA); err == nil {
+		t.Error("an empty status page before total_count was accepted")
+	}
+	if len(j.calls) != 0 {
+		t.Error("judge called")
+	}
+}
+
+func TestCommitStatusesTooManyPages(t *testing.T) {
+	f := newFake(t)
+	scriptEmptyChecks(f)
+	for p := 1; p <= 11; p++ {
+		f.replyJSON(statusEP, statusQuery(fmt.Sprint(p)), map[string]any{"total_count": 1100, "statuses": statusEntries(0, 100)})
+	}
+	j := &stubJudge{}
+	if _, err := New(f, j.judge).BranchConclusion(t.Context(), probeRepo, "main", headSHA); err == nil {
+		t.Error("a status list beyond ten pages was accepted")
+	}
+	if n := len(f.requests()); n != 3+10 {
+		t.Errorf("%d requests; want 13 (three others and ten status pages)", n)
 	}
 }
 
@@ -237,7 +303,7 @@ func scriptRuns(f *fakeTransport, runs ...[4]any) {
 	f.replyJSON(branchAPI, nil, map[string]any{"protected": false})
 	f.replyJSON(checkRunsEP, checkRunsQuery("1"), map[string]any{"check_runs": list})
 	f.replyJSON(runsEP, runsQuery("1"), map[string]any{"workflow_runs": []any{}})
-	f.replyJSON(statusEP, nil, map[string]any{"total_count": 0, "statuses": []any{}})
+	f.replyJSON(statusEP, statusQuery("1"), map[string]any{"total_count": 0, "statuses": []any{}})
 }
 
 func forgeRepo(path string) forge.Repo { return forge.Repo{Path: path} }

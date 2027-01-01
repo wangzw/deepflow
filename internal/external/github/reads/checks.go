@@ -241,33 +241,40 @@ func (r *Reader) workflowRuns(ctx context.Context, path, head string) ([]Workflo
 	return runs, nil
 }
 
-// commitStatuses reads the combined status of the commit, one reply whose
-// statuses are the latest of each context. A reply that holds fewer statuses
-// than it counts is an error, since the rest would go unjudged.
+// commitStatuses reads the combined status of the commit, whose statuses are
+// the latest of each context, page by page until it holds the total_count the
+// reply states. An empty page before that, or more than maxPages pages, is an
+// error, since the rest would go unjudged.
 func (r *Reader) commitStatuses(ctx context.Context, commit string) ([]CommitStatus, error) {
-	var reply struct {
-		TotalCount int `json:"total_count"`
-		Statuses   []struct {
-			Context   string    `json:"context"`
-			State     string    `json:"state"`
-			TargetURL string    `json:"target_url"`
-			CreatedAt time.Time `json:"created_at"`
-			UpdatedAt time.Time `json:"updated_at"`
-		} `json:"statuses"`
-	}
-	if err := r.get(ctx, commit+"/status", nil, &reply); err != nil {
-		return nil, err
-	}
-	if reply.TotalCount > len(reply.Statuses) {
-		return nil, fmt.Errorf("reads: GET %s/status: reply holds %d of %d statuses", commit, len(reply.Statuses), reply.TotalCount)
-	}
 	var statuses []CommitStatus
-	for _, s := range reply.Statuses {
-		statuses = append(statuses, CommitStatus{
-			Context: s.Context, State: s.State, TargetURL: s.TargetURL, Created: s.CreatedAt, Updated: s.UpdatedAt,
-		})
+	for page := 1; page <= maxPages; page++ {
+		var reply struct {
+			TotalCount int `json:"total_count"`
+			Statuses   []struct {
+				Context   string    `json:"context"`
+				State     string    `json:"state"`
+				TargetURL string    `json:"target_url"`
+				CreatedAt time.Time `json:"created_at"`
+				UpdatedAt time.Time `json:"updated_at"`
+			} `json:"statuses"`
+		}
+		q := url.Values{"per_page": {strconv.Itoa(perPage)}, "page": {strconv.Itoa(page)}}
+		if err := r.get(ctx, commit+"/status", q, &reply); err != nil {
+			return nil, err
+		}
+		for _, s := range reply.Statuses {
+			statuses = append(statuses, CommitStatus{
+				Context: s.Context, State: s.State, TargetURL: s.TargetURL, Created: s.CreatedAt, Updated: s.UpdatedAt,
+			})
+		}
+		if len(statuses) >= reply.TotalCount {
+			return statuses, nil
+		}
+		if len(reply.Statuses) == 0 {
+			return nil, fmt.Errorf("reads: GET %s/status: page %d is empty after %d of %d statuses", commit, page, len(statuses), reply.TotalCount)
+		}
 	}
-	return statuses, nil
+	return nil, fmt.Errorf("reads: GET %s/status: more than %d pages of %d statuses; longer lists are not read", commit, maxPages, perPage)
 }
 
 // annotate reads the annotations of run when it completed unsuccessfully and
