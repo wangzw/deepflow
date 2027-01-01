@@ -73,12 +73,33 @@ func (r *Reader) Constraints(ctx context.Context, tx *gorm.DB, f ledger.Constrai
 	return out, nil
 }
 
+// compareConstraints follows the documented order and then compares every
+// other field of the record, so records it ties are equal and the result does
+// not depend on the order the port returned them in.
 func compareConstraints(a, b ledger.Constraint) int {
+	liveA, removalA := removal(a)
+	liveB, removalB := removal(b)
 	return cmp.Or(
 		cmp.Compare(a.Key.Waiting, b.Key.Waiting), cmp.Compare(a.Key.Counterpart, b.Key.Counterpart),
 		cmp.Compare(a.Key.Kind, b.Key.Kind), cmp.Compare(a.Key.Until, b.Key.Until),
 		cmp.Compare(a.Key.Blocks, b.Key.Blocks), a.RegisteredAt.Compare(b.RegisteredAt),
+		cmp.Compare(liveA, liveB), removalA.At.Compare(removalB.At), cmp.Compare(a.Reason, b.Reason),
+		compareRegistrants(a.RegisteredBy, b.RegisteredBy), compareRegistrants(removalA.By, removalB.By),
+		cmp.Compare(removalA.Reason, removalB.Reason),
 	)
+}
+
+// removal returns 0 and the removal of a removed or cancelled constraint, 1
+// and the zero Removal of a live one.
+func removal(c ledger.Constraint) (int, ledger.Removal) {
+	if c.Removed == nil {
+		return 1, ledger.Removal{}
+	}
+	return 0, *c.Removed
+}
+
+func compareRegistrants(a, b ledger.Registrant) int {
+	return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Run, b.Run), cmp.Compare(a.Control, b.Control))
 }
 
 // Waiters returns, for each given item, the items waiting on it or on one of

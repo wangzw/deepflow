@@ -187,6 +187,46 @@ func TestConstraintsOpenWaiting(t *testing.T) {
 	}
 }
 
+// TestConstraintsOrderTies checks that two records equal in key and
+// registration time, differing only in whether they were removed, come out in
+// one order whichever order the port returns them in.
+func TestConstraintsOrderTies(t *testing.T) {
+	at := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	key := ledger.ConstraintKey{
+		Kind: ledger.ConstraintDependency, Waiting: UnitBlocked, Counterpart: UnitStartedB,
+		Until: ledger.UntilStarted, Blocks: ledger.BlocksPlan,
+	}
+	live := ledger.ConstraintRecord{Key: key, Reason: "needs it", RegisteredAt: at}
+	removed := live
+	removed.Removed = &ledger.Removal{At: at}
+	for _, c := range []struct {
+		name    string
+		records []ledger.ConstraintRecord
+	}{
+		{"live first", []ledger.ConstraintRecord{live, removed}},
+		{"removed first", []ledger.ConstraintRecord{removed, live}},
+	} {
+		book := Fixture()
+		book.Constraints = append(book.Constraints, c.records...)
+		r, _ := newConstraintReader(t, book)
+		got, err := r.Constraints(tenantContext(t), nil, ledger.ConstraintFilter{
+			Waiting: []ids.ItemID{UnitBlocked}, Counterparts: []ids.ItemID{UnitStartedB}, IncludeRemoved: true,
+		})
+		if err != nil {
+			t.Fatalf("%s: Constraints: %v", c.name, err)
+		}
+		var removals []bool
+		for _, g := range got {
+			if g.Key == key {
+				removals = append(removals, g.Removed != nil)
+			}
+		}
+		if !slices.Equal(removals, []bool{true, false}) {
+			t.Errorf("%s: removed flags of the tied records = %v, want [true false]", c.name, removals)
+		}
+	}
+}
+
 // TestConstraintsOrder checks the documented order with records the port
 // returns in reverse: by counterpart, kind, until, blocks and registration.
 func TestConstraintsOrder(t *testing.T) {
