@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -286,10 +287,13 @@ func runSeededSequence(t *testing.T, seed uint64, covered *seededCoverage) {
 }
 
 // follower reads the changes of one project, or of every project when project
-// is empty, from its last Next on, and keeps what it received.
+// is empty, from its last Next on, and keeps what it received. early counts
+// the non-empty pages after whose read writersRunning still reported true.
 type follower struct {
-	project ids.ProjectID
-	got     []ledger.Change
+	project        ids.ProjectID
+	writersRunning func() bool
+	got            []ledger.Change
+	early          int
 }
 
 // follow reads until a read that began after stop ended finds nothing more.
@@ -305,6 +309,9 @@ func (f *follower) follow(ctx, stop context.Context, l *ChangeLog) error {
 			page, err := l.Changes(ctx, nil, ledger.ChangeQuery{Project: f.project, After: next, Limit: limit})
 			if err != nil {
 				return err
+			}
+			if len(page.Changes) > 0 && f.writersRunning() {
+				f.early++
 			}
 			for _, c := range page.Changes {
 				if n := len(f.got); n > 0 && c.Number <= f.got[n-1].Number {
@@ -331,7 +338,9 @@ func (f *follower) follow(ctx, stop context.Context, l *ChangeLog) error {
 // transactions of one Run on one of two projects while a reader of each
 // project and a reader of every project follow the change log. Every reader
 // receives increasing numbers; the reader of every project receives 1 to 100
-// and each project's reader exactly its project's changes.
+// and each project's reader exactly its project's changes; and some reader
+// receives changes before the last writer finishes, so reads and writes
+// interleaved.
 func TestConcurrentRunsReadersMissNothing(t *testing.T) {
 	const writers, perWriter = 4, 25
 	r := newRig(t)
@@ -340,9 +349,16 @@ func TestConcurrentRunsReadersMissNothing(t *testing.T) {
 		t.Fatalf("NewChangeLog: %v", err)
 	}
 
+	var writersLeft atomic.Int64
+	writersLeft.Store(writers)
+	running := func() bool { return writersLeft.Load() > 0 }
 	stop, stopReaders := context.WithCancel(r.ctx)
 	defer stopReaders()
-	followers := []*follower{{project: projectA}, {project: projectB}, {}}
+	followers := []*follower{
+		{project: projectA, writersRunning: running},
+		{project: projectB, writersRunning: running},
+		{writersRunning: running},
+	}
 	var readers sync.WaitGroup
 	for _, f := range followers {
 		readers.Go(func() {
@@ -356,6 +372,7 @@ func TestConcurrentRunsReadersMissNothing(t *testing.T) {
 	var writing sync.WaitGroup
 	for w := range writers {
 		writing.Go(func() {
+			defer writersLeft.Add(-1)
 			for i := range perWriter {
 				p := projectA
 				if (w+i)%2 == 1 {
@@ -418,5 +435,12 @@ func TestConcurrentRunsReadersMissNothing(t *testing.T) {
 	}
 	if got, w := changes.ChangeSeq(), uint64(writers*perWriter); got != w {
 		t.Errorf("sequence = %d, want %d", got, w)
+	}
+	early := 0
+	for _, f := range followers {
+		early += f.early
+	}
+	if early == 0 {
+		t.Error("no reader received a change before the last writer finished: reads did not interleave with writes")
 	}
 }
