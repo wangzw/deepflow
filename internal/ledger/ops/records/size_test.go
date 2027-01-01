@@ -144,6 +144,33 @@ func TestRecordSizeRejects(t *testing.T) {
 	})
 }
 
+// TestRecordSizeDeleted checks that a deleted event is missing like an
+// unknown one, whatever its kind, and that the refusal writes nothing.
+func TestRecordSizeDeleted(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		event ids.EventID
+		index int
+	}{
+		{"landed", landedNoSize, 1},
+		{"not landed", startedEvent, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			build := sizeBook(func(f *bookBuilder) {
+				f.book.Events[unitU][tc.index].Deleted = &ledger.Deletion{At: testNow, By: testEngine, Reason: "registered twice"}
+			})
+			b := build()
+			in := edited(sizeInput(), func(in *ledger.SizeInput) { in.Event = tc.event })
+			w, err := applySize(in, b)
+			assertError(t, err, &ledger.NotFoundError{Kind: ledger.RecordKindEvent, ID: string(tc.event)})
+			if !reflect.DeepEqual(w, model.Writes{}) {
+				t.Fatalf("Writes = %#v, want none", w)
+			}
+			sameBook(t, b, build)
+		})
+	}
+}
+
 // TestRecordSizeScope checks that the scope names the event, which loads its
 // item with all the item's records, without the closure, and the cause.
 func TestRecordSizeScope(t *testing.T) {
