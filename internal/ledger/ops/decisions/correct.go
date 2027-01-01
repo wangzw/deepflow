@@ -42,7 +42,7 @@ func (m correct) Scope() model.Scope {
 func (m correct) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 	in := m.in
 	if (in.Event == "") == (in.Decision == "") {
-		return model.Writes{}, formError("Event", "names exactly one of an event and a decision")
+		return model.Writes{}, formError("CorrectionInput.Event", "names exactly one of an event and a decision")
 	}
 	fix := correctEvent
 	if in.Decision != "" {
@@ -65,10 +65,10 @@ func correctEvent(b *model.Book, in ledger.CorrectionInput) (model.CorrectionWri
 	}
 	f := in.EventFix
 	if f == nil || in.DecisionFix != nil {
-		return model.CorrectionWrite{}, formError("EventFix", "is the only fix set when an event is corrected")
+		return model.CorrectionWrite{}, formError("CorrectionInput.EventFix", "is the only fix set when an event is corrected")
 	}
 	if f.Reason == nil && f.Cause == nil && f.IssueTexts == nil {
-		return model.CorrectionWrite{}, formError("EventFix", "sets no field")
+		return model.CorrectionWrite{}, formError("CorrectionInput.EventFix", "sets no field")
 	}
 	var cause ledger.Cause
 	if f.Cause != nil {
@@ -110,7 +110,7 @@ func issueTexts(e ledger.EventRecord, texts map[string]string) (map[string]strin
 	}
 	r, ok := e.Payload.(ledger.Returned)
 	if !ok {
-		return nil, formError("EventFix.IssueTexts", "names review issues, but event %s is %s", e.ID, e.Kind)
+		return nil, formError("CorrectionInput.EventFix.IssueTexts", "names review issues, but event %s is %s", e.ID, e.Kind)
 	}
 	current := make(map[string]string, len(texts))
 	for _, id := range slices.Sorted(maps.Keys(texts)) {
@@ -126,13 +126,13 @@ func issueTexts(e ledger.EventRecord, texts map[string]string) (map[string]strin
 	return current, nil
 }
 
-func issueField(id string) string { return fmt.Sprintf("EventFix.IssueTexts[%s]", id) }
+func issueField(id string) string { return fmt.Sprintf("CorrectionInput.EventFix.IssueTexts[%s]", id) }
 
 // checkEventTexts checks the new reason and issue texts of f against the
 // format of the ledger's texts.
 func checkEventTexts(f ledger.EventFix) error {
 	if f.Reason != nil {
-		if err := checkText(ledgertext.Reason, "EventFix.Reason", *f.Reason); err != nil {
+		if err := checkText(ledgertext.Reason, "CorrectionInput.EventFix.Reason", *f.Reason); err != nil {
 			return err
 		}
 	}
@@ -180,12 +180,12 @@ func correctDecision(b *model.Book, in ledger.CorrectionInput) (model.Correction
 	}
 	f := in.DecisionFix
 	if f == nil || in.EventFix != nil {
-		return model.CorrectionWrite{}, formError("DecisionFix", "is the only fix set when a decision is corrected")
+		return model.CorrectionWrite{}, formError("CorrectionInput.DecisionFix", "is the only fix set when a decision is corrected")
 	}
 	if f.Options == nil && f.Basis == nil && !slices.ContainsFunc(fixTexts(f), func(p **string) bool { return *p != nil }) {
-		return model.CorrectionWrite{}, formError("DecisionFix", "sets no field")
+		return model.CorrectionWrite{}, formError("CorrectionInput.DecisionFix", "sets no field")
 	}
-	const prefix = "DecisionFix."
+	const prefix = "CorrectionInput.DecisionFix."
 	err = firstError(
 		func() error { return checkAmendBy(in.By) },
 		func() error { return checkDecisionContent(prefix, fixDecision(d, *f)) },

@@ -60,7 +60,7 @@ func (m recordDecision) Apply(b *model.Book, env model.Env) (model.Writes, error
 // and the item, then the form of the content and of By, then the basis and
 // the cause, then the texts.
 func checkNewDecision(b *model.Book, d ledger.DecisionRecord) error {
-	if err := requireText("Project", string(d.Project)); err != nil {
+	if err := requireText("DecisionInput.Project", string(d.Project)); err != nil {
 		return err
 	}
 	if err := checkProject(b, d.Project); err != nil {
@@ -72,15 +72,15 @@ func checkNewDecision(b *model.Book, d ledger.DecisionRecord) error {
 			return err
 		}
 		if item.Project != d.Project {
-			return formError("Project", "is %s, but item %s belongs to %s", d.Project, d.Item, item.Project)
+			return formError("DecisionInput.Project", "is %s, but item %s belongs to %s", d.Project, d.Item, item.Project)
 		}
 	}
 	for _, check := range []func() error{
-		func() error { return checkDecisionContent("", d) },
+		func() error { return checkDecisionContent("DecisionInput.", d) },
 		func() error { return checkBy(d.By) },
 		func() error { return checkBasis(b, d.Basis) },
 		func() error { return checkCause(b, d.By.Cause) },
-		func() error { return checkDecisionTexts("", d) },
+		func() error { return checkDecisionTexts("DecisionInput.", d) },
 		func() error { return checkReason(ledgertext.Reason, d.By) },
 	} {
 		if err := check(); err != nil {

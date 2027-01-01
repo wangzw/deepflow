@@ -83,16 +83,16 @@ func TestCorrectTargetForm(t *testing.T) {
 		in    ledger.CorrectionInput
 		field string
 	}{
-		{"no target", ledger.CorrectionInput{EventFix: ev}, "Event"},
-		{"both targets", ledger.CorrectionInput{Event: unitStarted, Decision: "decision-s", EventFix: ev, DecisionFix: dec}, "Event"},
-		{"event without fix", ledger.CorrectionInput{Event: unitStarted}, "EventFix"},
-		{"event with decision fix", ledger.CorrectionInput{Event: unitStarted, DecisionFix: dec}, "EventFix"},
-		{"event with both fixes", ledger.CorrectionInput{Event: unitStarted, EventFix: ev, DecisionFix: dec}, "EventFix"},
-		{"empty event fix", ledger.CorrectionInput{Event: unitStarted, EventFix: &ledger.EventFix{}}, "EventFix"},
-		{"decision without fix", ledger.CorrectionInput{Decision: "decision-s"}, "DecisionFix"},
-		{"decision with event fix", ledger.CorrectionInput{Decision: "decision-s", EventFix: ev}, "DecisionFix"},
-		{"decision with both fixes", ledger.CorrectionInput{Decision: "decision-s", EventFix: ev, DecisionFix: dec}, "DecisionFix"},
-		{"empty decision fix", ledger.CorrectionInput{Decision: "decision-s", DecisionFix: &ledger.DecisionFix{}}, "DecisionFix"},
+		{"no target", ledger.CorrectionInput{EventFix: ev}, "CorrectionInput.Event"},
+		{"both targets", ledger.CorrectionInput{Event: unitStarted, Decision: "decision-s", EventFix: ev, DecisionFix: dec}, "CorrectionInput.Event"},
+		{"event without fix", ledger.CorrectionInput{Event: unitStarted}, "CorrectionInput.EventFix"},
+		{"event with decision fix", ledger.CorrectionInput{Event: unitStarted, DecisionFix: dec}, "CorrectionInput.EventFix"},
+		{"event with both fixes", ledger.CorrectionInput{Event: unitStarted, EventFix: ev, DecisionFix: dec}, "CorrectionInput.EventFix"},
+		{"empty event fix", ledger.CorrectionInput{Event: unitStarted, EventFix: &ledger.EventFix{}}, "CorrectionInput.EventFix"},
+		{"decision without fix", ledger.CorrectionInput{Decision: "decision-s"}, "CorrectionInput.DecisionFix"},
+		{"decision with event fix", ledger.CorrectionInput{Decision: "decision-s", EventFix: ev}, "CorrectionInput.DecisionFix"},
+		{"decision with both fixes", ledger.CorrectionInput{Decision: "decision-s", EventFix: ev, DecisionFix: dec}, "CorrectionInput.DecisionFix"},
+		{"empty decision fix", ledger.CorrectionInput{Decision: "decision-s", DecisionFix: &ledger.DecisionFix{}}, "CorrectionInput.DecisionFix"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,9 +197,9 @@ func TestCorrectIssueTexts(t *testing.T) {
 		texts map[string]string
 		field string
 	}{
-		{map[string]string{"issue-9": "Add the test."}, "EventFix.IssueTexts[issue-9]"},
-		{map[string]string{"issue-2": "Fine.", "issue-9": "One.", "issue-8": "Two."}, "EventFix.IssueTexts[issue-8]"},
-		{map[string]string{"issue-1": " "}, "EventFix.IssueTexts[issue-1]"},
+		{map[string]string{"issue-9": "Add the test."}, "CorrectionInput.EventFix.IssueTexts[issue-9]"},
+		{map[string]string{"issue-2": "Fine.", "issue-9": "One.", "issue-8": "Two."}, "CorrectionInput.EventFix.IssueTexts[issue-8]"},
+		{map[string]string{"issue-1": " "}, "CorrectionInput.EventFix.IssueTexts[issue-1]"},
 	}
 	for _, tt := range tests {
 		if _, err := applyMutation(t, b, eventCorrection(unitReturned, ledger.EventFix{IssueTexts: tt.texts})); !isForm(err, tt.field) {
@@ -214,8 +214,8 @@ func TestCorrectIssueTextsNeedReturn(t *testing.T) {
 	b := amendBook().book
 	for _, e := range []ids.EventID{unitStarted, workDone} {
 		fix := ledger.EventFix{IssueTexts: map[string]string{"issue-1": "Add the test."}}
-		if _, err := applyMutation(t, b, eventCorrection(e, fix)); !isForm(err, "EventFix.IssueTexts") {
-			t.Errorf("Apply(%s) = %v, want ErrForm naming EventFix.IssueTexts", e, err)
+		if _, err := applyMutation(t, b, eventCorrection(e, fix)); !isForm(err, "CorrectionInput.EventFix.IssueTexts") {
+			t.Errorf("Apply(%s) = %v, want ErrForm naming CorrectionInput.EventFix.IssueTexts", e, err)
 		}
 	}
 }
@@ -314,13 +314,13 @@ func TestCorrectKeepsRequiredContent(t *testing.T) {
 		fix   ledger.DecisionFix
 		field string
 	}{
-		{ledger.DecisionFix{Question: new(" ")}, "DecisionFix.Question"},
-		{ledger.DecisionFix{Options: []string{}}, "DecisionFix.Options"},
-		{ledger.DecisionFix{Options: []string{"its own package", ""}}, "DecisionFix.Options[1]"},
-		{ledger.DecisionFix{Choice: new("")}, "DecisionFix.Choice"},
-		{ledger.DecisionFix{Rationale: new("")}, "DecisionFix.Rationale"},
-		{ledger.DecisionFix{Undo: new("")}, "DecisionFix.Undo"},
-		{ledger.DecisionFix{Basis: &ledger.Basis{Grant: "grant-g", Pending: "pending-n"}}, "DecisionFix.Basis"},
+		{ledger.DecisionFix{Question: new(" ")}, "CorrectionInput.DecisionFix.Question"},
+		{ledger.DecisionFix{Options: []string{}}, "CorrectionInput.DecisionFix.Options"},
+		{ledger.DecisionFix{Options: []string{"its own package", ""}}, "CorrectionInput.DecisionFix.Options[1]"},
+		{ledger.DecisionFix{Choice: new("")}, "CorrectionInput.DecisionFix.Choice"},
+		{ledger.DecisionFix{Rationale: new("")}, "CorrectionInput.DecisionFix.Rationale"},
+		{ledger.DecisionFix{Undo: new("")}, "CorrectionInput.DecisionFix.Undo"},
+		{ledger.DecisionFix{Basis: &ledger.Basis{Grant: "grant-g", Pending: "pending-n"}}, "CorrectionInput.DecisionFix.Basis"},
 	}
 	for _, tt := range tests {
 		if _, err := applyMutation(t, b, decisionCorrection("decision-s", tt.fix)); !isForm(err, tt.field) {
@@ -350,21 +350,21 @@ func TestCorrectTexts(t *testing.T) {
 		field        string
 		limit        int
 	}{
-		{"event reason", "", ledger.CorrectionInput{Event: unitStarted, EventFix: &ledger.EventFix{Reason: long(201)}}, "EventFix.Reason", 200},
+		{"event reason", "", ledger.CorrectionInput{Event: unitStarted, EventFix: &ledger.EventFix{Reason: long(201)}}, "CorrectionInput.EventFix.Reason", 200},
 		{"issue text", "", ledger.CorrectionInput{
 			Event: unitReturned, EventFix: &ledger.EventFix{IssueTexts: map[string]string{"issue-2": paragraphs(401)}},
-		}, "EventFix.IssueTexts[issue-2]", 400},
-		{"question", "", ledger.CorrectionInput{Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Question: long(201)}}, "DecisionFix.Question", 200},
+		}, "CorrectionInput.EventFix.IssueTexts[issue-2]", 400},
+		{"question", "", ledger.CorrectionInput{Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Question: long(201)}}, "CorrectionInput.DecisionFix.Question", 200},
 		{"option", "", ledger.CorrectionInput{
 			Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Options: []string{"its own package", strings.Repeat("o", 121)}},
-		}, "DecisionFix.Options[1]", 120},
+		}, "CorrectionInput.DecisionFix.Options[1]", 120},
 		{"choice", "", ledger.CorrectionInput{
 			Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Choice: new(paragraphs(333, 333, 331))},
-		}, "DecisionFix.Choice", 1000},
+		}, "CorrectionInput.DecisionFix.Choice", 1000},
 		{"rationale", "", ledger.CorrectionInput{
 			Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Rationale: new(paragraphs(300, 300, 300))},
-		}, "DecisionFix.Rationale", 800},
-		{"undo", "", ledger.CorrectionInput{Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Undo: long(201)}}, "DecisionFix.Undo", 200},
+		}, "CorrectionInput.DecisionFix.Rationale", 800},
+		{"undo", "", ledger.CorrectionInput{Decision: "decision-s", DecisionFix: &ledger.DecisionFix{Undo: long(201)}}, "CorrectionInput.DecisionFix.Undo", 200},
 		{"event correction reason", strings.Repeat("r", 301), ledger.CorrectionInput{
 			Event: unitStarted, EventFix: &ledger.EventFix{Reason: new("seen")},
 		}, "By.Reason", 300},

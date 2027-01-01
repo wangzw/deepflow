@@ -68,21 +68,21 @@ func checkSubject(b *model.Book, s ledger.PendingSubject) (ledger.PendingSubject
 			return ledger.PendingSubject{}, err
 		}
 		if described > 0 {
-			return ledger.PendingSubject{}, formError("Subject", "an item has no target branch, credential or report")
+			return ledger.PendingSubject{}, formError("PendingInput.Subject", "an item has no target branch, credential or report")
 		}
 		if s.Project != "" && s.Project != item.Project {
-			return ledger.PendingSubject{}, formError("Subject.Project", "is %s, but item %s belongs to %s", s.Project, s.Item, item.Project)
+			return ledger.PendingSubject{}, formError("PendingInput.Subject.Project", "is %s, but item %s belongs to %s", s.Project, s.Item, item.Project)
 		}
 		return ledger.PendingSubject{Project: item.Project, Item: s.Item}, nil
 	}
-	if err := requireText("Subject.Project", string(s.Project)); err != nil {
+	if err := requireText("PendingInput.Subject.Project", string(s.Project)); err != nil {
 		return ledger.PendingSubject{}, err
 	}
 	if err := checkProject(b, s.Project); err != nil {
 		return ledger.PendingSubject{}, err
 	}
 	if described > 1 {
-		return ledger.PendingSubject{}, formError("Subject", "names at most one of a target branch, a credential and a report")
+		return ledger.PendingSubject{}, formError("PendingInput.Subject", "names at most one of a target branch, a credential and a report")
 	}
 	return s, nil
 }
@@ -91,22 +91,22 @@ func checkSubject(b *model.Book, s ledger.PendingSubject) (ledger.PendingSubject
 // stops, a question, a background and options, none of them blank.
 func checkPendingContent(in ledger.PendingInput) error {
 	if !in.Kind.Valid() {
-		return formError("Kind", "%q is not a pending kind", in.Kind)
+		return formError("PendingInput.Kind", "%q is not a pending kind", in.Kind)
 	}
 	if !in.Stops.Valid() {
-		return formError("Stops", "%q is not what a pending item stops", in.Stops)
+		return formError("PendingInput.Stops", "%q is not what a pending item stops", in.Stops)
 	}
-	if err := requireText("Question", in.Question); err != nil {
+	if err := requireText("PendingInput.Question", in.Question); err != nil {
 		return err
 	}
-	if err := requireText("Background", in.Background); err != nil {
+	if err := requireText("PendingInput.Background", in.Background); err != nil {
 		return err
 	}
 	if len(in.Options) == 0 {
-		return formError("Options", "is required")
+		return formError("PendingInput.Options", "is required")
 	}
 	for i, o := range in.Options {
-		if err := requireText(fmt.Sprintf("Options[%d]", i), o); err != nil {
+		if err := requireText(fmt.Sprintf("PendingInput.Options[%d]", i), o); err != nil {
 			return err
 		}
 	}
@@ -120,12 +120,15 @@ func checkPendingTexts(in ledger.PendingInput) error {
 		spec        ledgertext.Spec
 		field, text string
 	}
-	texts := []text{{ledgertext.Question, "Question", in.Question}, {ledgertext.PendingContext, "Background", in.Background}}
+	texts := []text{
+		{ledgertext.Question, "PendingInput.Question", in.Question},
+		{ledgertext.PendingContext, "PendingInput.Background", in.Background},
+	}
 	for i, o := range in.Options {
-		texts = append(texts, text{ledgertext.Option, fmt.Sprintf("Options[%d]", i), o})
+		texts = append(texts, text{ledgertext.Option, fmt.Sprintf("PendingInput.Options[%d]", i), o})
 	}
 	texts = append(texts,
-		text{ledgertext.PendingRecommendation, "Recommendation", in.Recommendation},
+		text{ledgertext.PendingRecommendation, "PendingInput.Recommendation", in.Recommendation},
 		text{ledgertext.Reason, "By.Reason", in.By.Reason})
 	for _, t := range texts {
 		if err := checkText(t.spec, t.field, t.text); err != nil {
@@ -173,7 +176,7 @@ func (m notePending) Scope() model.Scope { return pendingScope(m.in.Pending, m.i
 // note's text is not checked.
 func (m notePending) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 	in := m.in
-	if _, err := checkPendingCall(b, in.Pending, in.By, requireText("Text", in.Text)); err != nil {
+	if _, err := checkPendingCall(b, in.Pending, in.By, requireText("PendingNoteInput.Text", in.Text)); err != nil {
 		return model.Writes{}, err
 	}
 	if err := checkReason(ledgertext.Reason, in.By); err != nil {
@@ -196,7 +199,7 @@ func (m answerPending) Scope() model.Scope { return pendingScope(m.in.Pending, m
 // nothing; a different one fails with *ledger.AnsweredError.
 func (m answerPending) Apply(b *model.Book, env model.Env) (model.Writes, error) {
 	in := m.in
-	p, err := checkPendingCall(b, in.Pending, in.By, requireText("Text", in.Text))
+	p, err := checkPendingCall(b, in.Pending, in.By, requireText("PendingAnswerInput.Text", in.Text))
 	if err != nil {
 		return model.Writes{}, err
 	}

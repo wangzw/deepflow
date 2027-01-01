@@ -200,7 +200,7 @@ func TestTextErrorMapping(t *testing.T) {
 	seen := 0
 	for p := ledgertext.Problem(1); !strings.HasPrefix(p.String(), "Problem("); p++ {
 		e := &ledgertext.Error{
-			Field: "Options[1]", Line: 3, Part: "paragraph 2", Problem: p,
+			Field: "DecisionInput.Options[1]", Line: 3, Part: "paragraph 2", Problem: p,
 			Got: 401, Limit: 400, Element: "heading", Escaped: `\# heading`,
 		}
 		want := &ledger.TextError{
@@ -217,16 +217,16 @@ func TestTextErrorMapping(t *testing.T) {
 		t.Errorf("the text check has %d problems, the ledger %d", seen, n)
 	}
 
-	err := checkText(ledgertext.Option, "Options[1]", strings.Repeat("o", 121))
+	err := checkText(ledgertext.Option, "DecisionInput.Options[1]", strings.Repeat("o", 121))
 	want := &ledger.TextError{
-		Field: "Options[1]", Problem: ledger.TextProblemTooLong, Got: 121, Limit: 120,
-		Message: "Options[1]: 121 characters, at most 120",
+		Field: "DecisionInput.Options[1]", Problem: ledger.TextProblemTooLong, Got: 121, Limit: 120,
+		Message: "DecisionInput.Options[1]: 121 characters, at most 120",
 	}
 	if !reflect.DeepEqual(err, want) {
 		t.Errorf("checkText(121 characters) = %#v, want %#v", err, want)
 	}
 	for _, text := range []string{"", " \t\n", "keep `kit.go` as **one** file"} {
-		if err := checkText(ledgertext.Option, "Options[1]", text); err != nil {
+		if err := checkText(ledgertext.Option, "DecisionInput.Options[1]", text); err != nil {
 			t.Errorf("checkText(%q) = %v, want nil", text, err)
 		}
 	}

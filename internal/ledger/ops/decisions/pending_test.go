@@ -146,10 +146,10 @@ func TestRaisePendingSubject(t *testing.T) {
 	}{
 		{name: "item", subject: ledger.PendingSubject{Item: "item-u"}, want: onItem},
 		{name: "item with its project", subject: onItem, want: onItem},
-		{name: "item with a target branch", subject: ledger.PendingSubject{Item: "item-u", TargetBranch: "main"}, form: "Subject"},
-		{name: "item with a credential", subject: ledger.PendingSubject{Item: "item-u", Credential: "build-key"}, form: "Subject"},
-		{name: "item with a report", subject: ledger.PendingSubject{Item: "item-u", Report: "report-1"}, form: "Subject"},
-		{name: "item of another project", subject: ledger.PendingSubject{Project: otherProject, Item: "item-u"}, form: "Subject.Project"},
+		{name: "item with a target branch", subject: ledger.PendingSubject{Item: "item-u", TargetBranch: "main"}, form: "PendingInput.Subject"},
+		{name: "item with a credential", subject: ledger.PendingSubject{Item: "item-u", Credential: "build-key"}, form: "PendingInput.Subject"},
+		{name: "item with a report", subject: ledger.PendingSubject{Item: "item-u", Report: "report-1"}, form: "PendingInput.Subject"},
+		{name: "item of another project", subject: ledger.PendingSubject{Project: otherProject, Item: "item-u"}, form: "PendingInput.Subject.Project"},
 		{name: "project", subject: ledger.PendingSubject{Project: otherProject}, want: ledger.PendingSubject{Project: otherProject}},
 		{
 			name: "project with a target branch", subject: ledger.PendingSubject{Project: otherProject, TargetBranch: "release"},
@@ -160,14 +160,14 @@ func TestRaisePendingSubject(t *testing.T) {
 			want: ledger.PendingSubject{Project: otherProject, Report: "report-1"},
 		},
 		{
-			name: "project with two descriptions", form: "Subject",
+			name: "project with two descriptions", form: "PendingInput.Subject",
 			subject: ledger.PendingSubject{Project: otherProject, TargetBranch: "release", Credential: "build-key"},
 		},
 		{
-			name: "project with three descriptions", form: "Subject",
+			name: "project with three descriptions", form: "PendingInput.Subject",
 			subject: ledger.PendingSubject{Project: otherProject, TargetBranch: "release", Credential: "build-key", Report: "report-1"},
 		},
-		{name: "neither item nor project", form: "Subject.Project"},
+		{name: "neither item nor project", form: "PendingInput.Subject.Project"},
 		{
 			name: "unknown item", subject: ledger.PendingSubject{Item: "item-x", Report: "report-1"},
 			missing: &ledger.NotFoundError{Kind: ledger.RecordKindItem, ID: "item-x"},
@@ -210,15 +210,15 @@ func TestRaisePendingRequired(t *testing.T) {
 		{"every field", func(*ledger.PendingInput) {}, ""},
 		{"no recommendation", func(in *ledger.PendingInput) { in.Recommendation = "" }, ""},
 		{"raised by the engine", func(in *ledger.PendingInput) { in.Raiser, in.By.Registrant = "", testEngine }, ""},
-		{"no kind", func(in *ledger.PendingInput) { in.Kind = "" }, "Kind"},
-		{"unknown kind", func(in *ledger.PendingInput) { in.Kind = "question" }, "Kind"},
-		{"no stops", func(in *ledger.PendingInput) { in.Stops = "" }, "Stops"},
-		{"unknown stops", func(in *ledger.PendingInput) { in.Stops = "unit" }, "Stops"},
-		{"blank question", func(in *ledger.PendingInput) { in.Question = " " }, "Question"},
-		{"blank background", func(in *ledger.PendingInput) { in.Background = "\n" }, "Background"},
-		{"no options", func(in *ledger.PendingInput) { in.Options = nil }, "Options"},
-		{"an empty option list", func(in *ledger.PendingInput) { in.Options = []string{} }, "Options"},
-		{"blank option", func(in *ledger.PendingInput) { in.Options[1] = "\t" }, "Options[1]"},
+		{"no kind", func(in *ledger.PendingInput) { in.Kind = "" }, "PendingInput.Kind"},
+		{"unknown kind", func(in *ledger.PendingInput) { in.Kind = "question" }, "PendingInput.Kind"},
+		{"no stops", func(in *ledger.PendingInput) { in.Stops = "" }, "PendingInput.Stops"},
+		{"unknown stops", func(in *ledger.PendingInput) { in.Stops = "unit" }, "PendingInput.Stops"},
+		{"blank question", func(in *ledger.PendingInput) { in.Question = " " }, "PendingInput.Question"},
+		{"blank background", func(in *ledger.PendingInput) { in.Background = "\n" }, "PendingInput.Background"},
+		{"no options", func(in *ledger.PendingInput) { in.Options = nil }, "PendingInput.Options"},
+		{"an empty option list", func(in *ledger.PendingInput) { in.Options = []string{} }, "PendingInput.Options"},
+		{"blank option", func(in *ledger.PendingInput) { in.Options[1] = "\t" }, "PendingInput.Options[1]"},
 		{"malformed registrant", func(in *ledger.PendingInput) { in.By.Registrant.Run = "" }, "By.Registrant.Run"},
 		{"malformed cause", func(in *ledger.PendingInput) { in.By.Cause = ledger.Cause{Kind: ledger.CauseKindEvent} }, "By.Cause.Event"},
 	}
@@ -247,8 +247,8 @@ func TestRaisePendingRequired(t *testing.T) {
 		t.Errorf("Apply(missing cause, bad text) = %#v, want %#v", err, want)
 	}
 	in.Background = ""
-	if _, err := applyMutation(t, b, raisePending{in}); !isForm(err, "Background") {
-		t.Errorf("Apply(missing cause, no background) = %v, want ErrForm naming Background", err)
+	if _, err := applyMutation(t, b, raisePending{in}); !isForm(err, "PendingInput.Background") {
+		t.Errorf("Apply(missing cause, no background) = %v, want ErrForm naming PendingInput.Background", err)
 	}
 }
 
@@ -268,10 +268,10 @@ func TestRaisePendingTexts(t *testing.T) {
 		field  string
 		limit  int
 	}{
-		{func(in *ledger.PendingInput) { in.Question = strings.Repeat("q", 201) }, "Question", 200},
-		{func(in *ledger.PendingInput) { in.Background = paragraphs(375, 375, 375, 370) }, "Background", 1500},
-		{func(in *ledger.PendingInput) { in.Options[1] = strings.Repeat("o", 121) }, "Options[1]", 120},
-		{func(in *ledger.PendingInput) { in.Recommendation = paragraphs(300, 299) }, "Recommendation", 600},
+		{func(in *ledger.PendingInput) { in.Question = strings.Repeat("q", 201) }, "PendingInput.Question", 200},
+		{func(in *ledger.PendingInput) { in.Background = paragraphs(375, 375, 375, 370) }, "PendingInput.Background", 1500},
+		{func(in *ledger.PendingInput) { in.Options[1] = strings.Repeat("o", 121) }, "PendingInput.Options[1]", 120},
+		{func(in *ledger.PendingInput) { in.Recommendation = paragraphs(300, 299) }, "PendingInput.Recommendation", 600},
 		{func(in *ledger.PendingInput) { in.By.Reason = strings.Repeat("r", 201) }, "By.Reason", 200},
 	}
 	for _, r := range []ledger.Registrant{testEngine, testRun, testControl} {
@@ -316,8 +316,8 @@ func TestNotePending(t *testing.T) {
 			t.Errorf("Apply(%s) = %+v, %v; want %+v", tt.name, w, err, want)
 		}
 	}
-	if _, err := applyMutation(t, f.book, notePending{ledger.PendingNoteInput{Pending: "pending-n", Text: " ", By: by}}); !isForm(err, "Text") {
-		t.Errorf("Apply(blank note) = %v, want ErrForm naming Text", err)
+	if _, err := applyMutation(t, f.book, notePending{ledger.PendingNoteInput{Pending: "pending-n", Text: " ", By: by}}); !isForm(err, "PendingNoteInput.Text") {
+		t.Errorf("Apply(blank note) = %v, want ErrForm naming PendingNoteInput.Text", err)
 	}
 }
 
@@ -335,8 +335,8 @@ func TestAnswerPendingFirst(t *testing.T) {
 			t.Errorf("Apply(answer %s) = %+v, %v; want %+v", id, w, err, want)
 		}
 	}
-	if _, err := applyMutation(t, b, answerPending{ledger.PendingAnswerInput{Pending: "pending-n", Text: "\n", By: by}}); !isForm(err, "Text") {
-		t.Errorf("Apply(blank answer) = %v, want ErrForm naming Text", err)
+	if _, err := applyMutation(t, b, answerPending{ledger.PendingAnswerInput{Pending: "pending-n", Text: "\n", By: by}}); !isForm(err, "PendingAnswerInput.Text") {
+		t.Errorf("Apply(blank answer) = %v, want ErrForm naming PendingAnswerInput.Text", err)
 	}
 }
 
@@ -355,8 +355,8 @@ func TestAnswerConflictReturnsExisting(t *testing.T) {
 		}
 	}
 	in := ledger.PendingAnswerInput{Pending: "pending-d", Text: "", By: ledger.By{Registrant: testControl}}
-	if _, err := applyMutation(t, b, answerPending{in}); !isForm(err, "Text") {
-		t.Errorf("Apply(blank answer to an answered item) = %v, want ErrForm naming Text", err)
+	if _, err := applyMutation(t, b, answerPending{in}); !isForm(err, "PendingAnswerInput.Text") {
+		t.Errorf("Apply(blank answer to an answered item) = %v, want ErrForm naming PendingAnswerInput.Text", err)
 	}
 }
 

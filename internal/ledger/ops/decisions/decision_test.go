@@ -136,20 +136,20 @@ func TestRecordDecisionRequired(t *testing.T) {
 	}{
 		{"session decision", func(*ledger.DecisionInput) {}, ""},
 		{"user decision without options, rationale or undo", user, ""},
-		{"no project", func(in *ledger.DecisionInput) { in.Project = "" }, "Project"},
-		{"no source", func(in *ledger.DecisionInput) { in.Source = "" }, "Source"},
-		{"unknown source", func(in *ledger.DecisionInput) { in.Source = "model" }, "Source"},
-		{"blank question", func(in *ledger.DecisionInput) { in.Question = " " }, "Question"},
-		{"session without options", func(in *ledger.DecisionInput) { in.Options = nil }, "Options"},
-		{"session with an empty option list", func(in *ledger.DecisionInput) { in.Options = []string{} }, "Options"},
-		{"blank option", func(in *ledger.DecisionInput) { in.Options[1] = "\t" }, "Options[1]"},
-		{"blank choice", func(in *ledger.DecisionInput) { in.Choice = "" }, "Choice"},
-		{"session without rationale", func(in *ledger.DecisionInput) { in.Rationale = "\n" }, "Rationale"},
-		{"session without undo", func(in *ledger.DecisionInput) { in.Undo = "" }, "Undo"},
-		{"user without question", func(in *ledger.DecisionInput) { user(in); in.Question = "" }, "Question"},
-		{"user without choice", func(in *ledger.DecisionInput) { user(in); in.Choice = "" }, "Choice"},
-		{"user with a blank option", func(in *ledger.DecisionInput) { user(in); in.Options = []string{""} }, "Options[0]"},
-		{"blank rejected issue", func(in *ledger.DecisionInput) { in.RejectedIssues[0] = "" }, "RejectedIssues[0]"},
+		{"no project", func(in *ledger.DecisionInput) { in.Project = "" }, "DecisionInput.Project"},
+		{"no source", func(in *ledger.DecisionInput) { in.Source = "" }, "DecisionInput.Source"},
+		{"unknown source", func(in *ledger.DecisionInput) { in.Source = "model" }, "DecisionInput.Source"},
+		{"blank question", func(in *ledger.DecisionInput) { in.Question = " " }, "DecisionInput.Question"},
+		{"session without options", func(in *ledger.DecisionInput) { in.Options = nil }, "DecisionInput.Options"},
+		{"session with an empty option list", func(in *ledger.DecisionInput) { in.Options = []string{} }, "DecisionInput.Options"},
+		{"blank option", func(in *ledger.DecisionInput) { in.Options[1] = "\t" }, "DecisionInput.Options[1]"},
+		{"blank choice", func(in *ledger.DecisionInput) { in.Choice = "" }, "DecisionInput.Choice"},
+		{"session without rationale", func(in *ledger.DecisionInput) { in.Rationale = "\n" }, "DecisionInput.Rationale"},
+		{"session without undo", func(in *ledger.DecisionInput) { in.Undo = "" }, "DecisionInput.Undo"},
+		{"user without question", func(in *ledger.DecisionInput) { user(in); in.Question = "" }, "DecisionInput.Question"},
+		{"user without choice", func(in *ledger.DecisionInput) { user(in); in.Choice = "" }, "DecisionInput.Choice"},
+		{"user with a blank option", func(in *ledger.DecisionInput) { user(in); in.Options = []string{""} }, "DecisionInput.Options[0]"},
+		{"blank rejected issue", func(in *ledger.DecisionInput) { in.RejectedIssues[0] = "" }, "DecisionInput.RejectedIssues[0]"},
 		{"malformed registrant", func(in *ledger.DecisionInput) { in.By.Registrant.Run = "" }, "By.Registrant.Run"},
 	}
 	for _, tt := range tests {
@@ -219,13 +219,13 @@ func TestRecordDecisionTargets(t *testing.T) {
 
 	in := sessionDecision()
 	in.Item = "item-o"
-	if _, err := applyDecision(t, b, in); !isForm(err, "Project") {
-		t.Errorf("Apply(item of another project) = %v, want ErrForm naming Project", err)
+	if _, err := applyDecision(t, b, in); !isForm(err, "DecisionInput.Project") {
+		t.Errorf("Apply(item of another project) = %v, want ErrForm naming DecisionInput.Project", err)
 	}
 	in = sessionDecision()
 	in.Basis.Pending, in.Question = "pending-x", ""
-	if _, err := applyDecision(t, b, in); !isForm(err, "Question") {
-		t.Errorf("Apply(missing basis, no question) = %v, want ErrForm naming Question", err)
+	if _, err := applyDecision(t, b, in); !isForm(err, "DecisionInput.Question") {
+		t.Errorf("Apply(missing basis, no question) = %v, want ErrForm naming DecisionInput.Question", err)
 	}
 }
 
@@ -251,8 +251,8 @@ func TestRecordDecisionBasis(t *testing.T) {
 		if tt.ok && (err != nil || !isNew(w) || !reflect.DeepEqual(w.Decisions[0].Basis, tt.basis)) {
 			t.Errorf("Apply(basis %s) = %+v, %v; want a decision with that basis", tt.name, w, err)
 		}
-		if !tt.ok && !isForm(err, "Basis") {
-			t.Errorf("Apply(basis %s) = %v, want ErrForm naming Basis", tt.name, err)
+		if !tt.ok && !isForm(err, "DecisionInput.Basis") {
+			t.Errorf("Apply(basis %s) = %v, want ErrForm naming DecisionInput.Basis", tt.name, err)
 		}
 	}
 }
@@ -266,11 +266,11 @@ func TestRecordDecisionTexts(t *testing.T) {
 		field  string
 		limit  int
 	}{
-		{func(in *ledger.DecisionInput) { in.Question = strings.Repeat("q", 201) }, "Question", 200},
-		{func(in *ledger.DecisionInput) { in.Options[1] = strings.Repeat("o", 121) }, "Options[1]", 120},
-		{func(in *ledger.DecisionInput) { in.Choice = paragraphs(340, 340, 340) }, "Choice", 1000},
-		{func(in *ledger.DecisionInput) { in.Rationale = paragraphs(300, 300, 300) }, "Rationale", 800},
-		{func(in *ledger.DecisionInput) { in.Undo = strings.Repeat("u", 201) }, "Undo", 200},
+		{func(in *ledger.DecisionInput) { in.Question = strings.Repeat("q", 201) }, "DecisionInput.Question", 200},
+		{func(in *ledger.DecisionInput) { in.Options[1] = strings.Repeat("o", 121) }, "DecisionInput.Options[1]", 120},
+		{func(in *ledger.DecisionInput) { in.Choice = paragraphs(340, 340, 340) }, "DecisionInput.Choice", 1000},
+		{func(in *ledger.DecisionInput) { in.Rationale = paragraphs(300, 300, 300) }, "DecisionInput.Rationale", 800},
+		{func(in *ledger.DecisionInput) { in.Undo = strings.Repeat("u", 201) }, "DecisionInput.Undo", 200},
 		{func(in *ledger.DecisionInput) { in.By.Reason = strings.Repeat("r", 201) }, "By.Reason", 200},
 	}
 	for _, r := range []ledger.Registrant{testEngine, testRun, testControl} {
@@ -301,8 +301,8 @@ func TestRecordDecisionUserChoiceExempt(t *testing.T) {
 	in = sessionDecision()
 	in.Choice = paragraphs(333, 333, 331)
 	_, err = applyDecision(t, b, in)
-	if te, ok := errors.AsType[*ledger.TextError](err); !ok || te.Field != "Choice" || te.Got != 1001 || te.Limit != 1000 {
-		t.Errorf("Apply(session choice of 1,001 characters) = %#v, want too long at Choice", err)
+	if te, ok := errors.AsType[*ledger.TextError](err); !ok || te.Field != "DecisionInput.Choice" || te.Got != 1001 || te.Limit != 1000 {
+		t.Errorf("Apply(session choice of 1,001 characters) = %#v, want too long at DecisionInput.Choice", err)
 	}
 }
 
