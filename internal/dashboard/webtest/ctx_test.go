@@ -79,6 +79,9 @@ func TestBrowserCtxTextAndFormats(t *testing.T) {
   check("date and time en", /^[A-Z][a-z]{2} \d{1,2}, 20\d\d, \d{1,2}:\d\d\s[AP]M$/.test(en.dateTime("2027-01-01T10:30:00Z")), true);
   check("date and time zh", /^20\d\d年\d{1,2}月\d{1,2}日 \d{1,2}:\d\d$/.test(cn.dateTime("2027-01-01T10:30:00Z")), true);
   check("bad time", en.dateTime("later"), "later");
+  const at = Date.parse("2027-01-01T10:30:00Z");
+  check("relative texts zh", [["2027-01-01T10:27:00Z", "ago"], ["2027-01-01T10:27:00Z", "since"], ["2027-01-01T10:33:00Z", "until"]]
+    .map(([iso, format]) => time.relativeText(iso, format, at, "zh")), ["3 分钟前", "已过 3 分钟", "3 分钟后"]);
 `)
 	var errs []string
 	for _, v := range p.Violations() {
