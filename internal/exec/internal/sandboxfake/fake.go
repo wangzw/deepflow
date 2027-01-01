@@ -249,6 +249,7 @@ func (f *Fake) Create(_ context.Context, d sandbox.Declaration) (sandbox.Sandbox
 		Limits:         d.Limits,
 		Isolated:       d.Isolated,
 		Calls:          d.Calls,
+		Preparation:    clonePreparation(d.Preparation),
 		Labels:         maps.Clone(d.Labels),
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -262,7 +263,24 @@ func sameDeclaration(s sandbox.Sandbox, d sandbox.Declaration) bool {
 	return s.Image == d.Image && s.User == d.User && s.Limits == d.Limits &&
 		s.Isolated == d.Isolated && s.Calls == d.Calls &&
 		slices.Equal(s.Mounts, d.Mounts) && slices.Equal(s.Ports, d.Ports) &&
+		samePreparation(s.Preparation, d.Preparation) &&
 		maps.Equal(s.Labels, d.Labels)
+}
+
+func clonePreparation(p sandbox.Preparation) sandbox.Preparation {
+	if p.Passwd != nil {
+		e := *p.Passwd
+		p.Passwd = &e
+	}
+	p.Links = slices.Clone(p.Links)
+	return p
+}
+
+func samePreparation(a, b sandbox.Preparation) bool {
+	if (a.Passwd == nil) != (b.Passwd == nil) || (a.Passwd != nil && *a.Passwd != *b.Passwd) {
+		return false
+	}
+	return slices.Equal(a.Links, b.Links)
 }
 
 func cloneSandbox(s sandbox.Sandbox) sandbox.Sandbox {
@@ -270,6 +288,7 @@ func cloneSandbox(s sandbox.Sandbox) sandbox.Sandbox {
 	s.Ports = slices.Clone(s.Ports)
 	s.Published = slices.Clone(s.Published)
 	s.Labels = maps.Clone(s.Labels)
+	s.Preparation = clonePreparation(s.Preparation)
 	if s.SuspendedAt != nil {
 		t := *s.SuspendedAt
 		s.SuspendedAt = &t

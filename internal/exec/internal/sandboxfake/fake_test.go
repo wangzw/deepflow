@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -556,5 +557,46 @@ func TestFakePing(t *testing.T) {
 	}
 	if f.Calls(MethodPing) != 2 {
 		t.Fatalf("Ping calls: %d", f.Calls(MethodPing))
+	}
+}
+
+func TestFakeKeepsPreparation(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	d := decl("prep")
+	d.Preparation = sandbox.Preparation{
+		Passwd: &sandbox.PasswdEntry{Name: "deepflow", Home: sandbox.ScratchDir, Shell: "/bin/sh"},
+		Links:  []sandbox.Link{{Name: "git", Target: "/opt/deepflow/bin/git"}},
+	}
+	created := mustCreate(t, f, d)
+	d.Preparation.Passwd.Name = "changed"
+	d.Preparation.Links[0].Name = "changed"
+	want := sandbox.Preparation{
+		Passwd: &sandbox.PasswdEntry{Name: "deepflow", Home: sandbox.ScratchDir, Shell: "/bin/sh"},
+		Links:  []sandbox.Link{{Name: "git", Target: "/opt/deepflow/bin/git"}},
+	}
+	same := func(got sandbox.Preparation) bool {
+		return got.Passwd != nil && *got.Passwd == *want.Passwd && slices.Equal(got.Links, want.Links)
+	}
+	if !same(created.Preparation) {
+		t.Fatalf("Create returned %+v", created.Preparation)
+	}
+	got, err := f.Get(ctx, created.ID)
+	if err != nil || !same(got.Preparation) {
+		t.Fatalf("Get returned %+v, %v", got.Preparation, err)
+	}
+	got.Preparation.Passwd.Name = "mutated"
+	got.Preparation.Links[0].Name = "mutated"
+	listed, err := f.List(ctx, sandbox.ListQuery{})
+	if err != nil || len(listed) != 1 || !same(listed[0].Preparation) {
+		t.Fatalf("List returned %+v, %v", listed, err)
+	}
+	again := decl("prep")
+	again.Preparation = want
+	if b := mustCreate(t, f, again); b.ID != created.ID {
+		t.Fatalf("same declaration gave %s and %s", created.ID, b.ID)
+	}
+	if _, err := f.Create(ctx, decl("prep")); !errors.Is(err, sandbox.ErrIdempotencyConflict) {
+		t.Fatalf("declaration without the preparation: %v", err)
 	}
 }
