@@ -12,7 +12,9 @@ paths:
   data-dir: /srv/deepflow/data
 
   # The program directory of the installed release: dist/<host architecture>
-  # of the release directory (for example amd64 on an x86_64 machine).
+  # of the release directory (for example amd64 on an x86_64 machine). Edit it
+  # together with ExecStart in deploy/deepflow.service, which names the same
+  # directory.
   program-dir: /opt/deepflow/dist/amd64
 
   # Mount sources: name to directory. Every project to register lives in one.
