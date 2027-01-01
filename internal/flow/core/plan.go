@@ -70,10 +70,11 @@ type StallNote struct {
 // "design-flow#<heading>|<row>"; when Verdict is not valid; when Stall is
 // missing for VerdictStall or set for another verdict; when a discard or
 // stall plan carries a write, a bound write or an action; when a write is
-// nil; when a bound write sets both or neither of its functions, names a
-// ledger write the plan does not have or is listed after a bound write with
-// a larger After; when an action fails Action.Validate; or when two
-// advancing actions are about one object of one project.
+// nil; when a TimerWrite's Payload is set and is not one JSON value; when a
+// bound write sets both or neither of its functions, names a ledger write
+// the plan does not have or is listed after a bound write with a larger
+// After; when an action fails Action.Validate; or when two advancing actions
+// are about one object of one project.
 func (p Plan) Validate() error {
 	if err := validRow(p.Row); err != nil {
 		return err
@@ -87,8 +88,8 @@ func (p Plan) Validate() error {
 	if p.Verdict != VerdictApply && len(p.Ledger)+len(p.Flow)+len(p.Bound)+len(p.Actions) > 0 {
 		return invalid("%s plan with writes or actions", p.Verdict)
 	}
-	if slices.Contains(p.Ledger, nil) || slices.Contains(p.Flow, nil) {
-		return invalid("nil write")
+	if err := validWrites(p.Ledger, p.Flow); err != nil {
+		return err
 	}
 	if err := validBound(p.Bound, len(p.Ledger)); err != nil {
 		return err
@@ -110,6 +111,18 @@ func (p Plan) Validate() error {
 			return invalid("second advancing action %s about %s %s", a.Kind, a.Object.Kind, a.Object.ID)
 		}
 		advancing[t] = true
+	}
+	return nil
+}
+
+func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
+	if slices.Contains(ledger, nil) || slices.Contains(flow, nil) {
+		return invalid("nil write")
+	}
+	for i, w := range flow {
+		if t, ok := w.(TimerWrite); ok && len(t.Payload) > 0 && !json.Valid(t.Payload) {
+			return invalid("payload of timer write %d, key %s, is not JSON", i, t.Key)
+		}
 	}
 	return nil
 }
@@ -280,7 +293,8 @@ type TimerWrite struct {
 	Object ObjectRef
 	At     time.Time
 	// Payload is what the input carries when the entry falls due, such as a
-	// deferred input's attempts; empty when there is nothing to carry.
+	// deferred input's attempts: empty when there is nothing to carry,
+	// otherwise one JSON value.
 	Payload   json.RawMessage
 	Cancelled bool
 }
@@ -408,9 +422,10 @@ func (n Next) Applied(allowed bool) Next {
 // Validate returns ErrInvalid, naming the field, when Row is not written
 // like Plan.Row; when Action fails Action.Validate or does not advance its
 // object; when an entry of Actions fails Action.Validate or advances its
-// object; when Start is set without Action; when a write is nil; or when a
-// bound write sets both or neither of its functions, names a ledger write n
-// does not have or is listed after a bound write with a larger After.
+// object; when Start is set without Action; when a write is nil; when a
+// TimerWrite's Payload is set and is not one JSON value; or when a bound
+// write sets both or neither of its functions, names a ledger write n does
+// not have or is listed after a bound write with a larger After.
 func (n Next) Validate() error {
 	if err := validRow(n.Row); err != nil {
 		return err
@@ -433,8 +448,8 @@ func (n Next) Validate() error {
 			return invalid("action %d raised with the step, %s, advances its object", i, a.Kind)
 		}
 	}
-	if slices.Contains(n.Ledger, nil) || slices.Contains(n.Flow, nil) {
-		return invalid("nil write")
+	if err := validWrites(n.Ledger, n.Flow); err != nil {
+		return err
 	}
 	return validBound(n.Bound, len(n.Ledger))
 }

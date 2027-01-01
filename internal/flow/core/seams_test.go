@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -283,6 +284,12 @@ func TestNextValidate(t *testing.T) {
 		{"start without an action", with(func(n *core.Next) { n.Start = &core.BranchStart{} }), false},
 		{"nil ledger write", with(func(n *core.Next) { n.Ledger = []port.LedgerWrite{nil} }), false},
 		{"nil flow write", with(func(n *core.Next) { n.Flow = []core.FlowWrite{nil} }), false},
+		{"timer without payload", with(func(n *core.Next) {
+			n.Flow = []core.FlowWrite{core.TimerWrite{Key: "revisit", Kind: core.InputTimerRevisit, Object: unitObject, At: inputAt}}
+		}), true},
+		{"timer payload not JSON", with(func(n *core.Next) {
+			n.Flow = []core.FlowWrite{core.TimerWrite{Key: "revisit", Kind: core.InputTimerRevisit, Object: unitObject, At: inputAt, Payload: json.RawMessage(`{`)}}
+		}), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

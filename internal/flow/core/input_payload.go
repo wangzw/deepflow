@@ -142,7 +142,8 @@ type TimerInput struct {
 	Object ObjectRef
 	// Due is when the entry fell due.
 	Due time.Time
-	// Payload is the entry's payload, empty when it had none.
+	// Payload is the entry's payload: empty when it had none, otherwise one
+	// JSON value.
 	Payload json.RawMessage `json:",omitempty"`
 }
 
@@ -368,6 +369,9 @@ func (p TimerInput) validate(InputKind) error {
 	}
 	if p.Due.IsZero() {
 		return invalid("due time missing for timer %s", p.Key)
+	}
+	if len(p.Payload) > 0 && !json.Valid(p.Payload) {
+		return invalid("payload of timer %s is not JSON", p.Key)
 	}
 	return p.Object.Validate()
 }

@@ -798,6 +798,11 @@ func TestInputValidate(t *testing.T) {
 			Report: testReport, Number: 2, From: testOtherProject, Conclusion: flow.ReportTriaging,
 		})},
 		{"timer without a key", withPayload("timer", core.TimerInput{Object: core.ObjectRef{Kind: core.ObjectUnit, ID: testUnit}})},
+		{"timer payload not JSON", withPayload("timer", func() core.TimerInput {
+			p := valid["timer"].Payload.(core.TimerInput)
+			p.Payload = json.RawMessage(`{"attempts":`)
+			return p
+		}())},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

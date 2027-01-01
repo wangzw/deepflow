@@ -97,6 +97,9 @@ func TestPlanValidate(t *testing.T) {
 			a.Object = core.ObjectRef{Kind: core.ObjectTask, ID: planUnitA}
 		})), false},
 		{"nil flow write", with(apply(), func(p *core.Plan) { p.Flow = []core.FlowWrite{nil} }), false},
+		{"timer payload not JSON", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.TimerWrite{Key: "deferred", Kind: core.InputTimerDeferredInputRetry, At: inputAt, Payload: json.RawMessage(`{"attempts":`)}}
+		}), false},
 		{"nil ledger write", with(apply(), func(p *core.Plan) { p.Ledger = []port.LedgerWrite{nil} }), false},
 		{"bare discard", core.Plan{Row: planRow, Verdict: core.VerdictDiscard}, true},
 		{"discard with a flow write", with(apply(), func(p *core.Plan) {
