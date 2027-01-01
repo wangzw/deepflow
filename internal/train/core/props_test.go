@@ -511,7 +511,8 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 }
 
 // checkPausedNotAdvanced checks property 4 for pause: while the project is paused, a transition other than the
-// resume starts no script step, no check and no landing, and voids segments only for a reason in pausedVoids.
+// resume starts no script step other than a restore, starts or retries no check, starts no landing, and voids
+// segments only for a reason in pausedVoids.
 func checkPausedNotAdvanced(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	if _, resumed := t.label.input.(Resume); !s.Paused || resumed {
@@ -521,10 +522,13 @@ func checkPausedNotAdvanced(_ *scenario, from *world, t *transition[world, step]
 		switch a := a.(type) {
 		case StartCheck:
 			return fmt.Errorf("a check started on %s while paused", a.Branch)
+		case RetryCheck:
+			return fmt.Errorf("a check of %s retried while paused", a.CheckRequest)
 		case FastForward:
 			if g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To }); g == nil || g.Landing == "" {
 				return fmt.Errorf("a landing to %s started while paused", a.To)
 			}
+		case Restore:
 		default:
 			if loc, ok := stepLocation(a); ok {
 				return fmt.Errorf("%T started on %s while paused", a, loc)
@@ -546,8 +550,8 @@ var pausedVoids = []VoidReason{
 	VoidCheckRequestClosed,
 }
 
-// checkBrokenStopsRegular checks property 5: while the target branch is broken, a transition starts no check for a
-// regular segment and no landing of a regular segment that had no landing intent.
+// checkBrokenStopsRegular checks property 5: while the target branch is broken, a transition starts or retries no
+// check for a regular segment and starts no landing of a regular segment that had no landing intent.
 func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	if !s.Branch.Broken {
@@ -558,6 +562,10 @@ func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step
 		case StartCheck:
 			if g := segmentOn(s, func(g *Segment) bool { return g.Branch == a.Branch }); g != nil && !g.Urgent {
 				return fmt.Errorf("a check started for regular segment %d while the target branch is broken", g.ID)
+			}
+		case RetryCheck:
+			if g := segmentOn(s, func(g *Segment) bool { return g.CheckRequest == a.CheckRequest }); g != nil && !g.Urgent {
+				return fmt.Errorf("a check retried for regular segment %d while the target branch is broken", g.ID)
 			}
 		case FastForward:
 			if g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To }); g != nil && !g.Urgent && g.Landing == "" {
@@ -1286,6 +1294,14 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	waived := changed(valid, func(w *world) { w.State.Segments[0].Waiver = &Waiver{Reason: "flaky", By: "run-1", Report: 1} })
 	heldRetry := changed(heldA, func(w *world) { w.State.Segments[0].Status, w.State.Segments[0].RetryDue = SegmentFailed, true })
 	retryAction := []Action{RetryCheck{keyed: keyed{"retry/1/1"}, CheckRequest: "req/train/1"}}
+	pausedRetry := changed(pausedA, func(w *world) { w.State.Segments[0].Status, w.State.Segments[0].RetryDue = SegmentFailed, true })
+	brokenRetry := changed(brokenA, func(w *world) { w.State.Segments[0].Status, w.State.Segments[0].RetryDue = SegmentFailed, true })
+	pausedB := changed(valid, func(w *world) {
+		w.State.Paused, w.State.PausedAt = true, epoch
+		e := &w.State.Entries[1]
+		e.Build.Step, e.Build.StepKey = StepReplay, "replay/2/2"
+		w.Flights = []Action{Replay{keyed: keyed{"replay/2/2"}, Location: location("b"), Base: "T0+a"}}
+	})
 	twoClaims := changed(valid, func(w *world) {
 		w.State.Segments[0].Status, w.State.Segments[0].RetryDue = SegmentFailed, true
 		b := &w.State.Entries[1]
@@ -1446,6 +1462,10 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 			}, nil, landedA)},
 			{"waived segment lands without its waiver", 2, sc, waived, at(kindSuccess, ffDone, nil, landing, nil, landedA)},
 			{"check retried for a held entry", 4, sc, heldRetry, at(kindRound, nil, nil, nil, retryAction, heldRetry)},
+			{"check retried while paused", 4, sc, pausedRetry, at(kindRound, nil, nil, nil, retryAction, pausedRetry)},
+			{"check retried for a regular segment while broken", 5, sc, brokenRetry, at(kindRound, nil, nil, nil, retryAction, brokenRetry)},
+			{"a restore while paused", 0, sc, pausedB, at(kindFailure, StepFailed{Key: "replay/2/2"}, nil, nil,
+				[]Action{Restore{keyed: keyed{"restore/2/2"}, Location: location("b")}}, pausedB)},
 			{"waive accepted", 0, sc, awaiting, applied(sc, awaiting, kindAnswer, WaiveAnswer{Report: 1, Reason: "flaky", By: "run-1"})},
 			{"waive without a reason accepted", 10, sc, awaiting, at(kindAnswer, WaiveAnswer{Report: 1}, &Reply{}, nil, nil, awaiting)},
 			{"retry refused as not retryable", 10, sc, awaiting, at(kindAnswer, RetryAnswer{Report: 1},
