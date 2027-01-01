@@ -15,15 +15,16 @@ GO_ENV := GOMAXPROCS=$(GATE_JOBS)
 GO_BUILD_FLAGS := -p=$(GATE_JOBS)
 GO_TEST_FLAGS := -p=$(GATE_JOBS) -parallel=$(GATE_JOBS)
 
-.PHONY: help fmt fmt-check lint vet build build-step tidy-check deps-check actionlint shellcheck \
-        test ci-unit-tests ci-scheduled tools-test
+.PHONY: help fmt fmt-check lint vet build build-step dist dist-check tidy-check deps-check actionlint \
+        shellcheck test ci-unit-tests ci-scheduled tools-test
 
 help: ## List the entry points
 	@awk 'BEGIN{FS=":.*## "} /^[a-z0-9][a-z0-9-]*:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # Every recipe line of these targets runs through tools/with-tmpdir.sh, so Go commands write
 # temporary files under .workflow/tmp/ of the checkout and not under TMPDIR.
-GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step tidy-check deps-check test ci-unit-tests ci-scheduled
+GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step dist dist-check tidy-check deps-check test ci-unit-tests \
+                    ci-scheduled
 $(GO_SHELL_TARGETS): SHELL := tools/with-tmpdir.sh
 
 fmt: ## Rewrite Go files in place with the configured formatters
@@ -54,6 +55,39 @@ STEP_OUT ?= dist/$(GOARCH)/deepflow-step
 
 build-step: ## Build the static step program: [GOARCH=<arch>] [STEP_OUT=<file>]
 	@CGO_ENABLED=0 GOOS=linux GOARCH='$(GOARCH)' $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath -o '$(STEP_OUT)' ./cmd/deepflow-step
+
+# dist writes one program directory $(DIST_DIR)/<arch>/ per architecture and copies deploy/ to
+# $(DIST_DIR)/deploy/; dist-check checks them with tools/dist-verify.sh.
+DIST_DIR ?= dist
+DIST_ARCHS ?= amd64 arm64
+SUPERVISOR_PKG ?= github.com/vislake/speed/pkg/sandbox/supervisor
+HELPER_PKG ?= github.com/vislake/speed/pkg/credential/helper
+# Entries of a program directory that dist does not build; dist-check requires them to exist
+# and be executable.
+DIST_BUNDLED :=
+DIST_SAMPLES := deepflow.service config.example.yaml
+DIST_CHECK_RESULT := $(if $(wildcard cmd/deepflow-check-result/.),deepflow-check-result)
+DIST_PROGRAMS := deepflow deepflow-step $(DIST_CHECK_RESULT) supervisor credential-helper
+
+# dist removes nothing: other build steps write entries of their own into $(DIST_DIR)/<arch>/.
+dist: ## Build the program directories and copy deploy/: [DIST_DIR=dist] [DIST_ARCHS='amd64 arm64']
+	@build() { CGO_ENABLED=0 GOOS=linux GOARCH="$$1" $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath \
+	    -o '$(DIST_DIR)'/"$$1/$$2" "$$3" || { echo "dist: cannot build $$2 for $$1 from $$3" >&2; exit 1; }; }; \
+	for arch in $(DIST_ARCHS); do \
+	  mkdir -p '$(DIST_DIR)'/"$$arch" || exit 1; \
+	  build "$$arch" deepflow ./cmd/deepflow; \
+	  $(if $(DIST_CHECK_RESULT),build "$$arch" deepflow-check-result ./cmd/deepflow-check-result;) \
+	  build "$$arch" supervisor '$(SUPERVISOR_PKG)'; \
+	  build "$$arch" credential-helper '$(HELPER_PKG)'; \
+	done
+	@for arch in $(DIST_ARCHS); do \
+	  $(MAKE) --no-print-directory build-step GOARCH="$$arch" STEP_OUT='$(DIST_DIR)'/"$$arch"/deepflow-step || exit 1; \
+	done
+	@mkdir -p '$(DIST_DIR)/deploy' && cp -R deploy/. '$(DIST_DIR)/deploy/'
+
+dist-check: ## Check the program directories and samples: [DIST_DIR=dist] [DIST_ARCHS='amd64 arm64']
+	@tools/dist-verify.sh --programs '$(DIST_PROGRAMS)' --bundled '$(DIST_BUNDLED)' --samples '$(DIST_SAMPLES)' \
+	  '$(DIST_DIR)' $(DIST_ARCHS)
 
 tidy-check: ## Fail when go mod tidy would change go.mod or go.sum
 	@go mod tidy -diff
