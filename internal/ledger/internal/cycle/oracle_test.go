@@ -201,11 +201,40 @@ func (o *oracle) reaches(from, to int) bool {
 	return false
 }
 
-// cyclic reports whether an edge the call brings lies on a cycle. With tail
-// set, only the edges that leave a step of that item count.
-func (o *oracle) cyclic(tail ids.ItemID, anyTail bool) bool {
+// cyclic reports whether an edge the call brings lies on a cycle.
+func (o *oracle) cyclic() bool {
 	for _, e := range o.edges {
-		if e.fresh && (anyTail || o.ids[e.from/stepCount] == tail) && o.reaches(e.to, e.from) {
+		if e.fresh && o.reaches(e.to, e.from) {
+			return true
+		}
+	}
+	return false
+}
+
+// around reports whether an edge the call brings leaves a step of items[0] and
+// lies on a cycle through every item of items: each item has a step that the
+// edge's head reaches and that reaches the edge's tail.
+func (o *oracle) around(items []ids.ItemID) bool {
+	onCycle := func(e oracleEdge, id ids.ItemID) bool {
+		n, ok := slices.BinarySearch(o.ids, id)
+		for x := n * stepCount; ok && x < (n+1)*stepCount; x++ {
+			if o.reaches(e.to, x) && o.reaches(x, e.from) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, e := range o.edges {
+		if !e.fresh || o.ids[e.from/stepCount] != items[0] || !o.reaches(e.to, e.from) {
+			continue
+		}
+		all := true
+		for _, id := range items {
+			if all = onCycle(e, id); !all {
+				break
+			}
+		}
+		if all {
 			return true
 		}
 	}
@@ -241,17 +270,20 @@ func (o *oracle) linked(a, b ids.ItemID, listed map[ids.ItemID]bool) bool {
 	return false
 }
 
-// compare runs Check and the oracle on one call and returns a description of
+// checker is the signature of cycle.Check.
+type checker func(*model.Book, func(ids.ItemID) bool, cycle.Addition) error
+
+// compare runs check and the oracle on one call and returns a description of
 // the first disagreement, or "" and whether the call was refused. A refusal
-// must list each item once, start at the tail of a new edge on a cycle, and
-// between every two consecutive items, the last and the first included, the
-// oracle graph must have a path that passes only through steps of listed
-// items.
-func compare(book *model.Book, ended map[ids.ItemID]bool, add cycle.Addition) (string, bool) {
+// must list each item once; a new edge that leaves a step of the first item
+// must lie on a cycle through a step of every listed item; and between every
+// two consecutive items, the last and the first included, the oracle graph
+// must have a path that passes only through steps of listed items.
+func compare(check checker, book *model.Book, ended map[ids.ItemID]bool, add cycle.Addition) (string, bool) {
 	open := func(id ids.ItemID) bool { return !ended[id] }
 	o := buildOracle(book, ended, add)
-	cyclic := o.cyclic("", true)
-	err := cycle.Check(book, open, add)
+	cyclic := o.cyclic()
+	err := check(book, open, add)
 	ce, refused := errors.AsType[*ledger.CycleError](err)
 	switch {
 	case err != nil && !refused:
@@ -278,8 +310,8 @@ func compare(book *model.Book, ended map[ids.ItemID]bool, add cycle.Addition) (s
 		}
 		listed[id] = true
 	}
-	if len(ce.Items) == 0 || !o.cyclic(ce.Items[0], false) {
-		return fmt.Sprintf("cycle %v does not start at the tail of a new edge on a cycle", ce.Items), true
+	if len(ce.Items) == 0 || !o.around(ce.Items) {
+		return fmt.Sprintf("cycle %v: no new edge leaving its first item lies on a cycle through every listed item", ce.Items), true
 	}
 	for i, id := range ce.Items {
 		next := ce.Items[(i+1)%len(ce.Items)]
@@ -288,6 +320,32 @@ func compare(book *model.Book, ended map[ids.ItemID]bool, add cycle.Addition) (s
 		}
 	}
 	return "", true
+}
+
+// TestCompareRejectsItemOffCycle checks that compare refuses a listing whose
+// items are linked pair by pair but not all on one cycle: a has a new
+// self-loop at its start, a's boarding reaches b's and b's start reaches a's,
+// but no step of b lies on a cycle.
+func TestCompareRejectsItemOffCycle(t *testing.T) {
+	book := &model.Book{Items: map[ids.ItemID]ledger.ItemRecord{
+		"t": record(ledger.ItemTask, "t", ""),
+		"a": record(ledger.ItemUnit, "a", "t"),
+		"b": record(ledger.ItemUnit, "b", "t"),
+	}}
+	book.Constraints = []ledger.ConstraintRecord{
+		{Key: dep("a", "b", ledger.UntilBoarded, ledger.BlocksBoard)},
+		{Key: dep("b", "a", ledger.UntilStarted, ledger.BlocksStart)},
+	}
+	add := adding(dep("a", "a", ledger.UntilStarted, ledger.BlocksStart))
+	if msg, refused := compare(cycle.Check, book, nil, add); msg != "" || !refused {
+		t.Fatalf("compare with Check = %q, refused %v; want an accepted refusal", msg, refused)
+	}
+	listsB := func(*model.Book, func(ids.ItemID) bool, cycle.Addition) error {
+		return &ledger.CycleError{Items: []ids.ItemID{"a", "b"}}
+	}
+	if msg, _ := compare(listsB, book, nil, add); msg == "" {
+		t.Fatal("compare accepts cycle [a b], though no step of b lies on a cycle")
+	}
 }
 
 // TestEveryConstraintPairMatchesBruteForce runs every ordered pair of
@@ -329,7 +387,7 @@ func TestEveryConstraintPairMatchesBruteForce(t *testing.T) {
 	for i, inBook := range forms {
 		book.Constraints = []ledger.ConstraintRecord{{Key: inBook}}
 		for j := range forms {
-			msg, r := compare(book, nil, additions[j])
+			msg, r := compare(cycle.Check, book, nil, additions[j])
 			if msg != "" {
 				t.Fatalf("book form %d %+v, added form %d %+v: %s", i, inBook, j, forms[j], msg)
 			}
@@ -503,7 +561,7 @@ func TestCycleMatchesBruteForce(t *testing.T) {
 		rng := rand.New(rand.NewPCG(seed, 45))
 		for n := 0; n < perSeed; n++ {
 			book, ended, add := randomCall(rng)
-			msg, r := compare(book, ended, add)
+			msg, r := compare(cycle.Check, book, ended, add)
 			if msg != "" {
 				t.Fatalf("seed %d, graph %d: %s\nitems %+v\nconstraints %+v\nended %v\nadd %+v", seed, n, msg, book.Items, book.Constraints, ended, add)
 			}
