@@ -170,8 +170,7 @@ var standInStates = []flow.UnitState{
 //     unfinished advancing action and shows no run, running or asked to
 //     stop; otherwise the unit waits;
 //   - an open task's next step, which waits;
-//   - 已经停下 of a unit implementing or in review and architect 已经停下 of
-//     an open task, which change nothing;
+//   - architect 已经停下 of an open task, which changes nothing;
 //   - the results of starting, resuming and ending a session and of the
 //     messages to stop, which change nothing.
 //
@@ -190,11 +189,6 @@ func StopStandIns(r *core.Rules) error {
 			return err
 		}
 		if err := r.Tasks.Add("architect 已经停下", st, core.WhereOwn, RowStandInStopped, discard(RowStandInStopped)); err != nil {
-			return err
-		}
-	}
-	for _, st := range []flow.UnitState{flow.UnitImplementing, flow.UnitInReview} {
-		if err := r.Units.Add("已经停下", st, core.WhereOwn, RowStandInStopped, discard(RowStandInStopped)); err != nil {
 			return err
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide/plans"
 	"github.com/wangzw/deepflow/internal/flow/decide/projects"
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
+	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
 )
 
@@ -17,6 +18,7 @@ import (
 func Rules() (*core.Rules, error) {
 	r := &core.Rules{}
 	for _, register := range []func(*core.Rules) error{
+		sessions.Register,
 		stop.Register,
 		review.Register,
 		projects.Register,
