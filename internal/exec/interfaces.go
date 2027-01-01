@@ -115,6 +115,12 @@ type Files interface {
 	// Errors: ErrInvalidRequest, ErrFileNotFound, ErrPathNotAllowed, ErrSymlink.
 	ReadSessionRecord(ctx context.Context, rel string) (io.ReadCloser, error)
 
+	// ListSessionRecords returns the entries of a directory of session records sorted by name; rel
+	// follows the rules of ReadSessionRecord, except that an empty rel lists the directory where
+	// Claude Code keeps session records itself. Symbolic links are marked and not followed.
+	// Errors: ErrInvalidRequest, ErrFileNotFound, ErrSymlink.
+	ListSessionRecords(ctx context.Context, rel string) ([]DirEntry, error)
+
 	// CheckDirectory returns nil when dir can be registered as a project's root, and otherwise a
 	// *DirNotAllowedError naming the reason.
 	CheckDirectory(ctx context.Context, dir string) error

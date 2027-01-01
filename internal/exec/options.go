@@ -21,9 +21,10 @@ type MountSource struct {
 // Options holds the service-level settings exec takes from host. There are no
 // defaults: host supplies every value. MemoryDir is the parent of the memory
 // directories. SessionRecordDir is the directory holding session records, the
-// only one ReadSessionRecord reads below. SSHAgent is the name under which
-// host declares the SSH agent to the credential module, empty when none is
-// declared. KnownHosts may name a file that does not exist.
+// only one ReadSessionRecord and ListSessionRecords read below. SSHAgent is
+// the name under which host declares the SSH agent to the credential module,
+// empty when none is declared. KnownHosts may name a file that does not
+// exist.
 type Options struct {
 	DataDir          string
 	ProgramDir       string

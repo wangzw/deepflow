@@ -50,6 +50,7 @@ const (
 	MethodReadFile           Method = "Files.ReadFile"
 	MethodListDir            Method = "Files.ListDir"
 	MethodReadSessionRecord  Method = "Files.ReadSessionRecord"
+	MethodListSessionRecords Method = "Files.ListSessionRecords"
 	MethodCheckDirectory     Method = "Files.CheckDirectory"
 	MethodCheck              Method = "Credentials.Check"
 	MethodDeclareVariables   Method = "Credentials.DeclareVariables"
@@ -84,7 +85,7 @@ type Fake struct {
 	commands  []*commandRec
 
 	files          map[string]*fileRec
-	sessionRecords map[string][]byte
+	sessionRecords map[string]*fileRec
 	symlinks       map[string]bool
 	notAllowed     map[string]bool
 	dirVerdicts    map[string]error
@@ -106,7 +107,7 @@ func New(opts ...Option) *Fake {
 		failures:          map[Method][]error{},
 		projects:          map[ids.ProjectID]bool{},
 		files:             map[string]*fileRec{},
-		sessionRecords:    map[string][]byte{},
+		sessionRecords:    map[string]*fileRec{},
 		symlinks:          map[string]bool{},
 		notAllowed:        map[string]bool{},
 		dirVerdicts:       map[string]error{},

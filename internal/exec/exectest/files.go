@@ -57,11 +57,13 @@ func (f *Fake) SeedFile(r exec.FileRef, data []byte) {
 	f.files[refKey(r)] = &fileRec{data: bytes.Clone(data), modTime: f.now()}
 }
 
-// SeedSessionRecord stores a session record under its path relative to the session record directory.
+// SeedSessionRecord stores a session record under its path relative to the session record directory,
+// and the directories above it exist from then on. ListSessionRecords gives such a directory the
+// modification time of the newest record below it.
 func (f *Fake) SeedSessionRecord(rel string, data []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sessionRecords[rel] = bytes.Clone(data)
+	f.sessionRecords[rel] = &fileRec{data: bytes.Clone(data), modTime: f.now()}
 }
 
 // SetSymlink marks the path, and everything below it, as a symbolic link or not.
@@ -203,11 +205,55 @@ func (v filesView) ReadSessionRecord(_ context.Context, rel string) (io.ReadClos
 	case path.Clean(rel) != rel:
 		return nil, fmt.Errorf("%w: session record path %q is not clean", exec.ErrInvalidRequest, rel)
 	}
-	data, ok := f.sessionRecords[rel]
+	rec, ok := f.sessionRecords[rel]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", exec.ErrFileNotFound, rel)
 	}
-	return io.NopCloser(bytes.NewReader(bytes.Clone(data))), nil
+	return io.NopCloser(bytes.NewReader(bytes.Clone(rec.data))), nil
+}
+
+func (v filesView) ListSessionRecords(_ context.Context, rel string) ([]exec.DirEntry, error) {
+	f := v.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := (exec.FileRef{Path: rel}).Validate(); err != nil {
+		f.calls = append(f.calls, MethodListSessionRecords)
+		return nil, err
+	}
+	if err := f.enter(MethodListSessionRecords); err != nil {
+		return nil, err
+	}
+	prefix := ""
+	if rel != "" {
+		prefix = rel + "/"
+	}
+	entries := map[string]exec.DirEntry{}
+	for p, rec := range f.sessionRecords {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if !ok {
+			continue
+		}
+		name, _, deeper := strings.Cut(rest, "/")
+		e, seen := entries[name]
+		switch {
+		case deeper && (!e.Dir || rec.modTime.After(e.ModTime)):
+			entries[name] = exec.DirEntry{Name: name, Dir: true, ModTime: rec.modTime}
+		case !deeper && !seen:
+			entries[name] = exec.DirEntry{Name: name, Size: int64(len(rec.data)), ModTime: rec.modTime}
+		}
+	}
+	if len(entries) == 0 && rel != "" {
+		if _, ok := f.sessionRecords[rel]; ok {
+			return nil, fmt.Errorf("%w: session record %s is not a directory", exec.ErrInvalidRequest, rel)
+		}
+		return nil, fmt.Errorf("%w: %s", exec.ErrFileNotFound, rel)
+	}
+	out := make([]exec.DirEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b exec.DirEntry) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }
 
 func (v filesView) CheckDirectory(_ context.Context, dir string) error {

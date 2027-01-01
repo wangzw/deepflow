@@ -98,7 +98,8 @@ func (x *fixture) register(root string) ids.ProjectID {
 }
 
 // ops returns the file operations of x on a reference, discarding results;
-// with session, ReadSessionRecord of the reference's path is one of them.
+// with session, ReadSessionRecord and ListSessionRecords of the reference's
+// path are among them.
 func (x *fixture) ops(session bool) map[string]func(exec.FileRef) error {
 	m := map[string]func(exec.FileRef) error{
 		"WriteFile": func(r exec.FileRef) error { return x.files.WriteFile(x.ctx, r, []byte("new")) },
@@ -111,6 +112,10 @@ func (x *fixture) ops(session bool) map[string]func(exec.FileRef) error {
 			if err == nil {
 				rc.Close()
 			}
+			return err
+		}
+		m["ListSessionRecords"] = func(r exec.FileRef) error {
+			_, err := x.files.ListSessionRecords(x.ctx, r.Path)
 			return err
 		}
 	}
@@ -422,6 +427,98 @@ func TestSessionRecordScope(t *testing.T) {
 	x.files = files.New(o, x.ext)
 	if got, err := x.readRecord(t, "r.jsonl"); got != "elsewhere" || err != nil {
 		t.Errorf("directory outside the configuration directory: %q, %v", got, err)
+	}
+}
+
+// TestListSessionRecords checks listing the session-record directory and the
+// directories below it, that links below the configuration directory are
+// never followed, and the sentinel of each bad rel.
+func TestListSessionRecords(t *testing.T) {
+	x := newFixture(t)
+	records := filepath.Join(x.config, "projects")
+	writeHost(t, filepath.Join(x.config, ".credentials.json"), "secret")
+	writeHost(t, filepath.Join(records, "-work-p", "s1.jsonl"), "record")
+	writeHost(t, filepath.Join(records, "-work-p", "s1", "subagents", "a1.jsonl"), "subagent")
+	writeHost(t, filepath.Join(records, "-work-q", "s2.jsonl"), "r2")
+	symlink(t, "../../.credentials.json", filepath.Join(records, "-work-p", "leak.jsonl"))
+	symlink(t, "..", filepath.Join(records, "up"))
+
+	for _, c := range []struct {
+		rel                string
+		names, dirs, links []string
+	}{
+		{"", []string{"-work-p", "-work-q", "up"}, []string{"-work-p", "-work-q"}, []string{"up"}},
+		{"-work-p", []string{"leak.jsonl", "s1", "s1.jsonl"}, []string{"s1"}, []string{"leak.jsonl"}},
+		{"-work-p/s1/subagents", []string{"a1.jsonl"}, nil, nil},
+	} {
+		entries, err := x.files.ListSessionRecords(x.ctx, c.rel)
+		if err != nil || !slices.Equal(names(entries), c.names) {
+			t.Errorf("ListSessionRecords(%q) = %+v, %v; want %v", c.rel, entries, err, c.names)
+			continue
+		}
+		for _, e := range entries {
+			if e.Dir != slices.Contains(c.dirs, e.Name) || e.Symlink != slices.Contains(c.links, e.Name) || e.ModTime.IsZero() {
+				t.Errorf("ListSessionRecords(%q): entry %+v", c.rel, e)
+			}
+		}
+	}
+	if entries, err := x.files.ListSessionRecords(x.ctx, "-work-p/s1/subagents"); err != nil || len(entries) != 1 || entries[0].Size != 8 {
+		t.Errorf("ListSessionRecords(subagents) = %+v, %v; want a1.jsonl of 8 bytes", entries, err)
+	}
+
+	for _, c := range []struct {
+		rel, at string
+		err     error
+	}{
+		{"none", "none", exec.ErrFileNotFound},
+		{"-work-p/none", "-work-p/none", exec.ErrFileNotFound},
+		{"-work-p/s1.jsonl/x", "-work-p/s1.jsonl", exec.ErrFileNotFound},
+		{"-work-p/s1.jsonl", "-work-p/s1.jsonl", exec.ErrInvalidRequest},
+		{"up", "up", exec.ErrSymlink},
+		{"up/projects", "up", exec.ErrSymlink},
+		{"-work-p/leak.jsonl", "-work-p/leak.jsonl", exec.ErrSymlink},
+		{"..", "", exec.ErrInvalidRequest},
+		{"../projects", "", exec.ErrInvalidRequest},
+		{"-work-p/../..", "", exec.ErrInvalidRequest},
+		{records, "", exec.ErrInvalidRequest},
+		{"/etc", "", exec.ErrInvalidRequest},
+		{".", "", exec.ErrInvalidRequest},
+		{"-work-p/", "", exec.ErrInvalidRequest},
+	} {
+		entries, err := x.files.ListSessionRecords(x.ctx, c.rel)
+		if entries != nil || !errors.Is(err, c.err) || !strings.Contains(fmt.Sprint(err), c.at) {
+			t.Errorf("ListSessionRecords(%q) = %+v, %v; want %v naming %q", c.rel, entries, err, c.err, c.at)
+		}
+	}
+
+	if err := os.RemoveAll(records); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.files.ListSessionRecords(x.ctx, ""); !errors.Is(err, exec.ErrFileNotFound) {
+		t.Errorf("without the directory: error %v, want ErrFileNotFound", err)
+	}
+	symlink(t, ".", records)
+	if entries, err := x.files.ListSessionRecords(x.ctx, ""); !errors.Is(err, exec.ErrSymlink) {
+		t.Errorf("directory replaced by a link: %+v, %v; want ErrSymlink", entries, err)
+	}
+
+	if err := os.Remove(records); err != nil {
+		t.Fatal(err)
+	}
+	writeHost(t, filepath.Join(records, "r.jsonl"), "record")
+	symlink(t, "claude", filepath.Join(x.base, "claude-link"))
+	writeHost(t, filepath.Join(x.base, "records", "r2.jsonl"), "elsewhere")
+	symlink(t, "records", filepath.Join(x.base, "records-link"))
+	for _, c := range []struct{ config, dir, want string }{
+		{filepath.Join(x.base, "claude-link"), filepath.Join(x.base, "claude-link", "projects"), "r.jsonl"},
+		{x.config, filepath.Join(x.base, "records-link"), "r2.jsonl"},
+	} {
+		o := x.o
+		o.ClaudeConfigDir, o.SessionRecordDir = c.config, c.dir
+		entries, err := files.New(o, x.ext).ListSessionRecords(x.ctx, "")
+		if err != nil || !slices.Equal(names(entries), []string{c.want}) {
+			t.Errorf("records in %s with configuration %s: %+v, %v; want %s", c.dir, c.config, entries, err, c.want)
+		}
 	}
 }
 

@@ -5,12 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
+
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/exec"
+	"github.com/wangzw/deepflow/internal/exec/internal/files"
 )
 
 var ctx = context.Background()
@@ -817,4 +823,145 @@ func TestFakeFaultInjection(t *testing.T) {
 	if rec, ok := f.CommandRecord(res.ID); !ok || rec.Request.Key != "c" {
 		t.Fatalf("command record = %+v", rec)
 	}
+}
+
+func recordNames(entries []exec.DirEntry) []string {
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name)
+	}
+	return out
+}
+
+// TestFakeListSessionRecords checks the Fake's listing of seeded session
+// records, the sentinel of each bad rel, and fault injection after validation.
+func TestFakeListSessionRecords(t *testing.T) {
+	base := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	tick := 0
+	f := New(WithClock(func() time.Time { tick++; return base.Add(time.Duration(tick) * time.Second) }))
+	view := f.Files()
+
+	entries, err := view.ListSessionRecords(ctx, "")
+	mustNoErr(t, err)
+	if entries == nil || len(entries) != 0 {
+		t.Fatalf("empty root = %#v", entries)
+	}
+	f.SeedSessionRecord("-work-p/s1.jsonl", []byte("record"))
+	f.SeedSessionRecord("-work-p/s1/subagents/a1.jsonl", []byte("subagent"))
+	f.SeedSessionRecord("-work-q/s2.jsonl", []byte("r2"))
+	at := func(n int) time.Time { return base.Add(time.Duration(n) * time.Second) }
+
+	for _, c := range []struct {
+		rel  string
+		want []exec.DirEntry
+	}{
+		{"", []exec.DirEntry{{Name: "-work-p", Dir: true, ModTime: at(2)}, {Name: "-work-q", Dir: true, ModTime: at(3)}}},
+		{"-work-p", []exec.DirEntry{{Name: "s1", Dir: true, ModTime: at(2)}, {Name: "s1.jsonl", Size: 6, ModTime: at(1)}}},
+		{"-work-p/s1/subagents", []exec.DirEntry{{Name: "a1.jsonl", Size: 8, ModTime: at(2)}}},
+	} {
+		entries, err = view.ListSessionRecords(ctx, c.rel)
+		if err != nil || !slices.Equal(entries, c.want) {
+			t.Errorf("ListSessionRecords(%q) = %+v, %v; want %+v", c.rel, entries, err, c.want)
+		}
+	}
+
+	for _, c := range []struct {
+		rel  string
+		want error
+	}{
+		{"none", exec.ErrFileNotFound},
+		{"-work-p/none", exec.ErrFileNotFound},
+		{"-work-p/s1.jsonl/x", exec.ErrFileNotFound},
+		{"-work-p/s1.jsonl", exec.ErrInvalidRequest},
+		{"/etc", exec.ErrInvalidRequest},
+		{"..", exec.ErrInvalidRequest},
+		{"../secret", exec.ErrInvalidRequest},
+		{"-work-p/../..", exec.ErrInvalidRequest},
+		{".", exec.ErrInvalidRequest},
+		{"-work-p/", exec.ErrInvalidRequest},
+		{"a//b", exec.ErrInvalidRequest},
+		{"a\x00b", exec.ErrInvalidRequest},
+	} {
+		entries, err = view.ListSessionRecords(ctx, c.rel)
+		if entries != nil || !errors.Is(err, c.want) {
+			t.Errorf("ListSessionRecords(%q) = %+v, %v; want %v", c.rel, entries, err, c.want)
+		}
+	}
+
+	f.FailNext(MethodListSessionRecords, exec.ErrSymlink)
+	_, err = view.ListSessionRecords(ctx, "..")
+	wantIs(t, err, exec.ErrInvalidRequest)
+	_, err = view.ListSessionRecords(ctx, "-work-p")
+	wantIs(t, err, exec.ErrSymlink)
+	_, err = view.ListSessionRecords(ctx, "-work-p")
+	mustNoErr(t, err)
+	calls := f.Calls()
+	if len(calls) != 19 || calls[len(calls)-1] != MethodListSessionRecords {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
+// sentinel returns the file-operation sentinel err matches, or nil.
+func sentinel(err error) error {
+	for _, s := range []error{exec.ErrInvalidRequest, exec.ErrFileNotFound, exec.ErrPathNotAllowed, exec.ErrSymlink} {
+		if errors.Is(err, s) {
+			return s
+		}
+	}
+	return nil
+}
+
+// TestFakeListSessionRecordsMatchesFiles checks that the Fake and the host
+// implementation give the same entries, or the same sentinel, for the same
+// session records and the same rel.
+func TestFakeListSessionRecordsMatchesFiles(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "claude")
+	o := exec.Options{
+		ServiceDir:       filepath.Join(dir, "service"),
+		ClaudeConfigDir:  config,
+		SessionRecordDir: filepath.Join(config, "projects"),
+	}
+	host := files.New(o, nil)
+	tctx := tenanttest.Enter(t, context.Background(), "tenant-a")
+	f := New()
+	if err := os.MkdirAll(o.SessionRecordDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rels := []string{
+		"", "-work-p", "-work-p/s1", "-work-p/s1/subagents", "none", "-work-p/none", "-work-p/s1.jsonl",
+		"-work-p/s1.jsonl/x", "/etc", o.SessionRecordDir, "..", "../secret", "-work-p/../..", ".", "-work-p/", "a//b", "a\x00b",
+	}
+	compare := func(stage string) {
+		t.Helper()
+		for _, rel := range rels {
+			want, werr := host.ListSessionRecords(tctx, rel)
+			got, gerr := f.Files().ListSessionRecords(ctx, rel)
+			same := errors.Is(gerr, sentinel(werr)) && errors.Is(werr, sentinel(gerr)) && slices.Equal(recordNames(want), recordNames(got)) && (want == nil) == (got == nil)
+			for i := 0; same && i < len(want); i++ {
+				same = want[i].Dir == got[i].Dir && want[i].Symlink == got[i].Symlink && (want[i].Dir || want[i].Size == got[i].Size)
+			}
+			if !same {
+				t.Errorf("%s: ListSessionRecords(%q): host %+v, %v; fake %+v, %v", stage, rel, want, werr, got, gerr)
+			}
+		}
+	}
+	compare("no records")
+
+	for rel, data := range map[string]string{
+		"-work-p/s1.jsonl":              "record",
+		"-work-p/s1/subagents/a1.jsonl": "subagent",
+		"-work-q/s2.jsonl":              "r2",
+	} {
+		p := filepath.Join(o.SessionRecordDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f.SeedSessionRecord(rel, []byte(data))
+	}
+	compare("records")
 }

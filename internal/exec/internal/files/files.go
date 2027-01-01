@@ -95,6 +95,41 @@ func (f *Files) ReadSessionRecord(ctx context.Context, rel string) (io.ReadClose
 	if err := check(ctx, exec.FileRef{Path: rel}, true); err != nil {
 		return nil, err
 	}
+	root, err := f.sessionRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	file, err := root.OpenFile(rel)
+	if err != nil {
+		return nil, opErr(err)
+	}
+	return file, nil
+}
+
+// ListSessionRecords implements exec.Files with Options.SessionRecordDir as
+// the directory rel is relative to. rel is checked like FileRef.Path, and an
+// empty rel lists that directory. Symbolic links are marked and not
+// followed; a path that is not a directory is exec.ErrInvalidRequest.
+func (f *Files) ListSessionRecords(ctx context.Context, rel string) ([]exec.DirEntry, error) {
+	if err := check(ctx, exec.FileRef{Path: rel}, false); err != nil {
+		return nil, err
+	}
+	root, err := f.sessionRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	entries, err := root.ReadDir(rel)
+	if err != nil {
+		return nil, opErr(err)
+	}
+	return entries, nil
+}
+
+// sessionRoot opens Options.SessionRecordDir without following a link in the
+// part of its path below Options.ClaudeConfigDir.
+func (f *Files) sessionRoot() (*hostfs.Dir, error) {
 	base, below := f.o.SessionRecordDir, "."
 	// Sandboxes mount the configuration directory writable, so a link below it must not be followed.
 	if r, ok := inside(f.o.ClaudeConfigDir, f.o.SessionRecordDir); ok {
@@ -104,12 +139,7 @@ func (f *Files) ReadSessionRecord(ctx context.Context, rel string) (io.ReadClose
 	if err != nil {
 		return nil, rootErr(err, "session record directory", f.o.SessionRecordDir)
 	}
-	defer func() { _ = root.Close() }()
-	file, err := root.OpenFile(rel)
-	if err != nil {
-		return nil, opErr(err)
-	}
-	return file, nil
+	return root, nil
 }
 
 func check(ctx context.Context, ref exec.FileRef, needPath bool) error {
