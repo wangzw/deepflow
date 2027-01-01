@@ -458,7 +458,7 @@ func (f *Fake) AnswerQuestion(_ context.Context, q agent.QuestionID, text string
 	}
 	rec.Answer = &agent.Answer{Text: text, Source: source, At: f.tick()}
 	f.appendChange(agent.ProjectStream(rec.TargetProject), agent.RunChange{
-		Kind: agent.ChangeQuestionAnswered, Session: rec.Session, Question: q,
+		Kind: agent.ChangeQuestionAnswered, Question: q,
 	})
 	f.bump()
 	return *rec.Answer, nil

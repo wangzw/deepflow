@@ -73,20 +73,24 @@ func (s ChangeStream) Project() (ids.ProjectID, bool) {
 // 1 with no gaps. Assistant sessions' changes go to AssistantStream, every
 // other session's to the project stream of its owner's project, and question
 // changes to the stream of the asked task's project.
+//
+// Per kind, exactly these fields are set besides Stream, Seq, Kind and At:
+//   - outcome: Run, Session, Outcome.
+//   - question_asked: Run and Session of the asker, Question.
+//   - question_answered: Question, and Run of the answering run when the
+//     answer came from a result (empty otherwise); Session is empty.
+//   - message_confirmed (assistant stream): Run, Session, Message, Purpose.
+//   - session_ended (assistant stream): Session.
 type RunChange struct {
-	Stream ChangeStream
-	Seq    uint64
-	Kind   ChangeKind
-	At     time.Time
-	// Run and Session are set for every kind except that Run is empty for a
-	// question_answered change whose answer did not come from a run.
+	Stream  ChangeStream
+	Seq     uint64
+	Kind    ChangeKind
+	At      time.Time
 	Run     ids.RunID
 	Session ids.SessionID
-	// Outcome is set for outcome.
 	Outcome *Outcome
-	// Question is set for question_asked and question_answered.
+	// Question is a question_asked or question_answered change's question.
 	Question QuestionID
-	// Message and Purpose are set for message_confirmed.
-	Message MessageID
-	Purpose MessagePurpose
+	Message  MessageID
+	Purpose  MessagePurpose
 }

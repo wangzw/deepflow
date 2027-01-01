@@ -79,7 +79,7 @@ func (f *Fake) FinishRun(run ids.RunID, o agent.Outcome, u *agent.Usage) error {
 			}
 			q.Answer = &agent.Answer{Text: reply.Text, Source: agent.AnswerFromRun, Run: run, At: f.tick()}
 			f.appendChange(agent.ProjectStream(q.TargetProject), agent.RunChange{
-				Kind: agent.ChangeQuestionAnswered, Run: run, Session: r.rec.Session, Question: q.ID,
+				Kind: agent.ChangeQuestionAnswered, Run: run, Question: q.ID,
 			})
 		}
 	}

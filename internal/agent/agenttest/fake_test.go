@@ -188,7 +188,7 @@ func TestFakeRunChangesOrder(t *testing.T) {
 			t.Fatalf("change %d has Seq %d", i, c.Seq)
 		}
 	}
-	if b[2].Question != "q1" || b[2].Run != answerer.Run {
+	if b[2].Question != "q1" || b[2].Run != answerer.Run || b[2].Session != "" {
 		t.Fatalf("question_answered: %+v", b[2])
 	}
 	q, err := f.Question(ctx, nil, "q1")
@@ -206,7 +206,7 @@ func TestFakeRunChangesOrder(t *testing.T) {
 		t.Fatalf("second answer replaced the first: %+v", again)
 	}
 	a := changes(t, f, agent.ProjectStream(projA))
-	if len(a) != 2 || a[1].Kind != agent.ChangeQuestionAnswered || a[1].Run != "" || a[1].Seq != 2 {
+	if len(a) != 2 || a[1].Kind != agent.ChangeQuestionAnswered || a[1].Run != "" || a[1].Session != "" || a[1].Seq != 2 {
 		t.Fatalf("stream A after answer: %+v", a)
 	}
 	if _, err = f.AnswerQuestion(ctx, "nope", "x", agent.AnswerFromUser); !errors.Is(err, agent.ErrUnknownQuestion) {
