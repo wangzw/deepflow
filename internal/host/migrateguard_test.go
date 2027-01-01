@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -537,6 +538,48 @@ func TestMigrationResumesAfterFailure(t *testing.T) {
 		}
 		if !slices.Equal(items, []string{"before the upgrade"}) || starts != 1 {
 			t.Errorf("the old program reads items %v and %d start records, want the row and start 1", items, starts)
+		}
+	})
+}
+
+func TestPruneSnapshotsLogsClassNotErrorText(t *testing.T) {
+	newSetup := func(t *testing.T) (*DatabaseSetup, *bytes.Buffer, *slog.Logger) {
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&buf, nil))
+		return &DatabaseSetup{dataDir: filepath.Join(t.TempDir(), "data")}, &buf, logger
+	}
+
+	t.Run("listing fails", func(t *testing.T) {
+		setup, buf, logger := newSetup(t)
+		dbWriteFile(t, setup.SnapshotDir(), "a file where the directory belongs")
+		if pruned := setup.pruneSnapshots(logger); len(pruned) != 0 {
+			t.Fatalf("pruned %v after a failed listing", pruned)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "class=failed") || strings.Contains(out, setup.SnapshotDir()) || strings.Contains(out, "not a directory") {
+			t.Errorf("the log %q lacks class=failed or carries the path or errno text", out)
+		}
+	})
+
+	t.Run("deleting fails", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("running as root, which deletes from a directory without write permission")
+		}
+		setup, buf, logger := newSetup(t)
+		for i := 1; i <= snapshotsKept+1; i++ {
+			name := fmt.Sprintf("%s2020010%dT000000.000000000Z%s", snapshotPrefix, i, snapshotSuffix)
+			dbWriteFile(t, filepath.Join(setup.SnapshotDir(), name), "snapshot")
+		}
+		if err := os.Chmod(setup.SnapshotDir(), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(setup.SnapshotDir(), 0o700) })
+		if pruned := setup.pruneSnapshots(logger); len(pruned) != 0 {
+			t.Fatalf("pruned %v from a directory without write permission", pruned)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "class=permission") || !strings.Contains(out, "file=") || strings.Contains(out, "permission denied") {
+			t.Errorf("the log %q lacks class=permission or the file, or carries the errno text", out)
 		}
 	})
 }

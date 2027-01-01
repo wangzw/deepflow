@@ -21,6 +21,8 @@ import (
 	"github.com/vislake/speed/pkg/db/sqlite"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
+
+	"github.com/wangzw/deepflow/internal/base/errclass"
 )
 
 // ErrUnknownMigrations reports that the database records migrations no
@@ -233,13 +235,13 @@ func snapshotTime(name string) (time.Time, bool) {
 func (s *DatabaseSetup) pruneSnapshots(logger *slog.Logger) []string {
 	existing, err := listSnapshots(s.SnapshotDir())
 	if err != nil {
-		logger.Warn("could not list the database snapshots to prune", "error", err)
+		logger.Warn("could not list the database snapshots to prune", "class", snapshotErrClass(err))
 		return nil
 	}
 	var pruned []string
 	for _, old := range existing[:max(0, len(existing)-snapshotsKept)] {
 		if err := os.Remove(old.path); err != nil {
-			logger.Warn("could not delete an old database snapshot", "file", old.path, "error", err)
+			logger.Warn("could not delete an old database snapshot", "file", old.path, "class", snapshotErrClass(err))
 			continue
 		}
 		pruned = append(pruned, old.path)
@@ -283,4 +285,10 @@ func (g *migrationGuard) explain(err error) error {
 		return fmt.Errorf("host: the migrations applied before the failed one stay applied; "+
 			"the pre-upgrade snapshot is %s: %w", snapshot, err)
 	}
+}
+
+func snapshotErrClass(err error) string {
+	return errclass.Of(err,
+		errclass.Named{Err: fs.ErrNotExist, Name: "not-exist"},
+		errclass.Named{Err: fs.ErrPermission, Name: "permission"})
 }
