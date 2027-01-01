@@ -189,29 +189,41 @@ func TestGrantAndInstructionTools(t *testing.T) {
 		}
 	})
 
-	t.Run("add instruction passes the text verbatim and refuses a blank one", func(t *testing.T) {
+	t.Run("add instruction refuses an invalid project and targets the project", func(t *testing.T) {
 		h := newControlHarness("")
 		add := toolByID(t, controlGrantTools(h.deps), controlIDAddInstruction)
-		code, out := h.call(t, add, `{"key":"k1",`+proj+`,"text":" \n\t"}`)
-		wantInvalid(t, code, out, "text")
-		code, out = h.call(t, add, `{"key":"k1","project":"x","text":"t"}`)
+		code, out := h.call(t, add, `{"key":"k1","project":"x"}`)
 		wantInvalid(t, code, out, "project")
 		if n := len(h.runner.runCalls()); n != 0 {
 			t.Fatalf("runner called %d times", n)
 		}
 
-		h.flow.added = instructionAdded{controlReply: controlReply{Outcome: ControlApplied}, Instruction: "i-9"}
-		text := "  Always run the linter before you push.\n"
-		code, out = h.call(t, add, `{"key":"k2",`+proj+`,"text":`+jsonString(t, text)+`}`)
-		if code != http.StatusOK || out["instruction"] != "i-9" {
+		code, out = h.call(t, add, `{"key":"k2",`+proj+`}`)
+		if code != http.StatusOK {
 			t.Fatalf("status %d output %v", code, out)
-		}
-		call := h.flow.flowCalls()[0]
-		if call.Method != "addInstruction" || call.Args[0] != project || call.Args[1] != text {
-			t.Fatalf("flow received %+v", call)
 		}
 		if run := h.runner.runCalls()[0].Call; run.Control != controlIDAddInstruction || run.Target != string(project) {
 			t.Fatalf("runner received %+v", run)
+		}
+	})
+
+	t.Run("add instruction hands flow the run's words and no text of the assistant", func(t *testing.T) {
+		h := newControlHarness("")
+		add := toolByID(t, controlGrantTools(h.deps), controlIDAddInstruction)
+		h.flow.added = instructionAdded{controlReply: controlReply{Outcome: ControlApplied}, Instruction: "i-9"}
+		code, out := h.call(t, add, `{"key":"k1",`+proj+`}`)
+		if code != http.StatusOK || out["instruction"] != "i-9" || out["outcome"] != "applied" {
+			t.Fatalf("status %d output %v", code, out)
+		}
+		calls := h.flow.flowCalls()
+		if len(calls) != 1 || calls[0].Method != "addInstruction" {
+			t.Fatalf("flow received %+v, want one addInstruction", calls)
+		}
+		if got := calls[0]; len(got.Args) != 1 || got.Args[0] != project {
+			t.Fatalf("flow received arguments %v, want only the project", got.Args)
+		}
+		if got := calls[0].Origin.Words; got != "the user's words" {
+			t.Fatalf("flow received words %q, want the run's words", got)
 		}
 	})
 }
