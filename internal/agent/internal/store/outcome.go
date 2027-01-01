@@ -17,14 +17,18 @@ var _ port.Store = (*Store)(nil)
 
 // RecordOutcome is port.Store's method. The answers, both kinds of change
 // record and, when the session ends, its end time carry in.EndedAt. When
-// every earlier run of the session is skipped, the base is zero. An invalid or
-// not_started outcome kind, a SessionAfter other than idle or ended, an end
-// value given together with a reason it is missing or neither of them, and an
-// end value with a negative count or cost give an error wrapping
+// every earlier run of the session is skipped, the base is zero. An end value
+// with a negative count or cost is recorded as missing with
+// port.EndValueUnreadable. An invalid or not_started outcome kind, a
+// SessionAfter other than idle or ended, and an end value given together with
+// a reason it is missing or neither of them give an error wrapping
 // agent.ErrInvalidRequest.
 func (s *Store) RecordOutcome(ctx context.Context, in port.OutcomeInput) error {
 	if err := checkOutcome(in); err != nil {
 		return err
+	}
+	if in.Cumulative != nil && negative(*in.Cumulative) {
+		in.Cumulative, in.EndValueMissing = nil, port.EndValueUnreadable
 	}
 	return s.write(ctx, func(_ context.Context, tx *gorm.DB) error {
 		r, err := runByID(tx, in.Run)
@@ -72,8 +76,6 @@ func checkOutcome(in port.OutcomeInput) error {
 		problem = fmt.Sprintf("no end value, and the reason %q is not valid", in.EndValueMissing)
 	case in.Cumulative != nil && in.EndValueMissing != "":
 		problem = fmt.Sprintf("an end value together with the reason %q it is missing", in.EndValueMissing)
-	case in.Cumulative != nil && negative(*in.Cumulative):
-		problem = "an end value with a negative count or cost"
 	default:
 		return nil
 	}

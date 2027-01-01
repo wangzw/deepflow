@@ -66,16 +66,17 @@ type Store interface {
 	// RecordOutcome writes, in one transaction, the outcome, model, end time,
 	// the end value or why there is none, the run's usage, the answers of
 	// result replies whose To is an unanswered question, the session's new
-	// state and the change records, outcome before question_answered. The
-	// usage is the end value minus the base per model and in cost. The base is
-	// zero for a run begun with FreshTranscript; otherwise it is the end value
-	// of the session's latest earlier run that has one, skipping runs that did
-	// not start or whose end value is missing with EndValueNotLeft. The search
-	// ends with a zero base at an EndValueNotLeft run begun with
-	// FreshTranscript, and with no base at an EndValueUnreadable run.
-	// Backfills never enter a base. Without an end value, a base or a
-	// difference that agent.Usage.Sub accepts, the run has no total. A run
-	// that already has an outcome is left as it is. Errors:
+	// state and the change records, outcome before question_answered. An end
+	// value with a negative count or cost is recorded as missing with
+	// EndValueUnreadable. The usage is the end value minus the base per model
+	// and in cost. The base is zero for a run begun with FreshTranscript;
+	// otherwise it is the end value of the session's latest earlier run that
+	// has one, skipping runs that did not start or whose end value is missing
+	// with EndValueNotLeft. The search ends with a zero base at an
+	// EndValueNotLeft run begun with FreshTranscript, and with no base at an
+	// EndValueUnreadable run. Backfills never enter a base. Without an end
+	// value, a base or a difference that agent.Usage.Sub accepts, the run has
+	// no total. A run that already has an outcome is left as it is. Errors:
 	// agent.ErrUnknownRun, agent.ErrInvalidRequest.
 	RecordOutcome(ctx context.Context, in OutcomeInput) error
 

@@ -159,8 +159,6 @@ func TestRecordOutcomeAtomic(t *testing.T) {
 		"no end value, no reason": func(o *port.OutcomeInput) { o.Cumulative = nil },
 		"invalid reason":          func(o *port.OutcomeInput) { o.Cumulative, o.EndValueMissing = nil, "lost" },
 		"end value and reason":    func(o *port.OutcomeInput) { o.EndValueMissing = port.EndValueNotLeft },
-		"negative count":          func(o *port.OutcomeInput) { o.Cumulative = use(1, mu("opus", -1, 0)) },
-		"negative cost":           func(o *port.OutcomeInput) { o.Cumulative = use(-1, mu("opus", 1, 0)) },
 	}
 	for name, change := range refused {
 		bad := in
@@ -333,6 +331,47 @@ func TestRecordOutcomeAnswersQuestions(t *testing.T) {
 	}
 	if r := f.runRow(t, f.ctxA, arch.Run); r.EndValueCost != nil || r.EndValueMissing != string(port.EndValueNotLeft) || r.UsageSource != "" {
 		t.Errorf("run end value %v missing %q usage source %q", r.EndValueCost, r.EndValueMissing, r.UsageSource)
+	}
+}
+
+// TestRecordOutcomeNegativeEndValue checks that an outcome whose end value has
+// a negative count or cost is recorded with the end value missing as
+// unreadable: the run and the run after it have no total, and the next one is
+// exact again.
+func TestRecordOutcomeNegativeEndValue(t *testing.T) {
+	for name, bad := range map[string]*agent.Usage{
+		"negative count": use(150, mu("opus", -1, 0)),
+		"negative cost":  use(-1, mu("opus", 15, 2)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newWriteFixture(t)
+			session := ids.New[ids.SessionID]()
+			runs := []ids.RunID{ids.New[ids.RunID](), ids.New[ids.RunID](), ids.New[ids.RunID](), ids.New[ids.RunID]()}
+			ends := []*agent.Usage{use(100, mu("opus", 10, 1)), bad, use(200, mu("opus", 20, 3)), use(260, mu("opus", 26, 4))}
+			for i, run := range runs {
+				f.clock.Advance(time.Minute)
+				f.beginIn(t, f.ctxA, session, run, i == 0, i == 0)
+				f.recordEnd(t, f.ctxA, run, agent.OutcomeNoResult, ends[i], "")
+			}
+			row := f.runRow(t, f.ctxA, runs[1])
+			if row.OutcomeKind == nil || *row.OutcomeKind != agent.OutcomeNoResult || row.EndedAt == nil {
+				t.Errorf("run with the negative end value: outcome %v, ended %v; want no_result recorded", row.OutcomeKind, row.EndedAt)
+			}
+			if row.EndValueCost != nil || row.EndValueMissing != string(port.EndValueUnreadable) || len(f.usageRows(t, f.ctxA, runs[1])) != 0 {
+				t.Errorf("negative end value stored as cost %v, missing %q, rows %+v; want none, unreadable",
+					row.EndValueCost, row.EndValueMissing, f.usageRows(t, f.ctxA, runs[1]))
+			}
+			wants := []*agent.Usage{ends[0], nil, nil, use(60, mu("opus", 6, 1))}
+			for i, want := range wants {
+				got := f.usageOf(t, f.ctxA, runs[i])
+				switch {
+				case want == nil && got != nil:
+					t.Errorf("run %d: usage %+v, want no total", i, got)
+				case want != nil && !reflect.DeepEqual(got, &agent.RunUsage{Usage: *want, Source: agent.UsageSourceTotal}):
+					t.Errorf("run %d: usage %+v, want %+v", i, got, *want)
+				}
+			}
+		})
 	}
 }
 
