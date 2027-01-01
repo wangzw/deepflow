@@ -30,11 +30,13 @@ func openWriter(t *testing.T, s *Store) *Writer {
 }
 
 // faultFile wraps a file and fails chosen operations: a write or a sync
-// fails once, a truncate fails until the flag is cleared.
+// fails once, a truncate fails until the flag is cleared. onSync, when set,
+// runs before every sync.
 type faultFile struct {
 	file
 	syncs                          int
 	failWrite, failSync, failTrunc bool
+	onSync                         func()
 }
 
 func (f *faultFile) WriteAt(p []byte, off int64) (int, error) {
@@ -47,6 +49,9 @@ func (f *faultFile) WriteAt(p []byte, off int64) (int, error) {
 
 func (f *faultFile) Sync() error {
 	f.syncs++
+	if f.onSync != nil {
+		f.onSync()
+	}
 	if f.failSync {
 		f.failSync = false
 		return errors.New("injected sync failure")

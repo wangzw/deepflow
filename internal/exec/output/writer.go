@@ -32,9 +32,10 @@ func (w *Writer) End() int64 {
 
 // Append stores data as the bytes of the stream starting at offset and
 // returns once they are synced to disk. An offset above End leaves a gap; one
-// below it is ErrOutOfOrder and writes nothing. After an error the file is
-// back at its previous end and Append may be called again; if that rollback
-// fails the Writer answers ErrWriterBroken until it is closed.
+// below it is ErrOutOfOrder and writes nothing. After Finish or Close it is
+// ErrWriterClosed and writes nothing. After any other error the file is back
+// at its previous end and Append may be called again; if that rollback fails
+// the Writer answers ErrWriterBroken until it is closed.
 func (w *Writer) Append(offset int64, data []byte) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -44,8 +45,14 @@ func (w *Writer) Append(offset int64, data []byte) error {
 	case w.broken:
 		return ErrWriterBroken
 	}
-	if offset < w.End() {
-		return fmt.Errorf("%w: offset %d, end %d", ErrOutOfOrder, offset, w.End())
+	w.st.mu.RLock()
+	finished, end := w.st.finished, w.st.end
+	w.st.mu.RUnlock()
+	if finished {
+		return fmt.Errorf("%w: the stream is finished", ErrWriterClosed)
+	}
+	if offset < end {
+		return fmt.Errorf("%w: offset %d, end %d", ErrOutOfOrder, offset, end)
 	}
 	if len(data) == 0 {
 		return nil
@@ -95,15 +102,18 @@ func (w *Writer) rollback(cause error) error {
 }
 
 // Finish marks the stream complete and wakes the followers, who return
-// io.EOF after they have read everything saved. It is idempotent; on a closed
-// Writer that never finished it is ErrWriterClosed.
+// io.EOF after they have read everything saved. An Append in progress
+// completes first; later calls of Append return ErrWriterClosed. Finish is
+// idempotent; on a closed Writer that never finished it is ErrWriterClosed.
 func (w *Writer) Finish() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.st.mu.Lock()
 	defer w.st.mu.Unlock()
 	if w.st.finished {
 		return nil
 	}
-	if w.st.closed {
+	if w.closed {
 		return ErrWriterClosed
 	}
 	w.st.finished = true

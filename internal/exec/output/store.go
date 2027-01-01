@@ -18,7 +18,8 @@ var (
 	// ErrWriterBroken reports a writer whose file could not be restored to
 	// its previous end after a failed Append.
 	ErrWriterBroken = errors.New("output: writer is broken")
-	// ErrWriterClosed reports a use of a closed Writer.
+	// ErrWriterClosed reports a use of a closed Writer, or an Append to a
+	// stream whose Writer has called Finish.
 	ErrWriterClosed = errors.New("output: writer is closed")
 )
 

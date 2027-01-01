@@ -247,3 +247,104 @@ func TestFollowNoLostWakeup(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendAfterFinish(t *testing.T) {
+	s := newTestStore(t)
+	w := openWriter(t, s)
+	if err := w.Append(0, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	size := fileSize(t, s)
+	if err := w.Append(3, []byte("def")); !errors.Is(err, ErrWriterClosed) {
+		t.Fatalf("Append after Finish: err = %v, want ErrWriterClosed", err)
+	}
+	if w.End() != 3 || fileSize(t, s) != size {
+		t.Fatalf("End %d, size %d, want 3 and %d", w.End(), fileSize(t, s), size)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+	defer cancel()
+	for _, follow := range []bool{false, true} {
+		r, err := s.Reader(testKey, 0, follow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		it, err := r.Next(ctx)
+		if err != nil || it.Gap != nil || it.Chunk.Offset != 0 || string(it.Chunk.Data) != "abc" {
+			t.Fatalf("follow %v: first item %+v, %v", follow, it, err)
+		}
+		if _, err := r.Next(ctx); !errors.Is(err, io.EOF) {
+			t.Fatalf("follow %v: after the data: %v, want EOF", follow, err)
+		}
+		_ = r.Close()
+	}
+	if err := w.Finish(); err != nil {
+		t.Fatalf("second Finish: %v", err)
+	}
+}
+
+// TestFinishWaitsForAppend holds an Append inside its sync and calls Finish:
+// Finish must not return before the Append has published, or a follower could
+// see io.EOF and miss the bytes.
+func TestFinishWaitsForAppend(t *testing.T) {
+	s := newTestStore(t)
+	ffp := instrument(s)
+	w := openWriter(t, s)
+	ff := *ffp
+	inSync, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	ff.onSync = func() {
+		once.Do(func() {
+			close(inSync)
+			<-release
+		})
+	}
+	appended := make(chan error, 1)
+	go func() { appended <- w.Append(0, []byte("abc")) }()
+	select {
+	case <-inSync:
+	case <-time.After(waitLimit):
+		t.Fatal("Append did not reach its sync")
+	}
+
+	type finishResult struct {
+		err error
+		end int64
+	}
+	finished := make(chan finishResult, 1)
+	go func() {
+		err := w.Finish()
+		finished <- finishResult{err, w.End()}
+	}()
+	var res finishResult
+	returned := false
+	select {
+	case res = <-finished:
+		returned = true
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-appended:
+		if err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+	case <-time.After(waitLimit):
+		t.Fatal("Append did not return")
+	}
+	if !returned {
+		select {
+		case res = <-finished:
+		case <-time.After(waitLimit):
+			t.Fatal("Finish did not return")
+		}
+	}
+	if res.err != nil {
+		t.Fatalf("Finish: %v", res.err)
+	}
+	if res.end != w.End() {
+		t.Fatalf("End was %d when Finish returned and %d afterwards: the Append in flight published after Finish", res.end, w.End())
+	}
+}
