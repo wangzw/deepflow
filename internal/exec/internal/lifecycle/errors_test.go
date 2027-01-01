@@ -28,6 +28,9 @@ var execSentinels = []error{
 	exec.ErrMountRejected, exec.ErrPrepareFailed, exec.ErrDirNotAllowed, exec.ErrBadName,
 }
 
+// logKeys are the fields backendError's log line may carry.
+var logKeys = map[string]bool{"time": true, "level": true, "msg": true, "op": true, "sandbox": true, "cause": true, "dir": true}
+
 // logLine captures the one log line backendError writes.
 type logLine struct {
 	buf bytes.Buffer
@@ -53,8 +56,8 @@ func (l *logLine) fields(t *testing.T) map[string]any {
 }
 
 // TestErrorClassification checks that every error of the sandbox module becomes exec's error with
-// exec's own text, and that the log names the operation, the sandbox and the cause without the
-// sandbox module's text, which only a refused mount's line carries.
+// exec's own text, and that the log names the operation, the sandbox, the cause and a refused
+// mount's directory, never the sandbox module's text.
 func TestErrorClassification(t *testing.T) {
 	speedErr := func(sentinel error) error {
 		return fmt.Errorf("docker: bind %s: %w", daemonPath, sentinel)
@@ -67,35 +70,34 @@ func TestErrorClassification(t *testing.T) {
 		err   error
 		cause string
 		// want is the exec error the result matches; nil means errBackendFailed and no exec sentinel.
-		want    error
-		dir     string
-		level   string
-		logText bool
+		want  error
+		dir   string
+		level string
 	}{
-		{"canceled", speedErr(context.Canceled), "context.Canceled", context.Canceled, "", "INFO", false},
-		{"deadline", speedErr(context.DeadlineExceeded), "context.DeadlineExceeded", context.DeadlineExceeded, "", "INFO", false},
-		{"canceled inside runtime unavailable", fmt.Errorf("%w: %w", sandbox.ErrRuntimeUnavailable, context.Canceled), "context.Canceled", context.Canceled, "", "INFO", false},
-		{"sandbox not found", speedErr(sandbox.ErrSandboxNotFound), "sandbox.ErrSandboxNotFound", nil, "", "WARN", false},
-		{"command not found", speedErr(sandbox.ErrCommandNotFound), "sandbox.ErrCommandNotFound", nil, "", "WARN", false},
-		{"state conflict", speedErr(sandbox.ErrStateConflict), "sandbox.ErrStateConflict", nil, "", "WARN", false},
-		{"commands running", speedErr(sandbox.ErrCommandsRunning), "sandbox.ErrCommandsRunning", exec.ErrCommandsRunning, "", "WARN", false},
-		{"busy", speedErr(sandbox.ErrSandboxBusy), "sandbox.ErrSandboxBusy", nil, "", "WARN", false},
-		{"idempotency conflict", speedErr(sandbox.ErrIdempotencyConflict), "sandbox.ErrIdempotencyConflict", nil, "", "WARN", false},
-		{"quota", speedErr(sandbox.ErrQuotaExceeded), "sandbox.ErrQuotaExceeded", exec.ErrNoQuota, "", "WARN", false},
-		{"capacity", speedErr(sandbox.ErrCapacityExceeded), "sandbox.ErrCapacityExceeded", exec.ErrNoQuota, "", "WARN", false},
-		{"image not allowed", speedErr(sandbox.ErrImageNotAllowed), "sandbox.ErrImageNotAllowed", exec.ErrImageUnusable, "", "WARN", false},
-		{"image unusable", speedErr(sandbox.ErrImageUnusable), "sandbox.ErrImageUnusable", exec.ErrImageUnusable, "", "WARN", false},
-		{"mount without structure", speedErr(sandbox.ErrMountNotAllowed), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "", "WARN", false},
-		{"mount of a caller path", mountErr("projects", "p1", "/srv/projects/p1"), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "/srv/projects/p1", "WARN", true},
-		{"mount of the program directory", mountErr("programs", "", exec.ProgramDir), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, testProgramDir, "WARN", true},
-		{"mount source as a whole", mountErr("projects", "", ""), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "", "WARN", true},
-		{"mount no one declared", mountErr("", "", ""), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "", "WARN", true},
-		{"invalid request", speedErr(sandbox.ErrInvalidRequest), "sandbox.ErrInvalidRequest", nil, "", "WARN", false},
-		{"file not found", speedErr(sandbox.ErrFileNotFound), "sandbox.ErrFileNotFound", nil, "", "WARN", false},
-		{"supervisor unavailable", speedErr(sandbox.ErrSupervisorUnavailable), "sandbox.ErrSupervisorUnavailable", nil, "", "WARN", false},
-		{"runtime unavailable", speedErr(sandbox.ErrRuntimeUnavailable), "sandbox.ErrRuntimeUnavailable", exec.ErrBackendUnavailable, "", "WARN", false},
-		{"invalid config", speedErr(sandbox.ErrInvalidConfig), "sandbox.ErrInvalidConfig", nil, "", "WARN", false},
-		{"unknown", errors.New("docker: " + daemonPath + " exploded"), "unknown", nil, "", "WARN", false},
+		{"canceled", speedErr(context.Canceled), "context.Canceled", context.Canceled, "", "INFO"},
+		{"deadline", speedErr(context.DeadlineExceeded), "context.DeadlineExceeded", context.DeadlineExceeded, "", "INFO"},
+		{"canceled inside runtime unavailable", fmt.Errorf("%w: %w", sandbox.ErrRuntimeUnavailable, context.Canceled), "context.Canceled", context.Canceled, "", "INFO"},
+		{"sandbox not found", speedErr(sandbox.ErrSandboxNotFound), "sandbox.ErrSandboxNotFound", nil, "", "WARN"},
+		{"command not found", speedErr(sandbox.ErrCommandNotFound), "sandbox.ErrCommandNotFound", nil, "", "WARN"},
+		{"state conflict", speedErr(sandbox.ErrStateConflict), "sandbox.ErrStateConflict", nil, "", "WARN"},
+		{"commands running", speedErr(sandbox.ErrCommandsRunning), "sandbox.ErrCommandsRunning", exec.ErrCommandsRunning, "", "WARN"},
+		{"busy", speedErr(sandbox.ErrSandboxBusy), "sandbox.ErrSandboxBusy", nil, "", "WARN"},
+		{"idempotency conflict", speedErr(sandbox.ErrIdempotencyConflict), "sandbox.ErrIdempotencyConflict", nil, "", "WARN"},
+		{"quota", speedErr(sandbox.ErrQuotaExceeded), "sandbox.ErrQuotaExceeded", exec.ErrNoQuota, "", "WARN"},
+		{"capacity", speedErr(sandbox.ErrCapacityExceeded), "sandbox.ErrCapacityExceeded", exec.ErrNoQuota, "", "WARN"},
+		{"image not allowed", speedErr(sandbox.ErrImageNotAllowed), "sandbox.ErrImageNotAllowed", exec.ErrImageUnusable, "", "WARN"},
+		{"image unusable", speedErr(sandbox.ErrImageUnusable), "sandbox.ErrImageUnusable", exec.ErrImageUnusable, "", "WARN"},
+		{"mount without structure", speedErr(sandbox.ErrMountNotAllowed), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "", "WARN"},
+		{"mount of a caller path", mountErr("projects", "p1", "/srv/projects/p1"), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "/srv/projects/p1", "WARN"},
+		{"mount of the program directory", mountErr("programs", "", exec.ProgramDir), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, testProgramDir, "WARN"},
+		{"mount source as a whole", mountErr("projects", "", ""), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "", "WARN"},
+		{"mount no one declared", mountErr("", "", ""), "sandbox.ErrMountNotAllowed", exec.ErrMountRejected, "", "WARN"},
+		{"invalid request", speedErr(sandbox.ErrInvalidRequest), "sandbox.ErrInvalidRequest", nil, "", "WARN"},
+		{"file not found", speedErr(sandbox.ErrFileNotFound), "sandbox.ErrFileNotFound", nil, "", "WARN"},
+		{"supervisor unavailable", speedErr(sandbox.ErrSupervisorUnavailable), "sandbox.ErrSupervisorUnavailable", nil, "", "WARN"},
+		{"runtime unavailable", speedErr(sandbox.ErrRuntimeUnavailable), "sandbox.ErrRuntimeUnavailable", exec.ErrBackendUnavailable, "", "WARN"},
+		{"invalid config", speedErr(sandbox.ErrInvalidConfig), "sandbox.ErrInvalidConfig", nil, "", "WARN"},
+		{"unknown", errors.New("docker: " + daemonPath + " exploded"), "unknown", nil, "", "WARN"},
 	}
 
 	covered := map[string]bool{}
@@ -145,8 +147,16 @@ func TestErrorClassification(t *testing.T) {
 			if f["op"] != "resume" || f["sandbox"] != "sb-1" || f["cause"] != c.cause || f["level"] != c.level {
 				t.Fatalf("log = %v", f)
 			}
-			if logged := strings.Contains(line.buf.String(), daemonPath); logged != c.logText {
-				t.Fatalf("log carries the sandbox module's text: %v, want %v: %s", logged, c.logText, line.buf.String())
+			if strings.Contains(line.buf.String(), daemonPath) {
+				t.Fatalf("log carries the sandbox module's text: %s", line.buf.String())
+			}
+			for k := range f {
+				if !logKeys[k] {
+					t.Fatalf("log field %q: %s", k, line.buf.String())
+				}
+			}
+			if dir, ok := f["dir"]; ok != (c.dir != "") || ok && dir != c.dir {
+				t.Fatalf("log dir = %v, want %q", dir, c.dir)
 			}
 		})
 	}

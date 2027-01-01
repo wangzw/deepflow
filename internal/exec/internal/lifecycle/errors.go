@@ -52,17 +52,18 @@ func causeName(err error) string {
 }
 
 // backendError returns exec's error for err, which the sandbox module answered to op on sandbox id
-// (empty when the call concerns no one sandbox), and logs op, id and the cause that matched. The
-// returned text is exec's own; the log carries the sandbox module's text only for a refused mount.
+// (empty when the call concerns no one sandbox), and logs op, id, the cause that matched and, for a
+// refused mount, the directory exec reports. Neither the returned error nor the log carries the
+// sandbox module's text.
 func (s *Service) backendError(ctx context.Context, op string, id ids.SandboxID, err error) error {
 	if err == nil {
 		return nil
 	}
 	out := s.classify(err)
 	attrs := []slog.Attr{slog.String("op", op), slog.String("sandbox", string(id)), slog.String("cause", causeName(err))}
-	var refused *sandbox.MountNotAllowedError
-	if errors.As(err, &refused) {
-		attrs = append(attrs, slog.String("detail", refused.Error()))
+	var rejected *exec.MountRejectedError
+	if errors.As(out, &rejected) && rejected.Dir != "" {
+		attrs = append(attrs, slog.String("dir", rejected.Dir))
 	}
 	level := slog.LevelWarn
 	if errors.Is(out, context.Canceled) || errors.Is(out, context.DeadlineExceeded) {

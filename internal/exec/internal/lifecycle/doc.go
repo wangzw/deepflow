@@ -7,7 +7,7 @@
 //     sandboxes run in parallel.
 //   - No call to the sandbox module, the credential module or external runs inside a records
 //     transaction.
-//   - The text of an error from the sandbox module is never returned, and logged only for a
-//     refused mount, whose text names host paths for operators; errors carry exec's own text and
-//     the log names the sentinel that matched.
+//   - The text of an error from the sandbox module is neither returned nor logged, since sessions
+//     read the service log; errors carry exec's own text, and the log names the sentinel that
+//     matched and, for a refused mount, the directory the returned error names.
 package lifecycle
