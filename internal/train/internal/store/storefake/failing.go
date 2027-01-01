@@ -26,6 +26,8 @@ type FailingRepository struct {
 	calls map[string]int
 }
 
+var _ store.Repository = (*FailingRepository)(nil)
+
 type failure struct {
 	err   error
 	times int

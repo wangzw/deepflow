@@ -3,6 +3,8 @@ package storefake_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -104,4 +106,44 @@ func TestFailingUnknownMethod(t *testing.T) {
 		}
 	}()
 	r.Calls("NoSuchMethod")
+}
+
+func TestFailingInjectsEveryErrorMethod(t *testing.T) {
+	r, ctx := open(t)
+	ctxType := reflect.TypeFor[context.Context]()
+	errType := reflect.TypeFor[error]()
+	rt := reflect.TypeFor[store.Repository]()
+	var checked, skipped []string
+	for i := range rt.NumMethod() {
+		m := rt.Method(i)
+		if m.Type.NumOut() == 0 || m.Type.Out(m.Type.NumOut()-1) != errType {
+			skipped = append(skipped, m.Name)
+			continue
+		}
+		checked = append(checked, m.Name)
+		t.Run(m.Name, func(t *testing.T) {
+			injected := fmt.Errorf("injected into %s", m.Name)
+			r.FailNext(m.Name, injected, 1)
+			args := make([]reflect.Value, m.Type.NumIn())
+			for j := range args {
+				if in := m.Type.In(j); in == ctxType {
+					args[j] = reflect.ValueOf(ctx)
+				} else {
+					args[j] = reflect.Zero(in)
+				}
+			}
+			out := reflect.ValueOf(r).MethodByName(m.Name).Call(args)
+			got, _ := out[len(out)-1].Interface().(error)
+			if !errors.Is(got, injected) {
+				t.Errorf("%s returned %v, want the injected error", m.Name, got)
+			}
+			if n := r.Calls(m.Name); n != 1 {
+				t.Errorf("Calls(%s) = %d, want 1", m.Name, n)
+			}
+		})
+	}
+	if len(checked) == 0 {
+		t.Fatal("no method of store.Repository returns an error")
+	}
+	t.Logf("not returning an error, not injected: %v", skipped)
 }
