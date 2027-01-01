@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -16,11 +17,13 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/vislake/speed/pkg/authn"
 	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/credential"
 	speedhttp "github.com/vislake/speed/pkg/http"
 	"github.com/vislake/speed/pkg/tenant"
 
 	"github.com/wangzw/deepflow/internal/agent"
 	agentassembly "github.com/wangzw/deepflow/internal/agent/assembly"
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -238,4 +241,57 @@ func TestAgentWired(t *testing.T) {
 		t.Fatalf("stop: %v", err)
 	}
 	asmHealthy(t, cfg)
+}
+
+// TestAgentLogsToServiceLog checks that what agent's runner logs reaches the
+// service log with module agent: a first run leaves a run-token credential
+// of a run that does not exist, and agent deletes it at the next start and
+// logs that it did.
+func TestAgentLogsToServiceLog(t *testing.T) {
+	cfg := asmConfig(t)
+	run := strings.ReplaceAll(string(ids.New[ids.RunID]()), "-", "")
+	seed := asmEntry("agenttest-seed", core.Module{
+		Name:     "agenttest.seed",
+		Requires: []core.Requirement{{Token: (*tenant.Catalog)(nil)}, {Token: (*credential.Credentials)(nil)}},
+		Start: func(ctx context.Context, reg *core.Registry, _ any) error {
+			roster, err := core.Resolve[tenant.Catalog](reg)
+			if err != nil {
+				return err
+			}
+			scoped, err := roster.Enter(ctx, singleTenantID)
+			if err != nil {
+				return err
+			}
+			store, err := core.Resolve[credential.Credentials](reg)
+			if err != nil {
+				return err
+			}
+			_, err = store.Create(scoped, credential.Spec{
+				Name: "named:" + agent.RunTokenVariablePrefix + run, Kind: "static",
+				Fields: map[string][]byte{"value": []byte("left-over")},
+			})
+			return err
+		},
+	})
+	if err := asmStart(t, cfg, func(_ context.Context, a *assembly) error { a.markStopping(); return nil }, seed); err != nil {
+		t.Fatal(err)
+	}
+
+	watch := newServeWatch()
+	started := serveRunOf(t, cfg, watch, agentEntries(watch.entry()))
+	started.waitOpen(t)
+	if err := started.stop(t); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	var found bool
+	for line := range strings.Lines(string(dbReadFile(t, ServiceLogFile(cfg.Paths.DataDir)))) {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("a service log line is not JSON: %v", err)
+		}
+		found = found || (record["module"] == agent.ModuleName && record["msg"] == "runner: deleted left-over run-token credentials")
+	}
+	if !found {
+		t.Errorf("the service log has no record of agent deleting the left-over credential with module %s", agent.ModuleName)
+	}
 }
