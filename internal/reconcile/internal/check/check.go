@@ -77,8 +77,9 @@ func New(c Config) (*Checker, error) {
 // Check runs one check of the tenant in ctx. An error names the step that
 // failed and wraps its cause; nothing was saved, proposed or destroyed then.
 // After a successful save Check proposes and clears the stalled runs and
-// destroys the leftover sandboxes; a failed call there is logged, does not
-// stop the others and is not returned. Check opens no transaction of its own.
+// destroys the leftover sandboxes; a failed call there is logged unless ctx
+// has ended, does not stop the others and is not returned. Check opens no
+// transaction of its own.
 func (c *Checker) Check(ctx context.Context) error {
 	previous, err := c.cfg.Store.Current(ctx, nil)
 	if err != nil {
@@ -153,6 +154,9 @@ func runAttrs(r reconcile.RunStall) []slog.Attr {
 }
 
 func logFailure(ctx context.Context, step string, err error, attrs ...slog.Attr) {
+	if ctx.Err() != nil {
+		return
+	}
 	attrs = append([]slog.Attr{slog.String("step", step)}, attrs...)
 	attrs = append(attrs, slog.String("error", errorClass(err)))
 	log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "reconcile check: a call after saving failed", attrs...)

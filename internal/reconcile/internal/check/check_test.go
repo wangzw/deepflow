@@ -92,15 +92,20 @@ const grace = 10 * time.Minute
 const hostPath = "/srv/deepflow/tenants/tenant-a/state"
 
 // effects traces, in order, the saves, stall calls and destroys of a rig's
-// checks; a call named in fail returns that error after it is traced.
+// checks; a call named in fail returns that error after it is traced, and
+// after, when set, runs on each call once it is traced.
 type effects struct {
 	calls []string
 	fail  map[string]error
+	after func(call string)
 }
 
 func (e *effects) call(format string, args ...any) error {
 	c := fmt.Sprintf(format, args...)
 	e.calls = append(e.calls, c)
+	if e.after != nil {
+		e.after(c)
+	}
 	return e.fail[c]
 }
 
@@ -620,6 +625,36 @@ func TestCheckLogsNoErrorText(t *testing.T) {
 	}
 	if want := []any{"failed", "sandbox backend unreachable"}; !reflect.DeepEqual(classes, want) {
 		t.Errorf("error attributes %v, want %v", classes, want)
+	}
+}
+
+// TestCheckLogsNothingAfterContextEnds checks that a call after saving that
+// fails once the check's context has ended, as when the runner stops during
+// the check, leaves no log record, while one that failed before is logged.
+func TestCheckLogsNothingAfterContextEnds(t *testing.T) {
+	r := afterSaveRig(t)
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	r.effects.after = func(call string) {
+		if call == "propose r2 no-output" {
+			cancel()
+		}
+	}
+	r.effects.fail = map[string]error{
+		"propose r1 no-output": errors.New("proposal refused"),
+		"propose r2 no-output": context.Canceled,
+		"clear r3 no-output":   context.Canceled,
+		"destroy sb1":          errors.New("destroy refused"),
+	}
+	if err := r.checker.Check(ctx); err != nil {
+		t.Fatalf("Check: %v, want nil", err)
+	}
+	want := []map[string]any{{
+		"level": "WARN", "msg": "reconcile check: a call after saving failed", "step": "proposing a stalled run",
+		"run": "r1", "situation": "no-output", "error": "failed",
+	}}
+	if got := r.records(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("log records:\n got %v\nwant %v", got, want)
 	}
 }
 
