@@ -14,8 +14,9 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
 )
 
-// ControlResult.Step: the control is stored and its input is on the line, or
-// its outcome is no longer pending.
+// ControlResult.Step: recorded means the control is saved, either with its
+// input on the line or, for a refusal at call time, with its final result;
+// resulted means its outcome is no longer pending.
 const (
 	StepRecorded = "recorded"
 	StepResulted = "resulted"

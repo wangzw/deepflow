@@ -93,7 +93,7 @@ func TestRequireTenant(t *testing.T) {
 		"WaitChange": func() error { _, err := r.svc.WaitChange(ctx, 0); return err },
 	}
 	for name, call := range calls {
-		if err := call(); err != tenant.ErrNoTenantInContext { //nolint:errorlint // the error must be returned itself
+		if err := call(); !errors.Is(err, tenant.ErrNoTenantInContext) || errors.Unwrap(err) != nil {
 			t.Errorf("%s without a tenant = %v, want tenant.ErrNoTenantInContext itself", name, err)
 		}
 	}
