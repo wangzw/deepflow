@@ -36,3 +36,4 @@
 | 决策 |
 |---|
 | [浏览器用的接口只开在回环地址的监听上](adr-browser-listener-loopback.md) |
+| [会话的调用凭运行的令牌认出，租户按 speed 支持的装配取得](adr-run-token.md) |
