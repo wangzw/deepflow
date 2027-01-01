@@ -5,6 +5,7 @@
 
 # In-memory test double of the external contract.
 internal/external/externaltest/*.go devflow-test
+internal/external/forge/forgetest/*.go devflow-test
 
 # OpenAPI fragments that modules generate with speed's generator.
 **/openapi/*.json linguist-generated
