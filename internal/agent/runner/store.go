@@ -13,11 +13,13 @@ import (
 
 // Store is the part of agent's tables the runner uses. Every method has the
 // signature and contract of port.Store's method of the same name; the runner
-// calls Run and Session with a nil tx.
+// calls Run, Session and Sessions with a nil tx.
 type Store interface {
 	Run(ctx context.Context, tx *gorm.DB, id ids.RunID) (agent.RunRecord, error)
 	Session(ctx context.Context, tx *gorm.DB, id ids.SessionID) (agent.SessionRecord, error)
+	Sessions(ctx context.Context, tx *gorm.DB, q agent.SessionQuery) ([]agent.SessionRecord, error)
 	RunState(ctx context.Context, run ids.RunID) (port.RunState, error)
+	OpenRuns(ctx context.Context) ([]port.RunState, error)
 	BeginRun(ctx context.Context, in port.BeginRun) (port.BegunRun, error)
 
 	// SetRunToken stores the digest of the run's token, replacing an earlier

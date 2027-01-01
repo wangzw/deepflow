@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -133,6 +135,25 @@ func (f *storeFake) Session(ctx context.Context, _ *gorm.DB, id ids.SessionID) (
 	return fakeCloneSession(s.rec), nil
 }
 
+// Sessions filters by q.States only.
+func (f *storeFake) Sessions(ctx context.Context, _ *gorm.DB, q agent.SessionQuery) ([]agent.SessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.begin(ctx, "Sessions", q); err != nil {
+		return nil, err
+	}
+	var out []agent.SessionRecord
+	for _, s := range f.sessions {
+		if len(q.States) == 0 || slices.Contains(q.States, s.rec.State) {
+			out = append(out, fakeCloneSession(s.rec))
+		}
+	}
+	slices.SortFunc(out, func(a, b agent.SessionRecord) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(string(a.ID), string(b.ID)))
+	})
+	return out, nil
+}
+
 func (f *storeFake) RunState(ctx context.Context, run ids.RunID) (port.RunState, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -143,12 +164,34 @@ func (f *storeFake) RunState(ctx context.Context, run ids.RunID) (port.RunState,
 	if err != nil {
 		return port.RunState{}, err
 	}
+	return f.state(r), nil
+}
+
+// OpenRuns returns the runs without an outcome in registration order.
+func (f *storeFake) OpenRuns(ctx context.Context) ([]port.RunState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.begin(ctx, "OpenRuns"); err != nil {
+		return nil, err
+	}
+	var out []port.RunState
+	for _, r := range f.runs {
+		if r.rec.Outcome == nil {
+			out = append(out, f.state(r))
+		}
+	}
+	slices.SortFunc(out, func(a, b port.RunState) int { return a.Run.StartedAt.Compare(b.Run.StartedAt) })
+	return out, nil
+}
+
+// state returns the runner's view of r; mu is held.
+func (f *storeFake) state(r *storeRun) port.RunState {
 	s := f.sessions[r.rec.Session]
 	return port.RunState{
 		Run: fakeCloneRun(r.rec), Session: fakeCloneSession(s.rec), Launch: s.launch, BriefVersion: s.brief,
 		Message: r.message, CommandLine: slices.Clone(r.cmdLine), Messages: slices.Clone(r.messages),
 		FreshTranscript: r.fresh, EndedArchitect: r.ended,
-	}, nil
+	}
 }
 
 // fakeRunnable refuses a run on s as port.Store.BeginRun does; mode is the

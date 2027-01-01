@@ -31,9 +31,9 @@ func runFile(project ids.ProjectID, session ids.SessionID, run ids.RunID, name s
 
 // endRun is the end procedure of run, called once after its command's output
 // ended, with the run's Follower, or with f nil for a run stopped before its
-// command; first is the text of the run's first input. Failed steps are
-// retried at the retry interval until ctx ends; an outcome not recorded by
-// then stays unrecorded.
+// command or whose command exec does not know; first is the text of the
+// run's first input. Failed steps are retried at the retry interval until
+// ctx ends; an outcome not recorded by then stays unrecorded.
 func (r *Runner) endRun(ctx context.Context, run ids.RunID, first string, f *claudecode.Follower) {
 	var rs port.RunState
 	if !r.retry(ctx, run, "read the run's state", func() (err error) {

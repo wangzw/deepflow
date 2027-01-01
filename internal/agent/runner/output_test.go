@@ -80,7 +80,7 @@ func TestOutputReopensAfterReadError(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		g.r.readOutput(ctx, g.run.Run, g.cmd, events)
+		g.r.readOutput(ctx, g.run.Run, g.cmd, 0, events)
 	}()
 	defer func() {
 		cancel()
@@ -130,7 +130,7 @@ func TestOutputUnknownCommandEnds(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				g.r.readOutput(g.ctx, g.run.Run, cmd, events)
+				g.r.readOutput(g.ctx, g.run.Run, cmd, 0, events)
 			}()
 			if !atOpen {
 				g.exec.appendOutput(t, g.cmd, agent.OutputStdout, `{"a":1}`+"\n"+`{"b"`)

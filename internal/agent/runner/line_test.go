@@ -39,7 +39,8 @@ func outEcho(uuid string) string {
 }
 
 // watchExec is the exec fake whose output readers log each Next call, with
-// the offset it reads from, in the fake's call log.
+// the offset it reads from and whether the reader follows, in the fake's
+// call log.
 type watchExec struct{ *execFake }
 
 func (w watchExec) OpenOutput(ctx context.Context, id ids.CommandID, stream agent.OutputStream, from int64, follow bool) (port.OutputReader, error) {
@@ -47,19 +48,20 @@ func (w watchExec) OpenOutput(ctx context.Context, id ids.CommandID, stream agen
 	if err != nil {
 		return nil, err
 	}
-	return &watchReader{OutputReader: rd, f: w.execFake, cmd: id, pos: from}, nil
+	return &watchReader{OutputReader: rd, f: w.execFake, cmd: id, pos: from, follow: follow}, nil
 }
 
 type watchReader struct {
 	port.OutputReader
-	f   *execFake
-	cmd ids.CommandID
-	pos int64
+	f      *execFake
+	cmd    ids.CommandID
+	pos    int64
+	follow bool
 }
 
 func (r *watchReader) Next(ctx context.Context) (agent.OutputItem, error) {
 	r.f.mu.Lock()
-	_ = r.f.record(ctx, "Next", r.cmd, r.pos)
+	_ = r.f.record(ctx, "Next", r.cmd, r.pos, r.follow)
 	r.f.mu.Unlock()
 	it, err := r.OutputReader.Next(ctx)
 	if err == nil {

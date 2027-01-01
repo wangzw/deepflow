@@ -79,13 +79,27 @@ func (s *splitter) take() outputEvent {
 	return ev
 }
 
-// readOutput sends the events of cmd's stdout to out until the output ends
-// or ctx ends. exec no longer knowing cmd ends the output there, without a
-// partial line. Another read error reopens the stream where it stopped after
-// the retry interval.
-func (r *Runner) readOutput(ctx context.Context, run ids.RunID, cmd ids.CommandID, out chan<- outputEvent) {
+// unfinished returns the offset of the line that no newline has ended yet;
+// false when there is none.
+func (s *splitter) unfinished() (int64, bool) {
+	return s.start, len(s.partial) > 0 || s.skipping
+}
+
+// itemEnd is the offset after it.
+func itemEnd(it agent.OutputItem) int64 {
+	if it.Gap != nil {
+		return it.Gap.To
+	}
+	return it.Offset + int64(len(it.Data))
+}
+
+// readOutput sends the events of cmd's stdout from offset from to out until
+// the output ends or ctx ends. exec no longer knowing cmd ends the output
+// there, without a partial line. Another read error reopens the stream where
+// it stopped after the retry interval.
+func (r *Runner) readOutput(ctx context.Context, run ids.RunID, cmd ids.CommandID, from int64, out chan<- outputEvent) {
 	s := splitter{max: maxLineSize}
-	var pos int64
+	pos := from
 	for {
 		err := r.readFrom(ctx, cmd, &pos, &s, out)
 		switch {
@@ -118,11 +132,8 @@ func (r *Runner) readFrom(ctx context.Context, cmd ids.CommandID, pos *int64, s 
 			return sendEvents(ctx, out, s.end())
 		case err != nil:
 			return err
-		case it.Gap != nil:
-			*pos = it.Gap.To
-		default:
-			*pos = it.Offset + int64(len(it.Data))
 		}
+		*pos = itemEnd(it)
 		if err := sendEvents(ctx, out, s.push(it)); err != nil {
 			return err
 		}

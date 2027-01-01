@@ -226,27 +226,30 @@ func (r *Runner) continueRun(ctx context.Context, run ids.RunID, token string) (
 	if err != nil {
 		return agent.Started{}, stepFailed(fmt.Sprintf("read the state of run %s", run), err)
 	}
-	return r.continueLaunch(ctx, rs, token)
+	return r.continueLaunch(ctx, rs, token, false)
 }
 
 // continueLaunch runs steps 2 to 5 of the launch of rs's run: token is the
 // run token to register, empty to keep the run's token credential or replace
 // a missing one. A run with a command or an outcome is left as it is; a run
-// with a stop recorded gets the end procedure instead of a command.
-func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token string) (agent.Started, error) {
+// with a stop recorded gets the end procedure instead of a command. restart
+// marks the redo after a service restart: the credentials are not checked,
+// the command is asked for even with a stop recorded, which reaches the run
+// after the first input, and a refusal then ends the run stopped.
+func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token string, restart bool) (agent.Started, error) {
 	run := rs.Run.ID
 	started := agent.Started{Session: rs.Session.ID, Run: run}
 	switch {
 	case rs.Run.CommandID != "" || rs.Run.Outcome != nil:
 		return started, nil
-	case stopRecorded(rs.Run):
+	case stopRecorded(rs.Run) && !restart:
 		r.endWithoutCommand(ctx, rs)
 		return started, nil
 	}
 	if err := r.readyToken(ctx, run, token); err != nil {
 		return agent.Started{}, err
 	}
-	if len(rs.Run.Credentials) > 0 {
+	if len(rs.Run.Credentials) > 0 && !restart {
 		missing, err := r.cfg.Exec.CheckCredentials(ctx, rs.Run.Credentials)
 		switch {
 		case err != nil:
@@ -260,7 +263,7 @@ func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token str
 	case err != nil:
 		return agent.Started{}, err
 	case rf != nil:
-		return agent.Started{}, r.notStarted(ctx, rs, *rf, "")
+		return r.refused(ctx, rs, *rf, "", restart)
 	}
 	if err = r.writeRunFiles(ctx, rs); err != nil {
 		return agent.Started{}, err
@@ -269,7 +272,7 @@ func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token str
 	switch {
 	case err != nil:
 		return agent.Started{}, stepFailed(fmt.Sprintf("read run %s", run), err)
-	case stopRecorded(rec):
+	case stopRecorded(rec) && !restart:
 		r.endWithoutCommand(ctx, rs)
 		return started, nil
 	}
@@ -278,7 +281,7 @@ func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token str
 	case err != nil:
 		return agent.Started{}, err
 	case rf != nil:
-		return agent.Started{}, r.notStarted(ctx, rs, *rf, sandbox)
+		return r.refused(ctx, rs, *rf, sandbox, restart)
 	case !cs.Unknown:
 		cs.Reason = ""
 	case cs.Reason == "":

@@ -24,10 +24,18 @@ type lineSpec struct {
 	Session ids.SessionID
 	Kind    agent.SessionKind
 	Command ids.CommandID
-	// First is the first input, written before anything else.
+	// First is the first input, written before anything else unless
+	// Resumed.
 	First port.Message
 	// Follower nil means a new one.
 	Follower *claudecode.Follower
+	// Resumed marks a line taken up after a service restart: Follower was
+	// fed the saved output before offset From, where reading goes on, the
+	// first input is not written, and Stopped and Interrupted say that the
+	// stop message is registered and an interrupt recorded.
+	Resumed              bool
+	From                 int64
+	Stopped, Interrupted bool
 	// End is called once, after the command's output ended.
 	End func(ctx context.Context, f *claudecode.Follower)
 }
@@ -48,6 +56,8 @@ type line struct {
 	queue []func(context.Context)
 	known map[agent.MessageID]agent.Delivery
 	retry clock.Timer
+	// evidence runs from a gap to the gap evidence; output stops it.
+	evidence clock.Timer
 	// firstPending: the first input was not written and is retried.
 	// closePending: the close was not made and is retried.
 	// stdinDone: stdin is closed or being closed; nothing more is written.
@@ -66,7 +76,8 @@ func (r *Runner) followRun(ctx context.Context, spec lineSpec) bool {
 	return r.startLine(ctx, spec.Run, &line{
 		r: r, spec: spec, f: f,
 		reqs: make(chan func(context.Context)), done: make(chan struct{}),
-		known: map[agent.MessageID]agent.Delivery{},
+		known:   map[agent.MessageID]agent.Delivery{},
+		stopped: spec.Stopped, interrupted: spec.Interrupted,
 	})
 }
 
@@ -103,12 +114,13 @@ func (l *line) work(ctx context.Context) {
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
-		l.r.readOutput(rctx, l.spec.Run, l.spec.Command, events)
+		l.r.readOutput(rctx, l.spec.Run, l.spec.Command, l.spec.From, events)
 	}()
 	ended := l.follow(ctx, events)
 	close(l.done)
 	stopReading()
 	<-read
+	l.waitEvidence(false)
 	if l.retry != nil {
 		l.retry.Stop()
 	}
@@ -117,14 +129,23 @@ func (l *line) work(ctx context.Context) {
 	}
 }
 
-// follow runs the line until the output ends (true) or ctx ends (false).
+// follow runs the line until the output ends (true) or ctx ends (false). A
+// resumed line checks the replay's first init instead of writing the first
+// input.
 func (l *line) follow(ctx context.Context, events <-chan outputEvent) bool {
-	l.writeFirst(ctx)
+	if l.spec.Resumed {
+		l.checkMCP(ctx)
+	} else {
+		l.writeFirst(ctx)
+	}
 	l.settle(ctx)
 	for {
-		var retry <-chan time.Time
+		var retry, evidence <-chan time.Time
 		if l.retry != nil {
 			retry = l.retry.C()
+		}
+		if l.evidence != nil {
+			evidence = l.evidence.C()
 		}
 		select {
 		case ev := <-events:
@@ -137,6 +158,9 @@ func (l *line) follow(ctx context.Context, events <-chan outputEvent) bool {
 		case <-retry:
 			l.retry = nil
 			l.retryNow(ctx)
+		case <-evidence:
+			l.evidence = nil
+			l.takeEvidence(ctx)
 		case <-ctx.Done():
 			return false
 		}
@@ -164,6 +188,7 @@ func (l *line) writable() bool {
 }
 
 func (l *line) apply(ctx context.Context, ev outputEvent) {
+	l.waitEvidence(ev.gap)
 	switch {
 	case ev.gap:
 		l.f.Gap()
@@ -184,6 +209,30 @@ func (l *line) apply(ctx context.Context, ev outputEvent) {
 		}
 	}
 	l.checkMCP(ctx)
+}
+
+// waitEvidence starts the wait for the gap evidence after a gap and drops it
+// at any other output.
+func (l *line) waitEvidence(gap bool) {
+	if l.evidence != nil {
+		l.evidence.Stop()
+		l.evidence = nil
+	}
+	if gap {
+		l.evidence = l.r.cfg.Clock.NewTimer(l.r.cfg.Settings.RetryInterval)
+	}
+}
+
+// takeEvidence takes the gap evidence of the line's run.
+func (l *line) takeEvidence(ctx context.Context) {
+	rs, err := l.r.cfg.Store.RunState(ctx, l.spec.Run)
+	if err != nil {
+		l.logError(ctx, "read the run's state", err)
+		return
+	}
+	for _, id := range l.r.gapEvidence(ctx, rs, l.f) {
+		l.known[id] = agent.DeliveryConfirmed
+	}
 }
 
 // checkMCP stops a run whose first init event shows deepflow's MCP server
