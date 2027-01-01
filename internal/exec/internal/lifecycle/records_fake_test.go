@@ -20,6 +20,8 @@ type recordsFake struct {
 	mu      sync.Mutex
 	tenants map[tenant.ID]*recordsData
 	fail    map[string]error
+	// trace, when set, receives the writes.
+	trace *trace
 }
 
 type fakeCommand struct {
@@ -198,6 +200,7 @@ func (t *fakeTx) CreateSandbox(s SandboxRecord) (SandboxRecord, bool, error) {
 	s.SignerCommandID = ""
 	s.RunningSince, s.SuspendedAt, s.DestroyedAt = nil, nil, nil
 	t.d.sandboxes[s.ID] = s
+	t.f.trace.note("records.CreateSandbox")
 	return cloneRecord(s), true, nil
 }
 
@@ -282,6 +285,7 @@ func (t *fakeTx) SetBackend(id ids.SandboxID, backendID string, at time.Time) er
 	t.d.backends[id] = append(bs, BackendRecord{Seq: len(bs) + 1, BackendID: backendID, CreatedAt: at})
 	s.BackendID = backendID
 	t.d.sandboxes[id] = s
+	t.f.trace.note("records.SetBackend " + backendID)
 	return nil
 }
 
@@ -295,6 +299,7 @@ func (t *fakeTx) SetSigner(id ids.SandboxID, commandID string) error {
 	}
 	s.SignerCommandID = commandID
 	t.d.sandboxes[id] = s
+	t.f.trace.note("records.SetSigner")
 	return nil
 }
 
@@ -324,6 +329,7 @@ func (t *fakeTx) TransitionSandbox(id ids.SandboxID, from []RecordState, to Reco
 	}
 	s.State = to
 	t.d.sandboxes[id] = s
+	t.f.trace.note("records.Transition " + string(to))
 	return nil
 }
 

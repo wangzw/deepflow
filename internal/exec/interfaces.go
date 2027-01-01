@@ -15,7 +15,10 @@ type Sandboxes interface {
 	// which this call continues.
 	// Errors: ErrInvalidRequest, ErrNoSuchProject, ErrIdempotencyConflict, ErrSandboxDestroyed,
 	// ErrDedicatedExists, ErrNoQuota, ErrImageUnusable, *MountRejectedError, *PrepareError,
-	// ErrBackendUnavailable.
+	// ErrBackendUnavailable. An error after the sandbox is recorded comes with its id, by which the
+	// caller can repeat the call or destroy the sandbox; ErrInvalidRequest, ErrNoSuchProject,
+	// ErrIdempotencyConflict, ErrSandboxDestroyed, ErrDedicatedExists and the error of a context
+	// without a tenant come with an empty id.
 	Create(ctx context.Context, r CreateRequest) (ids.SandboxID, error)
 
 	// Resume returns nil when the sandbox is running; a lost sandbox is rebuilt from its declaration.

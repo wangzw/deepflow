@@ -2,7 +2,9 @@ package lifecycle
 
 import (
 	"context"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,13 +20,82 @@ import (
 	"github.com/wangzw/deepflow/internal/exec/internal/sandboxfake"
 )
 
-// callLog records the calls of a stub in order.
+// trace records in order the calls the service makes to the stubs and the sandbox double and the
+// writes of the records fake, and collects the calls made inside a records transaction.
+type trace struct {
+	mu    sync.Mutex
+	calls []string
+	inTx  []string
+}
+
+// add records a call of a stub or the double.
+func (tr *trace) add(c string) {
+	if tr == nil {
+		return
+	}
+	in := inTransaction()
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.calls = append(tr.calls, c)
+	if in {
+		tr.inTx = append(tr.inTx, c)
+	}
+}
+
+// note records a write of the records fake, which runs inside its transaction.
+func (tr *trace) note(c string) {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.calls = append(tr.calls, c)
+}
+
+// mark returns the position of the next call, for since.
+func (tr *trace) mark() int {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return len(tr.calls)
+}
+
+// since returns the calls from position i on.
+func (tr *trace) since(i int) []string {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return slices.Clone(tr.calls[i:])
+}
+
+func (tr *trace) insideTx() []string {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return slices.Clone(tr.inTx)
+}
+
+// inTransaction reports whether the calling goroutine runs inside a transaction of the records fake.
+func inTransaction() bool {
+	pc := make([]uintptr, 128)
+	frames := runtime.CallersFrames(pc[:runtime.Callers(2, pc)])
+	for {
+		f, more := frames.Next()
+		if strings.HasSuffix(f.Function, ".(*recordsFake).run") {
+			return true
+		}
+		if !more {
+			return false
+		}
+	}
+}
+
+// callLog records the calls of a stub in order, and in the harness's trace when it has one.
 type callLog struct {
 	mu    sync.Mutex
 	calls []string
+	trace *trace
 }
 
 func (l *callLog) add(c string) {
+	l.trace.add(c)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.calls = append(l.calls, c)
@@ -124,10 +195,12 @@ const (
 )
 
 // harness is a Service over the sandbox double, the records fake and the stubs, with a manual clock.
+// A test using it fails when the service calls a stub or the double inside a records transaction.
 type harness struct {
 	t        *testing.T
 	svc      *Service
 	cfg      Config
+	trace    *trace
 	sandbox  *sandboxfake.Fake
 	records  *recordsFake
 	clock    *clocktest.Manual
@@ -148,9 +221,15 @@ func newHarness(t *testing.T) *harness {
 		tools:    &toolsStub{},
 		external: &externalStub{projects: map[ids.ProjectID]port.Project{}},
 	}
+	h.trace = &trace{}
+	h.records.trace = h.trace
+	h.paths.trace = h.trace
+	h.delivery.trace = h.trace
+	h.tools.trace = h.trace
+	h.external.trace = h.trace
 	h.sandbox = sandboxfake.New(sandboxfake.WithClock(h.clock.Now))
 	h.cfg = Config{
-		Sandboxes:  h.sandbox,
+		Sandboxes:  &tracedSandboxes{Sandboxes: h.sandbox, trace: h.trace},
 		Records:    h.records,
 		Paths:      h.paths,
 		Delivery:   h.delivery,
@@ -170,6 +249,11 @@ func newHarness(t *testing.T) *harness {
 		t.Fatalf("New: %v", err)
 	}
 	h.svc = svc
+	t.Cleanup(func() {
+		if calls := h.trace.insideTx(); len(calls) > 0 {
+			t.Errorf("calls inside a records transaction: %q", calls)
+		}
+	})
 	return h
 }
 
@@ -227,11 +311,68 @@ func (s *spySandboxes) seen() ([]sandbox.CommandSpec, []string) {
 	return slices.Clone(s.specs), slices.Clone(s.cancelled)
 }
 
+// tracedSandboxes records the service's calls of the sandbox module's lifecycle and command
+// methods in the trace.
+type tracedSandboxes struct {
+	sandbox.Sandboxes
+	trace *trace
+}
+
+func (s *tracedSandboxes) Create(ctx context.Context, d sandbox.Declaration) (sandbox.Sandbox, error) {
+	s.trace.add("sandbox.Create " + d.IdempotencyKey)
+	return s.Sandboxes.Create(ctx, d)
+}
+
+func (s *tracedSandboxes) Get(ctx context.Context, id string) (sandbox.Sandbox, error) {
+	s.trace.add("sandbox.Get " + id)
+	return s.Sandboxes.Get(ctx, id)
+}
+
+func (s *tracedSandboxes) List(ctx context.Context, q sandbox.ListQuery) ([]sandbox.Sandbox, error) {
+	s.trace.add("sandbox.List")
+	return s.Sandboxes.List(ctx, q)
+}
+
+func (s *tracedSandboxes) Suspend(ctx context.Context, id string, opts sandbox.SuspendOptions) error {
+	s.trace.add("sandbox.Suspend " + id)
+	return s.Sandboxes.Suspend(ctx, id, opts)
+}
+
+func (s *tracedSandboxes) Resume(ctx context.Context, id string) error {
+	s.trace.add("sandbox.Resume " + id)
+	return s.Sandboxes.Resume(ctx, id)
+}
+
+func (s *tracedSandboxes) Destroy(ctx context.Context, id string) error {
+	s.trace.add("sandbox.Destroy " + id)
+	return s.Sandboxes.Destroy(ctx, id)
+}
+
+func (s *tracedSandboxes) Run(ctx context.Context, id string, spec sandbox.CommandSpec) (sandbox.Command, error) {
+	s.trace.add("sandbox.Run " + spec.IdempotencyKey)
+	return s.Sandboxes.Run(ctx, id, spec)
+}
+
+func (s *tracedSandboxes) Command(ctx context.Context, id string) (sandbox.Command, error) {
+	s.trace.add("sandbox.Command " + id)
+	return s.Sandboxes.Command(ctx, id)
+}
+
+func (s *tracedSandboxes) Commands(ctx context.Context, id string, q sandbox.CommandQuery) ([]sandbox.Command, error) {
+	s.trace.add("sandbox.Commands " + id)
+	return s.Sandboxes.Commands(ctx, id, q)
+}
+
+func (s *tracedSandboxes) Cancel(ctx context.Context, id string) error {
+	s.trace.add("sandbox.Cancel " + id)
+	return s.Sandboxes.Cancel(ctx, id)
+}
+
 // spy puts a spySandboxes over the harness's double under a new service and returns it.
 func (h *harness) spy() *spySandboxes {
 	h.t.Helper()
 	sp := &spySandboxes{Fake: h.sandbox}
-	h.cfg.Sandboxes = sp
+	h.cfg.Sandboxes = &tracedSandboxes{Sandboxes: sp, trace: h.trace}
 	h.restart()
 	return sp
 }
@@ -272,6 +413,23 @@ func (h *harness) transition(ctx context.Context, id ids.SandboxID, from, to Rec
 	}); err != nil {
 		h.t.Fatalf("%s -> %s: %v", from, to, err)
 	}
+}
+
+// suspendAll leaves the sandbox as a finished suspend does: its signing helper cancelled, its backend
+// sandbox suspended and its record suspended at the clock's time.
+func (h *harness) suspendAll(ctx context.Context, id ids.SandboxID) SandboxRecord {
+	h.t.Helper()
+	rec := getRecord(h.t, h.records, ctx, id)
+	if rec.SignerCommandID != "" {
+		if err := h.sandbox.Cancel(ctx, rec.SignerCommandID); err != nil {
+			h.t.Fatalf("Cancel: %v", err)
+		}
+	}
+	if err := h.sandbox.Suspend(ctx, rec.BackendID, sandbox.SuspendOptions{}); err != nil {
+		h.t.Fatalf("Suspend: %v", err)
+	}
+	h.transition(ctx, id, StateRunning, StateSuspended)
+	return getRecord(h.t, h.records, ctx, id)
 }
 
 // commandsOf returns the double's commands of a backend sandbox.
