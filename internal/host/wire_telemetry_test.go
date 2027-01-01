@@ -132,7 +132,7 @@ func TestTelemetryWired(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(kinds)
-	if want := []string{"stats.usage", "telemetry.command", "telemetry.drop", "telemetry.event", "telemetry.run"}; !slices.Equal(kinds, want) {
+	if want := []string{"exec.credential_fetch", "stats.usage", "telemetry.command", "telemetry.drop", "telemetry.event", "telemetry.run"}; !slices.Equal(kinds, want) {
 		t.Errorf("query kinds %v, want %v", kinds, want)
 	}
 	if !slices.Contains(participants, asmStubPrefix+agent.ModuleName) {

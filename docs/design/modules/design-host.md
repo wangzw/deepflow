@@ -108,9 +108,9 @@ speed 的 MCP 模块以无状态方式应答，不发会话标识。服务重启
 
 ### 装配约定
 
-`host` 用 speed 的模块机制装配各模块。每个业务模块给 `host` 三样东西：模块名，与它在架构里的名字相同；选项，即配置文件里归它用的那些设置经 `host` 解码和校验之后的值；由选项生成的 speed 模块描述。模块不声明自己的配置项，不读配置文件和环境变量，也不在包初始化时登记自己，各模块的描述都由 `host` 登记进同一次装配。
+`host` 用 speed 的模块机制装配各模块。每个业务模块给 `host` 三样东西：模块名，与它在架构里的名字相同；选项，即配置文件里归它用的那些设置经 `host` 解码和校验之后的值；由选项生成的 speed 模块描述。speed 要求模块的实例实现它交付的每个功能接口，交付的几个功能接口里有同名而签名不同的方法时，一个实例做不到，这样的模块给出几份描述：第一份用模块名，声明迁移，做启动核对；其余几份各交付一部分功能接口，实现取自第一份。模块不声明自己的配置项，不读配置文件和环境变量，也不在包初始化时登记自己，各模块的描述都由 `host` 登记进同一次装配。
 
-每个模块的根包 `internal/<模块>` 放它对外的契约和模块名，也可以放选项 `Options`；装配函数 `Module(Options)` 放在子包 `internal/<模块>/assembly`，它可以引用本模块的实现子包，根包不引用自己的子包。`host` 引用各模块的 assembly 子包，上层模块只引用下层模块的根包，唯一的例外是 `agent` 的结果种类包 `internal/agent/results/kinds`，上层模块可以直接引用它。
+每个模块的根包 `internal/<模块>` 放它对外的契约和模块名，也可以放选项 `Options`；装配函数 `Module(Options)`，给出几份描述的是 `Modules(Options)`，放在子包 `internal/<模块>/assembly`，它可以引用本模块的实现子包，根包不引用自己的子包。`host` 引用各模块的 assembly 子包，上层模块只引用下层模块的根包，唯一的例外是 `agent` 的结果种类包 `internal/agent/results/kinds`，上层模块可以直接引用它。
 
 模块之间的调用经 speed 的功能接口接上：提供方在描述里声明交付的接口，使用方声明需要它，speed 因此先构造、先启动提供方，[启动的次序](#启动的次序)由依赖决定。模块的表由它在描述里声明的迁移建立，由 `host` 经 speed 的数据库模块统一施加，见[数据库的打开和迁移](#数据库的打开和迁移)。除 `intake` 自己之外，有可查内容的模块另交付自己的[查询种类](design-intake.md#查询的种类)，类型在[共用约定包](../architecture.md#共用约定包)里，`host` 把它们连同启停记录这个种类交给 `intake`。
 
@@ -464,7 +464,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go`：程序目录里还不核对平台的命令行工具的包装，要等 `external` 在打开数据库之前给得出各家平台的工具名 |
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
-| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：业务模块还没有接入 |
+| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`、`internal/host/wire_stats.go`、`internal/host/wire_telemetry.go`、`internal/host/wire_exec.go`：接入了 `stats`、`telemetry` 和 `exec`，其余业务模块还没有接入 |
 | 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；业务模块的处理函数还没有挂上 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
 | 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
