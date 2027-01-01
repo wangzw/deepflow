@@ -107,7 +107,10 @@ func New(c Config) (*Completer, error) {
 
 // CompleteEnded completes, one at a time and under the tenant of ctx, those of
 // runs that agent reports ended and started and whose stored state is not
-// final. A call that finds a run being completed by another waits for it,
+// final. It also makes intact the pending row of a run that agent reports
+// never started, which the startup marking gives to a run then running, with
+// no transcript read and no usage written back; such a run without a row
+// gets none. A call that finds a run being completed by another waits for it,
 // until ctx ends, and does not complete it again. Failures leave their runs
 // pending and are logged through log.FromContext(ctx) only while ctx is live:
 // once ctx has ended the call returns without logging.
@@ -134,12 +137,15 @@ func (c *Completer) completeEnded(ctx context.Context, runs []ids.RunID) []ids.R
 		return nil
 	}
 	var ended []telemetry.RunInfo
-	var endedRuns []ids.RunID
+	var endedRuns, started []ids.RunID
 	for _, run := range runs {
-		if info, ok := infos[run]; ok && info.Ended && !info.NeverStarted {
+		if info, ok := infos[run]; ok && info.Ended {
 			info.Run = run
 			ended = append(ended, info)
 			endedRuns = append(endedRuns, run)
+			if !info.NeverStarted {
+				started = append(started, run)
+			}
 		}
 	}
 	if len(ended) == 0 {
@@ -148,14 +154,15 @@ func (c *Completer) completeEnded(ctx context.Context, runs []ids.RunID) []ids.R
 	stored, err := readRuns(ctx, c.cfg.DB, endedRuns, store.RunDetails)
 	if err != nil {
 		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read the runs' states", "error", errorClass(err))
-		return endedRuns
+		return started
 	}
 	for _, info := range ended {
-		if stored[info.Run].State.Final() {
+		d, recorded := stored[info.Run]
+		if d.State.Final() || (info.NeverStarted && !recorded) {
 			continue
 		}
 		if ctx.Err() != nil {
-			return endedRuns
+			return started
 		}
 		err = c.flights.do(ctx, flightKey{tenant: id, run: info.Run}, func() error { return c.complete(ctx, info) })
 		if err != nil {
@@ -163,13 +170,14 @@ func (c *Completer) completeEnded(ctx context.Context, runs []ids.RunID) []ids.R
 				"run", info.Run, "error", errorClass(err))
 		}
 	}
-	return endedRuns
+	return started
 }
 
 // complete completes one ended run. Any error leaves the run as it was. A run
 // found final, before the transaction or in it, is left alone: the
 // transaction then rolls back and the call succeeds. A run telemetry has no
 // record of is possibly incomplete, as every event of it may have been lost.
+// A run that never started becomes intact with nothing read or written back.
 func (c *Completer) complete(ctx context.Context, info telemetry.RunInfo) error {
 	run := info.Run
 	if err := c.cfg.Flusher.Flush(ctx, run); err != nil {
@@ -185,7 +193,8 @@ func (c *Completer) complete(ctx context.Context, info telemetry.RunInfo) error 
 	}
 	state := telemetry.StateIntact
 	var cmds []telemetry.Command
-	if !recorded || d.PossiblyIncomplete || !info.HasTotal || info.Lost || info.TerminatedByUser {
+	mayLack := !recorded || d.PossiblyIncomplete || !info.HasTotal || info.Lost || info.TerminatedByUser
+	if mayLack && !info.NeverStarted {
 		if state, cmds, err = c.readTranscript(ctx, run); err != nil {
 			return err
 		}
@@ -222,7 +231,7 @@ func (c *Completer) write(
 			return err
 		}
 	}
-	if !info.HasTotal {
+	if !info.HasTotal && !info.NeverStarted {
 		if err := c.backfill(ctx, tx, info.Run, state); err != nil {
 			return err
 		}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -417,5 +418,45 @@ func TestLogsCarryErrorClassOnly(t *testing.T) {
 				t.Errorf("no log record has %q with %s; logged %q", tc.msg, want, lines)
 			}
 		})
+	}
+}
+
+// TestSweepSettlesNeverStartedRow checks that the pending row the startup
+// marking created for a run then running, which later ended without its
+// command ever starting, is made intact by a sweep without a transcript read
+// or a backfill, and that the next sweep does not ask agent about it again.
+func TestSweepSettlesNeverStartedRow(t *testing.T) {
+	r := newRig(t)
+	r.runs.set(tenantA, telemetry.RunInfo{Run: "run-never"})
+	if err := r.c.Mark(r.plain()); err != nil {
+		t.Fatalf("Mark: %v", err)
+	}
+	if ok, flag := r.flagged(tenantA, "run-never"); !ok || !flag {
+		t.Fatalf("after Mark: row %v, flagged %v; want a flagged row", ok, flag)
+	}
+	r.runs.set(tenantA, telemetry.RunInfo{Run: "run-never", Ended: true, EndedAt: t0, NeverStarted: true})
+
+	r.c.sweep(r.plain(), sweepTimer)
+
+	if d := r.mustDetail(tenantA, "run-never"); d.State != telemetry.StateIntact {
+		t.Errorf("state %s after the sweep, want intact", d.State)
+	}
+	if n := r.transcripts.callsOf("run-never"); n != 0 {
+		t.Errorf("%d transcript calls, want none", n)
+	}
+	if calls := r.usage.calls(); len(calls) != 0 {
+		t.Errorf("backfill calls %v, want none", calls)
+	}
+
+	var asked atomic.Int32
+	r.runs.hook.set(func(_ context.Context, method string) error {
+		if method == "Infos" {
+			asked.Add(1)
+		}
+		return nil
+	})
+	r.c.sweep(r.plain(), sweepTimer)
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the next sweep asked agent about runs %d times, want none", n)
 	}
 }
