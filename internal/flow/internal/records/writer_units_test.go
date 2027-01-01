@@ -1,0 +1,284 @@
+package records_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/internal/records"
+	"github.com/wangzw/deepflow/internal/flow/internal/store"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+var (
+	task      = store.Object{Kind: string(flow.ObjectTask), ID: "task-a"}
+	unitA     = store.Object{Kind: string(flow.ObjectUnit), ID: "unit-a"}
+	units     = []ids.ItemID{"unit-a"}
+	dependsOn = port.Dependency{
+		Kind: port.ConstraintKindDependency, Waiting: "unit-a", Counterpart: "unit-b",
+		Until: port.UntilLanded, Blocks: port.BlocksBoard,
+	}
+	dependsRef = store.DependencyRef{Kind: "dependency", Waiting: "unit-a", Counterpart: "unit-b", Until: "landed", Blocks: "board"}
+)
+
+// TestWriteQueues checks that architect queue entries, mailbox entries and
+// things for an engineer are added, changed and settled, and that settling
+// one that is not there is ErrNotFound.
+func TestWriteQueues(t *testing.T) {
+	r := open(t)
+	entry := core.QueueEntry{Origin: flow.OriginQuestion, Units: units, Since: at(1)}
+	mail := core.MailboxEntry{Kind: flow.MailboxLanded, Units: units, Since: at(1)}
+	item := core.EngineerItem{Kind: flow.EngineerItemAnswers, Since: at(1)}
+	r.apply(at(1), core.QueueWrite{Task: "task-a", Entry: entry}, core.MailboxWrite{Task: "task-a", Entry: mail},
+		core.EngineerItemWrite{Unit: "unit-a", Item: item})
+	entry.No, entry.HeldBack, entry.Dependency = 1, &flow.HeldBack{Kind: flow.HeldBackPending, Ref: "pending-a"}, &dependsOn
+	r.apply(at(2), core.QueueWrite{Task: "task-a", Entry: entry})
+	queued := store.QueueItem{
+		Project: project, No: 1, Owner: task, Box: records.BoxArchitect, Kind: string(flow.OriginQuestion),
+		Units: units, HeldReason: "pending", AwaitPendings: []ids.PendingID{"pending-a"}, Dependency: &dependsRef, CreatedAt: at(1),
+	}
+	got, err := r.s.QueueItems(r.ctx, nil, store.QueueFilter{Boxes: []string{records.BoxArchitect}})
+	same(t, "held-back queue entry", got, err, queued)
+
+	entry.HeldBack, entry.Taken = nil, "run-a"
+	r.apply(at(3), core.QueueWrite{Task: "task-a", Entry: entry}, core.MailboxWrite{Task: "task-a", Entry: mail, Removed: true})
+	r.apply(at(4), core.QueueWrite{Task: "task-a", Entry: entry, Removed: true},
+		core.EngineerItemWrite{Unit: "unit-a", Item: item, Removed: true})
+	queued.HeldReason, queued.AwaitPendings, queued.TakenRun, queued.TakenAt = "", nil, "run-a", ptr(at(3))
+	queued.SettledAt, queued.Settled = ptr(at(4)), records.SettledConcluded
+	got, err = r.s.QueueItems(r.ctx, nil, store.QueueFilter{})
+	same(t, "queue items", got, err, queued,
+		store.QueueItem{
+			Project: project, No: 2, Owner: task, Box: records.BoxMailbox, Kind: string(flow.MailboxLanded),
+			Units: units, CreatedAt: at(1), SettledAt: ptr(at(3)), Settled: records.SettledDelivered,
+		},
+		store.QueueItem{
+			Project: project, No: 3, Owner: unitA, Box: records.BoxHandover, Kind: string(flow.EngineerItemAnswers),
+			CreatedAt: at(1), SettledAt: ptr(at(4)), Settled: records.SettledDelivered,
+		})
+
+	entry.No = 9
+	for _, w := range []core.FlowWrite{core.MailboxWrite{Task: "task-a", Entry: mail, Removed: true}, core.QueueWrite{Task: "task-a", Entry: entry}} {
+		if err := r.write(w, at(5)); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("Write %T of an entry not there: %v, want ErrNotFound", w, err)
+		}
+	}
+}
+
+// TestWriteDelivery checks that a held answer is released and delivered and
+// that words get the engine's answer, each at the write's instant.
+func TestWriteDelivery(t *testing.T) {
+	r := open(t)
+	answer := core.Delivery{Kind: core.DeliveryAnswer, Ref: "question-a", Session: "session-a", Held: true}
+	words := core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a"}
+	r.apply(at(1), core.DeliveryWrite{State: answer}, core.DeliveryWrite{State: words})
+	held := store.Delivery{
+		Project: project, Kind: "answer", Ref: "question-a", Session: "session-a",
+		Status: records.DeliveryHeld, CreatedAt: at(1), UpdatedAt: at(1),
+	}
+	got, err := r.s.Deliveries(r.ctx, nil, store.DeliveryFilter{Kinds: []string{"answer"}})
+	same(t, "held answer", got, err, held)
+
+	answer.Held = false
+	r.apply(at(2), core.DeliveryWrite{State: answer})
+	answer.Delivered, words.Answered = true, true
+	r.apply(at(3), core.DeliveryWrite{State: answer}, core.DeliveryWrite{State: words, Answer: "done", ByEngine: true})
+	held.Status, held.ReleasedAt, held.DeliveredAt, held.UpdatedAt = records.DeliveryDelivered, ptr(at(2)), ptr(at(3)), at(3)
+	got, err = r.s.Deliveries(r.ctx, nil, store.DeliveryFilter{})
+	same(t, "deliveries", got, err, held, store.Delivery{
+		Project: project, Kind: "words", Ref: "conv-a:tell",
+		Session: "session-a", Status: records.DeliveryPending, CreatedAt: at(1), UpdatedAt: at(3),
+		Reply: &store.Reply{Text: "done", By: records.ReplyByEngine, At: at(3), Position: 1},
+	})
+}
+
+// TestWriteDeliveryItem checks that a delivery is stored under the item its
+// write gives, a unit's or a task's, and without one for a report's or the
+// project's, whatever item the stored record names.
+func TestWriteDeliveryItem(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		stored, item ids.ItemID
+	}{
+		{"unit", "", "unit-a"},
+		{"task", "", "task-a"},
+		{"report or project", "unit-a", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := open(t)
+			if c.stored != "" {
+				d := store.Delivery{
+					Project: project, Kind: "question", Ref: "question-a", Item: c.stored,
+					Status: records.DeliveryPending, CreatedAt: at(0), UpdatedAt: at(0),
+				}
+				if err := r.tx(func(ctx context.Context, tx *gorm.DB) error { _, err := r.s.PutDelivery(ctx, tx, d); return err }); err != nil {
+					t.Fatalf("PutDelivery: %v", err)
+				}
+			}
+			question := core.Delivery{Kind: core.DeliveryQuestion, Ref: "question-a", Session: "session-a"}
+			r.apply(at(1), core.DeliveryWrite{State: question, Item: c.item})
+			got, err := r.s.Deliveries(r.ctx, nil, store.DeliveryFilter{})
+			if err != nil || len(got) != 1 || got[0].Item != c.item {
+				t.Errorf("Deliveries: %+v, %v, want one under item %q", got, err, c.item)
+			}
+		})
+	}
+}
+
+// TestWriteUnitAndTaskRecords checks that a worktree keeps the fields its
+// record does not carry, that hold marks follow the engine record, and that
+// a unit's and a task's records go at their end.
+func TestWriteUnitAndTaskRecords(t *testing.T) {
+	r := open(t)
+	prepared := store.Worktree{
+		Project: project, Unit: "unit-a", Needed: true, RequestedBy: "plan", Path: "/w/unit-a",
+		Branch: "work/unit-a", StartSource: "target", UpdatedAt: at(0),
+	}
+	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error { return r.s.PutWorktree(ctx, tx, prepared) }); err != nil {
+		t.Fatalf("PutWorktree: %v", err)
+	}
+	engine := core.EngineRecord{
+		HandedPlanVersion: 2, UrgentBranch: "main",
+		PendingReturn: &core.PendingReturn{Kind: kinds.KindEngineerSubmit, Run: "run-a", At: at(1)},
+		EngineCheck:   &core.EngineCheck{Submission: "submission-a", At: at(1)},
+		CheckFailures: []core.CheckFailure{{At: at(1), Reason: "lint"}},
+		Holds:         map[port.HoldID]core.HoldMark{"hold-a": {Report: 7}, "hold-b": {Loop: core.LoopReviewReturns}},
+	}
+	r.apply(at(1),
+		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: "c0ffee"}},
+		core.EngineRecordWrite{Unit: "unit-a", Record: engine}, core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true})
+	prepared.ChangesCode, prepared.Ready, prepared.StartCommit, prepared.UpdatedAt = true, true, "c0ffee", at(1)
+	trees, err := r.s.Worktrees(r.ctx, nil, store.UnitFilter{})
+	same(t, "worktrees", trees, err, prepared)
+	recs, err := r.s.UnitRecords(r.ctx, nil, store.UnitFilter{})
+	same(t, "unit records", recs, err, store.UnitRecord{
+		Project: project, Unit: "unit-a", HandedPlanVersion: 2,
+		PendingReturn: &store.PendingReturn{Kind: "engineer.submit", Run: "run-a", At: at(1)},
+		EngineCheck:   &store.EngineCheck{Submission: "submission-a", At: at(1)},
+		CheckFailures: []store.CheckFailure{{At: at(1), Reason: "lint"}}, UrgentBranch: "main", UpdatedAt: at(1),
+	})
+	marks, err := r.s.HoldMarks(r.ctx, nil, store.HoldMarkFilter{})
+	same(t, "hold marks", marks, err, store.HoldMark{Project: project, Unit: "unit-a", Hold: "hold-a", Report: 7},
+		store.HoldMark{Project: project, Unit: "unit-a", Hold: "hold-b", Loop: "review-returns"})
+	tasks, err := r.s.TaskRecords(r.ctx, nil, store.TaskFilter{})
+	same(t, "task records", tasks, err, store.TaskRecord{Project: project, Task: "task-a", ArchitectReturned: true, UpdatedAt: at(1)})
+
+	engine.Holds = map[port.HoldID]core.HoldMark{"hold-b": {ReReview: true}}
+	r.apply(at(2), core.EngineRecordWrite{Unit: "unit-a", Record: engine})
+	marks, err = r.s.HoldMarks(r.ctx, nil, store.HoldMarkFilter{})
+	same(t, "hold marks after one was dropped", marks, err,
+		store.HoldMark{Project: project, Unit: "unit-a", Hold: "hold-b", ReReview: true})
+
+	r.apply(at(3), core.EngineRecordWrite{Unit: "unit-a", Ended: true}, core.TaskRecordWrite{Task: "task-a", Ended: true})
+	trees, err = r.s.Worktrees(r.ctx, nil, store.UnitFilter{})
+	same(t, "worktrees after the end", trees, err)
+	recs, err = r.s.UnitRecords(r.ctx, nil, store.UnitFilter{})
+	same(t, "unit records after the end", recs, err)
+	marks, err = r.s.HoldMarks(r.ctx, nil, store.HoldMarkFilter{})
+	same(t, "hold marks after the end", marks, err)
+	tasks, err = r.s.TaskRecords(r.ctx, nil, store.TaskFilter{})
+	same(t, "task records after the end", tasks, err)
+}
+
+// TestWriteTrainRecord checks that a unit's train side and its reports keep
+// what the record does not carry, that an answer is stamped when it first
+// appears and that a refused answer keeps what train was sent.
+func TestWriteTrainRecord(t *testing.T) {
+	r := open(t)
+	sent := store.TrainReport{
+		Project: project, Unit: "unit-a", No: 7, Kind: "needs-author", Segment: "seg-a",
+		Payload: json.RawMessage(`{"q":1}`), Counted: true, ReceivedAt: at(0),
+		Inapplicable: []store.InapplicableAnswer{{At: at(0), Reason: "stale", Answer: json.RawMessage(`"retry"`)}},
+	}
+	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error { return r.s.PutTrainReport(ctx, tx, sent) }); err != nil {
+		t.Fatalf("PutTrainReport: %v", err)
+	}
+	record := core.TrainRecord{
+		Approval: "approval-a", Priority: port.PriorityHigh, Urgent: true,
+		Dependencies: []port.Dependency{dependsOn}, Hold: core.TrainHoldAsked, Unboard: core.UnboardWanted,
+		UnboardFor: port.UnboardReasonRework, UnboardBy: []core.Requester{core.RequesterArchitect, core.RequesterUser},
+		Worktree: core.WorktreeWithTrain,
+		Open: &core.TrainReport{
+			No: 8, Kind: port.ReportKindNeedsJudgement, Reason: port.ReportReasonRetryLimit,
+			Step: core.ReportStepAwaitingArchitect, Related: true, Counted: true, At: at(1),
+		},
+		Answered: []core.TrainReport{{
+			No: 7, Kind: port.ReportKindNeedsAuthor, Answer: port.AnswerKindRetry, Counted: true, At: at(0),
+			Inapplicable: []core.InapplicableAnswer{{At: at(0), Reason: "stale"}, {At: at(1), Reason: "segment gone"}},
+		}},
+	}
+	r.apply(at(1), core.TrainRecordWrite{Unit: "unit-a", Record: record})
+	record.Rework = true
+	r.apply(at(2), core.TrainRecordWrite{Unit: "unit-a", Record: record})
+	trains, err := r.s.TrainUnits(r.ctx, nil, store.UnitFilter{})
+	same(t, "train units", trains, err, store.TrainUnit{
+		Project: project, Unit: "unit-a", Approval: "approval-a",
+		HandedAt: at(1), HandedPriority: "high", HandedUrgent: true, HandedDependencies: []store.DependencyRef{dependsRef},
+		Hold: "asked", Unboard: "wanted", UnboardFor: "rework", UnboardBy: []string{"architect", "user"}, Rework: true,
+		WorktreeOwner: "train", UpdatedAt: at(2),
+	})
+	sent.Answer, sent.AnsweredAt = json.RawMessage(`"retry"`), ptr(at(1))
+	sent.Inapplicable = append(sent.Inapplicable, store.InapplicableAnswer{At: at(1), Reason: "segment gone"})
+	reports, err := r.s.TrainReports(r.ctx, nil, store.UnitFilter{})
+	same(t, "train reports", reports, err, sent, store.TrainReport{
+		Project: project, Unit: "unit-a", No: 8,
+		Kind: "needs-judgement", Reason: "retry-limit", Step: "awaiting-architect", Related: true, Counted: true, ReceivedAt: at(1),
+	})
+}
+
+// TestWriteBatchesDispatcherAndFaults checks that a plan batch, a dispatcher
+// entry and a branch fault are added, changed, settled or ended, that a
+// batch naming a failed unit it does not hold is refused and that changing a
+// number not there is ErrNotFound.
+func TestWriteBatchesDispatcherAndFaults(t *testing.T) {
+	r := open(t)
+	batch := core.Batch{
+		Task: "task-a", Stage: flow.BatchValidating, Since: at(1),
+		Members: []flow.BatchUnit{{Unit: "unit-a", Version: 2}, {Unit: "unit-b", Version: 1}},
+	}
+	entry := core.DispatcherEntry{Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: at(1)}
+	fault := core.FaultRecord{Step: core.FaultInvestigating, Evidence: port.TargetBrokenPayload{Target: "main", FailedCommit: "bad"}, Since: at(1)}
+	r.apply(at(1), core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: entry}, core.FaultWrite{Branch: "main", Record: fault})
+	batch.No, batch.Stage, batch.Failed = 1, flow.BatchFailed, []ids.ItemID{"unit-b"}
+	entry.No, entry.Session = 1, "session-d"
+	fault.Step, fault.InvestigatedAt, fault.Task = core.FaultRepairing, ptr(at(2)), "task-a"
+	r.apply(at(2), core.BatchWrite{Batch: batch, Settled: true}, core.DispatcherWrite{Entry: entry}, core.FaultWrite{Branch: "main", Record: fault})
+	r.apply(at(3), core.DispatcherWrite{Entry: entry, Settled: true})
+	batches, err := r.s.PlanBatches(r.ctx, nil, store.BatchFilter{})
+	same(t, "plan batches", batches, err, store.PlanBatch{
+		Project: project, No: 1, Task: "task-a", Step: "failed",
+		Members:   []store.BatchMember{{Unit: "unit-a", Version: 2}, {Unit: "unit-b", Version: 1, Conclusion: records.MemberFailed}},
+		CreatedAt: at(1), SettledAt: ptr(at(2)),
+	})
+	entries, err := r.s.DispatchEntries(r.ctx, nil, store.DispatchFilter{})
+	same(t, "dispatch entries", entries, err, store.DispatchEntry{
+		Project: project, No: 1, Kind: "collation",
+		Batches: []int64{1}, Session: "session-d", CreatedAt: at(1), StartedAt: ptr(at(2)), SettledAt: ptr(at(3)),
+	})
+	faults, err := r.s.BranchFaults(r.ctx, nil, []ids.ProjectID{project})
+	same(t, "branch faults", faults, err, store.BranchFault{
+		Project: project, TargetBranch: "main", Step: "repairing",
+		Evidence: mustJSON(t, fault.Evidence), CauseAt: ptr(at(2)), Task: "task-a", OpenedAt: at(1), UpdatedAt: at(2),
+	})
+
+	batch.Failed = []ids.ItemID{"unit-z"}
+	if err = r.write(core.BatchWrite{Batch: batch}, at(4)); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a batch failing a unit it does not hold: %v, want ErrInvalid", err)
+	}
+	batch.No, batch.Failed, entry.No = 9, nil, 9
+	for _, w := range []core.FlowWrite{core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: entry}} {
+		if err = r.write(w, at(4)); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("Write %T of a number not there: %v, want ErrNotFound", w, err)
+		}
+	}
+	r.apply(at(4), core.FaultWrite{Branch: "main", Ended: true})
+	faults, err = r.s.BranchFaults(r.ctx, nil, []ids.ProjectID{project})
+	same(t, "branch faults after the recovery", faults, err)
+}

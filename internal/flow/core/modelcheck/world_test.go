@@ -101,7 +101,10 @@ func TestApplyFlowWrites(t *testing.T) {
 			},
 		},
 		{core.RequirementWrite{}, []core.FlowWrite{
-			core.RequirementWrite{Requirement: coretest.Requirement, Spec: &flow.SubmitRequirement{}, Words: "w"},
+			core.RequirementWrite{
+				Requirement: coretest.Requirement, Spec: &flow.SubmitRequirement{}, Words: "w",
+				Control: "control-1", Conversation: coretest.Conversation,
+			},
 			core.RequirementWrite{Requirement: coretest.Requirement, Withdrawn: true},
 		}, func(t *testing.T, w *modelcheck.World) {
 			r := w.Records.Requirements[coretest.Requirement]

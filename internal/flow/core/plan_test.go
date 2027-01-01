@@ -61,6 +61,7 @@ func TestPlanValidate(t *testing.T) {
 		return a
 	}
 	note := &core.StallNote{Detail: "a review verdict before any submission"}
+	spec := flow.SubmitRequirement{Project: testProject, Statement: "a page for the report"}
 	cases := []struct {
 		name string
 		p    core.Plan
@@ -100,6 +101,18 @@ func TestPlanValidate(t *testing.T) {
 		{"timer payload not JSON", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.TimerWrite{Key: "deferred", Kind: core.InputTimerDeferredInputRetry, At: inputAt, Payload: json.RawMessage(`{"attempts":`)}}
 		}), false},
+		{"registering a requirement with its control", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.RequirementWrite{
+				Requirement: "requirement-a", Spec: &spec, Words: "add a page",
+				Control: "conversation-a:submit", Conversation: "conversation-a",
+			}}
+		}), true},
+		{"registering a requirement without its control", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.RequirementWrite{Requirement: "requirement-a", Spec: &spec, Words: "add a page"}}
+		}), false},
+		{"withdrawing a requirement", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.RequirementWrite{Requirement: "requirement-a", Withdrawn: true}}
+		}), true},
 		{"nil ledger write", with(apply(), func(p *core.Plan) { p.Ledger = []port.LedgerWrite{nil} }), false},
 		{"stall write about an assistant session", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: core.ObjectRef{Kind: core.ObjectSession, ID: testSession}, Run: testRun}}

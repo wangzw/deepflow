@@ -71,9 +71,10 @@ type StallNote struct {
 // missing for VerdictStall or set for another verdict; when a discard or
 // stall plan carries a write, a bound write or an action; when a write is
 // nil; when a TimerWrite's Payload is set and is not one JSON value; when a
-// StallWrite fails StallWrite.Validate; when a bound write sets both or
-// neither of its functions, names a ledger write the plan does not have or
-// is listed after a bound write with a larger After; when an action fails
+// StallWrite fails StallWrite.Validate; when a RequirementWrite registers a
+// requirement without Control; when a bound write sets both or neither of
+// its functions, names a ledger write the plan does not have or is listed
+// after a bound write with a larger After; when an action fails
 // Action.Validate; or when two advancing actions are about one object of one
 // project.
 func (p Plan) Validate() error {
@@ -135,6 +136,10 @@ func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
 			if err := w.Validate(); err != nil {
 				return err
 			}
+		case RequirementWrite:
+			if w.Spec != nil && w.Control == "" {
+				return invalid("requirement write %d registers %s without its control", i, w.Requirement)
+			}
 		}
 	}
 	return nil
@@ -167,9 +172,15 @@ type RequirementWrite struct {
 	// Spec and Words, the submitted requirement and the user's words, are set
 	// only when the requirement is registered; its content never changes
 	// afterwards.
-	Spec      *flow.SubmitRequirement
-	Words     string
-	Withdrawn bool
+	Spec  *flow.SubmitRequirement
+	Words string
+	// Control is the call of the submit control the requirement comes from,
+	// whose check registers it, and Conversation the conversation that sent
+	// that call; both are set only when the requirement is registered, and
+	// Control is required then.
+	Control      ids.IdempotencyKey
+	Conversation ids.ConversationID
+	Withdrawn    bool
 }
 
 // ReportWrite puts the record of a cross-project report the project received
@@ -252,6 +263,9 @@ type EngineerItemWrite struct {
 // State.Held (row 投递状态).
 type DeliveryWrite struct {
 	State Delivery
+	// Item is the unit or task the delivery belongs to, empty for the
+	// delivery of a report or of the project.
+	Item ids.ItemID
 	// Answer is the answer to words, set with State.Answered; ByEngine says
 	// the engine gave it in the session's place.
 	Answer   string
@@ -449,9 +463,10 @@ func (n Next) Applied(allowed bool) Next {
 // object; when an entry of Actions fails Action.Validate or advances its
 // object; when Start is set without Action; when a write is nil; when a
 // TimerWrite's Payload is set and is not one JSON value; when a StallWrite
-// fails StallWrite.Validate; or when a bound write sets both or neither of
-// its functions, names a ledger write n does not have or is listed after a
-// bound write with a larger After.
+// fails StallWrite.Validate; when a RequirementWrite registers a requirement
+// without Control; or when a bound write sets both or neither of its
+// functions, names a ledger write n does not have or is listed after a bound
+// write with a larger After.
 func (n Next) Validate() error {
 	if err := validRow(n.Row); err != nil {
 		return err
