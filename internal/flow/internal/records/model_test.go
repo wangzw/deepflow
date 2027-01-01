@@ -110,7 +110,8 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{Needed: true, Ready: true, StartCommit: "c0ffee"}},
 		core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{
 			HandedPlanVersion: 2, UrgentBranch: "main", Withheld: core.WithheldCredentials{Version: 2, Names: []string{"npm"}},
-			Holds: map[port.HoldID]core.HoldMark{"hold-c": {Credentials: []string{"npm"}}},
+			Holds:   map[port.HoldID]core.HoldMark{"hold-c": {Credentials: []string{"npm"}}},
+			Revisit: &core.Revisit{Key: "revisit/unit-a", At: at(60), Run: "run-a", Submission: "submission-a", Resumes: 1, First: at(55)},
 		}},
 		core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true},
 		core.TrainRecordWrite{Unit: "unit-a", Record: core.TrainRecord{

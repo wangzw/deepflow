@@ -170,6 +170,12 @@ func (a *applier) engineRecord(w core.EngineRecordWrite) error {
 	if c := r.EngineCheck; c != nil {
 		rec.EngineCheck = &store.EngineCheck{Submission: c.Submission, At: c.At}
 	}
+	if v := r.Revisit; v != nil {
+		rec.Revisit = &store.Revisit{
+			Key: v.Key, At: v.At, Run: v.Run, Submission: v.Submission,
+			Resumes: v.Resumes, First: v.First, Pending: v.Pending,
+		}
+	}
 	for _, f := range r.CheckFailures {
 		rec.CheckFailures = append(rec.CheckFailures, store.CheckFailure{At: f.At, Reason: f.Reason})
 	}

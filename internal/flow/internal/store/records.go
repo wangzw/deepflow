@@ -474,7 +474,10 @@ type UnitRecord struct {
 	// WithheldCredentials are the credentials the architect's mailbox holds
 	// as named by the plan and not handed to the engineer, nil for none.
 	WithheldCredentials *WithheldCredentials `gorm:"serializer:flowjson"`
-	UpdatedAt           time.Time            `gorm:"autoUpdateTime:false"`
+	// Revisit is the engineer's last look-at time and the count of
+	// scheduled resumes, nil when there is neither.
+	Revisit   *Revisit  `gorm:"serializer:flowjson"`
+	UpdatedAt time.Time `gorm:"autoUpdateTime:false"`
 }
 
 // WithheldCredentials are credential names of one plan version; names only,
@@ -482,6 +485,18 @@ type UnitRecord struct {
 type WithheldCredentials struct {
 	Version int      `json:"version"`
 	Names   []string `json:"names,omitempty"`
+}
+
+// Revisit is the look and the count of scheduled resumes of a unit's engine
+// record.
+type Revisit struct {
+	Key        string           `json:"key"`
+	At         time.Time        `json:"at"`
+	Run        ids.RunID        `json:"run"`
+	Submission ids.SubmissionID `json:"submission"`
+	Resumes    int              `json:"resumes"`
+	First      time.Time        `json:"first"`
+	Pending    ids.PendingID    `json:"pending"`
 }
 
 // TaskRecord is the engine record of an unfinished task (design-flow

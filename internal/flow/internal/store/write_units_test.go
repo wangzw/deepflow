@@ -178,6 +178,33 @@ func TestUnitRecordAndHoldMarks(t *testing.T) {
 	checkSeq(t, "after five puts", s, 5)
 }
 
+// TestUnitRecordRevisitRoundTrip checks that a unit record written with a
+// revisit reads back equal, that one written without reads back without, and
+// that replacing the record replaces the revisit.
+func TestUnitRecordRevisitRoundTrip(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	plain := UnitRecord{Project: projectA, Unit: "unit-d", HandedPlanVersion: 1, UpdatedAt: at(1)}
+	looked := plain
+	looked.Revisit = &Revisit{
+		Key: "revisit/unit-d", At: at(9), Run: "run-a", Submission: "sub-a",
+		Resumes: 2, First: at(5), Pending: "pending-a",
+	}
+	looked.UpdatedAt = at(2)
+	taken := looked
+	taken.Revisit = &Revisit{Run: "run-a", Submission: "sub-a", Resumes: 3, First: at(5)}
+	taken.UpdatedAt = at(3)
+	for _, want := range []UnitRecord{plain, looked, taken, plain} {
+		if err := putIn(tn.first, s, s.PutUnitRecord, want); err != nil {
+			t.Fatalf("PutUnitRecord: %v", err)
+		}
+		got, err := s.UnitRecords(tn.first, nil, UnitFilter{Units: []ids.ItemID{"unit-d"}})
+		if err != nil || !sameRecord(got, []UnitRecord{want}) {
+			t.Fatalf("UnitRecords: %+v, %v; want %+v", got, err, want)
+		}
+	}
+}
+
 // TestDeleteUnitRecords checks that DeleteUnitRecords deletes the train side,
 // train reports, worktree, engine record and hold marks of one unit and
 // nothing of another unit, and that deleting nothing leaves the change

@@ -195,6 +195,9 @@ type EngineRecord struct {
 	// Withheld is the credentials the plan names that were not handed to the
 	// engineer and that the architect's mailbox already holds (单元的引擎记录).
 	Withheld WithheldCredentials
+	// Revisit is the look the engineer last wrote and the count of
+	// scheduled resumes, nil when there is neither (单元的引擎记录).
+	Revisit *Revisit
 }
 
 // WithheldCredentials are the credential names of one plan version that were
@@ -206,6 +209,29 @@ type WithheldCredentials struct {
 	Version int
 	// Names are the credential names (单元的引擎记录).
 	Names []string
+}
+
+// Revisit is the engineer's last look-at time and the count of the scheduled
+// resumes that followed one another (单元的引擎记录).
+type Revisit struct {
+	// Key and At are the key and due time of the revisit timer entry of the
+	// look the engineer last wrote; Key is empty once the look was taken or
+	// when none is pending.
+	Key string
+	At  time.Time
+	// Run is the engineer run whose result wrote the look.
+	Run ids.RunID
+	// Submission is the unit's latest submission when the count began, so a
+	// later submission starts the count over.
+	Submission ids.SubmissionID
+	// Resumes is the number of consecutive scheduled resumes counted since
+	// then or since the user last answered to go on.
+	Resumes int
+	// First is when the first of them fell due.
+	First time.Time
+	// Pending is the pending item raised when Resumes reached the limit,
+	// empty otherwise.
+	Pending ids.PendingID
 }
 
 // PendingReturn is a return of the engineer waiting for its check.

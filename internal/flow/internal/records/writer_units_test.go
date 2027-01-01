@@ -135,6 +135,38 @@ func TestWriteDeliveryItem(t *testing.T) {
 	}
 }
 
+// TestWriteEngineRecordRevisit checks that an engine record's revisit is
+// stored with the record, is replaced or dropped by the next write of the
+// record, and goes with the record at the unit's end.
+func TestWriteEngineRecordRevisit(t *testing.T) {
+	r := open(t)
+	revisit := core.Revisit{
+		Key: "revisit/unit-a", At: at(9), Run: "run-a", Submission: "submission-a",
+		Resumes: 2, First: at(5), Pending: "pending-a",
+	}
+	stored := func() []store.UnitRecord {
+		recs, err := r.s.UnitRecords(r.ctx, nil, store.UnitFilter{})
+		if err != nil {
+			t.Fatalf("UnitRecords: %v", err)
+		}
+		return recs
+	}
+	r.apply(at(1), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2, Revisit: &revisit}})
+	same(t, "unit records", stored(), nil, store.UnitRecord{
+		Project: project, Unit: "unit-a", HandedPlanVersion: 2, UpdatedAt: at(1),
+		Revisit: &store.Revisit{
+			Key: "revisit/unit-a", At: at(9), Run: "run-a", Submission: "submission-a",
+			Resumes: 2, First: at(5), Pending: "pending-a",
+		},
+	})
+	r.apply(at(2), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2}})
+	same(t, "unit records without the revisit", stored(), nil,
+		store.UnitRecord{Project: project, Unit: "unit-a", HandedPlanVersion: 2, UpdatedAt: at(2)})
+	r.apply(at(3), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{Revisit: &revisit}},
+		core.EngineRecordWrite{Unit: "unit-a", Ended: true})
+	same(t, "unit records after the end", stored(), nil)
+}
+
 // TestWriteUnitAndTaskRecords checks that a worktree keeps the fields its
 // record does not carry, that hold marks follow the engine record, and that
 // a unit's and a task's records go at their end.

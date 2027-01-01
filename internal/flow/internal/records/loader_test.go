@@ -280,6 +280,32 @@ func TestLoadUnitRecords(t *testing.T) {
 	}})
 }
 
+// TestLoadRevisit checks that a unit's engine record is loaded with the look
+// and the count the writer stored, and that a unit whose record has none
+// loads without.
+func TestLoadRevisit(t *testing.T) {
+	r := open(t)
+	revisit := core.Revisit{
+		Key: "revisit/unit-a", At: at(9), Run: "run-a", Submission: "submission-a",
+		Resumes: 2, First: at(5), Pending: "pending-a",
+	}
+	r.apply(at(1),
+		core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2, Revisit: &revisit}},
+		core.EngineRecordWrite{Unit: "unit-b", Record: core.EngineRecord{HandedPlanVersion: 1}})
+	l := ledgerItems{units: map[ids.ItemID]port.UnitValues{
+		"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted),
+		"unit-b": unitValues("unit-b", "task-a", project, port.StatusStarted),
+	}, tasks: map[ids.ItemID]port.TaskValues{
+		"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted), info("unit-b", "task-a", port.StatusStarted)),
+	}}
+	s := r.load(l, agentRuns(), core.Scope{Units: []ids.ItemID{"unit-a", "unit-b"}})
+	sameJSON(t, "engine record with a revisit", s.Units["unit-a"].Flow.Engine,
+		core.EngineRecord{HandedPlanVersion: 2, Revisit: &revisit})
+	if got := s.Units["unit-b"].Flow.Engine.Revisit; got != nil {
+		t.Errorf("revisit of a unit without one: %+v, want nil", got)
+	}
+}
+
 // TestLoadTaskRecords checks that a task's view holds its ledger values,
 // whether its requirement is withdrawn, whether the architect returned, the
 // architect's queue and mailbox entries not settled, its run, its

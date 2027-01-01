@@ -41,6 +41,12 @@ func (r *reading) unitRecords() error {
 		if c := rec.EngineCheck; c != nil {
 			e.EngineCheck = &core.EngineCheck{Submission: c.Submission, At: c.At}
 		}
+		if v := rec.Revisit; v != nil {
+			e.Revisit = &core.Revisit{
+				Key: v.Key, At: v.At, Run: v.Run, Submission: v.Submission,
+				Resumes: v.Resumes, First: v.First, Pending: v.Pending,
+			}
+		}
 		for _, c := range rec.CheckFailures {
 			e.CheckFailures = append(e.CheckFailures, core.CheckFailure{At: c.At, Reason: c.Reason})
 		}
