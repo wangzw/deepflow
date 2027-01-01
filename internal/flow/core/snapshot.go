@@ -37,6 +37,59 @@ type Snapshot struct {
 	// Branches is the state of each target branch of the project, by name
 	// (train TargetBranches).
 	Branches map[string]port.TargetBranchState
+	// Sessions holds the sessions of the objects the decision reads, by
+	// identifier (agent Runs, grouped by session; 停滞记录 for InvalidRuns).
+	Sessions map[ids.SessionID]*SessionView
+	// Runs holds the runs of those sessions, by identifier (agent Runs).
+	Runs map[ids.RunID]*RunView
+}
+
+// SessionView is one session as a decision reads it.
+type SessionView struct {
+	// Role is what the session is for (agent Runs).
+	Role port.SessionKind
+	// Object is the unit, task, report or project the session works on
+	// (agent Runs).
+	Object ObjectRef
+	// Ended says the session has ended (agent Runs).
+	Ended bool
+	// Latest is the newest run of the session that confirmed its start,
+	// running or ended; empty when there is none (agent Runs).
+	Latest ids.RunID
+	// InvalidRuns is the number of the session's latest runs in a row that
+	// returned no valid result, counted by CountInvalidRuns (agent Runs).
+	InvalidRuns int
+}
+
+// RunView is one run as a decision reads it.
+type RunView struct {
+	// ID identifies the run; it repeats the key of Snapshot.Runs (agent
+	// Runs).
+	ID ids.RunID
+	// Session is the session the run belongs to (agent Runs).
+	Session ids.SessionID
+	// StartedAt is when the run started (agent Runs).
+	StartedAt time.Time
+	// Ended says the run has ended (agent Runs).
+	Ended bool
+	// StopAsked says a message to stop the run was sent (动作记录).
+	StopAsked bool
+	// Outcome is how the run ended, nil while it runs (agent Runs).
+	Outcome *port.Outcome
+}
+
+// StallView is one open stall record the rules read.
+type StallView struct {
+	// Kind is the kind of the record (停滞记录).
+	Kind flow.StallKind
+	// Object is the object the record is about (停滞记录).
+	Object ObjectRef
+	// Run is the run the record is about, empty when none (停滞记录).
+	Run ids.RunID
+	// Session is the session of Run, empty when Run is (停滞记录).
+	Session ids.SessionID
+	// Since is when the record was written (停滞记录).
+	Since time.Time
 }
 
 // UnitView is one unit as a decision reads it.
@@ -397,6 +450,8 @@ type ProjectView struct {
 	// Urgent lists the unfinished urgent units by the target branch they
 	// board urgently on (单元的引擎记录).
 	Urgent map[string][]ids.ItemID
+	// Stalls are the open stall records of the project (停滞记录).
+	Stalls []StallView
 }
 
 // DispatchStop is one reason why dispatch stops in a project.

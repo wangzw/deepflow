@@ -5,9 +5,8 @@
 //
 //   - WithUnit(id, state, edits...) adds a unit whose ledger values and flow
 //     records make Snapshot.UnitState return state and can occur together: a
-//     started unit's engineer has received its current version, and a unit
-//     handed to train has a ready worktree and an issue; edits are
-//     OfProject, OfTask, WithPriority, or any func(*core.UnitView).
+//     started unit's engineer has received its current version, and an
+//     approved unit has a ready worktree and an issue; edits are OfProject, OfTask, WithPriority, or any func(*core.UnitView).
 //   - WithTask(id, state, edits...) adds a task that way for
 //     Snapshot.TaskState, registered until it ends; edits are TaskOfProject
 //     or any func(*core.TaskView).
@@ -15,6 +14,9 @@
 //     progress; an edit is any func(*core.ReportView).
 //   - WithProjectView(edit) edits the project's own state.
 //   - WithBranch(name, state) adds a target branch's state.
+//   - WithSession(id, role, object, edits...), WithSessionRun(session, run,
+//     edits...) and WithStall(v) add a session, a run of it and a stall
+//     record.
 //
 // The input constructors, one per source, are Control, Run, Question,
 // ActionResult, Train, Ledger, External, Situation, AssistantRunEnded,
@@ -65,6 +67,8 @@ func NewSnapshot(project ids.ProjectID, now time.Time, opts ...Option) *core.Sna
 		Tasks:    map[ids.ItemID]*core.TaskView{},
 		Reports:  map[ids.ReportID]*core.ReportView{},
 		Branches: map[string]port.TargetBranchState{},
+		Sessions: map[ids.SessionID]*core.SessionView{},
+		Runs:     map[ids.RunID]*core.RunView{},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -114,14 +118,16 @@ func fillUnit(u *core.UnitView, state flow.UnitState) {
 		current()
 		u.Flow.Engine.HandedPlanVersion = l.Current
 	}
+	// approve leaves the unit with what its hand-over needs, an issue and a
+	// ready worktree, so its next step is the hand-over.
 	approve := func() {
 		l.ValidSubmission = Submission
 		l.ValidApproval = &port.Approval{ID: Approval, Submission: Submission, At: time.Time{}.Add(time.Hour)}
+		l.Issue = &port.IssueRef{Ref: Issue}
+		u.Flow.Worktree = &core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: StartCommit}
 	}
 	handOver := func() {
 		l.OnTrain = true
-		l.Issue = &port.IssueRef{Ref: Issue}
-		u.Flow.Worktree = &core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: StartCommit}
 		u.Flow.Train = &core.TrainRecord{
 			Approval: Approval, Priority: l.Priority,
 			Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain,
@@ -312,5 +318,49 @@ func HoldNaming(counterpart ids.ItemID, released bool) UnitEdit {
 			h.ReleasedAt = &time.Time{}
 		}
 		u.Ledger.Holds = append(u.Ledger.Holds, h)
+	}
+}
+
+// WithSession adds the session id of the role on the object, not ended and
+// without a run; edits change it. A later option with the same identifier
+// replaces it.
+func WithSession(id ids.SessionID, role port.SessionKind, object core.ObjectRef, edits ...func(*core.SessionView)) Option {
+	return func(s *core.Snapshot) {
+		v := &core.SessionView{Role: role, Object: object}
+		for _, edit := range edits {
+			edit(v)
+		}
+		s.Sessions[id] = v
+	}
+}
+
+// WithSessionRun adds the run id of the session, in progress and started at
+// the snapshot's time; edits change it. The run becomes the session's latest
+// run. It panics when the snapshot has no such session: the options must add
+// the session first.
+func WithSessionRun(session ids.SessionID, run ids.RunID, edits ...func(*core.RunView)) Option {
+	return func(s *core.Snapshot) {
+		sv := s.Sessions[session]
+		if sv == nil {
+			panic(fmt.Sprintf("coretest: run %s of session %s the snapshot lacks", run, session))
+		}
+		v := &core.RunView{ID: run, Session: session, StartedAt: s.Now}
+		for _, edit := range edits {
+			edit(v)
+		}
+		s.Runs[run] = v
+		sv.Latest = run
+	}
+}
+
+// WithStall adds the stall record to the project's. A stall about a run whose
+// session the snapshot has takes that session when it names none, so the
+// session and its run are added first.
+func WithStall(v core.StallView) Option {
+	return func(s *core.Snapshot) {
+		if r := s.Runs[v.Run]; v.Session == "" && r != nil {
+			v.Session = r.Session
+		}
+		s.ProjectView.Stalls = append(s.ProjectView.Stalls, v)
 	}
 }
