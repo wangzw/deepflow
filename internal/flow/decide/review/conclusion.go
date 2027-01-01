@@ -68,8 +68,15 @@ func approve(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, run core.RunIn
 	p.Ledger = append(p.Ledger, port.RecordEvent{
 		Item: unit, Payload: port.Completed{}, By: engineBy(run.Run, "a unit without commits ends with its approval"),
 	})
-	if !handed || hasPendingVersion(u) {
-		p.Flow = append(p.Flow, queueEntry(task, flow.OriginEndedWithOpenPlan, unit, s.Now))
+	queueOpenPlan(s, u, unit, p)
+}
+
+// queueOpenPlan queues the architect's matter of a unit without commits that
+// ended while its current plan was not handed to the engineer or a new
+// version is still pending.
+func queueOpenPlan(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, p *core.Plan) {
+	if u.Flow.Engine.HandedPlanVersion != u.Ledger.Current || hasPendingVersion(u) {
+		p.Flow = append(p.Flow, queueEntry(u.Ledger.Task, flow.OriginEndedWithOpenPlan, unit, s.Now))
 	}
 }
 
