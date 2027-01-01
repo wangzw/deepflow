@@ -63,6 +63,14 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.answer(in.Report, Answer{Kind: AnswerFix, Fix: &in.Fix})
 	case RebuildAnswer:
 		d.answer(in.Report, Answer{Kind: AnswerRebuild})
+	case RetryAnswer:
+		d.answer(in.Report, Answer{Kind: AnswerRetry})
+	case WaiveAnswer:
+		d.answer(in.Report, Answer{Kind: AnswerWaive, Waiver: &Waiver{Reason: in.Reason, By: in.By, Report: in.Report}})
+	case WaitForAheadAnswer:
+		d.answer(in.Report, Answer{Kind: AnswerWaitForAhead})
+	case LandAsLandedAnswer:
+		d.answer(in.Report, Answer{Kind: AnswerLandAsLanded})
 	}
 	return d.decision()
 }
@@ -73,6 +81,7 @@ func Round(s State, now time.Time) Decision {
 	d := &decider{state: s.Clone(), now: now}
 	// Keep this order: each step relies on the tip read, conclusions and landings of the steps before it.
 	d.readTip()
+	d.settleAnswers()
 	d.verifySegmentBranches()
 	d.collectConclusions()
 	d.watchBreakage()

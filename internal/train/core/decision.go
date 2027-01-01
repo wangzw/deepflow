@@ -39,7 +39,9 @@ type Boarded struct {
 	BasicCheckFailure string
 }
 
-// Landed is appended when a segment enters the target branch.
+// Landed is appended when a segment enters the target branch, with its Waiver when it was waived. It is also
+// appended when an answer ends a boarding entry as landed: then AsLanded is set, Segment is zero and Base is the base
+// the content is on.
 type Landed struct {
 	Unit             UnitRef
 	Approval         ApprovalRef
@@ -49,6 +51,8 @@ type Landed struct {
 	CheckRequest     CheckRequestRef
 	CheckRequestLink string
 	Checks           []Check
+	Waiver           *Waiver
+	AsLanded         bool
 }
 
 // ReportDetail is what a train report event carries.
@@ -239,6 +243,9 @@ type Reply struct {
 	// Sequence is, for an accepted submit without an Outcome, the sequence number of the boarding entry it met or
 	// created; zero otherwise.
 	Sequence SequenceNumber
+	// AsRebuild tells that an answer to retry, waive or wait for ahead is carried out as a rebuild, because the
+	// segment was voided after the report.
+	AsRebuild bool
 }
 
 // Rejection errors, matched with errors.Is.
@@ -254,8 +261,37 @@ var (
 	// ErrReportMismatch rejects an answer to an unknown report number, or one that differs from the answer the
 	// report already has.
 	ErrReportMismatch = errors.New("train: unknown report or a different answer")
-	// ErrAnswerNotApplicable rejects an answer the report does not accept.
+	// ErrAnswerNotApplicable rejects an answer the report does not accept; the reply's error is a
+	// NotApplicableError that wraps it.
 	ErrAnswerNotApplicable = errors.New("train: answer not applicable to the report")
 	// ErrLandingInProgress rejects an operation that would void a segment whose landing is in progress.
 	ErrLandingInProgress = errors.New("train: landing in progress")
 )
+
+// NotApplicableReason tells why an answer does not apply to a report.
+type NotApplicableReason string
+
+// Reasons an answer does not apply.
+const (
+	// NotAcceptedForReason means the report's reason does not accept the answer.
+	NotAcceptedForReason NotApplicableReason = "not_accepted_for_reason"
+	// NotRetryable means an answer to retry or wait for ahead meets a failure that cannot be retried.
+	NotRetryable NotApplicableReason = "not_retryable"
+	// WaiveIncomplete means a waive lacks its reason or who waived.
+	WaiveIncomplete NotApplicableReason = "waive_incomplete"
+	// WaiveRefused means the target branch no longer accepts waives.
+	WaiveRefused NotApplicableReason = "waive_refused"
+)
+
+// NotApplicableError is the form of every ErrAnswerNotApplicable a reply carries.
+type NotApplicableError struct {
+	Reason NotApplicableReason
+}
+
+// Error describes the rejection with its reason.
+func (e NotApplicableError) Error() string {
+	return ErrAnswerNotApplicable.Error() + ": " + string(e.Reason)
+}
+
+// Unwrap returns ErrAnswerNotApplicable.
+func (NotApplicableError) Unwrap() error { return ErrAnswerNotApplicable }

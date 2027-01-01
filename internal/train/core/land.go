@@ -81,6 +81,7 @@ func (d *decider) land(g *Segment) {
 	ev := Landed{
 		Segment: g.ID, Base: g.Base, Tip: g.Tip,
 		CheckRequest: g.CheckRequest, CheckRequestLink: g.CheckRequestLink, Checks: slices.Clone(g.Checks),
+		Waiver: clonePtr(g.Waiver, identity[Waiver]),
 	}
 	if e := d.state.entryBySequence(g.Entry); e != nil {
 		e.Status, e.Since = EntryLanded, d.now

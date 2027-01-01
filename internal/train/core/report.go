@@ -1,7 +1,5 @@
 package core
 
-import "slices"
-
 func reasonKind(r ReportReason) ReportKind {
 	switch r {
 	case ReasonReplayConflict, ReasonBasicCheckFailed, ReasonCheckFailedInChange:
@@ -69,63 +67,5 @@ func (d *decider) expireFailures() {
 			continue
 		}
 		d.voidFrom(g, VoidDeadline, NextAwaitAnswer)
-	}
-}
-
-func sameAnswer(a, b Answer) bool {
-	if a.Kind != b.Kind || (a.Fix == nil) != (b.Fix == nil) {
-		return false
-	}
-	return a.Fix == nil || a.Fix.Base == b.Fix.Base && a.Fix.Tip == b.Fix.Tip && slices.Equal(a.Fix.Fixes, b.Fix.Fixes)
-}
-
-// answer applies the answers with a fix and to rebuild, per "答复的规则": the boarding entry requeues with its
-// sequence number, and its segment on the train is voided with the ones behind it.
-func (d *decider) answer(number ReportNumber, a Answer) {
-	r := d.state.reportByNumber(number)
-	if r == nil {
-		d.reject(ErrReportMismatch)
-		return
-	}
-	e := d.state.entryBySequence(r.Entry)
-	if e == nil {
-		d.reject(ErrReportMismatch)
-		return
-	}
-	if e.Status == EntryLanded || e.Status == EntryAlighted {
-		d.reply = &Reply{Outcome: e.Status}
-		return
-	}
-	if r.Answer != nil {
-		if sameAnswer(*r.Answer, a) {
-			d.reply = &Reply{}
-		} else {
-			d.reject(ErrReportMismatch)
-		}
-		return
-	}
-	if e.Status != EntryAwaitingAnswer || e.Report != number || a.Fix != nil && a.Fix.Tip == "" {
-		d.reject(ErrAnswerNotApplicable)
-		return
-	}
-	d.reply = &Reply{}
-	a.Fix = clonePtr(a.Fix, FixedSegment.clone)
-	r.Answer = &a
-	if e.Held {
-		// Its effect waits for the release; the entry holds the place its segments give it.
-		e.Status, e.Since = EntryQueued, d.now
-		if d.state.hasSegmentOnTrain(e.Sequence) {
-			e.Status = EntryOnTrain
-		}
-		d.markBlocking()
-		return
-	}
-	e.Report = 0
-	if a.Fix != nil {
-		e.Fix = clonePtr(a.Fix, FixedSegment.clone)
-	}
-	e.Status, e.Since = EntryQueued, d.now
-	if g := d.state.firstSegment(e.Sequence); g != nil {
-		d.voidFrom(g, VoidAnswer, NextRequeue)
 	}
 }

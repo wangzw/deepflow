@@ -436,6 +436,8 @@ type Waiver struct {
 	Reason string
 	// By is the run that made the waive judgement.
 	By RunRef
+	// Report is the number of the report the waive answered.
+	Report ReportNumber
 }
 
 // TrainReport is a report that waits for an answer.
