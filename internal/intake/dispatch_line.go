@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/dbtx"
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -834,7 +835,7 @@ func (d *assistantDispatcher) restart(ctx context.Context) bool {
 	tenants, err := d.c.Tenants.List(ctx)
 	if err != nil {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "intake: cannot list the tenants to dispatch for; retrying later",
-			slog.String("error", err.Error()))
+			slog.String("error_class", errclass.Of(err)))
 		return false
 	}
 	ok := true
@@ -845,12 +846,12 @@ func (d *assistantDispatcher) restart(ctx context.Context) bool {
 		}
 		if err = d.restartTenant(tctx, t.ID); err != nil {
 			log.FromContext(tctx).LogAttrs(tctx, slog.LevelWarn, "intake: cannot read a tenant's dispatch work; retrying later",
-				slog.String("error", err.Error()))
+				slog.String("error_class", errclass.Of(err)))
 			ok = false
 		}
 		if err = d.stuckAtStart(tctx); err != nil {
 			log.FromContext(tctx).LogAttrs(tctx, slog.LevelWarn, "intake: cannot make a tenant's owed stuck reports; retrying later",
-				slog.String("error", err.Error()))
+				slog.String("error_class", errclass.Of(err)))
 			ok = false
 		}
 	}
@@ -919,11 +920,21 @@ func readRunRow(ctx context.Context, tx *gorm.DB, key ids.IdempotencyKey) (runRo
 	return row, nil
 }
 
+// lineErrorClasses are the errors the records of a line tell apart.
+var lineErrorClasses = []errclass.Named{
+	{Err: ErrAgentNotStarted, Name: "not-started"},
+	{Err: ErrAgentSessionRunning, Name: "session-running"},
+	{Err: ErrAgentSessionEnded, Name: "session-ended"},
+	{Err: ErrAgentUnknownRun, Name: "unknown-run"},
+	{Err: ErrAgentKeyConflict, Name: "key-conflict"},
+	{Err: gorm.ErrRecordNotFound, Name: "not-found"},
+}
+
 // logLine writes a record about conv through the logger of ctx.
 func logLine(ctx context.Context, level slog.Level, msg string, conv ids.ConversationID, err error, attrs ...slog.Attr) {
 	all := append([]slog.Attr{slog.String("conversation", string(conv))}, attrs...)
 	if err != nil {
-		all = append(all, slog.String("error", err.Error()))
+		all = append(all, slog.String("error_class", errclass.Of(err, lineErrorClasses...)))
 	}
 	log.FromContext(ctx).LogAttrs(ctx, level, msg, all...)
 }

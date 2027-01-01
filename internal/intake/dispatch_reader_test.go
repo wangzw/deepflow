@@ -239,7 +239,7 @@ func TestReaderSkipsUnknownOutcomeKind(t *testing.T) {
 			defects = append(defects, line)
 		}
 	}
-	if len(defects) != 2 || !strings.Contains(defects[0], `"seq":1`) || !strings.Contains(defects[0], "mystery") || !strings.Contains(defects[1], `"seq":2`) {
+	if len(defects) != 2 || !strings.Contains(defects[0], `"seq":1`) || !strings.Contains(defects[1], `"seq":2`) {
 		t.Errorf("defects logged = %q, want changes 1 (mystery) and 2", defects)
 	}
 }
@@ -411,4 +411,24 @@ func TestReaderPerTenant(t *testing.T) {
 			t.Errorf("resumes = %+v, want one of session-a", resumes)
 		}
 	})
+}
+
+// TestReaderDefectLogsClassOfError checks that the record of an outcome
+// passed over as a defect carries the class of the error and not its text.
+func TestReaderDefectLogsClassOfError(t *testing.T) {
+	r := newDispatchRig(t)
+	var logs bytes.Buffer
+	ctx := log.WithLogger(inTenant(t, tenantA), slog.New(slog.NewJSONHandler(&logs, nil)))
+	conv := ids.New[ids.ConversationID]()
+	r.conversation(t, ctx, conv)
+	r.say(t, ctx, conv, "hello")
+	r.record(t, ctx, conv, dispatchSession, "run-1")
+	r.agent.Publish(tenantA, dispatchOutcome("run-1", intake.AssistantOutcome{Kind: intake.RunOutcome(dispatchLeakPath)}))
+	r.read(t, ctx)
+	if strings.Contains(logs.String(), dispatchLeakPath) {
+		t.Errorf("log carries the text of the error:\n%s", logs.String())
+	}
+	if !strings.Contains(logs.String(), `"error_class":"outcome-unknown"`) {
+		t.Errorf("log lacks the class outcome-unknown:\n%s", logs.String())
+	}
 }

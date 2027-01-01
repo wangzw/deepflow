@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/dbtx"
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -260,7 +261,7 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 	}
 	for _, s := range defects {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "intake: defect: passed over an outcome of agent's assistant stream intake cannot apply",
-			slog.Uint64("seq", s.ch.Seq), slog.String("run", string(s.ch.Run)), slog.String("error", s.err.Error()))
+			slog.Uint64("seq", s.ch.Seq), slog.String("run", string(s.ch.Run)), slog.String("error_class", errclass.Of(s.err, errclass.Named{Err: errOutcomeUnknown, Name: "outcome-unknown"})))
 	}
 	for _, a := range done {
 		d.afterApply(ctx, id, a)

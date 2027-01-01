@@ -16,6 +16,7 @@ import (
 	"github.com/vislake/speed/pkg/clock/clocktest"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
+	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/intake"
@@ -903,5 +904,86 @@ func TestDispatchWatchesLiveOutput(t *testing.T) {
 		if n := len(r.agent.Calls()); n != calls {
 			t.Errorf("agent calls after start = %d, want %d", n, calls)
 		}
+	})
+}
+
+// dispatchLeakPath is a path a lower error holds and no record may carry.
+const dispatchLeakPath = "/var/lib/deepflow/leak.db"
+
+// dispatchNoLeak fails unless logs holds a record at level with msg, and
+// every such record has the class and not the path of a lower error.
+func dispatchNoLeak(t *testing.T, logs *dispatchLogs, level slog.Level, msg, class string) {
+	t.Helper()
+	records := logs.Records(level, msg)
+	if len(records) == 0 {
+		t.Errorf("log lacks a %s record %q:\n%s", level, msg, logs)
+	}
+	for _, rec := range records {
+		if strings.Contains(rec, dispatchLeakPath) || !strings.Contains(rec, `"error_class":"`+class+`"`) {
+			t.Errorf("record = %s, want class %s and no path of a lower error", rec, class)
+		}
+	}
+}
+
+// TestDispatchRestartLogsClassOfError checks that the records of a failed
+// start pass carry the class of the error and not its text.
+func TestDispatchRestartLogsClassOfError(t *testing.T) {
+	lower := fmt.Errorf("open %s: disk I/O error", dispatchLeakPath)
+	failQuery := func(t *testing.T, r *dispatchRig, sql string) {
+		t.Helper()
+		err := r.h.Callback().Query().After("gorm:query").Register("test:fail-"+sql, func(tx *gorm.DB) {
+			if strings.Contains(tx.Statement.SQL.String(), sql) {
+				_ = tx.AddError(lower)
+			}
+		})
+		if err != nil {
+			t.Fatalf("register callback: %v", err)
+		}
+	}
+	t.Run("tenant list", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchRig(t)
+			r.logs = &dispatchLogs{}
+			r.d = r.startDispatcher(t, func(c *intake.DispatchConfig) {
+				c.Tenants = &dispatchFakeRoster{T: t, ListErr: lower}
+			})
+			dispatchNoLeak(t, r.logs, slog.LevelWarn, "cannot list the tenants", "failed")
+		})
+	})
+	t.Run("tenant work", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchRig(t)
+			r.logs = &dispatchLogs{}
+			failQuery(t, r, "outcome = ''")
+			r.d = r.startDispatcher(t)
+			dispatchNoLeak(t, r.logs, slog.LevelWarn, "cannot read a tenant's dispatch work", "failed")
+		})
+	})
+	t.Run("stuck reports", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchRig(t)
+			r.logs = &dispatchLogs{}
+			failQuery(t, r, "stuck_run_id <> ''")
+			r.d = r.startDispatcher(t)
+			dispatchNoLeak(t, r.logs, slog.LevelWarn, "cannot make a tenant's owed stuck reports", "failed")
+		})
+	})
+}
+
+// TestDispatchLineLogsClassOfError checks that a record of a line about a
+// failing agent call carries the class of the error and not its text.
+func TestDispatchLineLogsClassOfError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchRig(t)
+		r.logs = &dispatchLogs{}
+		r.d = r.startDispatcher(t)
+		_, conv := r.talking(t, "hello")
+		key := dispatchKeyOf(t, conv, 1)
+		r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
+			key: {Err: fmt.Errorf("dial unix %s: connection refused", dispatchLeakPath)},
+		}
+		intake.DispatchWake(r.d, conv)
+		dispatchSettled(t, "a retry timer", r.retryArmed)
+		dispatchNoLeak(t, r.logs, slog.LevelWarn, "starting or resuming an assistant session failed", "failed")
 	})
 }

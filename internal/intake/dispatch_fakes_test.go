@@ -433,10 +433,15 @@ func dispatchStuckOf(calls []dispatchFlowCall) []intake.StuckAssistant {
 type dispatchFakeRoster struct {
 	T       testing.TB
 	Tenants []tenant.Tenant
+	// ListErr is what List returns when set.
+	ListErr error
 }
 
 // List implements intake.TenantRoster.
 func (r *dispatchFakeRoster) List(context.Context) ([]tenant.Tenant, error) {
+	if r.ListErr != nil {
+		return nil, r.ListErr
+	}
 	return append([]tenant.Tenant(nil), r.Tenants...), nil
 }
 
