@@ -11,9 +11,9 @@ import (
 
 // JudgeOnRead judges the rows of s that are reported as soon as they are
 // read: an open task, unit or train entry with no direct wait; an unmeetable
-// dependency or wait of flow for which no architect queue entry of the
-// waiting unit names the same dependency or wait and no unanswered pending
-// item names the waiting unit, reported on the waiting unit; and, when the
+// dependency or wait of flow whose waiting unit has no action not done, no
+// architect queue entry naming the same dependency or wait and no unanswered
+// pending item naming it, reported on the waiting unit; and, when the
 // sandbox backend answered, a sandbox exec has no record of. Objects that
 // OnReadExcluded leaves out are not judged, the waiting unit standing for an
 // unmeetable fact; sandboxes have no project and are always judged. Each
@@ -59,7 +59,7 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 			continue
 		}
 		unit := onReadItem(f.Ref.Project, f.Unit)
-		if OnReadExcluded(s, unit) || onReadQueueAnswers(s, unit, f.Ref) || onReadPendingNames(s, unit) {
+		if OnReadExcluded(s, unit) || onReadActionOn(s, unit) || onReadQueueAnswers(s, unit, f.Ref) || onReadPendingNames(s, unit) {
 			continue
 		}
 		key, err := NeverMetKey(f.Ref.String())
@@ -83,6 +83,10 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 		return cmp.Or(cmp.Compare(a.Key, b.Key), onReadCompareObject(a.Affected[0].Object, b.Affected[0].Object))
 	})
 	return found, nil
+}
+
+func onReadActionOn(s Snapshot, item Object) bool {
+	return slices.ContainsFunc(s.Flow.Actions, func(a FlowAction) bool { return a.Item == item })
 }
 
 func onReadQueueAnswers(s Snapshot, unit Object, ref DependencyRef) bool {

@@ -155,9 +155,10 @@ func TestJudgeUnexplained(t *testing.T) {
 }
 
 // TestJudgeNeverMet checks that an unmeetable dependency or wait is reported
-// under its writing on the waiting unit unless a queue entry of that unit
-// names the same one, an unanswered pending item names the waiting unit, or
-// the waiting unit is excluded, also when the waiting side is a work item.
+// under its writing on the waiting unit unless the waiting unit has an action
+// not done, a queue entry of that unit names the same one, an unanswered
+// pending item names the waiting unit, or the waiting unit is excluded, also
+// when the waiting side is a work item.
 func TestJudgeNeverMet(t *testing.T) {
 	u1 := onReadObj("p1", reconcile.ObjectItem, "u1")
 	dep := reconcile.DependencyRef{
@@ -212,6 +213,18 @@ func TestJudgeNeverMet(t *testing.T) {
 			reported,
 		},
 		{"unanswered pending item naming another unit", []reconciletest.SnapshotOption{pending("u2")}, reported},
+		{
+			"action not done on the waiting unit",
+			[]reconciletest.SnapshotOption{reconciletest.WithAction(reconcile.FlowAction{ID: "a1", Item: u1, CreatedAt: onReadT0})},
+			nil,
+		},
+		{
+			"action not done on another item",
+			[]reconciletest.SnapshotOption{reconciletest.WithAction(reconcile.FlowAction{
+				ID: "a1", Item: onReadObj("p1", reconcile.ObjectItem, "u2"), CreatedAt: onReadT0,
+			})},
+			reported,
+		},
 		{"unprocessed waiting unit", []reconciletest.SnapshotOption{reconciletest.WithUnprocessed(u1)}, nil},
 		{
 			"external changes pending",
