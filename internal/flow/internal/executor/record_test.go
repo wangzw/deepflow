@@ -189,3 +189,23 @@ func TestUpdateFinishesOrRestarts(t *testing.T) {
 		t.Errorf("Update of an unknown action: %v, want store.ErrNotFound", err)
 	}
 }
+
+// TestUpdateFinishClearsStartedAt checks that finishing a record whose
+// execution is under way leaves it without StartedAt, which marks only a
+// running execution.
+func TestUpdateFinishClearsStartedAt(t *testing.T) {
+	r := newRig(t)
+	a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+	r.record(r.ctx, a)
+	at := r.clock.Now()
+	r.put(a.Key, func(s *store.Action) { s.StartedAt = &at })
+	err := recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+		return r.exec.Update(ctx, tx, core.ActionWrite{Action: a.Ref()}, at)
+	})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if got := r.get(a.Key); got.FinishedAt == nil || got.StartedAt != nil {
+		t.Errorf("finished record %+v, want FinishedAt set and no StartedAt", got)
+	}
+}
