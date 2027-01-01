@@ -19,6 +19,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/flowtest"
+	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -123,7 +124,7 @@ func TestReconcileStartOrder(t *testing.T) {
 	asmHealthy(t, cfg)
 	lower := []string{
 		"exec", "external",
-		asmStubPrefix + "flow", asmStubPrefix + "ledger", asmStubPrefix + "agent", asmStubPrefix + "train",
+		asmStubPrefix + "flow", ledger.ModuleName, asmStubPrefix + "agent", asmStubPrefix + "train",
 	}
 	for _, module := range lower {
 		ok, seen := tr.before(module, reconcile.ModuleName)

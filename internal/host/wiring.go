@@ -14,6 +14,7 @@ import (
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/intake"
+	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -45,6 +46,7 @@ var wiring = []wiringEntry{
 	{module: reconcile.ModuleName, build: wireReconcile},
 	{module: telemetry.ModuleName, build: wireTelemetry},
 	{module: agent.ModuleName, build: wireAgent},
+	{module: ledger.ModuleName, build: wireLedger},
 	{module: exec.ModuleName, build: wireExec},
 	{module: external.ModuleName, build: wireExternal},
 }

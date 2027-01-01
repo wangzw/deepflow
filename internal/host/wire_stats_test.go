@@ -12,13 +12,11 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/agenttest"
-	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/ledger"
-	"github.com/wangzw/deepflow/internal/ledger/ledgertest"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -35,19 +33,13 @@ func (s *statsRuns) Runs(context.Context, *gorm.DB, agent.RunQuery) ([]agent.Run
 	return s.records, nil
 }
 
-// statsLower returns a wiring entry whose module provides the lower
-// capabilities of stats that the production wiring list does not, ledger's and
-// agent's, over doubles scripted with one finished run of the global assistant
-// that used 7 input tokens at a cost of 70. The run belongs to no project, so
-// the wired external, which holds none, is consistent with it.
+// statsLower returns a wiring entry whose module provides agent's reads, which
+// the test kit's assembly leaves to a stand-in, over a double scripted with one
+// finished run of the global assistant that used 7 input tokens at a cost of
+// 70. The run belongs to no project, so the wired external and the wired
+// ledger, which hold none, are consistent with it.
 func statsLower() wiringEntry {
 	ended := time.Date(2020, 1, 1, 12, 0, 0, 0, time.UTC)
-	reader := &ledgertest.Fake{
-		ListItemsFunc: func(context.Context, *gorm.DB, ledger.ItemFilter) (ledger.ItemPage, error) {
-			return ledger.ItemPage{}, nil
-		},
-		PlansFunc: func(context.Context, *gorm.DB, []ids.ItemID) ([]ledger.ItemPlans, error) { return nil, nil },
-	}
 	runs := &statsRuns{Reads: agenttest.New(), records: []agent.RunRecord{{
 		ID: "r1", Kind: agent.KindAssistant, StartedAt: ended.Add(-time.Hour), EndedAt: ended,
 		Outcome: &agent.Outcome{Kind: agent.OutcomeValidResult},
@@ -56,17 +48,11 @@ func statsLower() wiringEntry {
 			Source: agent.UsageSourceTotal,
 		},
 	}}}
-	lower := func(name string, token core.Token, instance any) core.Module {
-		return core.Module{
-			Name:     "statstest." + name,
-			Provides: []core.Provision{{Token: token}},
-			New:      func(context.Context, *core.Registry) (any, error) { return instance, nil },
-		}
-	}
-	return asmEntry("statstest-lower",
-		lower("ledger", (*ledger.Reader)(nil), reader),
-		lower("agent", (*agent.Reads)(nil), runs),
-	)
+	return asmEntry("statstest-lower", core.Module{
+		Name:     "statstest.agent",
+		Provides: []core.Provision{{Token: (*agent.Reads)(nil)}},
+		New:      func(context.Context, *core.Registry) (any, error) { return runs, nil },
+	})
 }
 
 // TestStatsWired checks stats' place in the wiring list and that an assembly
@@ -80,7 +66,7 @@ func TestStatsWired(t *testing.T) {
 	for _, e := range wiring {
 		names = append(names, e.module)
 	}
-	if want := []string{intake.ModuleName, stats.ModuleName, reconcile.ModuleName, telemetry.ModuleName, agent.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
+	if want := []string{intake.ModuleName, stats.ModuleName, reconcile.ModuleName, telemetry.ModuleName, agent.ModuleName, ledger.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
 		t.Errorf("wiring entries %v, want %v", names, want)
 	}
 	modules, err := wiring[at].build(wireInput{cfg: asmConfig(t)})

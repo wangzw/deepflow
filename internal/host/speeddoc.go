@@ -9,6 +9,7 @@ import (
 
 	"github.com/vislake/speed/pkg/audit/journal"
 	"github.com/vislake/speed/pkg/authn/gate"
+	changelogdb "github.com/vislake/speed/pkg/changelog/db"
 	"github.com/vislake/speed/pkg/config"
 	configyaml "github.com/vislake/speed/pkg/config/format/yaml"
 	"github.com/vislake/speed/pkg/core"
@@ -191,6 +192,7 @@ func speedModules(document []byte, backend core.Module) []core.Module {
 		settings.Module(),
 		catalog.Module(),
 		resolve.Module(),
+		changelogdb.Module(),
 		speedhttp.Module(),
 		hostguard.Module(),
 		gate.Module(),
