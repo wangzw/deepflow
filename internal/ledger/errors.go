@@ -21,8 +21,9 @@ var (
 	ErrForm = errors.New("ledger: malformed input")
 )
 
-// ErrInvalidQuery reports a query whose limit is out of range or whose cursor
-// the method did not issue.
+// ErrInvalidQuery reports a query whose limit is out of range, whose cursor
+// the method did not issue, that names an item of a kind the method does not
+// take, or whose cycle proposal is malformed.
 var ErrInvalidQuery = errors.New("ledger: invalid query")
 
 // NotFoundError names the item, record or project a call is about that does

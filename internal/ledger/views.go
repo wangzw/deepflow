@@ -117,11 +117,14 @@ type ItemFilter struct {
 	Parent      ids.ItemID
 	Requirement ids.RequirementID
 	Report      ids.ReportID
-	Ended       *bool
-	EndedFrom   time.Time
-	EndedTo     time.Time
-	Cursor      string
-	Limit       int
+	// Statuses selects items whose current status is one of these; empty does
+	// not filter.
+	Statuses  []Status
+	Ended     *bool
+	EndedFrom time.Time
+	EndedTo   time.Time
+	Cursor    string
+	Limit     int
 }
 
 // ItemPage is a page of items. Total counts every item the filter selects;
