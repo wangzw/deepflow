@@ -27,7 +27,8 @@ type Scenario struct {
 	// with Rules.Register and decides next steps with Rules.NextStep where
 	// Stages leaves Register or Next nil.
 	Rules *core.Rules
-	// Stages are the engine's stages; Routes is required.
+	// Stages are the engine's stages; Routes is required, and Decided too
+	// unless NoAgreement is set.
 	Stages Stages
 	// Actions execute the recorded actions, by kind.
 	Actions map[core.ActionKind]ActionModel
@@ -130,6 +131,8 @@ func newRunner(sc Scenario) (*runner, error) {
 		return nil, errors.New("no routing stage")
 	case sc.Rules == nil && (st.Register == nil || st.Next == nil):
 		return nil, errors.New("no rules for the registration or the next stage")
+	case !sc.NoAgreement && st.Decided == nil:
+		return nil, errors.New("the agreement check needs Stages.Decided")
 	}
 	if st.Register == nil {
 		st.Register = sc.Rules.Register
@@ -154,7 +157,7 @@ func newRunner(sc Scenario) (*runner, error) {
 		r.order = newOrderCheck(sc.Order)
 		r.props = append(r.props, Property{Name: "property 5", State: r.order.check})
 	}
-	if !sc.NoAgreement && st.Decided != nil {
+	if !sc.NoAgreement {
 		whole := *r.model
 		whole.Stages.Decided = nil
 		r.whole = &whole

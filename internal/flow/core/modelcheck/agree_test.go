@@ -2,6 +2,7 @@ package modelcheck_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -35,6 +36,22 @@ func TestAgreement(t *testing.T) {
 	off := toyFlow{n: 2, short: true, decided: skipWaiting}.scenario(t)
 	off.NoAgreement = true
 	planted(t, off, "property 7: unit "+waiting+" is open", 4)
+}
+
+// TestAgreementNeedsDecidedSet checks that a scenario with the agreement
+// check on and no decided set to compare is refused, while one with the
+// check off runs.
+func TestAgreementNeedsDecidedSet(t *testing.T) {
+	sc := toyFlow{n: 2, short: true}.scenario(t)
+	sc.Stages.Decided = nil
+	f := &failures{TB: t}
+	modelcheck.Run(f, sc)
+	want := "the agreement check needs Stages.Decided"
+	if len(f.errs) != 1 || !strings.Contains(f.errs[0], want) {
+		t.Errorf("reported %q, want one failure with %q", f.errs, want)
+	}
+	sc.NoAgreement = true
+	modelcheck.Run(t, sc)
 }
 
 // TestModelObjectsValid checks that every object the model decides again, for
