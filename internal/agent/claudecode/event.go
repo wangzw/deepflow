@@ -33,6 +33,7 @@ type event struct {
 	ParentToolUseID string
 
 	Model           string
+	MCPServers      []MCPServer
 	BackgroundTasks int
 	TaskID          string
 	Backgrounded    bool
@@ -164,6 +165,7 @@ func (ev *event) decodeSystem(line []byte) error {
 	}
 	var w struct {
 		Model          string            `json:"model"`
+		MCPServers     []MCPServer       `json:"mcp_servers"`
 		Tasks          []json.RawMessage `json:"tasks"`
 		TaskID         string            `json:"task_id"`
 		IsBackgrounded bool              `json:"is_backgrounded"`
@@ -173,7 +175,7 @@ func (ev *event) decodeSystem(line []byte) error {
 	}
 	switch ev.Kind {
 	case eventInit:
-		ev.Model = w.Model
+		ev.Model, ev.MCPServers = w.Model, w.MCPServers
 	case eventBackgroundTasks:
 		ev.BackgroundTasks = len(w.Tasks)
 	default:

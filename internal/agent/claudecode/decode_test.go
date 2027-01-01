@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -213,6 +214,60 @@ func TestDecodeIgnoresUnknownType(t *testing.T) {
 	ev = mustDecode(t, `{"type":"user","isReplay":true,"uuid":"`+testUUID+`","extra":[1,2]}`)
 	if ev.Kind != eventEcho || ev.UUID != testUUID {
 		t.Errorf("echo with an unknown member = %+v", ev)
+	}
+}
+
+// TestDecodeInitMCPServers checks the MCP servers of init events: every
+// sample's init lists none, a constructed init gives each server's name and
+// status in its order, and a mcp_servers member of another shape is an error.
+func TestDecodeInitMCPServers(t *testing.T) {
+	inits := 0
+	for _, f := range sampleFiles(t) {
+		for i, line := range sampleLines(t, f) {
+			ev := mustDecode(t, string(line))
+			if ev.Kind != eventInit {
+				continue
+			}
+			inits++
+			var raw struct {
+				MCPServers json.RawMessage `json:"mcp_servers"`
+			}
+			if err := json.Unmarshal(line, &raw); err != nil || string(raw.MCPServers) != "[]" {
+				t.Errorf("%s line %d: mcp_servers %s (%v), want []", f, i, raw.MCPServers, err)
+			}
+			if len(ev.MCPServers) != 0 {
+				t.Errorf("%s line %d: MCP servers %+v, want none", f, i, ev.MCPServers)
+			}
+		}
+	}
+	if inits != 67 {
+		t.Errorf("%d init events in the samples, want 67", inits)
+	}
+
+	for _, tc := range []struct {
+		line string
+		want []MCPServer
+	}{
+		{initLine(serverFailed), []MCPServer{{Name: "deepflow", Status: "failed"}}},
+		{initLine(serverConnected), []MCPServer{{Name: "deepflow", Status: "connected"}}},
+		{
+			initLine(serverFailed, `{"name":"other","status":"pending","extra":[1]}`),
+			[]MCPServer{{Name: "deepflow", Status: "failed"}, {Name: "other", Status: "pending"}},
+		},
+		{lineInit, nil},
+	} {
+		if ev := mustDecode(t, tc.line); ev.Kind != eventInit || !slices.Equal(ev.MCPServers, tc.want) {
+			t.Errorf("decodeEvent(%s) MCP servers %+v, want %+v", tc.line, ev.MCPServers, tc.want)
+		}
+	}
+
+	for _, line := range []string{
+		`{"type":"system","subtype":"init","model":"m","mcp_servers":{"deepflow":"failed"}}`,
+		`{"type":"system","subtype":"init","model":"m","mcp_servers":[{"name":"deepflow","status":1}]}`,
+	} {
+		if ev, err := decodeEvent([]byte(line)); err == nil {
+			t.Errorf("decodeEvent(%s) = %+v, want an error", line, ev)
+		}
 	}
 }
 

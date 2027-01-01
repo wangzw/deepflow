@@ -22,6 +22,17 @@ const (
 	lineBackground1 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"t1"}]}`
 )
 
+// mcp_servers entries as init events list the deepflow server when it was
+// refused at connect and when it connected.
+const (
+	serverFailed    = `{"name":"deepflow","source":"dynamic","status":"failed"}`
+	serverConnected = `{"name":"deepflow","status":"connected","source":"dynamic"}`
+)
+
+func initLine(servers ...string) string {
+	return `{"type":"system","subtype":"init","model":"claude-haiku-5-5","mcp_servers":[` + strings.Join(servers, ",") + `]}`
+}
+
 // otherEchoUUID is carried by no registered message.
 const otherEchoUUID = "0f109c92-c02d-493a-8bfc-8bdb1ef60316"
 
@@ -486,6 +497,32 @@ func TestFollowerModelAndResults(t *testing.T) {
 	feed(t, f, `{"type":"result","subtype":"success","is_error":true,"modelUsage":null,"total_cost_usd":0}`)
 	if r := f.Summary().LastResult; r.Usage != nil || r.UsageProblem == "" || r.EmptyModelUsage {
 		t.Errorf("a result with null modelUsage: %+v", r)
+	}
+}
+
+// TestFollowerMCPServers checks that the summary counts the init events and
+// holds the MCP servers of the last one.
+func TestFollowerMCPServers(t *testing.T) {
+	f := NewFollower()
+	if s := f.Summary(); s.Inits != 0 || len(s.MCPServers) != 0 {
+		t.Errorf("before any output: inits %d, MCP servers %+v", s.Inits, s.MCPServers)
+	}
+	feed(t, f, initLine(serverFailed))
+	s := f.Summary()
+	if s.Inits != 1 || !slices.Equal(s.MCPServers, []MCPServer{{Name: "deepflow", Status: "failed"}}) {
+		t.Fatalf("after a refused server's init: inits %d, MCP servers %+v", s.Inits, s.MCPServers)
+	}
+	s.MCPServers[0].Status = "connected"
+	if got := f.Summary().MCPServers[0].Status; got != "failed" {
+		t.Errorf("a change to a summary's MCP servers reached the follower: status %q", got)
+	}
+	feed(t, f, lineAssistant, lineResult, initLine(serverConnected))
+	if s := f.Summary(); s.Inits != 2 || !slices.Equal(s.MCPServers, []MCPServer{{Name: "deepflow", Status: "connected"}}) {
+		t.Errorf("after a second init: inits %d, MCP servers %+v", s.Inits, s.MCPServers)
+	}
+
+	if s := replaySample(t, "usage-background-subagent.jsonl").f.Summary(); s.Inits != 2 || len(s.MCPServers) != 0 {
+		t.Errorf("usage-background-subagent: inits %d, MCP servers %+v; want 2 and none", s.Inits, s.MCPServers)
 	}
 }
 

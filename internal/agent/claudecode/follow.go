@@ -38,10 +38,20 @@ type ResultEvent struct {
 	UsageProblem    string
 }
 
+// MCPServer is an MCP server as a system init event lists it: its name and
+// its connection status, such as connected or failed.
+type MCPServer struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
 // Summary is what a Follower has learned from a run's output.
 type Summary struct {
-	// Model is the model of the last system init event.
-	Model string
+	// Inits counts the system init events; Model and MCPServers are those of
+	// the last one, MCPServers in the order it lists them.
+	Inits      int
+	Model      string
+	MCPServers []MCPServer
 	// Results counts the result events; LastResult is the last one, nil when
 	// there is none.
 	Results    int
@@ -94,7 +104,8 @@ func (f *Follower) Line(line []byte) (Step, error) {
 	switch ev.Kind {
 	case eventInit:
 		f.startTurn()
-		f.s.Model = ev.Model
+		f.s.Inits++
+		f.s.Model, f.s.MCPServers = ev.Model, ev.MCPServers
 	case eventEcho:
 		f.startTurn()
 		if id, ok := f.confirmEcho(ev.UUID); ok {
@@ -168,6 +179,7 @@ func (f *Follower) ShouldClose() bool {
 // Summary returns a copy of what the Follower has learned.
 func (f *Follower) Summary() Summary {
 	s := f.s
+	s.MCPServers = slices.Clone(s.MCPServers)
 	s.Pending = slices.Clone(s.Pending)
 	if r := s.LastResult; r != nil {
 		c := *r
