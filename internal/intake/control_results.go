@@ -136,7 +136,8 @@ func (r *controlResultReader) catchUpTenant(ctx context.Context, id tenant.ID) e
 // applyPage reads, in one transaction, the page of results after the stored
 // position, settles the pending control entries its final results name and
 // moves the position past the page. It returns how many results the page
-// held and whether an entry changed.
+// held and whether an entry changed. A page with results whose Next does not
+// advance is a failure, so that catchUpTenant does not read it again at once.
 func (r *controlResultReader) applyPage(ctx context.Context) (int, bool, error) {
 	var (
 		n       int
@@ -150,6 +151,9 @@ func (r *controlResultReader) applyPage(ctx context.Context) (int, bool, error) 
 		page, err := r.feed.controlResultsAfter(ctx, tx, after, controlResultsPageSize)
 		if err != nil {
 			return fmt.Errorf("intake: read control results after %q: %w", after, err)
+		}
+		if len(page.Results) > 0 && page.Next == after {
+			return fmt.Errorf("intake: the page of %d control results after %q does not advance the position", len(page.Results), after)
 		}
 		now := r.clk.Now()
 		for _, res := range page.Results {

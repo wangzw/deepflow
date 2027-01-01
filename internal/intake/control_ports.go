@@ -158,8 +158,9 @@ type controlFeedResult struct {
 type controlFeedPage struct {
 	// Results are in commit order.
 	Results []controlFeedResult
-	// Next is the position after the last result; it equals the position read
-	// after when Results is empty.
+	// Next is the position after the last result: it always advances past
+	// the position read after when Results is non-empty, and equals that
+	// position when Results is empty.
 	Next string
 }
 
