@@ -1711,7 +1711,7 @@ architect 对报告的答复与引擎的操作对应如下：
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 处理循环和动作的执行 | 部分实现 | `internal/flow/internal/line`：每个项目一条处理线和服务一级的一条，按来源读输入，一条输入在一个写事务里登记、记下动作并前移处理位置，连续失败的输入暂缓；`internal/flow/internal/inputs`：引擎自己的输入的存取；`internal/flow/internal/executor`：执行记下的动作，每次执行用的键、重试和上限，沙箱名额的排队，定时表到点成为输入。记录的写入、现状的读取、输入与判定表各行的对应待实现 |
+| 处理循环和动作的执行 | 部分实现 | `internal/flow/internal/line`：每个项目一条处理线和服务一级的一条，按来源读输入，一条输入在一个写事务里登记、记下动作并前移处理位置，连续失败的输入暂缓；`internal/flow/internal/inputs`：引擎自己的输入的存取；`internal/flow/internal/executor`：执行记下的动作，每次执行用的键、重试和上限，沙箱名额的排队，定时表到点成为输入；`internal/flow/internal/records`：记录的写入和现状的读取；`internal/flow/internal/router`：输入与判定表各行的对应。模块的装配待实现 |
 | 启动、恢复和结束会话 | 未实现 | — |
 | 登记项目 | 未实现 | — |
 | 任务的推进 | 未实现 | — |

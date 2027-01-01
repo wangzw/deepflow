@@ -580,7 +580,9 @@ func resultCases() []routeCase {
 		Reports: []kinds.Report{{Project: testOtherProject, Content: "needs"}}, TrainAnswer: &kinds.TrainAnswer{Report: 7, Answer: kinds.TrainAnswerKindRetry},
 		Verification: &kinds.Verification{Result: kinds.VerificationResultPassed, Text: "ok"}, NoMoreUnits: true,
 	}
-	fix := &kinds.ArchitectResult{Conclusion: kinds.Conclusion{Matter: "8", Outcome: kinds.OutcomeNotCausedHere, Reason: "outside"}}
+	fix := func(o kinds.Outcome) *kinds.ArchitectResult {
+		return &kinds.ArchitectResult{Conclusion: kinds.Conclusion{Matter: "8", Outcome: o, Reason: "outside"}}
+	}
 	failed := &kinds.ArchitectResult{
 		Conclusion:   kinds.Conclusion{Matter: "9", Outcome: kinds.OutcomeVerify},
 		Verification: &kinds.Verification{Result: kinds.VerificationResultFailed, Text: "no"},
@@ -636,8 +638,16 @@ func resultCases() []routeCase {
 			},
 		},
 		{
-			"architect repairing a fault concludes it", runIn(rArchitect, fix),
+			"architect repairing a fault concludes it", runIn(rArchitect, fix(kinds.OutcomeNotCausedHere)),
 			[]core.Route{taskRoute(tellTask, rTask), faultRoute("architect 认为不是本任务引起", "main")},
+		},
+		{
+			"architect registers repair units", runIn(rArchitect, fix(kinds.OutcomeFixUnits)),
+			[]core.Route{taskRoute(tellTask, rTask), faultRoute("architect 登记了修复单元", "main")},
+		},
+		{
+			"architect gives the repair up", runIn(rArchitect, fix(kinds.OutcomeNoFix)),
+			[]core.Route{taskRoute(tellTask, rTask), faultRoute("architect 交回不再修复", "main")},
 		},
 		{
 			"architect concludes a matter without units", routed(core.InputRunOutcome, noMatter),
@@ -774,9 +784,9 @@ func TestRouteInputs(t *testing.T) {
 	}
 }
 
-// TestRouteEveryActionResult checks that every outcome of every action kind
-// routes to one row, or to one name outside the tables.
-func TestRouteEveryActionResult(t *testing.T) {
+// everyActionResult returns a result of each action kind with each outcome.
+func everyActionResult() []core.Input {
+	var out []core.Input
 	for _, k := range core.ActionKind("").Values() {
 		for _, st := range core.ActionStatus("").Values() {
 			o := objectOf(k.Props().Object, "object-1")
@@ -784,10 +794,20 @@ func TestRouteEveryActionResult(t *testing.T) {
 				o.ID = ""
 			}
 			p := core.ActionResultInput{Action: core.ActionRef{Kind: k, Key: "key:1", Object: o}, Outcome: core.ActionOutcome{Status: st}, Try: 1}
-			got, err := core.RouteInput(routed(core.InputActionResult, p), routingProject())
-			if err != nil || len(got) != 1 {
-				t.Errorf("%s %s: RouteInput = %+v, %v", k, st, got, err)
-			}
+			out = append(out, routed(core.InputActionResult, p))
+		}
+	}
+	return out
+}
+
+// TestRouteEveryActionResult checks that every outcome of every action kind
+// routes to one row, or to one name outside the tables.
+func TestRouteEveryActionResult(t *testing.T) {
+	for _, in := range everyActionResult() {
+		got, err := core.RouteInput(in, routingProject())
+		if err != nil || len(got) != 1 {
+			p := in.Payload.(core.ActionResultInput)
+			t.Errorf("%s %s: RouteInput = %+v, %v", p.Action.Kind, p.Outcome.Status, got, err)
 		}
 	}
 }
