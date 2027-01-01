@@ -21,20 +21,17 @@ type view struct {
 	x *explained
 }
 
-// view reads in tx the reports of entries and, when an entry or a segment
-// has not ended, the explanation of project's target branches. segments
-// must hold the segments of entries on the train.
+// view reads in tx the reports of entries and the explanation of project's
+// target branches, which every branch needs for its next base and broken
+// time whether or not anything is unfinished. segments must hold the
+// segments of entries on the train.
 func (q *Queries) view(ctx context.Context, tx *gorm.DB, project ids.ProjectID, entries []store.EntryRecord, segments []store.SegmentRecord) (view, error) {
 	reports, err := q.store.Reports(ctx, tx, store.ReportFilter{Projects: []ids.ProjectID{project}, Entries: seqs(entries)})
 	if err != nil {
 		return view{}, err
 	}
-	v := view{records: newRecords(entries, segments, reports), x: &explained{}}
-	unfinished := slices.ContainsFunc(entries, func(e store.EntryRecord) bool { return e.EndedAt.IsZero() }) ||
-		slices.ContainsFunc(segments, func(g store.SegmentRecord) bool { return !ended(g.State) })
-	if unfinished {
-		v.x, err = q.explain(ctx, tx, project)
-	}
+	v := view{records: newRecords(entries, segments, reports)}
+	v.x, err = q.explain(ctx, tx, project)
 	return v, err
 }
 

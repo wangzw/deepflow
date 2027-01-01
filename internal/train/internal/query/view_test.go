@@ -246,3 +246,23 @@ func TestUnknownProjectEmpty(t *testing.T) {
 	segments, err := f.queries.Segments(f.first, nil, projB, []train.SegmentID{"1"})
 	checkEqual(t, "Segments", []any{len(segments), err}, []any{0, nil})
 }
+
+// TestTrainViewIdleProject checks that a project with no entry and no
+// segment still gives each branch its next base and, for a broken one, the
+// start of its open broken period.
+func TestTrainViewIdleProject(t *testing.T) {
+	f := newFixture(t)
+	f.seed(f.first, scenario{
+		project: projA,
+		targets: []store.TargetRecord{with(target(projA, "main"), func(r *store.TargetRecord) {
+			r.Tip, r.Broken, r.FailingCommit = commit('7'), true, commit('9')
+		})},
+		periods: []store.PeriodRecord{{Project: projA, Target: "main", Reason: train.UnavailableBroken, StartedAt: minutes(9)}},
+	})
+	v, err := f.queries.TrainView(f.first, nil, projA)
+	if err != nil || len(v.Branches) != 1 {
+		t.Fatalf("TrainView = %+v, %v; want one branch", v, err)
+	}
+	b := v.Branches[0]
+	checkEqual(t, "idle branch", []any{b.Broken, b.BrokenSince, b.NextBase}, []any{true, minutes(9), commit('7')})
+}
