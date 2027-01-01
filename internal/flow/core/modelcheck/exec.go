@@ -2,8 +2,11 @@ package modelcheck
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 )
 
@@ -11,7 +14,8 @@ import (
 // the kind's handler (core.Handler).
 type ActionModel struct {
 	// Begin applies to w what beginning an execution of r does, such as
-	// starting the run of a session; nil does nothing. r.Begun says an
+	// starting the run of a session; nil does nothing. A run it puts in
+	// w.Runs is then shown as running in the snapshot. r.Begun says an
 	// execution under the same key began before a restart of the service,
 	// so this one is a resend.
 	Begin func(w *World, r ActionRecord) error
@@ -51,15 +55,59 @@ func SessionOf(a core.Action) (Session, bool) {
 }
 
 // endRun ends the run whose result in is, when it is its session's run in
-// progress.
+// progress; the snapshot then shows no run on the session's object unless
+// another of the object's sessions has one.
 func (w *World) endRun(in core.Input) {
 	p, ok := in.Payload.(core.RunInput)
 	if !ok {
 		return
 	}
-	if s, ok := w.Sessions[p.Session]; ok && w.Runs[s] == p.Run {
-		delete(w.Runs, s)
+	s, ok := w.Sessions[p.Session]
+	if !ok || w.Runs[s] != p.Run {
+		return
 	}
+	delete(w.Runs, s)
+	for other := range w.Runs {
+		if other.Object == s.Object {
+			return
+		}
+	}
+	if state := w.runState(s.Object); state != nil {
+		*state = flow.RunNone
+	}
+}
+
+// showRunsBegun shows each run in progress that before does not hold as
+// running on its session's object.
+func (w *World) showRunsBegun(before map[Session]ids.RunID) {
+	for s, run := range w.Runs {
+		if state := w.runState(s.Object); state != nil && before[s] != run {
+			*state = flow.RunRunning
+		}
+	}
+}
+
+// runState returns the snapshot field holding the state of the run on o
+// (design-flow "现状的构成"): a unit's for its engineer and review sessions, a
+// task's for its architect, a report's for its triage session; nil for the
+// project, whose dispatcher's run the snapshot does not show, and for an
+// object the snapshot lacks.
+func (w *World) runState(o core.ObjectRef) *flow.RunState {
+	switch s := w.Snapshot; o.Kind {
+	case core.ObjectUnit:
+		if u := s.Units[ids.ItemID(o.ID)]; u != nil {
+			return &u.Flow.Run
+		}
+	case core.ObjectTask:
+		if t := s.Tasks[ids.ItemID(o.ID)]; t != nil {
+			return &t.Run
+		}
+	case core.ObjectReport:
+		if r := s.Reports[ids.ReportID(o.ID)]; r != nil {
+			return &r.Run
+		}
+	}
+	return nil
 }
 
 // finishResult finishes the action whose result in is when the outcome is
@@ -135,12 +183,14 @@ func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
 			running = &s
 		}
 	}
+	before := maps.Clone(w.Runs)
 	if am.Begin != nil {
 		if err := am.Begin(w, r); err != nil {
 			return nil, fmt.Errorf("beginning action %s: %w", r.Action.Key, err)
 		}
 	}
 	w.Actions[i].Phase, w.Actions[i].Begun = PhaseBegun, true
+	w.showRunsBegun(before)
 	return running, nil
 }
 

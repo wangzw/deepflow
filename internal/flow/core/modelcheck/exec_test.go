@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
@@ -202,4 +203,95 @@ func TestRunsPerSession(t *testing.T) {
 	w.Pending = []core.Input{other, own}
 	equal(t, "runs after another run's result", take(t, moves(t, m, w), delivery(other)).To.Runs, map[modelcheck.Session]ids.RunID{engineer: run})
 	equal(t, "runs after its own result", len(take(t, moves(t, m, w), delivery(own)).To.Runs), 0)
+}
+
+// runOf returns the state of the run on o as s shows it.
+func runOf(s *core.Snapshot, o core.ObjectRef) flow.RunState {
+	switch o.Kind {
+	case core.ObjectUnit:
+		return s.Units[ids.ItemID(o.ID)].Flow.Run
+	case core.ObjectTask:
+		return s.Tasks[ids.ItemID(o.ID)].Run
+	case core.ObjectReport:
+		return s.Reports[ids.ReportID(o.ID)].Run
+	}
+	return ""
+}
+
+// TestRunStatesFollowRuns checks that the snapshot shows the runs of the
+// sessions the engine starts (design-flow "现状的构成", row 单元上的运行): a
+// run is running on its object once it begins, still running on the
+// snapshot its result is registered on, and none once that result is
+// processed, unless another session of the object has a run.
+func TestRunStatesFollowRuns(t *testing.T) {
+	objects := []core.ObjectRef{unitRef, taskRef, reportRef}
+	for _, kind := range []core.ActionKind{
+		core.ActionStartEngineer, core.ActionStartReview, core.ActionExportAndCheckFix,
+		core.ActionStartArchitect, core.ActionStartTriage, core.ActionStartDispatcher,
+	} {
+		a := core.Action{Kind: kind, Project: project, Key: ids.IdempotencyKey("start-" + kind)}
+		a.Object = map[core.ObjectKind]core.ObjectRef{
+			core.ObjectUnit: unitRef, core.ObjectTask: taskRef, core.ObjectReport: reportRef, core.ObjectProject: {Kind: core.ObjectProject},
+		}[kind.Props().Object]
+		s, _ := modelcheck.SessionOf(a)
+		m := quiet()
+		m.Stages.Recheck = func(*core.Snapshot, core.Action) (bool, error) { return true, nil }
+		m.Actions = map[core.ActionKind]modelcheck.ActionModel{kind: {Begin: func(w *modelcheck.World, _ modelcheck.ActionRecord) error {
+			w.Runs = map[modelcheck.Session]ids.RunID{s: run}
+			return nil
+		}}}
+		w := newWorld(t)
+		if err := w.ApplyPlan(plan(nil, a), a.Object, &modelcheck.Applied{}); err != nil {
+			t.Fatalf("recording %s: %v", kind, err)
+		}
+		begun := take(t, moves(t, m, w), "begin "+string(kind)+" "+string(a.Key)).To
+		var got, want []flow.RunState
+		for _, o := range objects {
+			got = append(got, runOf(begun.Snapshot, o))
+			if o == a.Object {
+				want = append(want, flow.RunRunning)
+			} else {
+				want = append(want, "")
+			}
+		}
+		equal(t, string(kind)+": run states of the unit, the task and the report", got, want)
+	}
+
+	due, rechecks := true, 0
+	m, w := starter(t, &due, &rechecks)
+	begun := take(t, moves(t, m, w), "begin start-engineer start-1").To
+	other, own := coretest.Run(project, t0, otherRun, session, "", nil), coretest.Run(project, t0, run, session, "", nil)
+	begun.Pending = []core.Input{own}
+	var saw, next []flow.RunState
+	m.Stages.Routes = func(*core.Snapshot, core.Input) ([]core.Route, error) {
+		return []core.Route{
+			{Table: core.TableUnits, Input: "fixture-write", Object: unitRef},
+			{Table: core.TableUnits, Input: "fixture-read", Object: unitRef},
+		}, nil
+	}
+	m.Stages.Register = func(s *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
+		saw = append(saw, runOf(s, unitRef))
+		if r.Input == "fixture-write" {
+			return plan([]core.FlowWrite{core.TaskRecordWrite{Task: task, ArchitectReturned: true}}), nil
+		}
+		return core.Plan{Row: row, Verdict: core.VerdictDiscard}, nil
+	}
+	m.Stages.Next = func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error) {
+		if o == unitRef {
+			next = append(next, runOf(s, unitRef))
+		}
+		return core.Next{}, false, nil
+	}
+	ended := take(t, moves(t, m, begun), delivery(own)).To
+	equal(t, "run state each route read, the next stage read, after", []any{saw, next, runOf(ended.Snapshot, unitRef)},
+		[]any{[]flow.RunState{flow.RunRunning, flow.RunNone}, []flow.RunState{flow.RunNone}, flow.RunNone})
+
+	const reviewSession = ids.SessionID("0190a0b2-0000-7000-8000-0000000000b8")
+	review := modelcheck.Session{Role: modelcheck.RoleReview, Object: unitRef}
+	both := begun.Clone()
+	both.Sessions[reviewSession], both.Runs[review] = review, otherRun
+	begun.Pending = []core.Input{other}
+	equal(t, "run state after another run's result", runOf(take(t, moves(t, m, begun), delivery(other)).To.Snapshot, unitRef), flow.RunRunning)
+	equal(t, "run state after the engineer's result while the review runs",
+		runOf(take(t, moves(t, m, both), delivery(own)).To.Snapshot, unitRef), flow.RunRunning)
 }

@@ -48,7 +48,10 @@ type World struct {
 	// Sessions are the sessions started, by identifier. A scenario that
 	// starts with a session running lists it.
 	Sessions map[ids.SessionID]Session
-	// Runs are the runs in progress, by session.
+	// Runs are the runs in progress, by session. The snapshot shows a run
+	// as running on its session's object from when it begins until its
+	// result is processed; a scenario that starts with a run shows it in
+	// both.
 	Runs map[Session]ids.RunID
 	// Pending are the inputs that may be processed next, in any order.
 	Pending []core.Input
