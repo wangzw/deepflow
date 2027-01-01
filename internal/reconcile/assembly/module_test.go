@@ -224,7 +224,11 @@ func TestReconcileModule(t *testing.T) {
 		if len(got) != 4 || !slices.Equal(got, want) {
 			t.Errorf("kinds = %v, want the four of reconcile %v", got, want)
 		}
-		if n := loopGoroutines(); n == 0 {
+		started := false
+		for deadline := time.Now().Add(moduleWait); !started && time.Now().Before(deadline); runtime.Gosched() {
+			started = loopGoroutines() > 0
+		}
+		if !started {
 			t.Error("no loop goroutine while started")
 		}
 	})
