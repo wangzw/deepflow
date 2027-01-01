@@ -9,13 +9,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/stepkit"
+	"github.com/wangzw/deepflow/internal/train/steps"
 )
 
-func TestStepBinaryListsSubcommands(t *testing.T) {
+// buildStep builds the step program through make build-step and returns its path.
+func buildStep(t *testing.T) string {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("the step program is built for linux only")
 	}
@@ -28,6 +32,11 @@ func TestStepBinaryListsSubcommands(t *testing.T) {
 	if out, buildErr := build.CombinedOutput(); buildErr != nil {
 		t.Fatalf("make build-step: %v\n%s", buildErr, out)
 	}
+	return bin
+}
+
+func TestStepBinaryListsSubcommands(t *testing.T) {
+	bin := buildStep(t)
 
 	f, err := elf.Open(bin)
 	if err != nil {
@@ -78,14 +87,171 @@ func TestStepBinaryListsSubcommands(t *testing.T) {
 		return code, stdout.String(), stderr.String()
 	}
 
-	if code, stdout, stderr := run("list"); code != int(stepkit.ExitOK) || stdout != "" {
-		t.Errorf("list: code %d, stdout %q, stderr %q; want 0 and empty output", code, stdout, stderr)
+	code, stdout, stderr := run("list")
+	var names []string
+	for _, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
+		name, _, _ := strings.Cut(line, "\t")
+		names = append(names, name)
 	}
-	if code, stdout, stderr := run("--help"); code != int(stepkit.ExitOK) || !strings.Contains(stdout+stderr, "list") {
+	want := []string{"train-basic-check", "train-drop", "train-fetch", "train-hold", "train-push", "train-restore", "train-sweep"}
+	if code != int(stepkit.ExitOK) || !slices.Equal(names, want) {
+		t.Errorf("list: code %d, names %v, stderr %q; want 0 and %v", code, names, stderr, want)
+	}
+	code, stdout, stderr = run("--help")
+	if code != int(stepkit.ExitOK) || !strings.Contains(stdout+stderr, "list") {
 		t.Errorf("--help: code %d, stdout %q, stderr %q; want 0 naming list", code, stdout, stderr)
 	}
-	code, _, stderr := run("no-such-step")
+	code, _, stderr = run("no-such-step")
 	if code != int(stepkit.ExitStepError) || strings.TrimSpace(stderr) == "" {
 		t.Errorf("unknown subcommand: code %d, stderr %q; want %d and a message", code, stderr, stepkit.ExitStepError)
+	}
+}
+
+// stepEnv is a git environment that ignores the user's and the system's configuration.
+func stepEnv(t *testing.T, root string) []string {
+	t.Helper()
+	global := filepath.Join(root, "gitconfig")
+	config := "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n"
+	if err := os.WriteFile(global, []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + root,
+		"GIT_CONFIG_GLOBAL=" + global,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(root),
+		"GIT_TERMINAL_PROMPT=0",
+		"LC_ALL=C",
+	}
+}
+
+// TestStepProgramRunsTrainSteps runs the built program's train steps against a bare
+// remote addressed by a file URL, with the arguments the requests build, and checks that
+// every result decodes, that no output shows the URL, and that the main clone changes
+// only in the remote-tracking ref and the train refs.
+func TestStepProgramRunsTrainSteps(t *testing.T) {
+	bin := buildStep(t)
+	root := t.TempDir()
+	env := stepEnv(t, root)
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = dir, env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	remote := filepath.Join(root, "remote.git")
+	mainClone := filepath.Join(root, "main")
+	loc := filepath.Join(mainClone, "worktrees", "unit")
+	url := "file://" + remote
+	git(root, "init", "-q", "--bare", remote)
+	git(root, "init", "-q", mainClone)
+	if err := os.WriteFile(filepath.Join(mainClone, ".git", "info", "exclude"), []byte("/worktrees/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit := func(dir, name string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(dir, "add", name)
+		git(dir, "commit", "-q", "-m", name)
+		return git(dir, "rev-parse", "HEAD")
+	}
+	commit(mainClone, "base.txt")
+	git(mainClone, "push", "-q", url, "main")
+	git(mainClone, "worktree", "add", "-q", "-b", "unit", loc, "main")
+	tip := commit(loc, "unit.txt")
+
+	state := func() string {
+		refs := git(mainClone, "for-each-ref", "--format=%(refname) %(objectname)")
+		var kept []string
+		for _, line := range strings.Split(refs, "\n") {
+			if !strings.HasPrefix(line, "refs/remotes/") && !strings.HasPrefix(line, "refs/deepflow/") {
+				kept = append(kept, line)
+			}
+		}
+		return git(mainClone, "rev-parse", "HEAD") + "\n" + git(mainClone, "status", "--porcelain") + "\n" + strings.Join(kept, "\n")
+	}
+	before := state()
+
+	run := func(n steps.Name, args []string, wantCode stepkit.ExitCode) steps.Document {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command(bin, args...)
+		cmd.Stdout, cmd.Stderr, cmd.Env = &stdout, &stderr, env
+		err := cmd.Run()
+		code := 0
+		var exitErr *exec.ExitError
+		switch {
+		case errors.As(err, &exitErr):
+			code = exitErr.ExitCode()
+		case err != nil:
+			t.Fatalf("%s: %v", n, err)
+		}
+		if strings.Contains(stdout.String(), url) {
+			t.Errorf("%s: stdout shows the URL: %q", n, stdout.String())
+		}
+		if code != int(wantCode) {
+			t.Fatalf("%s: exit %d, want %d; stdout %q, stderr %q", n, code, wantCode, stdout.String(), stderr.String())
+		}
+		doc, err := steps.Decode(n, code, stdout.Bytes())
+		if err != nil {
+			t.Fatalf("%s: %v; stdout %q", n, err, stdout.String())
+		}
+		return doc
+	}
+	ok := stepkit.ExitOK
+
+	doc := run(steps.Fetch, steps.FetchRequest{Repo: mainClone, URL: url, Target: "main", Build: "b1"}.Args(), ok)
+	if doc.Fetch == nil || doc.Fetch.Commit == "" {
+		t.Errorf("fetch: %+v", doc)
+	}
+
+	doc = run(steps.BasicCheck, steps.BasicCheckRequest{Location: loc, Build: "b1", Commit: tip, Command: "test -f unit.txt"}.Args(), ok)
+	if doc.BasicCheck == nil || doc.BasicCheck.CommandExit != 0 {
+		t.Errorf("basic check: %+v", doc)
+	}
+	doc = run(steps.BasicCheck, steps.BasicCheckRequest{Location: loc, Build: "b1", Commit: tip, Command: "exit 3"}.Args(), stepkit.ExitCheckFailed)
+	if doc.BasicCheck == nil || doc.BasicCheck.CommandExit != 3 {
+		t.Errorf("failed basic check: %+v", doc)
+	}
+	doc = run(steps.Restore, steps.RestoreRequest{Location: loc, Build: "b1"}.Args(), ok)
+	if doc.Restore == nil || doc.Restore.Restored {
+		t.Errorf("restore: %+v", doc)
+	}
+
+	doc = run(steps.Push, steps.PushRequest{Repo: mainClone, URL: url, Commit: tip, Branch: steps.SegmentBranch("b1"), Build: "b1"}.Args(), ok)
+	if doc.Push == nil || doc.Push.AlreadyPresent {
+		t.Errorf("push: %+v", doc)
+	}
+	if got := git(remote, "rev-parse", "refs/heads/"+steps.SegmentBranch("b1")); got != tip {
+		t.Errorf("remote branch at %s, want %s", got, tip)
+	}
+
+	git(mainClone, "update-ref", steps.BuildRef("b1"), tip)
+	doc = run(steps.Hold, steps.HoldRequest{Repo: mainClone, Entry: "e1", Commit: tip}.Args(), ok)
+	if doc.Refs == nil || doc.Refs.Ref == nil || doc.Refs.Ref.New != tip {
+		t.Errorf("hold: %+v", doc)
+	}
+	doc = run(steps.Drop, steps.DropRequest{Repo: mainClone, Builds: []string{"b1"}}.Args(), ok)
+	if doc.Refs == nil || doc.Refs.DeletedTotal != 1 {
+		t.Errorf("drop: %+v", doc)
+	}
+	doc = run(steps.Sweep, steps.SweepRequest{Repo: mainClone, KeepEntries: []string{"e1"}}.Args(), ok)
+	if doc.Refs == nil || doc.Refs.DeletedTotal != 0 || doc.Refs.KeptTotal != 1 {
+		t.Errorf("sweep keeping e1: %+v", doc)
+	}
+	doc = run(steps.Sweep, steps.SweepRequest{Repo: mainClone}.Args(), ok)
+	if doc.Refs == nil || doc.Refs.DeletedTotal != 1 {
+		t.Errorf("sweep: %+v", doc)
+	}
+
+	if after := state(); after != before {
+		t.Errorf("the main clone changed:\nbefore %q\nafter  %q", before, after)
 	}
 }
