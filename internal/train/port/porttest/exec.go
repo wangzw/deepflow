@@ -17,7 +17,8 @@ import (
 // unset.
 var ErrNotScripted = errors.New("porttest: method not scripted")
 
-// Call is one recorded call; Args are the arguments after ctx.
+// Call is one recorded call; Args are the arguments after ctx and, for
+// methods that take one, after tx.
 type Call struct {
 	Method string
 	Args   []any

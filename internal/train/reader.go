@@ -14,8 +14,9 @@ import (
 // Every method that takes tx runs in the caller's transaction, read-only or
 // write, so a caller can read train state inside its own processing
 // transaction. A nil tx means the method opens its own read-only transaction.
-// No query writes. A project the train has never seen gives an empty result,
-// never an error.
+// No query writes. A project the train has never seen gives an empty list or
+// view, not an error. When ctx carries no tenant, the methods return an error
+// wrapping tenant.ErrNoTenantInContext of speed's tenant package.
 //
 // The embedded Waiter's sequence grows after every committed transaction that
 // changed a train table.

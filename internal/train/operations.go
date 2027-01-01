@@ -13,7 +13,9 @@ import (
 // Operations are the changes flow asks of the merge train. Each runs in train's
 // own transaction, serialized with the processing of the project's train state,
 // and returns after it commits. Actions on the platform and sandboxes happen
-// afterwards; their results appear as events.
+// afterwards; their results appear as events. When ctx carries no tenant, the
+// methods return an error wrapping tenant.ErrNoTenantInContext of speed's
+// tenant package.
 type Operations interface {
 	SetParams(ctx context.Context, project ids.ProjectID, p Params) error
 	Submit(ctx context.Context, req SubmitRequest) (SubmitResult, error)
