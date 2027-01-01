@@ -37,8 +37,10 @@ type applied struct {
 
 // applyChange applies one change of agent's assistant stream inside the
 // caller's write transaction and calls nothing outside it. A change that
-// names a run no row records fails with errRunUnknown before writing; kinds
-// other than outcome, confirmation and session end are passed over.
+// names a run no row records fails with errRunUnknown, and an outcome that is
+// missing or of a kind the outcome table has no row for with
+// errOutcomeUnknown, both before writing; kinds other than outcome,
+// confirmation and session end are passed over.
 func (d *assistantDispatcher) applyChange(ctx context.Context, tx *gorm.DB, ch AssistantChange) (applied, error) {
 	switch ch.Kind {
 	case ChangeRunOutcome:

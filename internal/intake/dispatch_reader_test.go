@@ -207,6 +207,43 @@ func TestReaderSkipsUnknownRun(t *testing.T) {
 	}
 }
 
+// TestReaderSkipsUnknownOutcomeKind checks that an outcome of a kind intake
+// does not know, or without its outcome, is logged as a defect and passed
+// over, the position moving past it and the changes after it applied.
+func TestReaderSkipsUnknownOutcomeKind(t *testing.T) {
+	r := newDispatchRig(t)
+	var logs bytes.Buffer
+	ctx := log.WithLogger(inTenant(t, tenantA), slog.New(slog.NewJSONHandler(&logs, nil)))
+	conv, other := ids.New[ids.ConversationID](), ids.New[ids.ConversationID]()
+	for i, c := range []ids.ConversationID{conv, other} {
+		r.conversation(t, ctx, c)
+		r.say(t, ctx, c, "hello")
+		r.record(t, ctx, c, dispatchSession, ids.RunID(fmt.Sprintf("run-%d", i+1)))
+	}
+	r.agent.Publish(tenantA, dispatchOutcome("run-1", intake.AssistantOutcome{Kind: "mystery"}))
+	r.agent.Publish(tenantA, intake.AssistantChange{Kind: intake.ChangeRunOutcome, At: dispatchNow, Run: "run-1", Session: dispatchSession})
+	r.agent.Publish(tenantA, dispatchOutcome("run-2", dispatchValid()))
+	r.read(t, ctx)
+	if pos := dispatchPosition(t, ctx, r.h); pos != "3" {
+		t.Errorf("position = %q, want 3", pos)
+	}
+	if replies := dispatchReplies(t, ctx, r.h, other); len(replies) != 1 || replies[0].RunID != "run-2" {
+		t.Errorf("replies = %+v, want one of run-2", replies)
+	}
+	if row := dispatchOpenRun(t, ctx, r.h, conv); row.RunID != "run-1" {
+		t.Errorf("open row = %+v, want run-1's", row.RunRow)
+	}
+	var defects []string
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, `"level":"ERROR"`) && strings.Contains(line, "defect") && strings.Contains(line, `"run":"run-1"`) {
+			defects = append(defects, line)
+		}
+	}
+	if len(defects) != 2 || !strings.Contains(defects[0], `"seq":1`) || !strings.Contains(defects[0], "mystery") || !strings.Contains(defects[1], `"seq":2`) {
+		t.Errorf("defects logged = %q, want changes 1 (mystery) and 2", defects)
+	}
+}
+
 // TestReaderWaitsForRunRecord checks that changes naming the run of a start
 // that is marked and not yet recorded are applied once the run is recorded,
 // not passed over: while the start is in flight, and when a new dispatcher
