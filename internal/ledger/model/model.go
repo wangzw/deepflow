@@ -20,7 +20,11 @@ import (
 )
 
 // Book holds the records a Scope names, deleted, removed and released ones
-// included. Records are those of the root package, not copies of them.
+// included. Records are those of the root package, not copies of them. A
+// record the scope does not reach is absent, so a missing record says nothing
+// about the ledger; a record the scope reaches twice is held once. An open
+// item a Book holds only because of Scope.OpenGraph comes with only its latest
+// state-changing event that is not deleted.
 type Book struct {
 	Items        map[ids.ItemID]ledger.ItemRecord
 	Events       map[ids.ItemID][]ledger.EventRecord
@@ -30,16 +34,32 @@ type Book struct {
 	Submissions  map[ids.SubmissionID]ledger.SubmissionRecord
 	Decisions    map[ids.DecisionID]ledger.DecisionRecord
 	Pendings     map[ids.PendingID]ledger.PendingRecord
-	Projects     map[ids.ProjectID]bool
+	// Projects says, for each project of Scope.Projects, whether it was ever
+	// registered. The Runner fills it; Store.Load leaves it nil.
+	Projects map[ids.ProjectID]bool
 }
 
 // Scope names what a Mutation needs in its Book.
 type Scope struct {
 	Items []ids.ItemID
-	// Closure adds the objects every write reads besides those named.
+	// Closure adds the objects a write can affect (design-ledger "一次写入",
+	// step 2), in two tiers. Tier 1 are the affected items: the items the
+	// scope names, directly or through a named record (S0); the unit of each
+	// work item of S0, and the task of each unit of S0 and of those units
+	// (the tasks T); the items with a constraint that is not removed on an
+	// item of S0, on a work item under one or on a task of T; and the items
+	// with an unreleased hold naming an item of S0. Tier 1 items come with
+	// what a named item comes with. Tier 2 is the context, each with its
+	// record and its events only: the counterparts of the constraints that
+	// tier 1 items wait with, the unit of each such counterpart that is a
+	// work item, and every unit of a task of T.
 	Closure bool
-	// OpenGraph adds every open item and live constraint of the tenant, for
-	// the cycle check.
+	// OpenGraph adds, for the cycle check (design-ledger "检查成环"), every
+	// open item of the tenant and every constraint that is not removed whose
+	// waiting item and counterpart are both open. An item is open when its
+	// latest state-changing event that is not deleted is not landed,
+	// completed or cancelled. An open item comes with that one event, unless
+	// the scope reaches it otherwise.
 	OpenGraph   bool
 	Events      []ids.EventID
 	Holds       []ids.HoldID
