@@ -46,6 +46,7 @@ The full list is "架构不变量" in `docs/design/architecture.md`. The ones th
 - The database stores no repository code.
 - The service never refreshes a credential. Credential values appear in no record; one appearing is a defect.
 - Types that module interfaces share live in `internal/base`: identifiers in `ids`, query kinds in `querykind`, wait for change in `changeseq`, the caller's transaction in `dbtx`, cost in `money`. `internal/base` and `internal/stepkit` import no business module; the dependency test checks it.
+- Script steps are subcommands of `cmd/deepflow-step`, contributed by the module that initiates them; they run git only through `internal/stepkit`'s `Git` and report outcomes only with its exit codes.
 - An upper module calls a lower one through an interface declared in its own package, whose signatures use only `internal/base` types and the module's own; the adapter to the lower module's capability lives in the upper module's assembly.
 - Query methods take the caller's transaction as `tx *gorm.DB`; nil means the method opens a read-only one with `dbtx.ReadOnly`.
 - Each module's root package `internal/<module>` holds its public contract and `ModuleName` (and may hold `Options`); `Module(Options) core.Module` lives in `internal/<module>/assembly`, which may import the module's implementation subpackages; the root package imports none of its own subpackages. Tables are named `<module>_<name>`.
@@ -71,6 +72,7 @@ When code and a document disagree, fix whichever is wrong in the same commit; a 
 These are the basic checks of this repository: mechanical checks that run no test. Run the ones that match what the change touches, before submitting for review and on a merge segment after it is rebuilt and before it is pushed, on the checkout that holds the change, written `<checkout>` below.
 
 - Go code, `go.mod` or the lint configuration changed: `make -C <checkout> fmt-check lint vet build tidy-check deps-check`. `deps-check` runs as a Go test but only reads the import graph; it is a basic check.
+- Lint false positives: gosec G101 (hard-coded credentials) on identifiers, enum values or file names that merely contain words such as token or credential, and G204 on the step runner line that runs the caller's git arguments, are suppressed only on that line with `//nolint:gosec // G101: <why this is not a credential>` (or G204). Never suppress them by file, directory or configuration exclusions, and never suppress any other rule without the architect's decision. The commit message names each suppressed line.
 - Workflows under `.github/` changed: `make -C <checkout> actionlint`.
 - Shell scripts under `tools/` changed: `make -C <checkout> shellcheck`.
 - Documents under `docs/` changed: `check_documents.py --root <checkout>` from the `document-standards` skill, and render every Mermaid diagram in each changed file.

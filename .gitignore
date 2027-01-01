@@ -1,3 +1,4 @@
 # Working drafts and scratch files stay out of the repository.
 drafts/
 /.workflow/
+/dist/

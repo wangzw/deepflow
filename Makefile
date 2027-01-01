@@ -15,7 +15,7 @@ GO_ENV := GOMAXPROCS=$(GATE_JOBS)
 GO_BUILD_FLAGS := -p=$(GATE_JOBS)
 GO_TEST_FLAGS := -p=$(GATE_JOBS) -parallel=$(GATE_JOBS)
 
-.PHONY: help fmt fmt-check lint vet build tidy-check deps-check actionlint shellcheck \
+.PHONY: help fmt fmt-check lint vet build build-step tidy-check deps-check actionlint shellcheck \
         test ci-unit-tests ci-scheduled tools-test
 
 help: ## List the entry points
@@ -23,7 +23,7 @@ help: ## List the entry points
 
 # Every recipe line of these targets runs through tools/with-tmpdir.sh, so Go commands write
 # temporary files under .workflow/tmp/ of the checkout and not under TMPDIR.
-GO_SHELL_TARGETS := fmt fmt-check lint vet build tidy-check deps-check test ci-unit-tests ci-scheduled
+GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step tidy-check deps-check test ci-unit-tests ci-scheduled
 $(GO_SHELL_TARGETS): SHELL := tools/with-tmpdir.sh
 
 fmt: ## Rewrite Go files in place with the configured formatters
@@ -47,6 +47,13 @@ vet: ## Run go vet without build tags and with every scheduled tag
 
 build: ## Build every package
 	@$(GO_ENV) go build $(GO_BUILD_FLAGS) ./...
+
+# build-step builds the step program statically for linux: make build-step [GOARCH=<arch>] [STEP_OUT=<file>]
+GOARCH ?= $(shell go env GOARCH)
+STEP_OUT ?= dist/$(GOARCH)/deepflow-step
+
+build-step: ## Build the static step program: [GOARCH=<arch>] [STEP_OUT=<file>]
+	@CGO_ENABLED=0 GOOS=linux GOARCH='$(GOARCH)' $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath -o '$(STEP_OUT)' ./cmd/deepflow-step
 
 tidy-check: ## Fail when go mod tidy would change go.mod or go.sum
 	@go mod tidy -diff
