@@ -149,8 +149,9 @@ func TestBeginRoundCredentialFailure(t *testing.T) {
 	if err := r.k.BeginRound(r.ctx, roundForge); err != nil {
 		t.Fatalf("valid forge, failed credential update: %v", err)
 	}
-	if !strings.Contains(r.logs.String(), "create failed") || strings.Contains(r.logs.String(), "tok-1") {
-		t.Fatalf("log should carry the failure and no token: %q", r.logs.String())
+	logs := r.logs.String()
+	if carries, leaks := strings.Contains(logs, "create failed"), strings.Contains(logs, "tok-1"); !carries || leaks {
+		t.Fatalf("log carries the failure: %v, carries the token: %v", carries, leaks)
 	}
 
 	r.k.Gate().Report(roundForge, forge.Reply{TokenRejected: true})
