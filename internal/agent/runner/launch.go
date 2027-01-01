@@ -23,8 +23,8 @@ var (
 )
 
 // Fixed texts of a launch: the detail of a sandbox whose mounts were refused
-// twice, the detail of a run token exec could not deliver even after a new
-// one, and the reason of a start exec could not tell without giving one.
+// twice, the detail of a run token exec could not deliver, and the reason of
+// a start exec could not tell without giving one.
 const (
 	detailMountsRefused = "the sandbox's mounts were refused"
 	detailRunCredential = "the service's run credential could not be delivered"
@@ -471,10 +471,12 @@ func (r *Runner) writeRunFiles(ctx context.Context, rs port.RunState) error {
 }
 
 // startCommand starts rs's command in sandbox. exec reporting the run token's
-// own name missing gets the run a new token and one more try; the token's
-// name is never reported as missing, and a refusal that named nothing else
-// is sandbox_unavailable with a fixed detail, as the caller cannot provide
-// the token.
+// own name missing gets the run a new token and one more try when the
+// credential module no longer has the token's credential; a credential still
+// there is kept, never deleted and registered again under its name. The
+// token's name is never reported as missing, and a refusal that named
+// nothing else is sandbox_unavailable with a fixed detail, as the caller
+// cannot provide the token.
 func (r *Runner) startCommand(ctx context.Context, rs port.RunState, sandbox ids.SandboxID) (port.CommandStart, *refusal, error) {
 	run, token := rs.Run.ID, tokenVariable(rs.Run.ID)
 	env, err := r.commandEnv(rs)
@@ -488,13 +490,15 @@ func (r *Runner) startCommand(ctx context.Context, rs port.RunState, sandbox ids
 	cs, err := r.cfg.Exec.StartCommand(ctx, spec)
 	var refused *port.StartRefusedError
 	if errors.As(err, &refused) && slices.Contains(refused.Missing, token) {
-		if err = r.deleteToken(ctx, run); err == nil {
-			err = r.newToken(ctx, run)
+		_, kept, ferr := r.findToken(ctx, run)
+		if ferr == nil && !kept {
+			if ferr = r.newToken(ctx, run); ferr == nil {
+				cs, err = r.cfg.Exec.StartCommand(ctx, spec)
+			}
 		}
-		if err != nil {
-			return port.CommandStart{}, nil, err
+		if ferr != nil {
+			return port.CommandStart{}, nil, ferr
 		}
-		cs, err = r.cfg.Exec.StartCommand(ctx, spec)
 	}
 	switch {
 	case errors.As(err, &refused):

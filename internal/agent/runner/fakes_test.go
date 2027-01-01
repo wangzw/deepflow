@@ -831,6 +831,19 @@ func (f *credFake) seed(t tenant.ID, c credential.Credential, inUse bool) creden
 	return c
 }
 
+// lose removes tenant t's credentials named name without a call, as if the
+// credential module no longer had them.
+func (f *credFake) lose(t tenant.ID, name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, c := range f.creds[t] {
+		if c.Name == name {
+			delete(f.creds[t], id)
+			delete(f.fields, id)
+		}
+	}
+}
+
 // names returns the names of tenant t's credentials, sorted.
 func (f *credFake) names(t tenant.ID) []string {
 	f.mu.Lock()

@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"github.com/vislake/speed/pkg/credential"
+	"github.com/vislake/speed/pkg/tenant"
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
@@ -62,11 +63,20 @@ func (c seqCreds) Create(ctx context.Context, s credential.Spec) (credential.Cre
 	return c.credFake.Create(ctx, s)
 }
 
+// loseToken has creds, when not nil, lose the token credential of spec's run.
+func loseToken(ctx context.Context, creds *credFake, spec port.CommandSpec) {
+	if creds != nil {
+		t, _ := tenant.FromContext(ctx)
+		creds.lose(t, tokenCredentialName(spec.Run))
+	}
+}
+
 // tokenMissingExec reports the run token's own name missing at the first
-// StartCommand.
+// StartCommand, after lose, when not nil, has lost the token credential.
 type tokenMissingExec struct {
 	*execFake
 	once *sync.Once
+	lose *credFake
 }
 
 func (e tokenMissingExec) StartCommand(ctx context.Context, spec port.CommandSpec) (port.CommandStart, error) {
@@ -75,6 +85,7 @@ func (e tokenMissingExec) StartCommand(ctx context.Context, spec port.CommandSpe
 	if !refuse {
 		return e.execFake.StartCommand(ctx, spec)
 	}
+	loseToken(ctx, e.lose, spec)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_ = e.record(ctx, "StartCommand", spec)
@@ -84,13 +95,16 @@ func (e tokenMissingExec) StartCommand(ctx context.Context, spec port.CommandSpe
 }
 
 // tokenNeverDeliveredExec reports the run token's own name and extra missing
-// at every StartCommand.
+// at every StartCommand, each time after lose, when not nil, has lost the
+// token credential.
 type tokenNeverDeliveredExec struct {
 	*execFake
 	extra []string
+	lose  *credFake
 }
 
 func (e tokenNeverDeliveredExec) StartCommand(ctx context.Context, spec port.CommandSpec) (port.CommandStart, error) {
+	loseToken(ctx, e.lose, spec)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_ = e.record(ctx, "StartCommand", spec)
@@ -633,10 +647,13 @@ func TestStartResultUnknown(t *testing.T) {
 	}
 }
 
-// TestStartTokenNameMissingReissues checks that exec missing the run token
-// gets the run a new token and one more start.
+// TestStartTokenNameMissingReissues checks that exec missing a run token the
+// credential module no longer has gets the run a new token and one more
+// start.
 func TestStartTokenNameMissingReissues(t *testing.T) {
-	g := newLaunchRig(t, func(c *Config) { c.Exec = tokenMissingExec{c.Exec.(*execFake), &sync.Once{}} })
+	g := newLaunchRig(t, func(c *Config) {
+		c.Exec = tokenMissingExec{c.Exec.(*execFake), &sync.Once{}, c.Credentials.(seqCreds).credFake}
+	})
 	st := g.start(t, g.request("key-1", agent.KindEngineer))
 	specs := g.commandSpecs()
 	if st.Run == "" || len(specs) != 2 || specs[1].Key != specs[0].Key || !maps.Equal(specs[1].Env, specs[0].Env) {
@@ -645,8 +662,8 @@ func TestStartTokenNameMissingReissues(t *testing.T) {
 	if d := g.store.digestOf(st.Run); d != "fake-digest-2" {
 		t.Errorf("digest %q, want the new token's", d)
 	}
-	if c, d := len(g.creds.callsOf("Create")), len(g.creds.callsOf("Delete")); c != 2 || d != 1 {
-		t.Errorf("%d credentials created and %d deleted; want 2 and 1", c, d)
+	if c, d := len(g.creds.callsOf("Create")), len(g.creds.callsOf("Delete")); c != 2 || d != 0 {
+		t.Errorf("%d credentials created and %d deleted; want 2 and none", c, d)
 	}
 	if names := g.creds.names(testTenant); !slices.Equal(names, []string{tokenCredentialName(st.Run)}) {
 		t.Errorf("credentials %v, want the run's token only", names)
@@ -656,7 +673,8 @@ func TestStartTokenNameMissingReissues(t *testing.T) {
 // TestStartTokenNeverDelivered checks that a run token exec cannot deliver
 // even after a new one is left out of the missing credentials, and that a run
 // with no other missing one gets a fixed detail instead of
-// credentials_missing.
+// credentials_missing. The credential module loses every token credential
+// before exec reports it missing.
 func TestStartTokenNeverDelivered(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -669,7 +687,9 @@ func TestStartTokenNeverDelivered(t *testing.T) {
 		{"token and a named credential", []string{"BUILD_TOKEN"}, agent.NotStartedCredentialsMissing, []string{"BUILD_TOKEN"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := newLaunchRig(t, func(c *Config) { c.Exec = tokenNeverDeliveredExec{c.Exec.(*execFake), tc.extra} })
+			g := newLaunchRig(t, func(c *Config) {
+				c.Exec = tokenNeverDeliveredExec{c.Exec.(*execFake), tc.extra, c.Credentials.(seqCreds).credFake}
+			})
 			_, err := g.r.Start(g.ctx, g.request("key-1", agent.KindEngineer, "BUILD_TOKEN"))
 			ns := notStartedOf(t, err)
 			if ns.Reason != tc.reason || !slices.Equal(ns.MissingCredentials, tc.missing) || ns.Detail != tc.detail {
@@ -681,6 +701,39 @@ func TestStartTokenNeverDelivered(t *testing.T) {
 			rec, _ := g.store.runOf(ns.Run)
 			if o := rec.rec.Outcome; o == nil || o.NotStartedReason != tc.reason || !slices.Equal(o.MissingCredentials, tc.missing) {
 				t.Errorf("outcome %+v; want not started with %s, missing %v", o, tc.reason, tc.missing)
+			}
+			if names := g.creds.names(testTenant); len(names) != 0 {
+				t.Errorf("credentials %v left", names)
+			}
+		})
+	}
+}
+
+// TestStartTokenStillRegisteredKept checks that exec missing a run token
+// whose credential is still registered keeps that credential, gives the run
+// no new token and ends it as not started, with the fixed detail when no
+// other credential is missing.
+func TestStartTokenStillRegisteredKept(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		extra   []string
+		reason  agent.NotStartedReason
+		missing []string
+		detail  string
+	}{
+		{"token only", nil, agent.NotStartedSandboxUnavailable, nil, detailRunCredential},
+		{"token and a named credential", []string{"BUILD_TOKEN"}, agent.NotStartedCredentialsMissing, []string{"BUILD_TOKEN"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newLaunchRig(t, func(c *Config) { c.Exec = tokenNeverDeliveredExec{c.Exec.(*execFake), tc.extra, nil} })
+			_, err := g.r.Start(g.ctx, g.request("key-1", agent.KindEngineer, "BUILD_TOKEN"))
+			s, c, n := len(g.exec.callsOf("StartCommand")), len(g.creds.callsOf("Create")), len(g.tokens.values())
+			if s != 1 || c != 1 || n != 1 {
+				t.Errorf("%d StartCommand calls, %d credentials created, %d tokens issued; want one each, the registered token kept", s, c, n)
+			}
+			ns := notStartedOf(t, err)
+			if ns.Reason != tc.reason || !slices.Equal(ns.MissingCredentials, tc.missing) || ns.Detail != tc.detail {
+				t.Errorf("not started %+v; want %s, missing %v, detail %q", ns, tc.reason, tc.missing, tc.detail)
 			}
 			if names := g.creds.names(testTenant); len(names) != 0 {
 				t.Errorf("credentials %v left", names)
