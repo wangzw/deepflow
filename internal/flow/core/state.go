@@ -63,7 +63,7 @@ func (s *Snapshot) UnitState(id ids.ItemID) (flow.UnitState, error) {
 func approvedState(u *UnitView) flow.UnitState {
 	t := u.Flow.Train
 	switch {
-	case t != nil && t.Unboard == UnboardEffective:
+	case t != nil && (t.Unboard == UnboardEffective || t.Unboard == UnboardYielded):
 		return flow.UnitApproved
 	case t != nil && t.Open != nil:
 		return flow.UnitHandlingTrainReport

@@ -563,17 +563,18 @@ type UnboardStep string
 
 // The unboarding steps: none; wanted by the architect or the user, or decided
 // for rework or cancellation, and not yet asked of train; asked; the unit is
-// landing and train is asked again later; taken effect, whether or not its
-// yielded event was read.
+// landing and train is asked again later; taken effect with its yielded
+// event not read yet; taken effect with its yielded event read.
 const (
 	UnboardNone      UnboardStep = "none"
 	UnboardWanted    UnboardStep = "wanted"
 	UnboardAsked     UnboardStep = "asked"
 	UnboardLanding   UnboardStep = "landing"
 	UnboardEffective UnboardStep = "effective"
+	UnboardYielded   UnboardStep = "yielded"
 )
 
-var unboardSteps = []UnboardStep{UnboardNone, UnboardWanted, UnboardAsked, UnboardLanding, UnboardEffective}
+var unboardSteps = []UnboardStep{UnboardNone, UnboardWanted, UnboardAsked, UnboardLanding, UnboardEffective, UnboardYielded}
 
 // Valid reports whether s is one of the constants.
 func (s UnboardStep) Valid() bool { return slices.Contains(unboardSteps, s) }

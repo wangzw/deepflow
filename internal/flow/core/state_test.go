@@ -165,6 +165,15 @@ func TestUnitStateOf(t *testing.T) {
 		{"unboarded for rework", testProject, port.StatusStarted, []unitEdit{handed(func(r *core.TrainRecord) {
 			r.Rework, r.Unboard, r.UnboardFor = true, core.UnboardEffective, port.UnboardReasonRework
 		})}, flow.UnitImplementing},
+		{"unboarded to wait, yielded event not read", testProject, port.StatusStarted, []unitEdit{approved, handed(func(r *core.TrainRecord) {
+			r.Unboard, r.UnboardFor = core.UnboardEffective, port.UnboardReasonWait
+		})}, flow.UnitApproved},
+		{"unboarded to wait, yielded event read", testProject, port.StatusStarted, []unitEdit{approved, handed(func(r *core.TrainRecord) {
+			r.Unboard, r.UnboardFor = core.UnboardYielded, port.UnboardReasonWait
+		})}, flow.UnitApproved},
+		{"unboarded for rework, yielded event read", testProject, port.StatusStarted, []unitEdit{handed(func(r *core.TrainRecord) {
+			r.Rework, r.Unboard, r.UnboardFor = true, core.UnboardYielded, port.UnboardReasonRework
+		})}, flow.UnitImplementing},
 		{"landed", testProject, port.StatusLanded, []unitEdit{approved, handed(nil)}, flow.UnitEnded},
 		{"completed without commits", testProject, port.StatusCompleted, []unitEdit{approved}, flow.UnitEnded},
 		{
@@ -199,6 +208,14 @@ func TestUnitStateOf(t *testing.T) {
 			if !reached[st] {
 				t.Errorf("no case reaches %s", st)
 			}
+		}
+	})
+	t.Run("unboarding effective and yielded apart", func(t *testing.T) {
+		// design-flow "现状的构成", row 下车: an unboarding that took effect
+		// and whose yielded event was not read yet is a value of its own.
+		if core.UnboardEffective == core.UnboardYielded || !core.UnboardEffective.Valid() || !core.UnboardYielded.Valid() {
+			t.Errorf("effective %q (valid %v) and yielded %q (valid %v) are not two valid steps",
+				core.UnboardEffective, core.UnboardEffective.Valid(), core.UnboardYielded, core.UnboardYielded.Valid())
 		}
 	})
 	t.Run("unknown unit", func(t *testing.T) {
