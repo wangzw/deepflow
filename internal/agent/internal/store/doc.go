@@ -12,8 +12,8 @@
 //     statement to it; a context without one fails with an error matching
 //     tenant.ErrNoTenantInContext. Only Identify and IdentifyToken run without
 //     a tenant in ctx, with one read under tenant.CrossTenant.
-//   - A write method opens its own transaction with db.Transact. A transaction
-//     calls no exec function and touches no file.
+//   - A write method opens its own transaction with db.Transact. A write
+//     transaction calls no exec function and touches no file.
 //   - A read goes through dbtx.ReadOnly: in the caller's transaction when one
 //     is given, in a read-only transaction of its own otherwise.
 //   - A time column holds UTC text, which the selections by time window compare
