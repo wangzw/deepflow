@@ -102,13 +102,13 @@ func TestWriteDemandRecords(t *testing.T) {
 		},
 		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units"},
 		core.PolicyWrite{Policy: policy},
-		core.PauseWrite{At: at(2)},
+		core.PauseWrite{At: at(2), Control: "conv-a:pause"},
 	)
 	r.apply(at(3),
 		core.RequirementWrite{Requirement: "req-a", Withdrawn: true},
 		core.GrantWrite{Grant: "grant-a", Revoked: true},
 		core.InstructionWrite{Instruction: "instruction-a", Deleted: true},
-		core.PauseWrite{At: at(4), Resumed: true},
+		core.PauseWrite{At: at(4), Resumed: true, Control: "conv-a:resume"},
 	)
 	reqs, err := r.s.Requirements(r.ctx, nil, store.RequirementFilter{})
 	same(t, "requirements", reqs, err, store.Requirement{
@@ -133,7 +133,9 @@ func TestWriteDemandRecords(t *testing.T) {
 	policies, err := r.s.Policies(r.ctx, nil, []ids.ProjectID{project})
 	same(t, "policies", policies, err, store.Policy{Project: project, Document: mustJSON(t, policy), UpdatedAt: at(1)})
 	pauses, err := r.s.Pauses(r.ctx, nil, store.PeriodFilter{})
-	same(t, "pauses", pauses, err, store.Pause{Project: project, No: 1, StartedAt: at(2), EndedAt: ptr(at(4))})
+	same(t, "pauses", pauses, err, store.Pause{
+		Project: project, No: 1, StartedAt: at(2), EndedAt: ptr(at(4)), PauseControl: "conv-a:pause", ResumeControl: "conv-a:resume",
+	})
 
 	again := core.RequirementWrite{Requirement: "req-b", Spec: spec, Words: "add a page", Control: "conv-a:submit"}
 	if err := r.write(again, at(5)); !errors.Is(err, store.ErrConflict) {

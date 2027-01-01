@@ -241,9 +241,9 @@ func (a *applier) policy(p flow.Policy) error {
 func (a *applier) pause(w core.PauseWrite) error {
 	var err error
 	if w.Resumed {
-		_, err = a.repo.EndPause(a.ctx, a.tx, a.project, w.At, "")
+		_, err = a.repo.EndPause(a.ctx, a.tx, a.project, w.At, w.Control)
 	} else {
-		_, err = a.repo.StartPause(a.ctx, a.tx, a.project, w.At, "")
+		_, err = a.repo.StartPause(a.ctx, a.tx, a.project, w.At, w.Control)
 	}
 	return err
 }
