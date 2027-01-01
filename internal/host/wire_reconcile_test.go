@@ -2,16 +2,23 @@ package host
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/vislake/speed/pkg/core"
+	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/querykind"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/flowtest"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -126,5 +133,62 @@ func TestReconcileStartOrder(t *testing.T) {
 	}
 	if ok, seen := tr.before(reconcile.ModuleName, orderListeners); !seen || !ok {
 		t.Errorf("%s does not start before the listeners open (compared %v)", reconcile.ModuleName, seen)
+	}
+}
+
+// reconcileFlow is flow's double that signals its first read of the items.
+type reconcileFlow struct {
+	*flowtest.Fake
+	once sync.Once
+	read chan struct{}
+}
+
+func (f *reconcileFlow) Items(ctx context.Context, tx *gorm.DB, q flow.ItemQuery) ([]flow.ItemView, error) {
+	f.once.Do(func() { close(f.read) })
+	return f.Fake.Items(ctx, tx, q)
+}
+
+// TestReconcileLogsToServiceLog checks that what reconcile's runner logs is in
+// the service log with module reconcile, and that the record holds the class
+// of the failure and not its text: a check that cannot read flow's items.
+func TestReconcileLogsToServiceLog(t *testing.T) {
+	const secret = "flow: database is locked"
+	cfg := asmConfig(t)
+	cfg.Sessions.CheckInterval = time.Millisecond
+	f := &reconcileFlow{Fake: &flowtest.Fake{}, read: make(chan struct{})}
+	f.FailMethod("Items", errors.New(secret))
+	provider := asmEntry("reconciletest-flow", core.Module{
+		Name:     "reconciletest.flow",
+		Provides: []core.Provision{{Token: (*flow.Service)(nil)}},
+		New:      func(context.Context, *core.Registry) (any, error) { return f, nil },
+	})
+	var logged []string
+	err := asmStart(t, cfg, func(_ context.Context, a *assembly) error {
+		defer a.markStopping()
+		select {
+		case <-f.read:
+		case <-time.After(serveWait):
+			return errors.New("reconcile's check did not read flow")
+		}
+		deadline := time.Now().Add(serveWait)
+		for time.Now().Before(deadline) {
+			logged = slices.DeleteFunc(asmLogProblems(t, cfg), func(line string) bool {
+				var record map[string]any
+				return json.Unmarshal([]byte(line), &record) != nil || record["module"] != reconcile.ModuleName
+			})
+			if len(logged) > 0 {
+				return nil
+			}
+			runtime.Gosched()
+		}
+		return errors.New("reconcile logged no problem in time")
+	}, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range logged {
+		if strings.Contains(line, secret) || strings.Contains(line, "locked") {
+			t.Errorf("reconcile's record holds the text of the error: %s", line)
+		}
 	}
 }

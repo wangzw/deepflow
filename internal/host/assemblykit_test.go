@@ -79,8 +79,8 @@ func asmConfig(t *testing.T) Config {
 }
 
 // asmRuntime is a sandbox backend with no sandbox: it answers Name,
-// Capabilities and Observe, which reports no instance, and any other call
-// fails the test.
+// Capabilities, Ping and Observe, which reports no instance, and any other
+// call fails the test.
 type asmRuntime struct{ t *testing.T }
 
 func (*asmRuntime) Name() string                       { return "asmtest" }
@@ -101,7 +101,7 @@ func (r *asmRuntime) Exec(context.Context, string, sandbox.ExecRequest) (int, er
 }
 
 func (*asmRuntime) Observe(context.Context) ([]sandbox.Observed, error) { return nil, nil }
-func (r *asmRuntime) Ping(context.Context) error                        { return r.unexpected("Ping") }
+func (*asmRuntime) Ping(context.Context) error                          { return nil }
 
 // asmBackend returns the module of a stub sandbox backend that stands in for
 // sandbox.docker.
