@@ -18,16 +18,12 @@ func mins(ns ...int) []time.Duration {
 	return out
 }
 
-func buildSnapshot(l reconcile.LimitSet, segs ...reconcile.SegmentFact) reconcile.Snapshot {
-	return reconcile.Snapshot{Limits: l, Train: reconcile.TrainFacts{Segments: segs}}
+func buildSnapshot(l reconcile.LimitSet, hist ...reconcile.ProjectHistory) reconcile.Snapshot {
+	return reconcile.Snapshot{Limits: l, Train: reconcile.TrainFacts{History: hist}}
 }
 
-func segOf(project ids.ProjectID, build, check []time.Duration) reconcile.SegmentFact {
-	return reconcile.SegmentFact{
-		Object:         reconcile.Object{Project: project, Kind: reconcile.ObjectProject, ID: "seg"},
-		BuildDurations: build,
-		CheckDurations: check,
-	}
+func histOf(project ids.ProjectID, build, check []time.Duration) reconcile.ProjectHistory {
+	return reconcile.ProjectHistory{Project: project, Build: build, Check: check}
 }
 
 func multiple(m float64, floor time.Duration) reconcile.LimitSpec {
@@ -47,7 +43,7 @@ func allFixed(d time.Duration) reconcile.Limits {
 func resolveBuild(spec reconcile.LimitSpec, build []time.Duration) time.Duration {
 	def := allFixed(minutes(1))
 	def.SegmentBuild = spec
-	s := buildSnapshot(reconcile.LimitSet{Default: def}, segOf("p", build, nil))
+	s := buildSnapshot(reconcile.LimitSet{Default: def}, histOf("p", build, nil))
 	return reconcile.ResolveLimits(s).For("p").Resolved.SegmentBuild
 }
 
@@ -108,8 +104,8 @@ func TestResolveLimitsPerProject(t *testing.T) {
 	own.SegmentBuild = multiple(10, minutes(1))
 	set := reconcile.LimitSet{Default: def, Projects: map[ids.ProjectID]reconcile.Limits{"own": own, "idle": own}}
 	s := buildSnapshot(set,
-		segOf("own", mins(1, 1, 1, 1, 1), nil),
-		segOf("hist", mins(10, 10, 10, 10, 10), mins(3, 3, 3, 3, 3)),
+		histOf("own", mins(1, 1, 1, 1, 1), nil),
+		histOf("hist", mins(10, 10, 10, 10, 10), mins(3, 3, 3, 3, 3)),
 	)
 	got := reconcile.ResolveLimits(s)
 
@@ -136,6 +132,30 @@ func TestResolveLimitsPerProject(t *testing.T) {
 	}
 }
 
+// TestResolveLimitsHistoryOfEmptyTrain checks that a building entry on a
+// train with no segment gets the usual multiple of its project's history,
+// not the floor.
+func TestResolveLimitsHistoryOfEmptyTrain(t *testing.T) {
+	def := allFixed(minutes(1))
+	def.SegmentBuild = multiple(3, minutes(10))
+	def.SegmentCheck = multiple(2, minutes(1))
+	s := reconcile.Snapshot{
+		Limits: reconcile.LimitSet{Default: def},
+		Train: reconcile.TrainFacts{
+			Entries: []reconcile.TrainEntryFact{{
+				Object: reconcile.Object{Project: "p", Kind: reconcile.ObjectTrainEntry, ID: "e"},
+				State:  reconcile.EntryBuilding, Since: time.Unix(0, 0),
+			}},
+			History: []reconcile.ProjectHistory{{Project: "p", Build: mins(20, 20, 20, 20, 20), Check: mins(4, 4, 4, 4, 4)}},
+		},
+	}
+	r := reconcile.ResolveLimits(s).For("p").Resolved
+	if r.SegmentBuild != minutes(60) || r.SegmentCheck != minutes(8) {
+		t.Fatalf("SegmentBuild %v, SegmentCheck %v: want 60m and 8m from five past builds and checks",
+			r.SegmentBuild, r.SegmentCheck)
+	}
+}
+
 func TestResolveInvalidFallsBackToDefault(t *testing.T) {
 	def := allFixed(minutes(5))
 	def.SegmentBuild = multiple(2, minutes(1))
@@ -145,7 +165,7 @@ func TestResolveInvalidFallsBackToDefault(t *testing.T) {
 	bad.Retrying = multiple(math.Inf(1), minutes(1))
 	bad.SilentFor = multiple(2, minutes(1))
 	s := buildSnapshot(reconcile.LimitSet{Default: def, Projects: map[ids.ProjectID]reconcile.Limits{"p": bad}},
-		segOf("p", mins(10, 10, 10, 10, 10), nil))
+		histOf("p", mins(10, 10, 10, 10, 10), nil))
 	r := reconcile.ResolveLimits(s).For("p").Resolved
 	if r.SegmentBuild != minutes(20) {
 		t.Fatalf("SegmentBuild: the default's multiple with the project's history, got %v", r.SegmentBuild)

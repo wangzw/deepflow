@@ -236,8 +236,9 @@ func TestTrainEntries(t *testing.T) {
 
 // TestTrainSegments checks the unfinished segments of every project: the
 // entry, state and waits, the start of the check from the time the segment
-// entered checking, and that the build and check durations of a project are
-// on its first segment only and are not read for a project without one.
+// entered checking, and that the build and check history of a project with
+// a checking segment is read once into History and not read for a project
+// without a segment.
 func TestTrainSegments(t *testing.T) {
 	r := newTrainRig(t)
 	r.confirm(projA, "alpha")
@@ -262,8 +263,7 @@ func TestTrainSegments(t *testing.T) {
 		{
 			Object: trainObj(reconcile.ObjectMergeSegment, projA, "segment-1"), Entry: trainObj(reconcile.ObjectTrainEntry, projA, "entry-1"),
 			State: reconcile.SegmentChecking, CheckStartedAt: ptr(at(3)),
-			Waits:          []reconcile.WaitFact{{Target: reconcile.WaitTarget{Kind: reconcile.WaitMergeSegment, Object: trainObj(reconcile.ObjectMergeSegment, projA, "segment-1")}, Since: at(3)}},
-			BuildDurations: []time.Duration{10 * time.Minute, 15 * time.Minute}, CheckDurations: []time.Duration{4 * time.Minute},
+			Waits: []reconcile.WaitFact{{Target: reconcile.WaitTarget{Kind: reconcile.WaitMergeSegment, Object: trainObj(reconcile.ObjectMergeSegment, projA, "segment-1")}, Since: at(3)}},
 		},
 		{
 			Object: trainObj(reconcile.ObjectMergeSegment, projA, "segment-2"), Entry: trainObj(reconcile.ObjectTrainEntry, projA, "entry-2"),
@@ -279,8 +279,13 @@ func TestTrainSegments(t *testing.T) {
 			Waits: []reconcile.WaitFact{{Target: reconcile.WaitTarget{Kind: reconcile.WaitCheckCapacity}, Since: at(7)}},
 		},
 	}
-	if got := r.facts().Segments; !reflect.DeepEqual(got, want) {
-		t.Errorf("Segments =\n%+v\nwant\n%+v", got, want)
+	facts := r.facts()
+	if !reflect.DeepEqual(facts.Segments, want) {
+		t.Errorf("Segments =\n%+v\nwant\n%+v", facts.Segments, want)
+	}
+	wantHistory := []reconcile.ProjectHistory{{Project: projA, Build: []time.Duration{10 * time.Minute, 15 * time.Minute}, Check: []time.Duration{4 * time.Minute}}}
+	if !reflect.DeepEqual(facts.History, wantHistory) {
+		t.Errorf("History = %+v, want %+v", facts.History, wantHistory)
 	}
 	for _, c := range r.calls {
 		if (c.method == "BuildDurations" || c.method == "CheckDurations") && c.tenant != "tenant-a" {
@@ -313,6 +318,33 @@ func TestTrainSegments(t *testing.T) {
 		r.builds[projA] = []train.BuildDuration{{Segment: seg2, End: at(3)}}
 		r.refused("segment-2")
 	})
+}
+
+// TestTrainHistoryOfEmptyTrain checks that the history of a project with a
+// building entry and no segment is read, so that five past builds make its
+// build limit the usual multiple and not the floor, and that none is read for
+// a project with neither a building entry nor a checking segment.
+func TestTrainHistoryOfEmptyTrain(t *testing.T) {
+	r := newTrainRig(t)
+	r.confirm(projA, "alpha")
+	r.confirm(projB, "beta")
+	r.entries[projA] = []train.EntryView{entryView(ent1, unit1, train.EntryBuilding, at(100))}
+	for i := range 5 {
+		r.builds[projA] = append(r.builds[projA], train.BuildDuration{Segment: seg1, Start: at(20 * i), End: at(20*i + 20)})
+	}
+	r.entries[projB] = []train.EntryView{entryView(ent2, unit2, train.EntryOnTrain, at(1))}
+	r.views[projB] = train.TrainView{Branches: []train.BranchView{{Target: "main", Train: []train.SegmentView{segmentView(seg2, ent2, train.SegmentPassed)}}}}
+
+	def := reconcile.Limits{SegmentBuild: reconcile.LimitSpec{Multiple: 3, Floor: 10 * time.Minute}}
+	s := reconcile.Snapshot{Limits: reconcile.LimitSet{Default: def}, Train: r.facts()}
+	if got := reconcile.ResolveLimits(s).For(projA).Resolved.SegmentBuild; got != time.Hour {
+		t.Errorf("build limit of %s = %v, want 1h: three times the usual 20m", projA, got)
+	}
+	for _, c := range r.fake.Calls() {
+		if f, ok := c.Args[0].(train.Filter); ok && (c.Method == "BuildDurations" || c.Method == "CheckDurations") && f.Project != projA {
+			t.Errorf("%s read %+v, want no read for a project without a building entry or checking segment", c.Method, f)
+		}
+	}
 }
 
 // TestTrainBlockedActions checks the blocked actions of every project: the

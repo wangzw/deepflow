@@ -411,11 +411,13 @@ func TestCollectPlacesFacts(t *testing.T) {
 	r.ledger.UnprocessedItems = []reconcile.Object{item("p1", "i2")}
 	r.agent.Result = reconcile.AgentFacts{Runs: []reconcile.RunFact{{ID: "r1", Project: "p1", StartedAt: at}}}
 	r.agent.UnprocessedItems = []reconcile.Object{item("p1", "i1")}
-	r.train.Result = reconcile.TrainFacts{Segments: []reconcile.SegmentFact{{
-		Object:         reconcile.Object{Project: "p2", Kind: reconcile.ObjectMergeSegment, ID: "s1"},
-		CheckStartedAt: ptr(at),
-		BuildDurations: []time.Duration{time.Minute, 2 * time.Minute},
-	}}}
+	r.train.Result = reconcile.TrainFacts{
+		Segments: []reconcile.SegmentFact{{
+			Object:         reconcile.Object{Project: "p2", Kind: reconcile.ObjectMergeSegment, ID: "s1"},
+			CheckStartedAt: ptr(at),
+		}},
+		History: []reconcile.ProjectHistory{{Project: "p2", Build: []time.Duration{time.Minute, 2 * time.Minute}}},
+	}
 	r.train.UnprocessedItems = []reconcile.Object{item("p2", "i3")}
 	r.external.Result = reconcile.ExternalFacts{Projects: []reconcile.ExternalProjectFact{
 		{Project: "p1", LastSuccessAt: ptr(at), LastRoundOK: true},

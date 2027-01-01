@@ -58,9 +58,10 @@ var (
 
 // Facts reads in tx, for each confirmed project, the entries not ended, those
 // ended whose step still runs and each unit's last ended one; the segments on
-// the train; the blocked actions; and the periods a target was broken. A
-// failing query's error is returned unchanged; a record that cannot be
-// converted fails the read with an error naming the project and the record.
+// the train; the build and check history of a project with a building entry
+// or a checking segment; the blocked actions; and the periods a target was
+// broken. A failing query's error is returned unchanged; a record that cannot
+// be converted fails the read with an error naming the project and the record.
 func (s *trainSource) Facts(ctx context.Context, tx *gorm.DB) (reconcile.TrainFacts, error) {
 	projects, err := s.projects.list(ctx, tx)
 	if err != nil {
@@ -92,21 +93,26 @@ func (s *trainSource) project(ctx context.Context, tx *gorm.DB, p ids.ProjectID,
 	if err != nil {
 		return err
 	}
+	building := false
 	for _, e := range entries {
 		fact, ferr := entryFact(p, e)
 		if ferr != nil {
 			return ferr
 		}
+		building = building || fact.State == reconcile.EntryBuilding
 		f.Entries = append(f.Entries, fact)
 	}
 	segments, err := segmentFacts(p, view)
 	if err != nil {
 		return err
 	}
-	if len(segments) > 0 {
-		if err := s.durations(ctx, tx, p, &segments[0]); err != nil {
+	checking := slices.ContainsFunc(segments, func(g reconcile.SegmentFact) bool { return g.State == reconcile.SegmentChecking })
+	if building || checking {
+		h, err := s.history(ctx, tx, p)
+		if err != nil {
 			return err
 		}
+		f.History = append(f.History, h)
 	}
 	f.Segments = append(f.Segments, segments...)
 	for _, b := range blocked {
@@ -190,27 +196,27 @@ func segmentFacts(p ids.ProjectID, v train.TrainView) ([]reconcile.SegmentFact, 
 	return out, nil
 }
 
-// durations puts the project's build and check history on segment.
-func (s *trainSource) durations(ctx context.Context, tx *gorm.DB, p ids.ProjectID, segment *reconcile.SegmentFact) error {
+func (s *trainSource) history(ctx context.Context, tx *gorm.DB, p ids.ProjectID) (reconcile.ProjectHistory, error) {
+	h := reconcile.ProjectHistory{Project: p}
 	builds, err := s.train.BuildDurations(ctx, tx, train.Filter{Project: p})
 	if err != nil {
-		return err
+		return reconcile.ProjectHistory{}, err
 	}
 	for _, d := range builds {
-		if segment.BuildDurations, err = appendDuration(p, segment.BuildDurations, d.Segment, d.Start, d.End); err != nil {
-			return err
+		if h.Build, err = appendDuration(p, h.Build, d.Segment, d.Start, d.End); err != nil {
+			return reconcile.ProjectHistory{}, err
 		}
 	}
 	checks, err := s.train.CheckDurations(ctx, tx, train.Filter{Project: p})
 	if err != nil {
-		return err
+		return reconcile.ProjectHistory{}, err
 	}
 	for _, d := range checks {
-		if segment.CheckDurations, err = appendDuration(p, segment.CheckDurations, d.Segment, d.Start, d.End); err != nil {
-			return err
+		if h.Check, err = appendDuration(p, h.Check, d.Segment, d.Start, d.End); err != nil {
+			return reconcile.ProjectHistory{}, err
 		}
 	}
-	return nil
+	return h, nil
 }
 
 func appendDuration(p ids.ProjectID, to []time.Duration, segment train.SegmentID, start, end time.Time) ([]time.Duration, error) {

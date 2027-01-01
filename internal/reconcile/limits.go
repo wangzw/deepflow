@@ -114,13 +114,9 @@ func ValidateLimits(l Limits) error {
 	return errors.Join(errs...)
 }
 
-type projectHistory struct {
-	build, check []time.Duration
-}
-
 // resolveFor resolves the limits of one project: a spec in a form its limit
 // does not allow is replaced by the default's spec for the same limit.
-func resolveFor(own, def Limits, h projectHistory) Limits {
+func resolveFor(own, def Limits, h ProjectHistory) Limits {
 	out := own
 	defRefs := limitRefs(&def, &ResolvedLimits{})
 	for i, ref := range limitRefs(&out, &out.Resolved) {
@@ -130,9 +126,9 @@ func resolveFor(own, def Limits, h projectHistory) Limits {
 		var hist []time.Duration
 		switch ref.name {
 		case "SegmentBuild":
-			hist = h.build
+			hist = h.Build
 		case "SegmentCheck":
-			hist = h.check
+			hist = h.Check
 		}
 		*ref.out = resolveSpec(*ref.spec, hist)
 	}
@@ -141,17 +137,14 @@ func resolveFor(own, def Limits, h projectHistory) Limits {
 
 // ResolveLimits returns the limits of s with Resolved filled: for the service
 // default, for every project with limits of its own and for every project
-// with segments in s.Train.Segments.
+// in s.Train.History.
 func ResolveLimits(s Snapshot) LimitSet {
-	hist := map[ids.ProjectID]*projectHistory{}
-	for _, seg := range s.Train.Segments {
-		h := hist[seg.Object.Project]
-		if h == nil {
-			h = &projectHistory{}
-			hist[seg.Object.Project] = h
-		}
-		h.build = append(h.build, seg.BuildDurations...)
-		h.check = append(h.check, seg.CheckDurations...)
+	hist := map[ids.ProjectID]ProjectHistory{}
+	for _, h := range s.Train.History {
+		acc := hist[h.Project]
+		acc.Build = append(acc.Build, h.Build...)
+		acc.Check = append(acc.Check, h.Check...)
+		hist[h.Project] = acc
 	}
 
 	def := s.Limits.Default
@@ -163,15 +156,11 @@ func ResolveLimits(s Snapshot) LimitSet {
 		*ref.out = resolveSpec(*ref.spec, nil)
 	}
 	for p, own := range s.Limits.Projects {
-		var h projectHistory
-		if ph := hist[p]; ph != nil {
-			h = *ph
-		}
-		out.Projects[p] = resolveFor(own, def, h)
+		out.Projects[p] = resolveFor(own, def, hist[p])
 	}
-	for p, ph := range hist {
+	for p, h := range hist {
 		if _, ok := out.Projects[p]; !ok {
-			out.Projects[p] = resolveFor(def, def, *ph)
+			out.Projects[p] = resolveFor(def, def, h)
 		}
 	}
 	return out

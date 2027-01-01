@@ -339,6 +339,17 @@ type TrainFacts struct {
 	Blocked  []BlockedActionFact
 	// BranchFaults are the periods in which a target branch was unavailable.
 	BranchFaults []BranchFaultFact
+	// History holds the past builds and checks of each project with a
+	// building entry or a checking segment.
+	History []ProjectHistory
+}
+
+// ProjectHistory is the durations of one project's past segment builds and
+// checks.
+type ProjectHistory struct {
+	Project ids.ProjectID
+	Build   []time.Duration
+	Check   []time.Duration
 }
 
 // TrainEntryFact is an entry of the merge train.
@@ -378,14 +389,6 @@ type SegmentFact struct {
 	Waits []WaitFact
 	// CheckStartedAt is nil until the check starts.
 	CheckStartedAt *time.Time
-	// BuildDurations are the durations of the project's past segment builds,
-	// from which the usual duration is taken. A project's history is carried on
-	// one of its segments only.
-	BuildDurations []time.Duration
-	// CheckDurations are the durations of the project's past segment checks,
-	// from which the usual duration of a check is taken. A project's history is
-	// carried on one of its segments only.
-	CheckDurations []time.Duration
 }
 
 // BlockedActionFact is an action of the train that is blocked.
