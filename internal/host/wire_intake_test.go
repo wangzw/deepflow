@@ -232,7 +232,7 @@ func TestIntakeMCPListsTools(t *testing.T) {
 	token := v.issue("44444444-4444-4444-8444-444444444444")
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &serveRun{watch: newServeWatch(), cancel: cancel, done: make(chan error, 1)}
-	entries := asmStubs(append(slices.Clone(wiring), asmVerifierWiring(v), run.watch.entry()))
+	entries := asmStubs(append(asmProduction(), asmVerifierWiring(v), run.watch.entry()))
 	backend := asmBackend(t)
 	go func() { run.done <- serve(ctx, cfg, backend, entries, io.Discard) }()
 	t.Cleanup(func() { run.stop(t) })
