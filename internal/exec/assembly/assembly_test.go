@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
+	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
@@ -494,5 +496,46 @@ func TestModuleKinds(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("drive: %v", err)
+	}
+}
+
+// noHandle is a database module whose handle is missing, which fails exec's
+// construction after the output store is open.
+type noHandle struct{ db.Database }
+
+func (noHandle) DB() *gorm.DB { return nil }
+
+// openDirectories returns the directories the process holds open, as the
+// target of each descriptor link.
+func openDirectories(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skipf("the open descriptors are not listed: %v", err)
+	}
+	var dirs []string
+	for _, e := range entries {
+		if target, err := os.Readlink(filepath.Join("/proc/self/fd", e.Name())); err == nil {
+			dirs = append(dirs, target)
+		}
+	}
+	return dirs
+}
+
+// TestModuleFailedConstructionClosesOutput checks that a construction step
+// after the output store was opened releases the store's root directory.
+func TestModuleFailedConstructionClosesOutput(t *testing.T) {
+	h := newHarness(t)
+	h.db = noHandle{}
+	err := h.drive(t, core.StageNew, nil)
+	if err == nil || !strings.Contains(err.Error(), "Config.DB is nil") {
+		t.Fatalf("drive: %v, want construction failing on the missing database handle", err)
+	}
+	output, err := filepath.EvalSymlinks(filepath.Join(h.o.DataDir, "output"))
+	if err != nil {
+		t.Fatalf("the output directory: %v", err)
+	}
+	if slices.Contains(openDirectories(t), output) {
+		t.Errorf("the output directory %s is still open after construction failed", output)
 	}
 }
