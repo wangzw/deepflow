@@ -718,6 +718,74 @@ type failingWaiter struct {
 
 func (w failingWaiter) WaitChange(context.Context, uint64) (uint64, error) { return 0, w.err }
 
+// panickingReader panics on every read of project and reads other projects
+// as its BlockReader does.
+type panickingReader struct {
+	BlockReader
+	project ids.ProjectID
+}
+
+func (r panickingReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (BlockValue, error) {
+	if req.Project == r.project {
+		panic("the reader broke")
+	}
+	return r.BlockReader.Read(ctx, tx, req)
+}
+
+type panickingFeeds struct{ ConversationFeeds }
+
+func (panickingFeeds) Open(context.Context, *gorm.DB, ids.ConversationID) (*OpenConversation, ConversationFeed, error) {
+	panic("the feed broke")
+}
+
+// TestHubRecoversReadPanic checks that a panic in a reader or in
+// ConversationFeeds.Open ends that hub like a failed read, with one Error
+// record carrying the panic and its stack, while other hubs go on.
+func TestHubRecoversReadPanic(t *testing.T) {
+	hr := newHubRig(t, func(c *streamConfig) {
+		i := slices.IndexFunc(c.Readers, func(r BlockReader) bool { return r.Name() == BlockUnits })
+		c.Readers[i] = panickingReader{BlockReader: c.Readers[i], project: "project-a"}
+	})
+	b := hr.subscribe(t, inTenant(t), "project-b")
+	serialB := hr.snapshot(t, b, "").result.serial
+	var logs syncBuffer
+	a1 := hr.subscribe(t, log.WithLogger(inTenant(t), slog.New(slog.NewJSONHandler(&logs, nil))), "project-a")
+	a2 := hr.subscribe(t, inTenant(t), "project-a")
+
+	if o := receive(t, snapshotAsync(a1, "")); o.err == nil || !strings.Contains(o.err.Error(), "the reader broke") {
+		t.Fatalf("snapshot with a panicking reader = %v, want an error naming the panic", o.err)
+	}
+	if err := awaitFailure(t, a2); !strings.Contains(err.Error(), "the reader broke") {
+		t.Errorf("the other subscriber ended with %v, want the panic", err)
+	}
+	awaitStopped(t, a1.h)
+	if hubs := hr.registered(); len(hubs) != 1 || hubs[hubKey{tenant: "t_acme", project: "project-b"}] != b.h {
+		t.Errorf("registered hubs %v, want only project-b's", hubs)
+	}
+	requirePanicRecord(t, &logs, "the reader broke", "panickingReader.Read")
+	hr.bumpAndReread(t, b, serialB, 2, SourceLedger)
+
+	fr := newHubRig(t, func(c *streamConfig) { c.Feeds = panickingFeeds{ConversationFeeds: c.Feeds} })
+	var feedLogs syncBuffer
+	sub := fr.subscribe(t, log.WithLogger(inTenant(t), slog.New(slog.NewJSONHandler(&feedLogs, nil))), "")
+	if o := receive(t, snapshotAsync(sub, "conv-1")); o.err == nil || !strings.Contains(o.err.Error(), "the feed broke") {
+		t.Errorf("snapshot with a panicking Open = %v, want an error naming the panic", o.err)
+	}
+	awaitStopped(t, sub.h)
+	requirePanicRecord(t, &feedLogs, "the feed broke", "panickingFeeds.Open")
+}
+
+// requirePanicRecord fails t unless logs holds exactly one record, at Error,
+// with the panic value and a stack naming frame.
+func requirePanicRecord(t *testing.T, logs *syncBuffer, value, frame string) {
+	t.Helper()
+	records := logRecords(t, logs)
+	if len(records) != 1 || records[0]["level"] != "ERROR" || records[0]["panic"] != value ||
+		!strings.Contains(fmt.Sprint(records[0]["stack"]), frame) {
+		t.Errorf("records %v, want one Error record with the panic %q and a stack naming %s", records, value, frame)
+	}
+}
+
 // TestHubStopsWithLastSubscriber checks that a hub outlives the request of a
 // subscriber that left, that the last leave ends its waits and timers and
 // empties the registry, that a later subscriber gets a new hub that reads

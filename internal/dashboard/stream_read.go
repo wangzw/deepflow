@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/vislake/speed/pkg/clock"
+	"github.com/vislake/speed/pkg/log"
 
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -95,7 +97,8 @@ type blockRead struct {
 // Readers receive ctx, and the tx given to them and to inTx is bound to it. No
 // transaction is opened when pick returns no block and inTx is nil. It fails, returning no blocks, on a reader's error, on
 // a value that is nil or whose Block() is not the reader's name, and on inTx's
-// error, which is returned unchanged.
+// error, which is returned unchanged. A panic in a reader or in inTx fails the
+// read too, and is logged at Error with its stack.
 func (c streamConfig) readBlocks(ctx context.Context, project ids.ProjectID,
 	pick func(seqVector) []BlockName, inTx func(tx *gorm.DB) error,
 ) (blockRead, error) {
@@ -105,7 +108,14 @@ func (c streamConfig) readBlocks(ctx context.Context, project ids.ProjectID,
 		return read, nil
 	}
 	req := ReadRequest{Project: project, Now: read.now}
-	err := dbtx.ReadOnly(ctx, c.DB, nil, func(tx *gorm.DB) error {
+	err := dbtx.ReadOnly(ctx, c.DB, nil, func(tx *gorm.DB) (failed error) {
+		defer func() {
+			if r := recover(); r != nil {
+				failed = fmt.Errorf("dashboard: a read of the blocks panicked: %v", r)
+				log.FromContext(ctx).Error("dashboard: a read of the blocks panicked",
+					"project", string(project), "panic", r, "stack", string(debug.Stack()))
+			}
+		}()
 		for _, n := range names {
 			data, err := c.readBlock(ctx, tx, n, req)
 			if err != nil {
