@@ -147,10 +147,11 @@ type CheckConcluded struct {
 // FastForwardOutcome is the outcome of a FastForward action this package handles.
 type FastForwardOutcome string
 
-// Fast-forward outcomes.
+// Fast-forward outcomes. FastForwardTipMoved is a refusal because the target branch is no longer at From.
 const (
 	FastForwardSucceeded FastForwardOutcome = "succeeded"
 	FastForwardUnknown   FastForwardOutcome = "unknown"
+	FastForwardTipMoved  FastForwardOutcome = "tip_moved"
 )
 
 // FastForwardDone is the result of a FastForward action.
@@ -159,10 +160,23 @@ type FastForwardDone struct {
 	Outcome FastForwardOutcome
 }
 
-// TipReadDone is the result of a ReadTip action.
+// TipReadDone is the result of a ReadTip action: one observation of the target branch.
 type TipReadDone struct {
 	Key ActionKey
+	// Tip is the tip of the target branch; empty when it does not exist.
 	Tip CommitRef
+	// Exists tells whether the target branch exists.
+	Exists bool
+	// Commits are the candidates the observation looked for, each with whether it is on the target branch.
+	Commits []CommitOnBranch
+	// Branches are the segment branches found missing or at another tip than the one the observation expected.
+	Branches []BranchTip
+}
+
+// CommitOnBranch tells whether a commit is on the target branch.
+type CommitOnBranch struct {
+	Commit CommitRef
+	On     bool
 }
 
 // ReplayConflict is the result of a Replay action that met a conflict; Commits and Files name what conflicted.

@@ -72,6 +72,10 @@ func Apply(s State, in Input, now time.Time) Decision {
 	case LandAsLandedAnswer:
 		d.answer(in.Report, Answer{Kind: AnswerLandAsLanded})
 	}
+	// An observation this input answered, or outdated by moving the recorded tip, is replaced at once.
+	if s.Branch.TipRead != "" && d.state.Branch.TipRead == "" {
+		d.observe()
+	}
 	d.updateDeadlineClocks()
 	return d.decision()
 }
@@ -80,10 +84,10 @@ func Apply(s State, in Input, now time.Time) Decision {
 // modify s. Checks start within s.Capacity, and the returned state's grant is lowered by what they use.
 func Round(s State, now time.Time) Decision {
 	d := &decider{state: s.Clone(), now: now}
-	// Keep this order: each step relies on the tip read, conclusions and landings of the steps before it.
+	// Keep this order: each step relies on the observation, conclusions and landings of the steps before it. The
+	// result of the observation carries steps 1 and 2 out when it comes back.
 	d.readTip()
 	d.settleAnswers()
-	d.verifySegmentBranches()
 	d.collectConclusions()
 	d.watchBreakage()
 	d.landHead()
@@ -106,8 +110,11 @@ func (d *decider) decision() Decision {
 	return Decision{State: d.state, Events: d.events, Actions: d.actions, Reply: d.reply}
 }
 
-func (d *decider) readTip() {}
-
-func (d *decider) verifySegmentBranches() {}
+// readTip is step 1 of a round: observe the target branch unless an observation is in flight.
+func (d *decider) readTip() {
+	if d.state.Branch.TipRead == "" {
+		d.observe()
+	}
+}
 
 func (d *decider) watchBreakage() {}

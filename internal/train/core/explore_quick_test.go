@@ -53,17 +53,22 @@ func quickScenarios() []namedScenario {
 			units:    []scenarioUnit{regularUnit("a"), priorityUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
 			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, ceiling: 2456,
 		}},
-		{"basic", scenario{units: two, ceiling: 272}},
+		{"basic", scenario{units: two, ceiling: 278}},
 		{"dependency", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			budget: budget{budgetUnknownLanding: 1}, ceiling: 391,
+			budget: budget{budgetUnknownLanding: 1}, ceiling: 397,
 		}},
-		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4446}},
-		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7256}},
-		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7950}},
+		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4469}},
+		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7262}},
+		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7968}},
 		{"hold-yield", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1},
-			ceiling: 2870,
+			ceiling: 2888,
+		}},
+		{"external", scenario{units: two, budget: budget{budgetTipPush: 1, budgetUnknownLanding: 1}, ceiling: 1442}},
+		{"external-one-unit", scenario{
+			units:  []scenarioUnit{regularUnit("a")},
+			budget: budget{budgetExternalPush: 1, budgetTipPush: 1, budgetBranchDeleted: 1, budgetUnknownLanding: 1}, ceiling: 1785,
 		}},
 		{"update", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
@@ -120,6 +125,7 @@ const (
 	coverCheckConcluded
 	coverFastForwardSucceeded
 	coverFastForwardUnknown
+	coverFastForwardTipMoved
 	coverTipReadDone
 	coverReplayConflict
 	coverCheckFailed
@@ -133,6 +139,8 @@ const (
 	coverVoidDeadline
 	coverVoidAlight
 	coverVoidYielded
+	coverVoidExternalChange
+	coverVoidBranchChanged
 	coverYieldHold
 	coverYieldAlight
 	coverUpdate
@@ -186,7 +194,8 @@ var coverageNames = [coverVariants]string{
 	coverReplayDone: "ReplayDone", coverBasicCheckDone: "BasicCheckDone", coverPushDone: "PushDone",
 	coverCheckStartDone: "CheckStartDone", coverCheckConcluded: "CheckConcluded",
 	coverFastForwardSucceeded: "FastForwardDone succeeded", coverFastForwardUnknown: "FastForwardDone unknown",
-	coverTipReadDone: "TipReadDone", coverReplayConflict: "ReplayConflict", coverCheckFailed: "CheckFailed",
+	coverFastForwardTipMoved: "FastForwardDone tip_moved",
+	coverTipReadDone:         "TipReadDone", coverReplayConflict: "ReplayConflict", coverCheckFailed: "CheckFailed",
 	coverBoarded: "Boarded", coverLanded: "Landed", coverReportConflict: "report replay_conflict",
 	coverReportInChange: "report check_failed_in_change", coverReportUnclear: "report check_failed_unclear",
 	coverVoidCascaded: "Voided cascaded", coverVoidAnswer: "Voided answer", coverVoidDeadline: "Voided deadline",
@@ -211,13 +220,15 @@ var coverageNames = [coverVariants]string{
 	coverReportRequestClosed: "report check_request_closed", coverVoidRequestClosed: "Voided check_request_closed",
 	coverLandedWaived: "Landed waived", coverRejectedForReason: "rejected not_accepted_for_reason",
 	coverRejectedNotRetryable: "rejected not_retryable", coverRejectedWaiveIncomplete: "rejected waive_incomplete",
-	coverAsRebuild: "reply as rebuild",
+	coverAsRebuild:          "reply as rebuild",
+	coverVoidExternalChange: "Voided external_change", coverVoidBranchChanged: "Voided branch_changed",
 }
 
 var voidCoverage = map[VoidReason]int{
 	VoidCascaded: coverVoidCascaded, VoidAnswer: coverVoidAnswer, VoidDeadline: coverVoidDeadline,
 	VoidAlight: coverVoidAlight, VoidYieldedToPriority: coverVoidYielded, VoidDependencyUnmet: coverVoidDependency,
-	VoidCheckRequestClosed: coverVoidRequestClosed,
+	VoidCheckRequestClosed: coverVoidRequestClosed, VoidExternalChange: coverVoidExternalChange,
+	VoidBranchChanged: coverVoidBranchChanged,
 }
 
 var reportCoverage = map[ReportReason]int{
@@ -332,9 +343,13 @@ func coverage(s step) coverSet {
 			in = coverCheckPending
 		}
 	case FastForwardDone:
-		in = coverFastForwardSucceeded
-		if x.Outcome == FastForwardUnknown {
+		switch x.Outcome {
+		case FastForwardUnknown:
 			in = coverFastForwardUnknown
+		case FastForwardTipMoved:
+			in = coverFastForwardTipMoved
+		default:
+			in = coverFastForwardSucceeded
 		}
 	case TipReadDone:
 		in = coverTipReadDone

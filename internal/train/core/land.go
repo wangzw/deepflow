@@ -19,8 +19,6 @@ func (s *State) segmentByKey(key ActionKey, pick func(*Segment) ActionKey) *Segm
 
 func forwardKey(g *Segment) ActionKey { return ActionKey(fmt.Sprintf("ff/%d", g.ID)) }
 
-func tipKey(g *Segment) ActionKey { return ActionKey(fmt.Sprintf("tip/%d", g.ID)) }
-
 // landHead is step 5 of a round: record the landing intent of the head segment and fast-forward the target
 // branch when the conditions of "落地" hold.
 func (d *decider) landHead() {
@@ -36,6 +34,9 @@ func (d *decider) landHead() {
 	d.actions = append(d.actions, FastForward{keyed: keyed{g.Landing}, Target: d.state.Branch.Name, From: g.Base, To: g.Tip})
 }
 
+// fastForwardDone applies the outcomes of the table of "落地". An unknown outcome, and a refusal because the tip
+// moved, keep the intent and leave the landing to the next observation of the target branch, which treats a tip
+// other than the segment's tip or base as an external change.
 func (d *decider) fastForwardDone(in FastForwardDone) {
 	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.Landing })
 	if g == nil || g.Status != SegmentPassed {
@@ -44,38 +45,26 @@ func (d *decider) fastForwardDone(in FastForwardDone) {
 	switch in.Outcome {
 	case FastForwardSucceeded:
 		d.land(g)
-	case FastForwardUnknown:
+	case FastForwardUnknown, FastForwardTipMoved:
+		g.LandingUnknown = true
 		if d.state.Branch.TipRead == "" {
-			d.state.Branch.TipRead = tipKey(g)
-			d.actions = append(d.actions, ReadTip{keyed: keyed{d.state.Branch.TipRead}, Target: d.state.Branch.Name})
+			d.observe()
 		}
 	}
 }
 
-// tipReadDone settles a landing whose outcome was unknown: a tip equal to the segment's tip is a success, one
-// equal to its base fast-forwards again, and any other tip is left to the handling of external changes.
-func (d *decider) tipReadDone(in TipReadDone) {
-	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey {
-		if g.Landing == "" || g.Status != SegmentPassed {
-			return ""
-		}
-		return tipKey(g)
-	})
-	if g == nil || d.state.Branch.TipRead != in.Key {
-		return
-	}
-	d.state.Branch.TipRead = ""
-	switch in.Tip {
-	case g.Tip:
-		d.land(g)
-	case g.Base:
-		d.actions = append(d.actions, FastForward{keyed: keyed{g.Landing}, Target: d.state.Branch.Name, From: g.Base, To: g.Tip})
-	}
+// fastForwardAgain repeats the fast-forward of the head segment g, whose outcome was unknown.
+func (d *decider) fastForwardAgain(g *Segment) {
+	g.LandingUnknown = false
+	d.actions = append(d.actions, FastForward{keyed: keyed{g.Landing}, Target: d.state.Branch.Name, From: g.Base, To: g.Tip})
 }
 
+// land records that segment g entered the target branch: g and its boarding entry land, the recorded tip moves to
+// g's tip, the entry's build in progress is dropped, and the check request and branches are cleaned up. The
+// observation in flight read the branch before this change, so its result no longer counts.
 func (d *decider) land(g *Segment) {
 	d.setSegmentStatus(g, SegmentLanded)
-	g.Landing = ""
+	g.Landing, g.LandingUnknown = "", false
 	d.state.Branch.TipRead = ""
 	d.state.Branch.RecordedTip = g.Tip
 	ev := Landed{
@@ -86,6 +75,12 @@ func (d *decider) land(g *Segment) {
 	if e := d.state.entryBySequence(g.Entry); e != nil {
 		e.Status, e.Since = EntryLanded, d.now
 		ev.Unit, ev.Approval = e.Unit, e.Approval
+		if b := e.Build; b != nil {
+			e.Build = nil
+			if b.Branch != "" {
+				d.cleanup("", b.Branch)
+			}
+		}
 	}
 	d.events = append(d.events, ev)
 	d.cleanup(g.CheckRequest, g.Branch)

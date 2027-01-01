@@ -120,8 +120,15 @@ func TestWalkthroughBasic(t *testing.T) {
 	if !reflect.DeepEqual(d.Events, []Event{wantEvent}) {
 		t.Fatalf("events %+v", d.Events)
 	}
-	if c := only[Cleanup](t, d); c.CheckRequest != "cr1" || c.Branch != push.Branch {
-		t.Fatalf("cleanup %+v", c)
+	// The observation in flight read main before the landing; a new one replaces it.
+	if len(d.Actions) != 2 {
+		t.Fatalf("actions %+v", d.Actions)
+	}
+	if c, ok := d.Actions[0].(Cleanup); !ok || c.CheckRequest != "cr1" || c.Branch != push.Branch {
+		t.Fatalf("cleanup %+v", d.Actions[0])
+	}
+	if r, ok := d.Actions[1].(ReadTip); !ok || r.Key() != observeKey("U1") || h.state.Branch.TipRead != r.Key() {
+		t.Fatalf("observation %+v, in flight %q", d.Actions[1], h.state.Branch.TipRead)
 	}
 	if d := h.round(); len(d.Actions) != 0 || len(d.Events) != 0 {
 		t.Fatalf("an idle round produced %+v", d)
@@ -153,7 +160,8 @@ func TestWalkthroughSecondUnit(t *testing.T) {
 	}
 }
 
-// TestWalkthroughUnknownLanding follows a fast-forward whose result is unknown.
+// TestWalkthroughUnknownLanding follows a fast-forward whose result is unknown: the observation in flight settles
+// it.
 func TestWalkthroughUnknownLanding(t *testing.T) {
 	setup := func(t *testing.T) (*harness, FastForward) {
 		h := newHarness(t, baseState())
@@ -165,35 +173,43 @@ func TestWalkthroughUnknownLanding(t *testing.T) {
 		h.apply(CheckConcluded{Key: poll.Key(), Conclusion: ConclusionPassed})
 		ff := only[FastForward](t, h.round())
 		d := h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardUnknown})
-		read := only[ReadTip](t, d)
-		if h.segment(1).Landing != ff.Key() || h.state.Branch.TipRead != read.Key() {
-			t.Fatalf("intent %q, tip read %q", h.segment(1).Landing, h.state.Branch.TipRead)
+		if g := h.segment(1); len(d.Actions) != 0 || g.Landing != ff.Key() || !g.LandingUnknown ||
+			h.state.Branch.TipRead != observeKey("T0") {
+			t.Fatalf("decision %+v, segment %+v, observation in flight %q", d, g, h.state.Branch.TipRead)
 		}
 		return h, ff
 	}
 	t.Run("tip equal to the segment's tip is a success", func(t *testing.T) {
 		h, _ := setup(t)
-		d := h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "U1"})
+		d := h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "U1", Exists: true})
 		wantEntry(t, h.entry(1), EntryLanded, 1)
-		if len(d.Events) != 1 || h.state.Branch.RecordedTip != "U1" || h.state.Branch.TipRead != "" {
+		if len(d.Events) != 1 || h.state.Branch.RecordedTip != "U1" || h.state.Branch.TipRead != observeKey("U1") {
 			t.Fatalf("decision %+v", d)
 		}
 	})
 	t.Run("tip equal to the base fast-forwards again", func(t *testing.T) {
 		h, ff := setup(t)
-		d := h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "T0"})
-		if again := only[FastForward](t, d); again.Key() != ff.Key() || again.From != "T0" || again.To != "U1" {
-			t.Fatalf("fast-forward %+v", again)
+		d := h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "T0", Exists: true})
+		again, ok := d.Actions[0].(FastForward)
+		if len(d.Actions) != 2 || !ok || again.Key() != ff.Key() || again.From != "T0" || again.To != "U1" {
+			t.Fatalf("actions %+v", d.Actions)
+		}
+		if _, ok := d.Actions[1].(ReadTip); !ok || h.segment(1).LandingUnknown {
+			t.Fatalf("actions %+v, segment %+v", d.Actions, h.segment(1))
 		}
 		wantEntry(t, h.entry(1), EntryOnTrain, 1)
 	})
-	t.Run("any other tip changes nothing here", func(t *testing.T) {
+	t.Run("any other tip is an external change", func(t *testing.T) {
 		h, _ := setup(t)
-		d := h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "X"})
-		if len(d.Actions) != 0 || len(d.Events) != 0 || h.segment(1).Landing == "" {
+		d := h.apply(TipReadDone{
+			Key: h.state.Branch.TipRead, Tip: "X", Exists: true,
+			Commits: []CommitOnBranch{{Commit: "U1"}, {Commit: "T0", On: true}},
+		})
+		want := []Event{Voided{Unit: "U", Approval: "ap-U", Segment: 1, Reason: VoidExternalChange, Next: NextRequeue}}
+		if !reflect.DeepEqual(d.Events, want) || h.segment(1).Landing != "" || h.state.Branch.RecordedTip != "X" {
 			t.Fatalf("decision %+v", d)
 		}
-		wantEntry(t, h.entry(1), EntryOnTrain, 1)
+		wantEntry(t, h.entry(1), EntryQueued, 1)
 	})
 }
 

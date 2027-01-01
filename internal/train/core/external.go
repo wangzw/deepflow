@@ -1,0 +1,154 @@
+package core
+
+import "slices"
+
+// observeKey is the key of an observation of the target branch issued while tip is the recorded tip. A result read
+// before the recorded tip moved carries an older key, so it no longer counts.
+func observeKey(tip CommitRef) ActionKey { return ActionKey("tip/" + string(tip)) }
+
+// observe issues one observation of the target branch; it serves steps 1 and 2 of a round.
+func (d *decider) observe() {
+	r := d.state.observation()
+	d.state.Branch.TipRead = r.Key()
+	d.actions = append(d.actions, r)
+}
+
+// observation is the observation of the target branch that s asks for.
+func (s *State) observation() ReadTip {
+	r := ReadTip{keyed: keyed{observeKey(s.Branch.RecordedTip)}, Target: s.Branch.Name}
+	for _, i := range s.trainOrder() {
+		g := &s.Segments[i]
+		r.Candidates = appendNew(r.Candidates, g.Tip)
+		r.Branches = append(r.Branches, BranchTip{Branch: g.Branch, Tip: g.Tip})
+	}
+	for _, g := range s.voidedOfUnfinished() {
+		r.Candidates = appendNew(r.Candidates, g.Tip)
+	}
+	r.Candidates = appendNew(r.Candidates, s.Branch.RecordedTip)
+	return r
+}
+
+func appendNew(s []CommitRef, c CommitRef) []CommitRef {
+	if slices.Contains(s, c) {
+		return s
+	}
+	return append(s, c)
+}
+
+// voidedOfUnfinished returns the voided segments of the unfinished boarding entries, in identifier order.
+func (s *State) voidedOfUnfinished() []*Segment {
+	var v []*Segment
+	for i := range s.Segments {
+		g := &s.Segments[i]
+		if e := s.entryBySequence(g.Entry); g.Status == SegmentVoided && e != nil && e.unfinished() {
+			v = append(v, g)
+		}
+	}
+	return v
+}
+
+// voidedOn returns the first voided segment of entry seq whose tip on tells to be on the target branch.
+func (s *State) voidedOn(seq SequenceNumber, on map[CommitRef]bool) *Segment {
+	for _, g := range s.voidedOfUnfinished() {
+		if g.Entry == seq && on[g.Tip] {
+			return g
+		}
+	}
+	return nil
+}
+
+// tipReadDone handles an observation of the target branch in the order of steps 1 and 2 of a round: the landing
+// in progress, an external change, then the segment branches. A result of another observation changes nothing. A
+// result that misses a commit the handling needs, because the train changed since the observation was issued, is
+// dropped; the observation is issued again.
+func (d *decider) tipReadDone(in TipReadDone) {
+	b := &d.state.Branch
+	if in.Key == "" || in.Key != b.TipRead {
+		return
+	}
+	b.TipRead = ""
+	if !in.Exists {
+		return
+	}
+	on := make(map[CommitRef]bool, len(in.Commits))
+	for _, c := range in.Commits {
+		on[c.Commit] = c.On
+	}
+	head := d.state.headSegment()
+	landing := head != nil && head.Landing != ""
+	switch {
+	case landing && in.Tip == head.Tip:
+		d.land(head)
+	case in.Tip == b.RecordedTip:
+		if landing && head.LandingUnknown {
+			d.fastForwardAgain(head)
+		}
+	case !d.externalChange(in.Tip, on):
+		return
+	}
+	d.verifySegmentBranches(in.Branches)
+}
+
+// externalChange handles a read tip that differs from the recorded tip and is not the tip of the segment landing,
+// per "目标分支被外部改动": the segments on the train whose tips are on the branch land in train order, the rest
+// are voided, the unfinished boarding entries with a voided segment on the branch land with it, and the read tip
+// is recorded. It reports false, changing nothing, when on lacks a commit it needs.
+//
+// It waits, changing nothing, while the fast-forward of a landing intent is in flight (property 8), and while a
+// script step runs for an entry it would land: the landing gives the build location back to the caller.
+func (d *decider) externalChange(tip CommitRef, on map[CommitRef]bool) bool {
+	s := &d.state
+	head := s.headSegment()
+	if head != nil && head.Landing != "" && !head.LandingUnknown {
+		return true
+	}
+	voided := s.voidedOfUnfinished()
+	for _, i := range s.trainOrder() {
+		if _, ok := on[s.Segments[i].Tip]; !ok {
+			return false
+		}
+	}
+	for _, g := range voided {
+		if _, ok := on[g.Tip]; !ok {
+			return false
+		}
+	}
+	for _, g := range voided {
+		if e := s.entryBySequence(g.Entry); on[g.Tip] && e.Build != nil && e.Build.StepKey != "" {
+			return true
+		}
+	}
+	if head != nil {
+		head.Landing, head.LandingUnknown = "", false
+	}
+	for _, i := range s.trainOrder() {
+		g := &s.Segments[i]
+		if !on[g.Tip] {
+			d.voidFrom(g, VoidExternalChange, NextRequeue)
+			break
+		}
+		d.land(g)
+	}
+	for i := range s.Entries {
+		if e := &s.Entries[i]; e.unfinished() {
+			if g := s.voidedOn(e.Sequence, on); g != nil {
+				d.land(g)
+			}
+		}
+	}
+	s.Branch.RecordedTip = tip
+	return true
+}
+
+// verifySegmentBranches is step 2 of a round: the first segment on the train without a landing intent whose branch
+// was found missing or at another tip is voided with the segments behind it.
+func (d *decider) verifySegmentBranches(changed []BranchTip) {
+	s := &d.state
+	for _, i := range s.trainOrder() {
+		g := &s.Segments[i]
+		if g.Landing == "" && slices.ContainsFunc(changed, func(c BranchTip) bool { return c.Branch == g.Branch && c.Tip != g.Tip }) {
+			d.voidFrom(g, VoidBranchChanged, NextRequeue)
+			return
+		}
+	}
+}

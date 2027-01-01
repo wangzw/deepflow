@@ -47,8 +47,9 @@ func (d *decider) collectConclusions() {
 
 func (d *decider) checkStartDone(in CheckStartDone) {
 	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.CheckKey })
-	if g != nil && g.Status == SegmentVoided && g.CheckRequest == "" {
-		// The segment was voided while its check started: the request it got is closed.
+	if g != nil && (g.Status == SegmentVoided || g.Status == SegmentLanded) && g.CheckRequest == "" {
+		// The segment was voided, or found on the target branch, while its check started: the request it got is
+		// closed.
 		g.CheckKey = ""
 		d.cleanup(in.Request, "")
 		return

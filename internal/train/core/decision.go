@@ -213,10 +213,22 @@ type FastForward struct {
 	To     CommitRef
 }
 
-// ReadTip reads the tip of Target.
+// ReadTip observes Target once: its tip and whether it exists, which of Candidates are on it, and whether each
+// branch of Branches is still at its tip.
 type ReadTip struct {
 	keyed
 	Target BranchRef
+	// Candidates are the tips of the segments on the train, the tips of the voided segments of unfinished boarding
+	// entries and the recorded tip.
+	Candidates []CommitRef
+	// Branches are the branches of the segments on the train with their tips.
+	Branches []BranchTip
+}
+
+// BranchTip is a branch with a tip; an empty tip stands for a missing branch.
+type BranchTip struct {
+	Branch BranchRef
+	Tip    CommitRef
 }
 
 // Cleanup closes a check request and deletes a branch; either may be empty.

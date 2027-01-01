@@ -30,12 +30,19 @@ const (
 	kindTime
 	// kindPending is a conclusion read that finds the check still running.
 	kindPending
+	// kindExternalPush pushes a commit of no scenario unit onto the target branch.
+	kindExternalPush
+	// kindTipPush pushes a segment's tip onto the target branch.
+	kindTipPush
+	// kindBranchDeleted deletes the branch of a segment on the train.
+	kindBranchDeleted
 )
 
 var kindNames = [...]string{
 	kindSubmit: "submit", kindSubmitDependency: "submit dependency", kindHold: "hold", kindRelease: "release",
 	kindAlight: "alight", kindAlightHeld: "alight held", kindUpdate: "update", kindAnswer: "answer",
 	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time", kindPending: "pending",
+	kindExternalPush: "external push", kindTipPush: "segment tip push", kindBranchDeleted: "branch deleted",
 }
 
 // budgetClass is a class of events a scenario limits.
@@ -66,9 +73,15 @@ const (
 	budgetInfrastructure
 	// budgetPending limits the conclusion reads that find the check still running.
 	budgetPending
+	budgetExternalPush
+	budgetTipPush
+	budgetBranchDeleted
 	budgetClasses
 	noBudget budgetClass = -1
 )
+
+// foreignUnit names the content of a commit an external push adds: it belongs to no scenario unit.
+const foreignUnit = "X"
 
 // budget is how many events of each class remain.
 type budget [budgetClasses]int
@@ -137,18 +150,23 @@ type unitView struct {
 	TrainOwns bool
 }
 
-// step labels a transition of the exploration: the input (none for a round or a time advance) and the decision.
+// step labels a transition of the exploration: the input (none for a round, a time advance or a change on the
+// platform) and the decision; detail describes a change on the platform.
 type step struct {
 	kind    edgeKind
 	input   Input
 	reply   *Reply
 	events  []Event
 	actions []Action
+	detail  string
 }
 
 func (s step) String() string {
 	var b strings.Builder
 	b.WriteString(kindNames[s.kind])
+	if s.detail != "" {
+		b.WriteString(" " + s.detail)
+	}
 	if s.input != nil {
 		fmt.Fprintf(&b, " %T%+v", s.input, s.input)
 	}
@@ -255,7 +273,7 @@ func (sc *scenario) unitIndex(u UnitRef) int {
 func location(u UnitRef) BuildLocationRef { return BuildLocationRef("loc-" + u) }
 
 // next emits, in this order: the caller's operations on each unit, the answers to each open report, the results
-// of each action in flight, a round, and a time advance.
+// of each action in flight, a round, a time advance, and the changes others make on the platform.
 func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 	for i := range sc.units {
 		sc.operate(w, i, emit)
@@ -277,7 +295,88 @@ func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 	later := w
 	later.Now = w.Now.Add(sc.tick())
 	emit(transition[world, step]{kind: kindTime, label: step{kind: kindTime}, to: later})
+	sc.external(w, emit)
 	return nil
+}
+
+// decided labels the transition of decision d on input in.
+func decided(kind edgeKind, in Input, d Decision) step {
+	return step{kind: kind, input: in, reply: d.Reply, events: d.Events, actions: d.Actions}
+}
+
+// external emits the changes others make on the platform, each within the budget of its class: a commit of no
+// scenario unit pushed onto the target branch; the tip of a segment the key holds, on the train or voided, pushed
+// onto it when the tip extends it; the branch of a segment on the train deleted.
+func (sc *scenario) external(w world, emit func(transition[world, step])) {
+	if w.Budget[budgetExternalPush]+w.Budget[budgetTipPush]+w.Budget[budgetBranchDeleted] == 0 {
+		return
+	}
+	change := func(kind edgeKind, c budgetClass, detail string, effect func(*world)) {
+		if w.Budget[c] == 0 {
+			return
+		}
+		n := w
+		n.Budget[c]--
+		effect(&n)
+		emit(transition[world, step]{kind: kind, label: step{kind: kind, detail: detail}, to: n})
+	}
+	pushed := w.Tip + "+" + foreignUnit
+	change(kindExternalPush, budgetExternalPush, "to "+string(pushed), func(n *world) { n.Tip = pushed })
+	var tips []CommitRef
+	for i := range w.State.Segments {
+		g := &w.State.Segments[i]
+		if (onTrain(g.Status) || isVoidedOfUnfinished(&w.State, g)) && extends(g.Tip, w.Tip) && !slices.Contains(tips, g.Tip) {
+			tips = append(tips, g.Tip)
+		}
+	}
+	for _, tip := range tips {
+		change(kindTipPush, budgetTipPush, "to "+string(tip), func(n *world) { n.Tip = tip })
+	}
+	for _, i := range w.State.trainOrder() {
+		branch := w.State.Segments[i].Branch
+		if !slices.ContainsFunc(w.Pushed, func(p pushedBranch) bool { return p.Branch == branch }) {
+			continue
+		}
+		change(kindBranchDeleted, budgetBranchDeleted, string(branch), func(n *world) {
+			n.Pushed = slices.DeleteFunc(slices.Clone(n.Pushed), func(p pushedBranch) bool { return p.Branch == branch })
+		})
+	}
+}
+
+// isVoidedOfUnfinished tells whether g is a voided segment of an unfinished boarding entry.
+func isVoidedOfUnfinished(s *State, g *Segment) bool {
+	e := s.entryBySequence(g.Entry)
+	return g.Status == SegmentVoided && e != nil && e.unfinished()
+}
+
+// onBranch tells whether commit c is on a branch whose tip is tip: a commit is named by its content, so c is on
+// it when it is tip or a commit tip was made on.
+func onBranch(c, tip CommitRef) bool {
+	return c == tip || strings.HasPrefix(string(tip), string(c)+"+")
+}
+
+// extends tells whether commit c was made on tip.
+func extends(c, tip CommitRef) bool { return strings.HasPrefix(string(c), string(tip)+"+") }
+
+// observed is the result the platform of w gives to observation a. It answers for the candidates and segment
+// branches the state asks for now, not for those a carries: a result that missed one would be dropped and the
+// observation issued again, which is the same as the result arriving later.
+func observed(w world, a ReadTip) TipReadDone {
+	ask := w.State.observation()
+	in := TipReadDone{Key: a.Key(), Tip: w.Tip, Exists: true}
+	for _, c := range ask.Candidates {
+		in.Commits = append(in.Commits, CommitOnBranch{Commit: c, On: onBranch(c, w.Tip)})
+	}
+	for _, b := range ask.Branches {
+		var tip CommitRef
+		if i := slices.IndexFunc(w.Pushed, func(p pushedBranch) bool { return p.Branch == b.Branch }); i >= 0 {
+			tip = w.Pushed[i].Tip
+		}
+		if tip != b.Tip {
+			in.Branches = append(in.Branches, BranchTip{Branch: b.Branch, Tip: tip})
+		}
+	}
+	return in
 }
 
 // operate emits the caller's operations on unit i. Each is attempted in every configuration, those the core
@@ -376,7 +475,7 @@ func (sc *scenario) operation(w world, kind edgeKind, in Input, emit func(transi
 		}
 		n.Budget[c]--
 	}
-	emit(transition[world, step]{kind: kind, label: step{kind, in, d.Reply, d.Events, d.Actions}, to: n})
+	emit(transition[world, step]{kind: kind, label: decided(kind, in, d), to: n})
 }
 
 // answer emits the answers the caller gives to open report n: a fix on the report's base, and rebuild; with
@@ -403,7 +502,7 @@ func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, 
 		if d.Reply != nil && d.Reply.Err == nil {
 			next.Open = slices.DeleteFunc(slices.Clone(next.Open), func(m ReportNumber) bool { return m == n })
 		}
-		emit(transition[world, step]{kind: kindAnswer, label: step{kindAnswer, in, d.Reply, d.Events, d.Actions}, to: next})
+		emit(transition[world, step]{kind: kindAnswer, label: decided(kindAnswer, in, d), to: next})
 	}
 	return nil
 }
@@ -496,14 +595,19 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, RequestClosed: true}, nil)
 	case FastForward:
 		if w.Tip != a.From {
-			return fmt.Errorf("fast-forward of %s from %s while its tip is %s: no outcome modelled", a.Target, a.From, w.Tip)
+			success(FastForwardDone{Key: a.Key(), Outcome: FastForwardTipMoved}, nil)
+			return nil
 		}
 		moved := func(n *world) { n.Tip = a.To }
 		success(FastForwardDone{Key: a.Key(), Outcome: FastForwardSucceeded}, moved)
 		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, moved)
 		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, nil)
 	case ReadTip:
-		success(TipReadDone{Key: a.Key(), Tip: w.Tip}, nil)
+		in := observed(w, a)
+		d := sc.applyIn(w.State, in, w.Now)
+		if !sc.changesNothing(w, a, d) {
+			sc.emitResult(w, i, kindSuccess, noBudget, in, d, nil, emit)
+		}
 	case Restore:
 		success(RestoreDone{Key: k, Restored: true}, nil)
 		failure(budgetLocalLoss, RestoreDone{Key: k}, nil)
@@ -529,24 +633,42 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 	return nil
 }
 
+// changesNothing tells whether decision d on the result of observation a leaves the canonical key of w unchanged:
+// it only issues the same observation again. The environment leaves such a result out, which is the same as the
+// observation staying in flight.
+func (sc *scenario) changesNothing(w world, a ReadTip, d Decision) bool {
+	if len(d.Events) > 0 || len(d.Actions) != 1 || d.Actions[0].Key() != a.Key() {
+		return false
+	}
+	_, again := d.Actions[0].(ReadTip)
+	return again && sc.sameState(&w.State, &d.State, &w)
+}
+
 func (sc *scenario) result(w world, i int, kind edgeKind, c budgetClass, in Input, effect func(*world),
 	emit func(transition[world, step]),
 ) {
 	if c != noBudget && w.Budget[c] == 0 {
 		return
 	}
-	d := sc.applyIn(w.State, in, w.Now)
+	sc.emitResult(w, i, kind, c, in, sc.applyIn(w.State, in, w.Now), effect, emit)
+}
+
+// emitResult emits decision d on result in of flight i.
+func (sc *scenario) emitResult(w world, i int, kind edgeKind, c budgetClass, in Input, d Decision, effect func(*world),
+	emit func(transition[world, step]),
+) {
 	n := sc.absorb(w, in, d, i, effect)
 	if c != noBudget {
 		n.Budget[c]--
 	}
-	emit(transition[world, step]{kind: kind, label: step{kind, in, d.Reply, d.Events, d.Actions}, to: n})
+	emit(transition[world, step]{kind: kind, label: decided(kind, in, d), to: n})
 }
 
 // absorb returns the configuration after decision d on input in (nil for a round): flight done answered (none
 // when negative), the platform changed by effect, the new actions in flight, and what the caller read in the reply
 // and the events. Cleanup and CancelCheck take effect at once: no input answers them, so when they run does not
-// reach the core. Configurations share slices; a slice is copied before it changes.
+// reach the core. An observation the state no longer waits for is dropped: its result would change nothing.
+// Configurations share slices; a slice is copied before it changes.
 func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(*world)) world {
 	n := w
 	n.State = d.State
@@ -569,6 +691,13 @@ func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(
 		default:
 			n.Flights = append(n.Flights, a)
 		}
+	}
+	outdated := func(a Action) bool {
+		_, ok := a.(ReadTip)
+		return ok && a.Key() != n.State.Branch.TipRead
+	}
+	if slices.ContainsFunc(n.Flights, outdated) {
+		n.Flights = slices.DeleteFunc(slices.Clone(n.Flights), outdated)
 	}
 	sc.ownByReply(w, in, d, &n)
 	for _, ev := range d.Events {
@@ -684,8 +813,9 @@ func yieldedIn(events []Event, cause YieldCause) bool {
 // key appends the canonical key of w. Segment identifiers are replaced by labels in order of appearance, in the
 // fields that hold them and in the action keys and names that embed them; the counter of segment identifiers is
 // left out, since it only ever hands out one not in use. Ended segments are written only while a result in flight
-// can still reach them (keptSegments), and, in a scenario that gives NoChange, what it reads of the voided ones
-// (voidedTips). The actions in flight and the pushed branches are written as multisets.
+// can still reach them (keptSegments); of the voided segments of unfinished entries, only the tips that can still
+// be on the target branch (voidedTips), and, in a scenario that gives NoChange, what NoChange reads of them
+// (noChangeTips). The actions in flight and the pushed branches are written as multisets.
 // keyRules lists the fields left out or reduced; a report's times are reduced to its expiry and whether its failure
 // deadline stands still, a segment's poll time
 // to whether a read is due, and the branch's check usage to the usage a claim gets from it.
@@ -754,6 +884,9 @@ var keyRules = map[keyField]keyRule{
 	fieldOf[TrainReport]("IssuedAt"):        keySkip,
 	fieldOf[TrainReport]("Stopped"):         keySkip,
 	fieldOf[TrainReport]("StoppedSince"):    keyPresence,
+	// The environment answers an observation for what the state asks now (observed), not for what it carries.
+	fieldOf[ReadTip]("Candidates"): keySkip,
+	fieldOf[ReadTip]("Branches"):   keySkip,
 }
 
 // keyWriter appends a canonical key; labels holds the segment identifiers met so far, in order of appearance.
@@ -805,12 +938,15 @@ func (k *keyWriter) segment(id SegmentID) {
 }
 
 // actionKeyForms are the first fields of the action keys the core stores and waits for; each such key ends in a
-// segment identifier. Keys of actions no input answers never reach the key.
-var actionKeyForms = []string{
-	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepBaseCheck), string(StepPush), "check",
-	"conclude", "retry", "ff", "tip", "restore", "contains", string(StepCredentials), "yield_resume",
-	"yield_credentials",
-}
+// segment identifier. plainKeyForms are those of keys that name no segment, written as they are. Keys of actions
+// no input answers never reach the key.
+var (
+	actionKeyForms = []string{
+		string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepBaseCheck), string(StepPush), "check",
+		"conclude", "retry", "ff", "restore", "contains", string(StepCredentials), "yield_resume", "yield_credentials",
+	}
+	plainKeyForms = []string{"tip"}
+)
 
 func (k *keyWriter) actionKey(a ActionKey) {
 	s := string(a)
@@ -818,7 +954,13 @@ func (k *keyWriter) actionKey(a ActionKey) {
 		k.bool(false)
 		return
 	}
-	if form, _, _ := strings.Cut(s, "/"); !slices.Contains(actionKeyForms, form) {
+	form, _, _ := strings.Cut(s, "/")
+	if slices.Contains(plainKeyForms, form) {
+		k.bool(true)
+		k.str(s)
+		return
+	}
+	if !slices.Contains(actionKeyForms, form) {
 		panic(fmt.Sprintf("canonical key: action key %q has no known form", s))
 	}
 	k.bool(true)
@@ -880,7 +1022,7 @@ func (k *keyWriter) sorted(n int, each func(i int)) {
 }
 
 func (k *keyWriter) world(w *world) {
-	k.state(&w.State, w.Flights)
+	k.state(&w.State, w)
 	k.str(string(w.Tip))
 	k.sorted(len(w.Pushed), func(i int) {
 		k.name(string(w.Pushed[i].Branch))
@@ -908,7 +1050,8 @@ func (k *keyWriter) world(w *world) {
 	}
 }
 
-func (k *keyWriter) state(s *State, flights []Action) {
+// state writes s; the actions in flight and the platform of w decide which ended segments it writes.
+func (k *keyWriter) state(s *State, w *world) {
 	b := &s.Branch
 	k.name(string(b.Name))
 	k.str(string(b.RecordedTip))
@@ -925,7 +1068,7 @@ func (k *keyWriter) state(s *State, flights []Action) {
 	for i := range s.Entries {
 		k.entry(&s.Entries[i])
 	}
-	kept := keptSegments(s, flights)
+	kept := keptSegments(s, w.Flights)
 	k.int(int64(len(kept)))
 	for _, i := range kept {
 		g := &s.Segments[i]
@@ -937,8 +1080,9 @@ func (k *keyWriter) state(s *State, flights []Action) {
 		}
 		k.segmentRecord(g, rank)
 	}
+	k.voidedTips(s, w)
 	if k.voided {
-		k.voidedTips(s)
+		k.noChangeTips(s)
 	}
 	k.int(int64(len(s.Reports)))
 	for i := range s.Reports {
@@ -1042,10 +1186,11 @@ func (k *keyWriter) waiver(w *Waiver) {
 	}
 }
 
-// keptSegments returns the indexes of the segments the key writes: those on the train, and ended ones whose check
-// or landing key an action in flight carries, since its result still finds them. The rules read no other ended
-// segment except for the largest position, and they compare positions only among segments on the train, where the
-// key writes each position's rank. NoChange also reads voided segments; voidedTips writes what it reads of them.
+// keptSegments returns the indexes of the segments the key writes in full: those on the train, and ended ones whose
+// check or landing key an action in flight carries, since its result still finds them. The rules read no other
+// ended segment except for the largest position and the voided segments of unfinished entries (voidedTips), and
+// they compare positions only among segments on the train, where the key writes each position's rank. NoChange
+// also reads voided segments; noChangeTips writes what it reads of them.
 func keptSegments(s *State, flights []Action) []int {
 	var kept []int
 	for i := range s.Segments {
@@ -1059,12 +1204,12 @@ func keptSegments(s *State, flights []Action) []int {
 	return kept
 }
 
-// voidedTips writes what NoChange reads of the voided segments: the tips of each unfinished entry's, in order, which it
+// noChangeTips writes what NoChange reads of the voided segments: the tips of each unfinished entry's, in order, which it
 // checks on the target branch, and whether one has the recorded tip as its tip, which tells whether that base holds a
 // segment not yet landed. The rules read nothing else of them: the environment never finds such a tip on the target
 // branch, since the branch holds a unit's content only after one of the unit's entries landed, and a unit with an
 // unfinished entry has none that landed.
-func (k *keyWriter) voidedTips(s *State) {
+func (k *keyWriter) noChangeTips(s *State) {
 	for i := range s.Entries {
 		e := &s.Entries[i]
 		if !e.unfinished() {
@@ -1108,6 +1253,24 @@ func (k *keyWriter) segmentRecord(g *Segment, rank int) {
 	k.str(string(g.VoidReason))
 	k.actionKey(g.CheckKey)
 	k.actionKey(g.Landing)
+	k.bool(g.LandingUnknown)
+}
+
+// voidedTips writes the distinct pairs of an unfinished entry and the tip of one of its voided segments, sorted,
+// for the tips that are on the platform's target branch or can still be pushed onto it: made on its tip while a
+// segment tip push remains. The rules read of such a segment its entry and whether its tip is on the branch; its
+// other fields reach only the events of its landing. The branch only moves onto commits made on its tip here, so
+// no other voided tip can be on it later.
+func (k *keyWriter) voidedTips(s *State, w *world) {
+	var pairs []string
+	for i := range s.Segments {
+		g := &s.Segments[i]
+		if isVoidedOfUnfinished(s, g) && (onBranch(g.Tip, w.Tip) || w.Budget[budgetTipPush] > 0 && extends(g.Tip, w.Tip)) {
+			pairs = append(pairs, strconv.FormatInt(int64(g.Entry), 10)+" "+string(g.Tip))
+		}
+	}
+	slices.Sort(pairs)
+	k.strs(slices.Compact(pairs))
 }
 
 func (k *keyWriter) report(r *TrainReport) {
@@ -1221,7 +1384,10 @@ func keyFixture(t *testing.T) world {
 		StartCheck{keyed: keyed{"check/7"}, Branch: "train/7", Tip: "T0+a"},
 		ReadConclusion{keyed: keyed{"conclude/7"}, Request: "req/train/7"},
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
-		ReadTip{keyed: keyed{"tip/7"}, Target: "main"},
+		ReadTip{
+			keyed: keyed{"tip/T0"}, Target: "main", Candidates: []CommitRef{"T0+a", "T0"},
+			Branches: []BranchTip{{Branch: "train/7", Tip: "T0+a"}},
+		},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
 		CheckContains{keyed: keyed{"contains/1/7"}, Target: "main", Commits: []CommitRef{"T0+a"}},
 		ResumeSandbox{keyed: keyed{"yield_resume/1/7"}},

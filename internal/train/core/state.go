@@ -227,7 +227,7 @@ type TargetBranch struct {
 	CheckUsage int
 	// TipFailedChecks names the checks failing on the recorded tip by the latest conclusion read for it.
 	TipFailedChecks []string
-	// TipRead is the key of the tip read in flight; empty when none.
+	// TipRead is the key of the observation of the branch in flight; empty when none.
 	TipRead ActionKey
 	// FetchedTip is the tip a fetch found for the branch when it differed from the recorded tip, then
 	// FetchedAgainst; empty after a fetch that found the recorded tip.
@@ -408,7 +408,8 @@ type Segment struct {
 	Waiver *Waiver
 	// WaitingForAhead tells whether the segment waits for the segments ahead before it retries.
 	WaitingForAhead bool
-	// VoidReason is why the segment was voided; empty unless voided.
+	// VoidReason is why the segment was voided; empty unless voided. A voided segment whose tip was later found on
+	// the target branch is landed and keeps its reason.
 	VoidReason VoidReason
 	// StatusTimes holds when the segment last entered each status.
 	StatusTimes map[SegmentStatus]time.Time
@@ -416,6 +417,9 @@ type Segment struct {
 	CheckKey ActionKey
 	// Landing is the key of the landing intent, set until the landing's outcome is known; empty when none.
 	Landing ActionKey
+	// LandingUnknown tells that the fast-forward of the landing intent came back without a known outcome, so the
+	// next observation of the target branch settles it.
+	LandingUnknown bool
 }
 
 // Check is one check of a check request.

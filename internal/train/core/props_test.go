@@ -227,12 +227,13 @@ func (sc *scenario) locationUnit(loc BuildLocationRef) int {
 	return slices.IndexFunc(sc.units, func(u scenarioUnit) bool { return location(u.unit) == loc })
 }
 
-// checkLinearHistory checks the state part of property 1: the recorded tip holds the landed units, each once; the
-// platform's tip is the recorded tip, or the tip of the head segment whose landing outcome is unknown; the segments
-// on the train follow each other from the recorded tip, each adding its own unit.
+// checkLinearHistory checks the state part of property 1: the recorded tip holds the landed units, each once, and
+// otherwise only commits of no scenario unit; it is on the platform's target branch; the segments on the train
+// follow each other from the recorded tip, each adding its own unit.
 func checkLinearHistory(_ *scenario, w *world) error {
 	s := &w.State
-	onTip := slices.Sorted(slices.Values(tipUnits(s.Branch.RecordedTip)))
+	units := slices.DeleteFunc(tipUnits(s.Branch.RecordedTip), func(u UnitRef) bool { return u == foreignUnit })
+	onTip := slices.Sorted(slices.Values(units))
 	var landed []UnitRef
 	for i := range s.Entries {
 		if s.Entries[i].Status == EntryLanded {
@@ -246,11 +247,8 @@ func checkLinearHistory(_ *scenario, w *world) error {
 	if len(slices.Compact(onTip)) != len(landed) {
 		return fmt.Errorf("a unit landed twice: recorded tip %s", s.Branch.RecordedTip)
 	}
-	if w.Tip != s.Branch.RecordedTip {
-		if h := s.headSegment(); h == nil || h.Landing == "" || h.Tip != w.Tip {
-			return fmt.Errorf("the target branch is at %s, the recorded tip %s, and no landing to it is in progress",
-				w.Tip, s.Branch.RecordedTip)
-		}
+	if !onBranch(s.Branch.RecordedTip, w.Tip) {
+		return fmt.Errorf("the recorded tip %s is not on the target branch at %s", s.Branch.RecordedTip, w.Tip)
 	}
 	base := s.Branch.RecordedTip
 	for _, i := range s.trainOrder() {
@@ -344,10 +342,10 @@ func checkLocationUser(sc *scenario, w *world) error {
 }
 
 // checkTipMoves checks the transition part of property 1: the platform's tip moves only by the result of a
-// fast-forward, by one unit; the recorded tip moves only by a landing from it to the new tip, on the result of a
-// fast-forward or of a tip read.
+// fast-forward, by one unit, or by a push of others; the recorded tip moves only by a landing from it to the new
+// tip, on the result of a fast-forward or of an observation, or to the tip an observation read.
 func checkTipMoves(_ *scenario, from *world, t *transition[world, step]) error {
-	if t.to.Tip != from.Tip {
+	if t.to.Tip != from.Tip && t.kind != kindExternalPush && t.kind != kindTipPush {
 		_, ff := t.label.input.(FastForwardDone)
 		if _, one := oneOn(from.Tip, t.to.Tip); !ff || !one {
 			return fmt.Errorf("the target branch moved from %s to %s other than by a fast-forward", from.Tip, t.to.Tip)
@@ -355,6 +353,9 @@ func checkTipMoves(_ *scenario, from *world, t *transition[world, step]) error {
 	}
 	old, now := from.State.Branch.RecordedTip, t.to.State.Branch.RecordedTip
 	if old == now {
+		return nil
+	}
+	if in, ok := t.label.input.(TipReadDone); ok && in.Tip == now {
 		return nil
 	}
 	switch t.label.input.(type) {
@@ -369,8 +370,16 @@ func checkTipMoves(_ *scenario, from *world, t *transition[world, step]) error {
 	return fmt.Errorf("the recorded tip moved from %s to %s without a landing of the train from it", old, now)
 }
 
-// checkLandsPassedHead checks property 2: a segment lands only from the head of the train, passed or waived, with
-// its waiver in the landed event, and a boarding entry ends as landed only with the landing of its own segment.
+// foundLanding tells whether the landing of segment g on input in was found on the target branch by an observation,
+// not made by the train: g had no landing intent.
+func foundLanding(in Input, g *Segment) bool {
+	_, observed := in.(TipReadDone)
+	return observed && g != nil && g.Landing == ""
+}
+
+// checkLandsPassedHead checks property 2: a segment the train lands is at the head of the train, passed or waived,
+// with its waiver in the landed event, and a boarding entry ends as landed only with the landing of its own segment,
+// the train's or one found on the target branch.
 func checkLandsPassedHead(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	head := s.headSegment()
@@ -380,6 +389,9 @@ func checkLandsPassedHead(_ *scenario, from *world, t *transition[world, step]) 
 			continue
 		}
 		g := segmentByID(s, l.Segment)
+		if foundLanding(t.label.input, g) {
+			continue
+		}
 		switch {
 		case g == nil || !onTrain(g.Status):
 			return fmt.Errorf("segment %d landed from off the train", l.Segment)
@@ -410,7 +422,8 @@ func checkLandsPassedHead(_ *scenario, from *world, t *transition[world, step]) 
 	return nil
 }
 
-// checkLandsAfterDependencies checks property 3: a segment lands only when every dependency of its entry has landed.
+// checkLandsAfterDependencies checks property 3: the train lands a segment only when every dependency of its entry
+// has landed.
 func checkLandsAfterDependencies(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	for _, ev := range t.label.events {
@@ -419,7 +432,7 @@ func checkLandsAfterDependencies(_ *scenario, from *world, t *transition[world, 
 			continue
 		}
 		g := segmentByID(s, l.Segment)
-		if g == nil {
+		if g == nil || foundLanding(t.label.input, g) {
 			continue
 		}
 		e := s.entryBySequence(g.Entry)
@@ -438,8 +451,9 @@ func checkLandsAfterDependencies(_ *scenario, from *world, t *transition[world, 
 // checkHeldNotAdvanced checks property 4 for hold: while an entry is held, a transition other than its release or
 // alight starts no script step on its location other than a restore, starts or retries no check and starts no
 // landing for its segments, and voids its segments only as a cascade, to let a priority entry go first, on an
-// update of it that leaves its dependencies unmet, or because their check request was closed outside the train:
-// the void on an update comes from the update, not from the hold.
+// update of it that leaves its dependencies unmet, because their check request was closed outside the train, or
+// because of another change others made on the platform: the void on an update comes from the update, not from the
+// hold.
 func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	for i := range s.Entries {
@@ -472,14 +486,19 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 		up, updated := t.label.input.(Update)
 		for _, ev := range t.label.events {
 			v, ok := ev.(Voided)
-			if !ok || v.Unit != e.Unit || v.Reason == VoidCascaded || v.Reason == VoidYieldedToPriority ||
-				v.Reason == VoidCheckRequestClosed || v.Reason == VoidDependencyUnmet && updated && up.Unit == e.Unit {
+			if !ok || v.Unit != e.Unit || slices.Contains(heldVoids, v.Reason) ||
+				v.Reason == VoidDependencyUnmet && updated && up.Unit == e.Unit {
 				continue
 			}
 			return fmt.Errorf("segment %d of held %s voided, reason %s", v.Segment, e.Unit, v.Reason)
 		}
 	}
 	return nil
+}
+
+// heldVoids are the reasons a held entry's segment may be voided for.
+var heldVoids = []VoidReason{
+	VoidCascaded, VoidYieldedToPriority, VoidCheckRequestClosed, VoidExternalChange, VoidBranchChanged,
 }
 
 func liftsHold(in Input, u UnitRef) bool {
@@ -492,11 +511,13 @@ func liftsHold(in Input, u UnitRef) bool {
 	return false
 }
 
-// checkLandingNotVoided checks property 8: a segment with a landing intent is not voided.
+// checkLandingNotVoided checks property 8: a segment with a landing intent is not voided before the outcome of its
+// landing is known. An observation settles an unknown outcome, so the segment it finds not landed may be voided.
 func checkLandingNotVoided(_ *scenario, from *world, t *transition[world, step]) error {
+	_, observed := t.label.input.(TipReadDone)
 	for i := range from.State.Segments {
 		g := &from.State.Segments[i]
-		if !onTrain(g.Status) || g.Landing == "" {
+		if !onTrain(g.Status) || g.Landing == "" || observed && g.LandingUnknown {
 			continue
 		}
 		if n := segmentByID(&t.to.State, g.ID); n != nil && n.Status == SegmentVoided {
@@ -610,7 +631,7 @@ func checkReplies(sc *scenario, from *world, t *transition[world, step]) error {
 	if err := definedReply(sc, from, t); err != nil {
 		return err
 	}
-	unchanged := len(t.label.events) == 0 && len(t.label.actions) == 0 && sc.sameState(&from.State, &t.to.State, from.Flights)
+	unchanged := len(t.label.events) == 0 && len(t.label.actions) == 0 && sc.sameState(&from.State, &t.to.State, from)
 	if r.Err != nil {
 		if !unchanged {
 			return fmt.Errorf("rejected %T changed the state", in)
@@ -635,7 +656,7 @@ func checkReplies(sc *scenario, from *world, t *transition[world, step]) error {
 		return fmt.Errorf("%T accepted, then its repeat %s", in, replyText(d.Reply))
 	case d.Reply.Outcome != r.Outcome && d.Reply.Outcome != outcome:
 		return fmt.Errorf("%T replied outcome %q, then its repeat %q", in, r.Outcome, d.Reply.Outcome)
-	case len(d.Events) > 0 || len(d.Actions) > 0 || !sc.sameState(&t.to.State, &d.State, t.to.Flights):
+	case len(d.Events) > 0 || len(d.Actions) > 0 || !sc.sameState(&t.to.State, &d.State, &t.to):
 		return fmt.Errorf("the repeat of accepted %T changed the state", in)
 	case repliesUnchanged(in) && !d.Reply.Unchanged:
 		return fmt.Errorf("the repeat of accepted %T did not reply unchanged", in)
@@ -645,13 +666,14 @@ func checkReplies(sc *scenario, from *world, t *transition[world, step]) error {
 
 var keyBuffers = sync.Pool{New: func() any { return new([2][]byte) }}
 
-// sameState tells whether a and b have the same canonical key in sc.
-func (sc *scenario) sameState(a, b *State, flights []Action) bool {
+// sameState tells whether a and b have the same canonical key in sc with the actions in flight and the platform of
+// w.
+func (sc *scenario) sameState(a, b *State, w *world) bool {
 	bufs := keyBuffers.Get().(*[2][]byte)
 	defer keyBuffers.Put(bufs)
 	ka, kb := sc.keyWriter(bufs[0][:0]), sc.keyWriter(bufs[1][:0])
-	ka.state(a, flights)
-	kb.state(b, flights)
+	ka.state(a, w)
+	kb.state(b, w)
 	bufs[0], bufs[1] = ka.buf, kb.buf
 	return bytes.Equal(ka.buf, kb.buf)
 }
@@ -994,6 +1016,16 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	if err := sc.invariant(valid); err != nil {
 		t.Fatalf("the valid configuration fails: %v", err)
 	}
+	pushedOn := changed(valid, func(w *world) { w.Tip = "T0+a+X" })
+	foreign := changed(valid, func(w *world) {
+		w.State.Branch.RecordedTip, w.Tip = "T0+X", "T0+X"
+		w.State.Segments[0].Base, w.State.Segments[0].Tip = "T0+X", "T0+X+a"
+	})
+	for name, w := range map[string]world{"a push not yet observed": pushedOn, "a foreign commit recorded": foreign} {
+		if err := sc.invariant(w); err != nil {
+			t.Fatalf("the valid configuration with %s fails: %v", name, err)
+		}
+	}
 	t.Run("state invariants", func(t *testing.T) {
 		for _, c := range []struct {
 			name     string
@@ -1008,7 +1040,12 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 					BoardingEntry{Sequence: 4, Unit: "a", Status: EntryLanded})
 				w.State.Segments[0].Base, w.State.Segments[0].Tip = "T0+a+a", "T0+a+a+a"
 			}},
-			{"target branch moved without a landing", 1, func(w *world) { w.Tip = "T0+a" }},
+			{"recorded tip off the target branch", 1, func(w *world) { w.Tip = "T1" }},
+			{"landed unit not on the recorded tip", 1, func(w *world) {
+				w.State.Branch.RecordedTip, w.Tip = "T0+X", "T0+X"
+				w.State.Segments = nil
+				w.State.Entries[0].Status = EntryLanded
+			}},
 			{"two script steps", 6, func(w *world) {
 				w.Flights = append(w.Flights, Replay{keyed: keyed{"replay/1/1"}, Location: location("a")})
 			}},
@@ -1036,7 +1073,8 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	})
 
 	at := func(kind edgeKind, in Input, reply *Reply, events []Event, actions []Action, to world) transition[world, step] {
-		return transition[world, step]{kind: kind, label: step{kind, in, reply, events, actions}, to: to}
+		label := step{kind: kind, input: in, reply: reply, events: events, actions: actions}
+		return transition[world, step]{kind: kind, label: label, to: to}
 	}
 	applied := func(s *scenario, from world, kind edgeKind, in Input) transition[world, step] {
 		d := s.applyIn(from.State, in, from.Now)
@@ -1048,6 +1086,16 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	})
 	landing := []Event{Landed{Unit: "a", Approval: "ap-a", Segment: 1, Base: "T0", Tip: "T0+a"}}
 	ffDone := FastForwardDone{Key: "ff/1", Outcome: FastForwardSucceeded}
+	read := func(tip CommitRef) TipReadDone { return TipReadDone{Key: observeKey("T0"), Tip: tip, Exists: true} }
+	recordedX := changed(pushedOn, func(w *world) {
+		w.State.Branch.RecordedTip = "T0+a+X"
+		w.State.Segments[0].Status, w.State.Entries[0].Status = SegmentLanded, EntryLanded
+	})
+	checkingA := changed(valid, func(w *world) { w.State.Segments[0].Status = SegmentChecking })
+	pushedA := changed(checkingA, func(w *world) { w.Tip = "T0+a" })
+	unknownA := changed(valid, func(w *world) { w.State.Segments[0].Landing, w.State.Segments[0].LandingUnknown = "ff/1", true })
+	voidedA := changed(valid, func(w *world) { w.State.Segments[0].Status = SegmentVoided })
+	externalVoid := []Event{Voided{Unit: "a", Segment: 1, Reason: VoidExternalChange, Next: NextRequeue}}
 	heldA := changed(valid, func(w *world) { w.State.Entries[0].Held = true })
 	holdPending := changed(valid, func(w *world) {
 		w.State.Entries[1].Held, w.State.Entries[1].HoldYieldPending = true, true
@@ -1116,6 +1164,34 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 			{"landing moves the recorded tip", 0, sc, valid, at(kindSuccess, ffDone, nil, landing, nil, landedA)},
 			{"recorded tip moved without a landing", 1, sc, valid, at(kindSuccess, ffDone, nil, nil, nil, landedA)},
 			{"target branch moved in a round", 1, sc, valid, at(kindRound, nil, nil, landing, nil, landedA)},
+			{"external push moves the target branch", 0, sc, valid, at(kindExternalPush, nil, nil, nil, nil, pushedOn)},
+			{
+				"recorded tip moves to the tip an observation read", 0, sc, pushedOn,
+				at(kindSuccess, read("T0+a+X"), nil, landing, nil, recordedX),
+			},
+			{
+				"recorded tip moves to a tip no observation read", 1, sc, pushedOn,
+				at(kindSuccess, read("T0+a"), nil, landing, nil, recordedX),
+			},
+			{
+				"landing found on the branch while checking", 0, sc, pushedA,
+				at(kindSuccess, read("T0+a"), nil, landing, nil, landedA),
+			},
+			{"landing found on the branch before its dependency", 0, sc, changed(pushedA, func(w *world) {
+				w.State.Entries[0].Dependencies = []Dependency{{Unit: "c", Step: DependencyBoarded}}
+			}), at(kindSuccess, read("T0+a"), nil, landing, nil, landedA)},
+			{
+				"held entry's segment voided by an external change", 0, sc, heldA,
+				at(kindSuccess, read("T0+X"), nil, externalVoid, nil, heldA),
+			},
+			{
+				"an observation settling an unknown landing voids its segment", 0, sc, unknownA,
+				at(kindSuccess, read("T0+X"), nil, externalVoid, nil, voidedA),
+			},
+			{
+				"a fast-forward result voids a segment whose landing is unknown", 8, sc, unknownA,
+				at(kindSuccess, ffDone, nil, externalVoid, nil, voidedA),
+			},
 			{
 				"landed while checking", 2, sc, changed(valid, func(w *world) { w.State.Segments[0].Status = SegmentChecking }),
 				at(kindSuccess, ffDone, nil, landing, nil, landedA),
