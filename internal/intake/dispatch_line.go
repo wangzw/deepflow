@@ -532,9 +532,14 @@ func (d *assistantDispatcher) mark(ctx context.Context, key ids.IdempotencyKey) 
 	return marked && err == nil, err
 }
 
-// answer applies what agent answered to the start or resume of row key.
+// answer applies what agent answered to the start or resume of row key. A
+// key agent holds for a different request gives the row the run the conflict
+// names, if it names one.
 func (d *assistantDispatcher) answer(ctx context.Context, k lineKey, key ids.IdempotencyKey, started AssistantStarted, err error) step {
-	var notStarted *AgentNotStartedError
+	var (
+		notStarted *AgentNotStartedError
+		conflict   *AgentKeyConflictError
+	)
 	switch {
 	case err == nil && started.Run != "":
 		return d.record(ctx, k, key, started)
@@ -542,6 +547,10 @@ func (d *assistantDispatcher) answer(ctx context.Context, k lineKey, key ids.Ide
 		err = errors.New("intake: agent answered without a run")
 	case errors.As(err, &notStarted):
 		return d.notStarted(ctx, k, key, notStarted)
+	case errors.As(err, &conflict) && conflict.Run != "":
+		logLine(ctx, slog.LevelError, "intake: defect: agent holds the run key for a different request; the row takes the run it names", k.conv, nil,
+			slog.String("key", string(key)), slog.String("session", string(conflict.Session)), slog.String("run", string(conflict.Run)))
+		return d.record(ctx, k, key, AssistantStarted{Session: conflict.Session, Run: conflict.Run})
 	case errors.Is(err, ErrAgentKeyConflict):
 		logLine(ctx, slog.LevelError, "intake: defect: agent holds the run key for another request", k.conv, err,
 			slog.String("key", string(key)))
