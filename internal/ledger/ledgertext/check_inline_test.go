@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func checkErr(t *testing.T, s Spec, src string) *Error {
@@ -147,6 +148,14 @@ func TestInlineReadAs(t *testing.T) {
 		msg := e.Error()
 		if e.Problem != ReadAsMarkup || e.Element != "indented code block" || !strings.Contains(msg, "remove the leading spaces or tab to keep it as text") {
 			t.Errorf("got %v %q, message %q", e.Problem, e.Element, msg)
+		}
+	})
+	t.Run("long multi-byte value", func(t *testing.T) {
+		src := "- " + strings.Repeat("中", 100)
+		msg := checkErr(t, Reason, src).Error()
+		want := `\- ` + strings.Repeat("中", 37) + "…"
+		if !strings.Contains(msg, want) || strings.Contains(msg, strings.Repeat("中", 38)) || !utf8.ValidString(msg) {
+			t.Errorf("message %q does not quote the escaped start %q", msg, want)
 		}
 	})
 	t.Run("long value", func(t *testing.T) {
