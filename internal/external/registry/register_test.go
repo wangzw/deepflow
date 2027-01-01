@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -800,32 +801,54 @@ func TestRegisterDirectoryOverlap(t *testing.T) {
 	}
 }
 
+// countingCredentials is a registry.Credentials that closes both when its
+// second call has returned.
+type countingCredentials struct {
+	registry.Credentials
+	calls atomic.Int32
+	both  chan struct{}
+}
+
+func (c *countingCredentials) UpdateCredential(ctx context.Context, forgeURL string) error {
+	err := c.Credentials.UpdateCredential(ctx, forgeURL)
+	if c.calls.Add(1) == 2 {
+		close(c.both)
+	}
+	return err
+}
+
 // TestRegisterConcurrentOverlap checks that of two concurrent registrations
-// of nested directories of different repositories exactly one is saved.
+// of nested directories of different repositories exactly one is saved and
+// the other refused, when the first to save waits there until the other has
+// passed every step before the directory checks.
 func TestRegisterConcurrentOverlap(t *testing.T) {
 	r := newRig(t)
 	dirs := []string{r.clone(t, "outer").dir, r.clone(t, "outer/inner").dir}
-	var mu sync.Mutex
-	arrived, both := 0, make(chan struct{})
+	creds := &countingCredentials{Credentials: r.creds, both: make(chan struct{})}
+	o := r.options()
+	o.Credentials = creds
+	reg, err := registry.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saves atomic.Int32
+	var returned sync.Once
+	anyReturned := make(chan struct{})
 	r.store.onCall(mSavePending, func() {
-		mu.Lock()
-		if arrived++; arrived == len(dirs) {
-			close(both)
-		}
-		mu.Unlock()
-		select {
-		case <-both:
-		case <-time.After(200 * time.Millisecond):
+		if saves.Add(1) == 1 {
+			select {
+			case <-creds.both:
+			case <-anyReturned:
+			}
 		}
 	})
 	errs := make([]error, len(dirs))
 	var wg sync.WaitGroup
 	for i, dir := range dirs {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, errs[i] = r.reg.Register(r.ctx, dir)
-		}()
+		wg.Go(func() {
+			defer returned.Do(func() { close(anyReturned) })
+			_, errs[i] = reg.Register(r.ctx, dir)
+		})
 	}
 	wg.Wait()
 	refused := 0
@@ -837,6 +860,9 @@ func TestRegisterConcurrentOverlap(t *testing.T) {
 	}
 	if saved := r.store.callsTo(mSavePending); refused != 1 || len(saved) != 1 {
 		t.Errorf("errors %v, SavePending calls %v; want one refusal and one save", errs, saved)
+	}
+	if n := creds.calls.Load(); n != 2 {
+		t.Errorf("credential updates = %d, want 2", n)
 	}
 }
 
