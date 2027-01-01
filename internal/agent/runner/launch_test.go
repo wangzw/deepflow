@@ -99,6 +99,19 @@ func (e tokenNeverDeliveredExec) StartCommand(ctx context.Context, spec port.Com
 	}
 }
 
+// startHookExec runs hook after each StartCommand, before the launch gets
+// exec's answer.
+type startHookExec struct {
+	*execFake
+	hook func(run ids.RunID)
+}
+
+func (e startHookExec) StartCommand(ctx context.Context, spec port.CommandSpec) (port.CommandStart, error) {
+	cs, err := e.execFake.StartCommand(ctx, spec)
+	e.hook(spec.Run)
+	return cs, err
+}
+
 // launchRig is a rig with a known project whose Runner logs the launch's
 // steps in the exec fake's call log.
 type launchRig struct {
@@ -675,6 +688,73 @@ func TestStopBeforeCommand(t *testing.T) {
 			if s, n := g.exec.sandboxStateOf(sandbox), len(g.exec.callsOf("StartCommand")); s != sandboxSuspended || n != 0 {
 				t.Errorf("sandbox %s after %d StartCommand calls; want suspended after none", s, n)
 			}
+		})
+	}
+}
+
+// TestStopDuringCommandStart checks that a stop, interrupt or termination
+// requested while exec starts the command is delivered once the run's line
+// runs: the stop message and the interrupt request once each after the first
+// input, the termination as a cancel of the command.
+func TestStopDuringCommandStart(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stop  func(g *launchRig, run ids.RunID) error
+		check func(t *testing.T, g *launchRig, cmd ids.CommandID, stdin []inputCall)
+	}{
+		{
+			name: "stop",
+			stop: func(g *launchRig, run ids.RunID) error { return g.r.RequestStop(g.ctx, run) },
+			check: func(t *testing.T, _ *launchRig, _ ids.CommandID, stdin []inputCall) {
+				var at []int
+				for i, c := range stdin {
+					if strings.Contains(string(c.Data), stopMessage) {
+						at = append(at, i)
+					}
+				}
+				if len(at) != 1 || at[0] == 0 {
+					t.Errorf("stop message written at stdin calls %v of %d; want once, after the first input", at, len(stdin))
+				}
+			},
+		},
+		{
+			name: "interrupt",
+			stop: func(g *launchRig, run ids.RunID) error { _, err := g.r.Interrupt(g.ctx, run); return err },
+			check: func(t *testing.T, _ *launchRig, _ ids.CommandID, stdin []inputCall) {
+				if len(stdin) != 2 {
+					t.Fatalf("%d stdin calls; want the first input, then the interrupt request", len(stdin))
+				}
+				checkInterrupt(t, stdin[1].Data)
+			},
+		},
+		{
+			name: "terminate",
+			stop: func(g *launchRig, run ids.RunID) error { _, err := g.r.Terminate(g.ctx, run); return err },
+			check: func(t *testing.T, g *launchRig, cmd ids.CommandID, _ []inputCall) {
+				if c := g.exec.callsOf("Cancel"); len(c) != 1 || c[0].Args[0] != cmd {
+					t.Errorf("Cancel calls %+v; want one of command %s", c, cmd)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var g *launchRig
+			g = newLaunchRig(t, func(c *Config) {
+				c.Exec = startHookExec{c.Exec.(*execFake), func(run ids.RunID) {
+					if err := tc.stop(g, run); err != nil {
+						t.Errorf("%s: %v", tc.name, err)
+					}
+				}}
+			})
+			st := g.start(t, g.request("key-1", agent.KindEngineer))
+			rec, _ := g.store.runOf(st.Run)
+			cmd := rec.rec.CommandID
+			g.finish(t, st)
+			stdin := g.exec.stdinOf(t, cmd)
+			if len(stdin) == 0 || !strings.Contains(string(stdin[0].Data), messageFilePath(launchRoot, st.Session, st.Run)) {
+				t.Fatalf("stdin %q; want the first input first", stdin)
+			}
+			tc.check(t, g, cmd, stdin)
 		})
 	}
 }

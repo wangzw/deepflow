@@ -51,8 +51,9 @@ type line struct {
 	// firstPending: the first input was not written and is retried.
 	// closePending: the close was not made and is retried.
 	// stdinDone: stdin is closed or being closed; nothing more is written.
+	// stopped: the stop message is registered.
 	firstPending, closePending, stdinDone bool
-	mcpChecked, interrupted               bool
+	mcpChecked, interrupted, stopped      bool
 }
 
 // followRun starts the processing line of spec.Run in the tenant of ctx. It
@@ -340,10 +341,11 @@ func (l *line) send(ctx context.Context, m port.Message) (agent.Delivery, error)
 	return agent.DeliveryNotDelivered, nil
 }
 
-// stop registers the stop message and queues it after the first input. With
-// stdin closed or an uncertain write unconfirmed it does nothing.
+// stop registers the stop message and queues it after the first input, once
+// per line. With stdin closed or an uncertain write unconfirmed it does
+// nothing.
 func (l *line) stop(ctx context.Context) {
-	if l.stdinDone || !l.f.CanWrite() {
+	if l.stopped || l.stdinDone || !l.f.CanWrite() {
 		return
 	}
 	m := port.Message{ID: agent.MessageID(newAgentID("stop")), Purpose: agent.PurposeStop, Text: stopMessage}
@@ -351,6 +353,7 @@ func (l *line) stop(ctx context.Context) {
 		l.logError(ctx, "register the stop message", err)
 		return
 	}
+	l.stopped = true
 	l.queue = append(l.queue, func(ctx context.Context) {
 		if res, err := l.writeMessage(ctx, m); err == nil && res == port.InputNotWritten {
 			l.r.log.WarnContext(ctx, "runner: the stop message was not written",
@@ -410,6 +413,7 @@ func errorClass(err error) string {
 		{port.ErrBackendUnreachable, "backend unreachable"},
 		{agent.ErrUnknownRun, "unknown run"},
 		{agent.ErrInvalidRequest, "invalid request"},
+		{agent.ErrNotDelivered, "not delivered"},
 	} {
 		if errors.Is(err, c.err) {
 			return c.name

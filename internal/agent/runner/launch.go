@@ -292,8 +292,47 @@ func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token str
 		Run: run, Session: rs.Session.ID, Kind: rs.Session.Kind, Command: cs.ID, First: first,
 		End: func(ctx context.Context, f *claudecode.Follower) { r.endRun(ctx, run, first.Text, f) },
 	})
+	r.deliverLateStops(ctx, run, cs.ID)
 	started.Unknown, started.UnknownReason = cs.Unknown, cs.Reason
 	return started, nil
+}
+
+// deliverLateStops delivers a stop, interrupt or termination recorded after
+// the launch's last check, when the request found neither a command nor a
+// line: a termination cancels cmd, a stop and an interrupt go to the run's
+// line, which writes each of them once, after the first input.
+func (r *Runner) deliverLateStops(ctx context.Context, run ids.RunID, cmd ids.CommandID) {
+	rec, err := r.cfg.Store.Run(ctx, nil, run)
+	switch {
+	case err != nil:
+		r.log.WarnContext(ctx, "runner: failed to read the run after starting its line", "run", run, "error", errorClass(err))
+		return
+	case rec.Outcome != nil:
+		return
+	case rec.TerminatedByUser:
+		if err = r.cfg.Exec.Cancel(ctx, cmd); err != nil {
+			r.log.WarnContext(ctx, "runner: failed to cancel the command", "run", run, "error", errorClass(err))
+		}
+		return
+	}
+	l := r.liveLine(ctx, run)
+	if l == nil || (rec.StopRequestedAt.IsZero() && !rec.Interrupted) {
+		return
+	}
+	var ierr error
+	if err = l.do(ctx, func(lctx context.Context) {
+		if !rec.StopRequestedAt.IsZero() {
+			l.stop(lctx)
+		}
+		if rec.Interrupted {
+			ierr = l.interrupt(lctx)
+		}
+	}); err == nil {
+		err = ierr
+	}
+	if err != nil && !errors.Is(err, errLineEnded) {
+		r.log.WarnContext(ctx, "runner: failed to deliver a stop recorded before the line", "run", run, "error", errorClass(err))
+	}
 }
 
 func stopRecorded(rec agent.RunRecord) bool {
