@@ -117,3 +117,24 @@ func TestReadOnlyRejectsNonTransaction(t *testing.T) {
 		t.Fatal("fn was called")
 	}
 }
+
+func TestReadOnlyRefusesTransactionAsDB(t *testing.T) {
+	handle := openDB(t)
+	tx := handle.Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+
+	called := false
+	err := dbtx.ReadOnly(context.Background(), tx, nil, func(*gorm.DB) error {
+		called = true
+		return nil
+	})
+	if !errors.Is(err, dbtx.ErrInTransaction) {
+		t.Fatalf("error = %v, want ErrInTransaction", err)
+	}
+	if called {
+		t.Fatal("fn was called")
+	}
+}

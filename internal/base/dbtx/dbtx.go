@@ -19,6 +19,11 @@ import (
 // transaction.
 var ErrNotTransaction = errors.New("dbtx: handle is not a transaction")
 
+// ErrInTransaction reports that ReadOnly was given no tx but its db is already
+// a transaction, where a new transaction would only be a savepoint and not
+// read-only.
+var ErrInTransaction = errors.New("dbtx: db is already a transaction")
+
 // ReadOnly runs fn in the caller's transaction tx, or in a new read-only
 // transaction on db when tx is nil.
 //
@@ -26,13 +31,18 @@ var ErrNotTransaction = errors.New("dbtx: handle is not a transaction")
 // and a tx that is not inside a transaction is refused with ErrNotTransaction
 // before fn runs. With a nil tx the transaction is committed when fn returns nil
 // and rolled back when fn returns an error or panics. fn's error is returned
-// unchanged; failures to begin or commit are returned as the driver reports them.
+// unchanged; failures to begin or commit are returned as the driver reports
+// them. A nil tx with a db that is itself a transaction is refused with
+// ErrInTransaction before fn runs.
 func ReadOnly(ctx context.Context, db *gorm.DB, tx *gorm.DB, fn func(tx *gorm.DB) error) error {
 	if tx != nil {
 		if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
 			return ErrNotTransaction
 		}
 		return fn(tx.WithContext(ctx))
+	}
+	if _, ok := db.Statement.ConnPool.(gorm.TxCommitter); ok {
+		return ErrInTransaction
 	}
 	return db.WithContext(ctx).Transaction(fn, &sql.TxOptions{ReadOnly: true})
 }
