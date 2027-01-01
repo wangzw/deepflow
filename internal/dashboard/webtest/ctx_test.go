@@ -60,7 +60,7 @@ func TestBrowserCtxTextAndFormats(t *testing.T) {
   const t = translator.forView(view.messages.zh);
   check("view table first", [t("Units"), t("Hello {name}", { name: "Ann" }), t("Now")], ["单元", "你好 Ann", "此刻"]);
   check("skeleton table second", [t("Live"), t("Skip to main content")], ["实时", "跳到主内容"]);
-  check("own table", [translator.own("Now"), translator.own("Cannot reach the service; the content is {d} old", { d: "3 分钟" })],
+  check("own table", [translator.own("Now"), translator.own("Cannot reach the service; the content is from {ago}", { ago: "3 分钟前" })],
     ["当前", "连不上服务，内容是 3 分钟前的"]);
   check("two views never clash", i18n.createTranslator("zh", zh).forView({ "Now": "现在" })("Now"), "现在");
   check("missing text shown in English", [t("Only in English"), t("Only in English")], ["Only in English", "Only in English"]);
