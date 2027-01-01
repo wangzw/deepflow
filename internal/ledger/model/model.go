@@ -55,12 +55,19 @@ type Scope struct {
 // Writes are the rows a mutation inserts or updates. Each update names its
 // target and carries the new value and, where a change shows it, the old one.
 type Writes struct {
-	Items              []ledger.ItemRecord
-	ItemUpdates        []ItemUpdate
-	Events             []ledger.EventRecord
-	Deletions          []EventDeletion
-	Sizes              []SizeWrite
+	// By is the registrant, cause and reason of the whole write: the input's
+	// By, or the reporting run for ReportWorkItem. Run gives every change it
+	// appends By.Registrant.
+	By          ledger.By
+	Items       []ledger.ItemRecord
+	ItemUpdates []ItemUpdate
+	Events      []ledger.EventRecord
+	Deletions   []EventDeletion
+	Sizes       []SizeWrite
+	// Constraints are new dependencies and waits only; registering again one
+	// whose key matches an unremoved record is a ConstraintReason.
 	Constraints        []ledger.ConstraintRecord
+	ConstraintReasons  []ConstraintReason
 	ConstraintRemovals []ConstraintRemoval
 	Holds              []ledger.HoldRecord
 	HoldUpdates        []HoldUpdate
@@ -96,6 +103,13 @@ type SizeWrite struct {
 	New   ledger.ChangeSize
 }
 
+// ConstraintReason replaces the reason of an unremoved dependency or wait, the
+// only thing that registering it again changes.
+type ConstraintReason struct {
+	Key      ledger.ConstraintKey
+	Old, New string
+}
+
 // ConstraintRemoval removes a dependency or cancels a wait.
 type ConstraintRemoval struct {
 	Key     ledger.ConstraintKey
@@ -114,10 +128,12 @@ type HoldRelease struct {
 	Removal ledger.Removal
 }
 
-// Repoint points a submission at another plan version of its unit.
+// Repoint points a submission at another plan version of its unit. Reason is
+// why, as the submission-updated change shows it.
 type Repoint struct {
 	Submission ids.SubmissionID
 	Old, New   int
+	Reason     string
 }
 
 // CorrectionWrite appends a correction to an event or a decision, exactly one
