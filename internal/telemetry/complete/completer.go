@@ -93,6 +93,7 @@ func (c Config) validate() error {
 type Completer struct {
 	cfg     Config
 	flights flights
+	trig    triggers
 }
 
 // New returns a Completer for c, or an error naming every missing or

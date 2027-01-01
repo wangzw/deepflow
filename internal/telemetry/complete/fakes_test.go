@@ -165,14 +165,18 @@ func failCall(method string, err error) func(context.Context, string) error {
 // fakeTenants lists fixed tenants and enters any tenant with tenanttest; err,
 // when set, fails List.
 type fakeTenants struct {
-	t   *testing.T
-	ids []tenant.ID
+	t    *testing.T
+	ids  []tenant.ID
+	hook callHook
 
 	mu  sync.Mutex
 	err error
 }
 
-func (f *fakeTenants) List(context.Context) ([]tenant.Tenant, error) {
+func (f *fakeTenants) List(ctx context.Context) ([]tenant.Tenant, error) {
+	if err := f.hook.run(ctx, "List"); err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -186,6 +190,9 @@ func (f *fakeTenants) List(context.Context) ([]tenant.Tenant, error) {
 }
 
 func (f *fakeTenants) EnterRegistered(ctx context.Context, id tenant.ID) (context.Context, error) {
+	if err := f.hook.run(ctx, "EnterRegistered"); err != nil {
+		return nil, err
+	}
 	return tenanttest.Enter(f.t, ctx, id), nil
 }
 
