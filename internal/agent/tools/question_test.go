@@ -113,6 +113,27 @@ func TestAskQuestionRepeat(t *testing.T) {
 	}
 }
 
+// TestAskQuestionChecksComposedID checks that an id that is no question id
+// once the session's identifier is put in front is refused with 422 naming
+// id before any port is called.
+func TestAskQuestionChecksComposedID(t *testing.T) {
+	w := newWorld()
+	c := w.caller(agent.KindArchitect)
+	c.Session = ids.SessionID(strings.Repeat("s", 40))
+	r := newRig(w, c)
+
+	rec := post(t, r.tools[IDAskQuestion], map[string]any{"id": strings.Repeat("x", maxQuestionIDLen), "text": "t", "task": w.taskA})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status %d, want 422; body %s", rec.Code, rec.Body)
+	}
+	if typ, detail := problemOf(t, rec); typ != problemInvalidRequest || !strings.HasPrefix(detail, "id: ") {
+		t.Fatalf("type %q detail %q, want %s naming id", typ, detail, problemInvalidRequest)
+	}
+	if calls := r.portCalls(); len(calls) != 0 {
+		t.Fatalf("ports called: %v", calls)
+	}
+}
+
 // TestAskQuestionRejects checks the invalid inputs and the unknown task an
 // architect can send.
 func TestAskQuestionRejects(t *testing.T) {

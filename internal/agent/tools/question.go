@@ -58,12 +58,16 @@ func askQuestion(d Deps) func(context.Context, agent.Caller, askQuestionIn) (ask
 		if strings.TrimSpace(in.Text) == "" {
 			return askQuestionOut{}, fmt.Errorf("%w: text is blank", agent.ErrInvalidRequest)
 		}
+		qid, err := agent.ParseQuestionID(string(c.Session) + ":" + in.ID)
+		if err != nil {
+			return askQuestionOut{}, fmt.Errorf("id: with the session's identifier in front: %w", err)
+		}
 		task, err := questionTarget(ctx, d.Ledger, c, in.Task)
 		if err != nil {
 			return askQuestionOut{}, err
 		}
 		rec, repeated, err := d.Store.RecordQuestion(ctx, port.QuestionInput{
-			ID:            agent.QuestionID(string(c.Session) + ":" + in.ID),
+			ID:            qid,
 			Run:           c.Run,
 			Target:        task.ID,
 			TargetProject: task.Project,
