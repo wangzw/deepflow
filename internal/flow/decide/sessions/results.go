@@ -1,0 +1,190 @@
+package sessions
+
+import (
+	"slices"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const nameStart core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+
+const (
+	rowStart              = "design-flow#输入的清单|启动、恢复和结束会话"
+	causePlanCopyMismatch = string(flow.StallPlanCopyMismatch)
+)
+
+func registerResults(r *core.Rules) error {
+	return r.Other.Add(nameStart, rowStart, startResults)
+}
+
+func startResults(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
+	switch p := in.Payload.(type) {
+	case core.RunInput:
+		if p.Outcome.Kind != port.OutcomeNotStarted {
+			return stall(rowStart, "run outcome "+string(p.Outcome.Kind)+" is not a run that did not start")
+		}
+		return core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+	case core.ActionResultInput:
+		return actionResult(s, in, p, o)
+	}
+	return stall(rowStart, "input "+string(in.Kind)+" is neither a run outcome nor an action result")
+}
+
+func actionResult(s *core.Snapshot, in core.Input, p core.ActionResultInput, o core.ObjectRef) core.Plan {
+	kind := p.Action.Kind
+	if !kind.Props().StartsSession && kind != core.ActionEndSession {
+		return stall(rowStart, "action "+string(kind)+" is not a session action")
+	}
+	plan := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+	switch p.Outcome.Status {
+	case core.StatusDone:
+		if kind.Props().StartsSession {
+			return started(s, p, o, plan)
+		}
+	case core.StatusFailed:
+		if p.Outcome.Cause == causePlanCopyMismatch && !openStall(s, flow.StallPlanCopyMismatch, o) {
+			plan.Flow = []core.FlowWrite{core.StallWrite{
+				Kind: flow.StallPlanCopyMismatch, Object: o, Detail: "plan copy differs from the ledger's digest",
+			}}
+		}
+	case core.StatusRetryLimit:
+		plan.Flow = core.RetryLimitStall(in)
+	case core.StatusCredentialsMissing:
+		return stall(rowStart, "credentials missing for action "+string(kind))
+	}
+	return plan
+}
+
+func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan core.Plan) core.Plan {
+	st, err := core.DecodeSessionStarted(p.Outcome)
+	if err != nil {
+		return stall(rowStart, "data of the done start does not decode")
+	}
+	left := endedWithoutResult(s, st.Run)
+	for _, c := range st.Carried {
+		if left && c.Kind == core.CarriedEngineerItem {
+			continue
+		}
+		plan.Flow = append(plan.Flow, carriedGone(s, o, st, c)...)
+	}
+	plan.Flow = append(plan.Flow, planVersion(s, o, st)...)
+	plan.Flow = append(plan.Flow, retakenStart(s, o, st)...)
+	if openStall(s, flow.StallPlanCopyMismatch, o) {
+		plan.Flow = append(plan.Flow, core.StallWrite{Kind: flow.StallPlanCopyMismatch, Object: o, Cleared: true})
+	}
+	if core.RunShouldStop(s, o) {
+		plan.Actions = []core.Action{core.StopRunAction(s.Project, st.Session, st.Run)}
+	}
+	return plan
+}
+
+// endedWithoutResult reports whether run has already ended without a valid
+// result, so the work it was handed remains for the next resume.
+func endedWithoutResult(s *core.Snapshot, run ids.RunID) bool {
+	r := s.Runs[run]
+	return r != nil && r.Ended && r.Outcome != nil && r.Outcome.Result == nil
+}
+
+func carriedGone(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted, c core.CarriedItem) []core.FlowWrite {
+	switch c.Kind {
+	case core.CarriedEngineerItem:
+		u := unitView(s, o)
+		item := core.EngineerItem{Kind: c.Engineer, Since: c.Since}
+		if u != nil && slices.ContainsFunc(u.Flow.ForEngineer, func(e core.EngineerItem) bool {
+			return e.Kind == item.Kind && e.Since.Equal(item.Since)
+		}) {
+			return []core.FlowWrite{core.EngineerItemWrite{Unit: idOf(o), Item: item, Removed: true}}
+		}
+	case core.CarriedQueueEntry:
+		if t := s.Tasks[idOf(o)]; o.Kind == core.ObjectTask && t != nil {
+			if i := slices.IndexFunc(t.Queue, func(e core.QueueEntry) bool { return e.No == c.No && e.Taken == "" }); i >= 0 {
+				e := t.Queue[i]
+				e.Taken = st.Run
+				return []core.FlowWrite{core.QueueWrite{Task: idOf(o), Entry: e}}
+			}
+		}
+	case core.CarriedMailboxEntry:
+		if t := s.Tasks[idOf(o)]; o.Kind == core.ObjectTask && t != nil {
+			if i := slices.IndexFunc(t.Mailbox, func(e core.MailboxEntry) bool {
+				return e.Kind == c.Mailbox && e.Since.Equal(c.Since)
+			}); i >= 0 {
+				return []core.FlowWrite{core.MailboxWrite{Task: idOf(o), Entry: t.Mailbox[i], Removed: true}}
+			}
+		}
+	case core.CarriedDispatcherEntry:
+		if i := slices.IndexFunc(s.ProjectView.DispatcherQueue, func(e core.DispatcherEntry) bool {
+			return c.No > 0 && e.No == c.No && e.Session == ""
+		}); i >= 0 {
+			e := s.ProjectView.DispatcherQueue[i]
+			e.Session = st.Session
+			return []core.FlowWrite{core.DispatcherWrite{Entry: e}}
+		}
+	case core.CarriedDelivery:
+		for _, d := range deliveries(s, o) {
+			if d.Kind == c.Delivery && d.Ref == c.Ref && !d.Delivered {
+				d.Delivered = true
+				return []core.FlowWrite{core.DeliveryWrite{State: d}}
+			}
+		}
+	}
+	return nil
+}
+
+func planVersion(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) []core.FlowWrite {
+	u := unitView(s, o)
+	if u == nil || st.Purpose != core.PurposeEngineerImplement || st.PlanVersion == 0 ||
+		u.Flow.Engine.HandedPlanVersion == st.PlanVersion {
+		return nil
+	}
+	rec := u.Flow.Engine
+	rec.HandedPlanVersion = st.PlanVersion
+	return []core.FlowWrite{core.EngineRecordWrite{Unit: idOf(o), Record: rec}}
+}
+
+func retakenStart(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) []core.FlowWrite {
+	u := unitView(s, o)
+	if u == nil || st.Start == nil {
+		return nil
+	}
+	var rec core.WorktreeRecord
+	if u.Flow.Worktree != nil {
+		rec = *u.Flow.Worktree
+	}
+	rec.StartCommit, rec.StartUnit = st.Start.Commit, st.Start.Source
+	if rec.StartCommit == "" {
+		rec.StartCommit = st.StartCommit
+	}
+	return []core.FlowWrite{core.WorktreeWrite{Unit: idOf(o), Record: rec}}
+}
+
+func idOf(o core.ObjectRef) ids.ItemID { return ids.ItemID(o.ID) }
+
+func unitView(s *core.Snapshot, o core.ObjectRef) *core.UnitView {
+	if o.Kind != core.ObjectUnit {
+		return nil
+	}
+	return s.Units[idOf(o)]
+}
+
+func deliveries(s *core.Snapshot, o core.ObjectRef) []core.Delivery {
+	switch o.Kind {
+	case core.ObjectUnit:
+		if u := s.Units[idOf(o)]; u != nil {
+			return u.Flow.Deliveries
+		}
+	case core.ObjectTask:
+		if t := s.Tasks[idOf(o)]; t != nil {
+			return t.Deliveries
+		}
+	}
+	return nil
+}
+
+func openStall(s *core.Snapshot, kind flow.StallKind, o core.ObjectRef) bool {
+	return slices.ContainsFunc(s.ProjectView.Stalls, func(v core.StallView) bool {
+		return v.Kind == kind && v.Object == o
+	})
+}

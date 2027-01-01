@@ -171,8 +171,7 @@ var standInStates = []flow.UnitState{
 //     stop; otherwise the unit waits;
 //   - an open task's next step, which waits;
 //   - architect 已经停下 of an open task, which changes nothing;
-//   - the results of starting, resuming and ending a session and of the
-//     messages to stop, which change nothing.
+//   - the results of the messages to stop, which change nothing.
 //
 // An error is what a registry returns, core.ErrDuplicate once a decision
 // unit registers one of these cells: its rule then replaces the stand-in.
@@ -192,15 +191,7 @@ func StopStandIns(r *core.Rules) error {
 			return err
 		}
 	}
-	for _, name := range []core.TableInput{
-		"启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知",
-		"停下的消息，中断和终止，投递",
-	} {
-		if err := r.Other.Add(name, RowStandInResults, discard(RowStandInResults)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return r.Other.Add("停下的消息，中断和终止，投递", RowStandInResults, discard(RowStandInResults))
 }
 
 func discard(row string) core.RegisterRule {

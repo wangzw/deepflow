@@ -1,0 +1,444 @@
+package sessions_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const nameStart core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+
+const (
+	rowStart = "design-flow#输入的清单|启动、恢复和结束会话"
+
+	newSession ids.SessionID = "0190a0b2-0000-7000-8000-000000000e21"
+	newRun     ids.RunID     = "0190a0b2-0000-7000-8000-000000000e22"
+)
+
+var earlier = now.Add(-time.Hour)
+
+func startRef(kind core.ActionKind, o core.ObjectRef) core.ActionRef {
+	return core.ActionRef{Kind: kind, Key: "key-1", Object: o}
+}
+
+func doneWith(t *testing.T, st core.SessionStarted) core.ActionOutcome {
+	t.Helper()
+	st.Session, st.Run = newSession, newRun
+	raw, err := core.EncodeSessionStarted(st)
+	if err != nil {
+		t.Fatalf("EncodeSessionStarted: %v", err)
+	}
+	return core.ActionOutcome{Status: core.StatusDone, Data: raw}
+}
+
+func registerStart(t *testing.T, r *core.Rules, s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
+	t.Helper()
+	p, err := r.Register(s, in, core.Route{Table: core.TableOther, Input: nameStart, Object: o})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	return p
+}
+
+func result(kind core.ActionKind, o core.ObjectRef, out core.ActionOutcome) core.Input {
+	return coretest.ActionResult(project, now, startRef(kind, o), out)
+}
+
+func stopNew() []core.Action { return []core.Action{core.StopRunAction(project, newSession, newRun)} }
+
+var startKinds = []struct {
+	kind core.ActionKind
+	obj  core.ObjectRef
+}{
+	{core.ActionStartEngineer, unitObj},
+	{core.ActionStartReview, unitObj},
+	{core.ActionStartArchitect, taskObj},
+	{core.ActionStartDispatcher, projectObj},
+	{core.ActionStartTriage, reportObj},
+}
+
+// TestOtherRowsRegistered checks that Register registers the one input of this package
+// outside the decision tables, as its own rule.
+func TestOtherRowsRegistered(t *testing.T) {
+	r := registered(t)
+	cells := r.Other.Cells()
+	if len(cells) != 1 || cells[0] != nameStart {
+		t.Fatalf("other inputs %v, want only %q", cells, nameStart)
+	}
+	e, _ := r.Other.Lookup(nameStart)
+	if e.Where != core.WhereOwn || e.Row != rowStart || e.Rule == nil {
+		t.Errorf("entry %+v", e)
+	}
+}
+
+// TestOtherRowsNothingToRegister checks that the statuses the executor or
+// another unit handles leave the plan empty for each start kind and for end-session.
+func TestOtherRowsNothingToRegister(t *testing.T) {
+	r := registered(t)
+	kinds := append([]struct {
+		kind core.ActionKind
+		obj  core.ObjectRef
+	}{{core.ActionEndSession, core.ObjectRef{Kind: core.ObjectSession, ID: string(newSession)}}}, startKinds...)
+	for _, k := range kinds {
+		for _, st := range []core.ActionStatus{
+			core.StatusFailed, core.StatusNoSandboxPlace, core.StatusNotExecuted,
+			core.StatusSandboxBackendUnreachable, core.StatusStartUnknown,
+		} {
+			t.Run(string(k.kind)+"/"+string(st), func(t *testing.T) {
+				s := unitIn(flow.UnitImplementing, 0)
+				got := registerStart(t, r, s, result(k.kind, k.obj, core.ActionOutcome{Status: st, Detail: "x"}), k.obj)
+				samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+			})
+		}
+		if k.kind == core.ActionEndSession {
+			t.Run("end-session/done", func(t *testing.T) {
+				got := registerStart(t, r, unitIn(flow.UnitImplementing, 0),
+					result(k.kind, k.obj, core.ActionOutcome{Status: core.StatusDone}), k.obj)
+				samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+			})
+		}
+	}
+}
+
+// TestOtherRowsRunNotStarted checks that a run that did not start, which arrives as a run
+// input as well, changes nothing.
+func TestOtherRowsRunNotStarted(t *testing.T) {
+	r := registered(t)
+	in := runOutcome(engineerSession, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity})
+	got := registerStart(t, r, unitIn(flow.UnitImplementing, 0), in, unitObj)
+	samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+}
+
+// TestOtherRowsDefects checks that an input of another shape, an action that starts no
+// session, credentials missing and a done start without data are stall plans.
+func TestOtherRowsDefects(t *testing.T) {
+	r := registered(t)
+	s := unitIn(flow.UnitImplementing, 0)
+	for name, in := range map[string]core.Input{
+		"run that started":        runOutcome(engineerSession, port.Outcome{Kind: port.OutcomeNoResult}),
+		"other action":            result(core.ActionCheckSubmission, unitObj, core.ActionOutcome{Status: core.StatusDone}),
+		"credentials missing":     result(core.ActionStartArchitect, taskObj, core.ActionOutcome{Status: core.StatusCredentialsMissing}),
+		"done start without data": result(core.ActionStartEngineer, unitObj, core.ActionOutcome{Status: core.StatusDone}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := registerStart(t, r, s, in, unitObj)
+			if got.Verdict != core.VerdictStall || got.Stall == nil || got.Stall.Detail == "" || len(got.Flow) != 0 {
+				t.Errorf("plan %+v, want a stall with a detail and no writes", got)
+			}
+		})
+	}
+}
+
+// TestOtherRowsRetryLimit checks that a retry limit about an object that is not a unit
+// gives the retry-limit stall naming the action.
+func TestOtherRowsRetryLimit(t *testing.T) {
+	r := registered(t)
+	in := result(core.ActionStartArchitect, taskObj, core.ActionOutcome{Status: core.StatusRetryLimit})
+	got := registerStart(t, r, unitIn(flow.UnitImplementing, 0), in, taskObj)
+	samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+		core.StallWrite{Kind: flow.StallRetryLimit, Object: taskObj, Detail: string(core.ActionStartArchitect)},
+	}})
+}
+
+// TestOtherRowsCopyMismatch checks that a failure with cause plan-copy-mismatch writes
+// the stall once, and another cause writes none.
+func TestOtherRowsCopyMismatch(t *testing.T) {
+	r := registered(t)
+	mismatch := result(core.ActionStartEngineer, unitObj, core.ActionOutcome{
+		Status: core.StatusFailed, Cause: string(flow.StallPlanCopyMismatch), Uncounted: true,
+	})
+	got := registerStart(t, r, unitIn(flow.UnitImplementing, 0), mismatch, unitObj)
+	if len(got.Flow) != 1 {
+		t.Fatalf("flow writes %+v, want one stall", got.Flow)
+	}
+	w, ok := got.Flow[0].(core.StallWrite)
+	if !ok || w.Kind != flow.StallPlanCopyMismatch || w.Object != unitObj || w.Cleared || w.Detail == "" {
+		t.Errorf("write %+v", got.Flow[0])
+	}
+	again := unitIn(flow.UnitImplementing, 0, coretest.WithStall(core.StallView{
+		Kind: flow.StallPlanCopyMismatch, Object: unitObj, Since: earlier,
+	}))
+	samePlan(t, registerStart(t, r, again, mismatch, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+}
+
+// TestOtherRowsDoneClearsMismatch checks that a done start clears an open plan-copy
+// mismatch stall of the object and not one of another object.
+func TestOtherRowsDoneClearsMismatch(t *testing.T) {
+	r := registered(t)
+	done := result(core.ActionStartEngineer, unitObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerCollate}))
+	open := func(o core.ObjectRef) *core.Snapshot {
+		return unitIn(flow.UnitImplementing, 0, coretest.WithStall(core.StallView{
+			Kind: flow.StallPlanCopyMismatch, Object: o, Since: earlier,
+		}))
+	}
+	samePlan(t, registerStart(t, r, open(unitObj), done, unitObj), core.Plan{
+		Row: rowStart, Verdict: core.VerdictApply,
+		Flow: []core.FlowWrite{core.StallWrite{Kind: flow.StallPlanCopyMismatch, Object: unitObj, Cleared: true}},
+	})
+	samePlan(t, registerStart(t, r, open(taskObj), done, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+}
+
+// TestOtherRowsPlanVersion checks that the plan version is recorded in the engine
+// record for an implementation start only, and not again when it is there.
+func TestOtherRowsPlanVersion(t *testing.T) {
+	r := registered(t)
+	withRecord := func(v int) coretest.UnitEdit {
+		return func(u *core.UnitView) {
+			u.Flow.Engine.HandedPlanVersion = v
+			u.Flow.Engine.UrgentBranch = "main"
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		purpose core.RunPurpose
+		version int
+		held    int
+		want    []core.FlowWrite
+	}{
+		{"implement", core.PurposeEngineerImplement, 3, 2, []core.FlowWrite{core.EngineRecordWrite{
+			Unit: unit, Record: core.EngineRecord{HandedPlanVersion: 3, UrgentBranch: "main"},
+		}}},
+		{"implement, already recorded", core.PurposeEngineerImplement, 3, 3, nil},
+		{"implement, none handed", core.PurposeEngineerImplement, 0, 2, nil},
+		{"collate", core.PurposeEngineerCollate, 3, 2, nil},
+		{"handle report", core.PurposeEngineerHandleReport, 0, 2, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, withRecord(c.held)))
+			out := doneWith(t, core.SessionStarted{Purpose: c.purpose, PlanVersion: c.version})
+			got := registerStart(t, r, s, result(core.ActionStartEngineer, unitObj, out), unitObj)
+			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: c.want})
+		})
+	}
+}
+
+// TestOtherRowsRetakenStart checks that a re-taken start is written to the worktree
+// record, taking the commit the handler resolved when the start names none.
+func TestOtherRowsRetakenStart(t *testing.T) {
+	r := registered(t)
+	record := core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: "old"}
+	s := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
+		u.Flow.Worktree = &record
+	}))
+	for _, c := range []struct {
+		name  string
+		start core.BranchStart
+		want  core.WorktreeRecord
+	}{
+		{
+			"on a submission",
+			core.BranchStart{Commit: "abc", Source: task},
+			core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: "abc", StartUnit: task},
+		},
+		{"on the target branch", core.BranchStart{}, core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: "resolved"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := doneWith(t, core.SessionStarted{
+				Purpose: core.PurposeEngineerImplement, Start: &c.start, StartCommit: "resolved",
+			})
+			got := registerStart(t, r, s, result(core.ActionStartEngineer, unitObj, out), unitObj)
+			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+				core.WorktreeWrite{Unit: unit, Record: c.want},
+			}})
+		})
+	}
+	if record.StartCommit != "old" {
+		t.Errorf("snapshot record changed to %+v", record)
+	}
+}
+
+// TestOtherRowsCarriedUnit checks that the engineer items and deliveries a start carried
+// go when still open, and are not written again when they have gone.
+func TestOtherRowsCarriedUnit(t *testing.T) {
+	r := registered(t)
+	item := core.EngineerItem{Kind: flow.EngineerItemIssueList, Since: earlier}
+	other := core.EngineerItem{Kind: flow.EngineerItemIssueList, Since: earlier.Add(time.Minute)}
+	d := core.Delivery{Kind: core.DeliveryWords, Ref: "ctl-1", Session: engineerSession}
+	carried := []core.CarriedItem{
+		{Kind: core.CarriedEngineerItem, Engineer: item.Kind, Since: item.Since},
+		{Kind: core.CarriedEngineerItem, Engineer: other.Kind, Since: other.Since},
+		{Kind: core.CarriedDelivery, Delivery: d.Kind, Ref: d.Ref},
+	}
+	out := doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerCollate, Carried: carried})
+	in := result(core.ActionStartEngineer, unitObj, out)
+	open := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
+		u.Flow.ForEngineer = []core.EngineerItem{item}
+		u.Flow.Deliveries = []core.Delivery{d}
+	}))
+	delivered := d
+	delivered.Delivered = true
+	samePlan(t, registerStart(t, r, open, in, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+		core.EngineerItemWrite{Unit: unit, Item: item, Removed: true},
+		core.DeliveryWrite{State: delivered},
+	}})
+	gone := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
+		u.Flow.Deliveries = []core.Delivery{delivered}
+	}))
+	samePlan(t, registerStart(t, r, gone, in, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+}
+
+// TestOtherRowsCarriedRunEnded checks that a done start whose run has already
+// ended without a valid result leaves the engineer items it carried, as what
+// that run was to do remains, while one whose run still runs or ended with a
+// valid result takes them.
+func TestOtherRowsCarriedRunEnded(t *testing.T) {
+	r := registered(t)
+	item := core.EngineerItem{Kind: flow.EngineerItemWorkUnfinished, Since: earlier}
+	carried := []core.CarriedItem{{Kind: core.CarriedEngineerItem, Engineer: item.Kind, Since: item.Since}}
+	in := result(core.ActionStartEngineer, unitObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerImplement, Carried: carried}))
+	taken := core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{core.EngineerItemWrite{Unit: unit, Item: item, Removed: true}}}
+	left := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+	endedWith := func(o port.Outcome) func(*core.RunView) {
+		return func(v *core.RunView) { v.Ended, v.Outcome = true, &o }
+	}
+	valid := port.Outcome{Kind: port.OutcomeValidResult, Result: &port.Result{Kind: "engineer.blocked"}}
+	for _, c := range []struct {
+		name string
+		run  func(*core.RunView)
+		want core.Plan
+	}{
+		{"running", func(*core.RunView) {}, taken},
+		{"ended without a result", endedWith(port.Outcome{Kind: port.OutcomeNoResult}), left},
+		{"lost", endedWith(port.Outcome{Kind: port.OutcomeLost}), left},
+		{"stopped without a result", endedWith(port.Outcome{Kind: port.OutcomeStopped}), left},
+		{"ended with a valid result", endedWith(valid), taken},
+	} {
+		s := unitIn(flow.UnitImplementing, 0,
+			coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) { u.Flow.ForEngineer = []core.EngineerItem{item} }),
+			coretest.WithSession(newSession, port.SessionKindEngineer, unitObj), coretest.WithSessionRun(newSession, newRun, c.run))
+		t.Run(c.name, func(t *testing.T) { samePlan(t, registerStart(t, r, s, in, unitObj), c.want) })
+	}
+}
+
+// TestOtherRowsCarriedTask checks that the queue entry an architect start carried is
+// recorded as taken by the new run, the mailbox entries go, and a taken entry is left.
+func TestOtherRowsCarriedTask(t *testing.T) {
+	r := registered(t)
+	entry := core.QueueEntry{No: 7, Origin: flow.OriginQuestion, Since: earlier}
+	taken := core.QueueEntry{No: 8, Origin: flow.OriginQuestion, Since: earlier, Taken: "0190a0b2-0000-7000-8000-000000000e23"}
+	mail := core.MailboxEntry{Kind: flow.MailboxLanded, Units: []ids.ItemID{unit}, Since: earlier}
+	carried := []core.CarriedItem{
+		{Kind: core.CarriedQueueEntry, No: 7},
+		{Kind: core.CarriedQueueEntry, No: 8},
+		{Kind: core.CarriedMailboxEntry, Mailbox: mail.Kind, Since: mail.Since},
+	}
+	out := doneWith(t, core.SessionStarted{Purpose: core.PurposeArchitectWork, Carried: carried})
+	s := coretest.NewSnapshot(project, now, coretest.WithTask(task, flow.TaskDecomposing, func(v *core.TaskView) {
+		v.Queue = []core.QueueEntry{entry, taken}
+		v.Mailbox = []core.MailboxEntry{mail}
+	}))
+	got := registerStart(t, r, s, result(core.ActionStartArchitect, taskObj, out), taskObj)
+	want := entry
+	want.Taken = newRun
+	samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+		core.QueueWrite{Task: task, Entry: want},
+		core.MailboxWrite{Task: task, Entry: mail, Removed: true},
+	}})
+}
+
+// TestOtherRowsCarriedDispatcher checks that the dispatcher entry a start carried is
+// given the new session once, and that an entry already given one is left.
+func TestOtherRowsCarriedDispatcher(t *testing.T) {
+	r := registered(t)
+	entry := core.DispatcherEntry{No: 4, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: earlier}
+	out := doneWith(t, core.SessionStarted{
+		Purpose: core.PurposeDispatcherCollate, Carried: []core.CarriedItem{{Kind: core.CarriedDispatcherEntry, No: 4}},
+	})
+	in := result(core.ActionStartDispatcher, projectObj, out)
+	queue := func(e core.DispatcherEntry) *core.Snapshot {
+		return coretest.NewSnapshot(project, now, coretest.WithProjectView(func(p *core.ProjectView) {
+			p.DispatcherQueue = []core.DispatcherEntry{e}
+		}))
+	}
+	want := entry
+	want.Session = newSession
+	samePlan(t, registerStart(t, r, queue(entry), in, projectObj), core.Plan{
+		Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{core.DispatcherWrite{Entry: want}},
+	})
+	samePlan(t, registerStart(t, r, queue(want), in, projectObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+}
+
+// TestOtherRowsStopAfterStart checks that a done start gets a stop-run for the new run
+// when the object should stop, for each reason of core.RunShouldStop that a fixture
+// reaches, and none for a stop of dispatch or when nothing stops it.
+func TestOtherRowsStopAfterStart(t *testing.T) {
+	r := registered(t)
+	out := doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerCollate})
+	in := result(core.ActionStartEngineer, unitObj, out)
+	paused := coretest.WithProjectView(func(p *core.ProjectView) { p.PausedSince = &earlier })
+	dispatchStop := coretest.WithProjectView(func(p *core.ProjectView) {
+		p.DispatchStops = []core.DispatchStop{{Reason: flow.DispatchStopSandboxBackend, Since: earlier}}
+	})
+	for _, c := range []struct {
+		name  string
+		state flow.UnitState
+		opt   coretest.Option
+		stop  bool
+	}{
+		{"project paused", flow.UnitImplementing, paused, true},
+		{"unit ended", flow.UnitEnded, coretest.WithProjectView(func(*core.ProjectView) {}), true},
+		{"task paused by the user", flow.UnitImplementing, coretest.WithTask(task, flow.TaskAwaitingUnits,
+			func(v *core.TaskView) { v.Ledger.Holds = userPause() }), true},
+		{"dispatch stop only", flow.UnitImplementing, dispatchStop, false},
+		{"nothing", flow.UnitImplementing, coretest.WithProjectView(func(*core.ProjectView) {}), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := unitIn(c.state, 0, c.opt, coretest.WithUnit(unit, c.state, coretest.OfTask(task)))
+			want := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+			if c.stop {
+				want.Actions = stopNew()
+			}
+			samePlan(t, registerStart(t, r, s, in, unitObj), want)
+		})
+	}
+}
+
+func userPause() []port.Hold {
+	return []port.Hold{{Reason: string(flow.HoldUserPause)}}
+}
+
+// TestOtherRowsStopKeepsKey checks that the stop action of the new run is valid and
+// equal on a repeat, so a second result keeps one record.
+func TestOtherRowsStopKeepsKey(t *testing.T) {
+	r := registered(t)
+	out := doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerCollate})
+	in := result(core.ActionStartEngineer, unitObj, out)
+	s := unitIn(flow.UnitImplementing, 0, coretest.WithProjectView(func(p *core.ProjectView) { p.PausedSince = &earlier }))
+	a, b := registerStart(t, r, s, in, unitObj), registerStart(t, r, s, in, unitObj)
+	if !reflect.DeepEqual(a.Actions, b.Actions) || len(a.Actions) != 1 {
+		t.Fatalf("actions %+v and %+v", a.Actions, b.Actions)
+	}
+	if err := a.Actions[0].Validate(); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+	var p core.StopRunPayload
+	if err := json.Unmarshal(a.Actions[0].Payload, &p); err != nil || p.Run != newRun {
+		t.Errorf("payload %s names run %q, want %s", a.Actions[0].Payload, p.Run, newRun)
+	}
+}
+
+// TestOtherRowsEveryStartKind checks that each start kind gets its done result handled:
+// the new run is stopped when the project is paused.
+func TestOtherRowsEveryStartKind(t *testing.T) {
+	r := registered(t)
+	purposes := map[core.ActionKind]core.RunPurpose{
+		core.ActionStartEngineer: core.PurposeEngineerImplement, core.ActionStartReview: core.PurposeReview,
+		core.ActionStartArchitect: core.PurposeArchitectWork, core.ActionStartDispatcher: core.PurposeDispatcherInvestigate,
+		core.ActionStartTriage: core.PurposeTriage,
+	}
+	for _, k := range startKinds {
+		t.Run(string(k.kind), func(t *testing.T) {
+			s := coretest.NewSnapshot(project, now, coretest.WithProjectView(func(p *core.ProjectView) { p.PausedSince = &earlier }))
+			out := doneWith(t, core.SessionStarted{Purpose: purposes[k.kind]})
+			got := registerStart(t, r, s, result(k.kind, k.obj, out), k.obj)
+			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Actions: stopNew()})
+		})
+	}
+}
