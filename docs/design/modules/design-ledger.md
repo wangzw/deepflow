@@ -628,4 +628,4 @@ sequenceDiagram
 | 账的变化 | 部分实现 | `internal/ledger/internal/pipeline` |
 | 更正和删除 | 未实现 | — |
 | 重复登记的辨认 | 未实现 | — |
-| 查询 | 未实现 | — |
+| 查询 | 部分实现 | `internal/ledger/internal/reads`、`internal/ledger/internal/store`：账的变化和等变化以外的查询，在调用方的事务里执行 |
