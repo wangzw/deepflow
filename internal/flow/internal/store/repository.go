@@ -41,9 +41,9 @@ type Demand interface {
 	AddRequirement(ctx context.Context, tx *gorm.DB, r Requirement) (Requirement, bool, error)
 	WithdrawRequirement(ctx context.Context, tx *gorm.DB, id ids.RequirementID, at time.Time, control ids.IdempotencyKey) (Requirement, error)
 	AddGrant(ctx context.Context, tx *gorm.DB, g Grant) (Grant, bool, error)
-	RevokeGrant(ctx context.Context, tx *gorm.DB, project ids.ProjectID, no int64, at time.Time, control ids.IdempotencyKey) (Grant, error)
+	RevokeGrant(ctx context.Context, tx *gorm.DB, id string, at time.Time, control ids.IdempotencyKey) (Grant, error)
 	AddDirective(ctx context.Context, tx *gorm.DB, d Directive) (Directive, bool, error)
-	DeleteDirective(ctx context.Context, tx *gorm.DB, project ids.ProjectID, no int64, at time.Time, control ids.IdempotencyKey) (Directive, error)
+	DeleteDirective(ctx context.Context, tx *gorm.DB, id string, at time.Time, control ids.IdempotencyKey) (Directive, error)
 	PutReport(ctx context.Context, tx *gorm.DB, r Report) error
 	PutPolicy(ctx context.Context, tx *gorm.DB, p Policy) error
 	StartPause(ctx context.Context, tx *gorm.DB, project ids.ProjectID, at time.Time, control ids.IdempotencyKey) (Pause, error)

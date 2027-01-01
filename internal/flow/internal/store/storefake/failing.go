@@ -175,11 +175,11 @@ func (w *Failing) AddGrant(ctx context.Context, tx *gorm.DB, g store.Grant) (r0 
 	return w.next.AddGrant(ctx, tx, g)
 }
 
-func (w *Failing) RevokeGrant(ctx context.Context, tx *gorm.DB, project ids.ProjectID, no int64, at time.Time, control ids.IdempotencyKey) (r0 store.Grant, err error) {
+func (w *Failing) RevokeGrant(ctx context.Context, tx *gorm.DB, id string, at time.Time, control ids.IdempotencyKey) (r0 store.Grant, err error) {
 	if err = w.hit("RevokeGrant"); err != nil {
 		return
 	}
-	return w.next.RevokeGrant(ctx, tx, project, no, at, control)
+	return w.next.RevokeGrant(ctx, tx, id, at, control)
 }
 
 func (w *Failing) AddDirective(ctx context.Context, tx *gorm.DB, d store.Directive) (r0 store.Directive, r1 bool, err error) {
@@ -189,11 +189,11 @@ func (w *Failing) AddDirective(ctx context.Context, tx *gorm.DB, d store.Directi
 	return w.next.AddDirective(ctx, tx, d)
 }
 
-func (w *Failing) DeleteDirective(ctx context.Context, tx *gorm.DB, project ids.ProjectID, no int64, at time.Time, control ids.IdempotencyKey) (r0 store.Directive, err error) {
+func (w *Failing) DeleteDirective(ctx context.Context, tx *gorm.DB, id string, at time.Time, control ids.IdempotencyKey) (r0 store.Directive, err error) {
 	if err = w.hit("DeleteDirective"); err != nil {
 		return
 	}
-	return w.next.DeleteDirective(ctx, tx, project, no, at, control)
+	return w.next.DeleteDirective(ctx, tx, id, at, control)
 }
 
 func (w *Failing) PutReport(ctx context.Context, tx *gorm.DB, r store.Report) (err error) {

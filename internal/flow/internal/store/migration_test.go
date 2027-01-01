@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"io/fs"
 	"net/url"
 	"slices"
@@ -93,22 +94,7 @@ func TestMigration0003ConvertsRows(t *testing.T) {
 			t.Fatalf("%s: %v", in.sql, err)
 		}
 	}
-	entries, err := fs.ReadDir(migrations.FS, "sqlite")
-	if err != nil {
-		t.Fatalf("reading flow's migrations: %v", err)
-	}
-	for _, e := range entries {
-		if e.Name() < file {
-			continue
-		}
-		body, err := fs.ReadFile(migrations.FS, "sqlite/"+e.Name())
-		if err != nil {
-			t.Fatalf("reading migration %s: %v", e.Name(), err)
-		}
-		if err := handle.Exec(string(body)).Error; err != nil {
-			t.Fatalf("migration %s: %v", e.Name(), err)
-		}
-	}
+	applyFrom(t, handle, file)
 
 	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))
 	var reports []reportRow
@@ -129,5 +115,67 @@ func TestMigration0003ConvertsRows(t *testing.T) {
 
 	if got, want := flowColumns(t, handle), flowColumns(t, storetest.Open(t)); !slices.Equal(got, want) {
 		t.Errorf("columns after converting:\n%q\nwant those of a fresh database:\n%q", got, want)
+	}
+}
+
+// applyFrom runs on handle, in name order, every one of flow's migrations
+// whose name sorts at or after file.
+func applyFrom(t *testing.T, handle *gorm.DB, file string) {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations.FS, "sqlite")
+	if err != nil {
+		t.Fatalf("reading flow's migrations: %v", err)
+	}
+	for _, e := range entries {
+		if e.Name() < file {
+			continue
+		}
+		body, err := fs.ReadFile(migrations.FS, "sqlite/"+e.Name())
+		if err != nil {
+			t.Fatalf("reading migration %s: %v", e.Name(), err)
+		}
+		if err := handle.Exec(string(body)).Error; err != nil {
+			t.Fatalf("migration %s: %v", e.Name(), err)
+		}
+	}
+}
+
+// TestMigration0005KeepsRowsWithoutIDs checks that migration 0005, with the
+// later migrations, applies to grants and directives stored before it, leaves
+// them without an ID, and from then on refuses a repeated ID in a tenant.
+func TestMigration0005KeepsRowsWithoutIDs(t *testing.T) {
+	const file = "0005_grant_and_directive_ids.sql"
+	handle := openBefore(t, file)
+	for _, insert := range []string{
+		`INSERT INTO flow_grants (tenant_id, project_id, no, granted_at)
+		VALUES ('tenant-one', 'project-a', 1, ?), ('tenant-one', 'project-a', 2, ?)`,
+		`INSERT INTO flow_directives (tenant_id, project_id, no, added_at)
+		VALUES ('tenant-one', 'project-a', 1, ?), ('tenant-one', 'project-a', 2, ?)`,
+	} {
+		if err := handle.Exec(insert, at(1), at(2)).Error; err != nil {
+			t.Fatalf("%s: %v", insert, err)
+		}
+	}
+	applyFrom(t, handle, file)
+
+	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))
+	var grants []grantRow
+	var directives []directiveRow
+	if err := h.Find(&grants).Error; err != nil || len(grants) != 2 || grants[0].ID != "" || grants[1].ID != "" {
+		t.Errorf("grants: %+v, %v; want two without an ID", grants, err)
+	}
+	if err := h.Find(&directives).Error; err != nil || len(directives) != 2 || directives[0].ID != "" || directives[1].ID != "" {
+		t.Errorf("directives: %+v, %v; want two without an ID", directives, err)
+	}
+	for _, rows := range [][]any{
+		{&grantRow{Grant: Grant{ID: "g", Project: "project-a", No: 3}}, &grantRow{Grant: Grant{ID: "g", Project: "project-a", No: 4}}},
+		{&directiveRow{Directive: Directive{ID: "d", Project: "project-a", No: 3}}, &directiveRow{Directive: Directive{ID: "d", Project: "project-a", No: 4}}},
+	} {
+		if err := h.Create(rows[0]).Error; err != nil {
+			t.Errorf("first %T with an ID: %v", rows[0], err)
+		}
+		if err := h.Create(rows[1]).Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+			t.Errorf("%T with a repeated ID: error %v, want gorm.ErrDuplicatedKey", rows[1], err)
+		}
 	}
 }

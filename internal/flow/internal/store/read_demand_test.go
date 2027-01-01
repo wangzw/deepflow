@@ -74,7 +74,7 @@ func checkFilters[F, Rec any](t *testing.T, ctx context.Context, read func(conte
 func projectNo(project ids.ProjectID, no int64) string { return fmt.Sprintf("%s/%d", project, no) }
 
 // TestDemandReads checks the filters and orders of the reads of requirements,
-// directives, reports and policies.
+// grants, directives, reports and policies.
 func TestDemandReads(t *testing.T) {
 	tn := openTenants(t)
 	ctx, s := tn.first, newStore(t, tn.db)
@@ -82,9 +82,12 @@ func TestDemandReads(t *testing.T) {
 		&requirementRow{Requirement: Requirement{ID: "req-c", Project: projectB, Control: "control-1", SubmittedAt: at(1)}},
 		&requirementRow{Requirement: Requirement{ID: "req-b", Project: projectA, Control: "control-2", SubmittedAt: at(3)}},
 		&requirementRow{Requirement: Requirement{ID: "req-a", Control: "control-3", SubmittedAt: at(2)}},
-		&directiveRow{Directive: Directive{Project: projectB, No: 2}},
-		&directiveRow{Directive: Directive{Project: projectB, No: 1, DeletedAt: ptr(at(5))}},
-		&directiveRow{Directive: Directive{Project: projectA, No: 1}},
+		&grantRow{Grant: Grant{ID: "grant-a", Project: projectB, No: 2}},
+		&grantRow{Grant: Grant{ID: "grant-b", Project: projectB, No: 1}},
+		&grantRow{Grant: Grant{ID: "grant-c", Project: projectA, No: 1}},
+		&directiveRow{Directive: Directive{ID: "directive-a", Project: projectB, No: 2}},
+		&directiveRow{Directive: Directive{ID: "directive-b", Project: projectB, No: 1, DeletedAt: ptr(at(5))}},
+		&directiveRow{Directive: Directive{ID: "directive-c", Project: projectA, No: 1}},
 		&reportRow{Report: Report{ID: "rep-c", Project: projectA, FromProject: projectB, ReceivedAt: at(1)}},
 		&reportRow{Report: Report{ID: "rep-b", Project: projectB, FromProject: projectA, ReceivedAt: at(3)}},
 		&reportRow{Report: Report{ID: "rep-a", Project: projectA, FromProject: "project-c", ReceivedAt: at(2)}},
@@ -102,11 +105,19 @@ func TestDemandReads(t *testing.T) {
 		{"project and id", RequirementFilter{Projects: []ids.ProjectID{projectB}, IDs: []ids.RequirementID{"req-b"}}, nil},
 		{"empty project list", RequirementFilter{Projects: []ids.ProjectID{}}, nil},
 	})
+	checkFilters(t, ctx, s.Grants, func(g Grant) string { return projectNo(g.Project, g.No) }, []filterCase[GrantFilter]{
+		{"every grant", GrantFilter{}, []string{"project-a/1", "project-b/1", "project-b/2"}},
+		{"ids", GrantFilter{IDs: []string{"grant-a", "grant-c"}}, []string{"project-a/1", "project-b/2"}},
+		{"project and id", GrantFilter{Projects: []ids.ProjectID{projectB}, IDs: []string{"grant-c"}}, nil},
+		{"empty id list", GrantFilter{IDs: []string{}}, nil},
+	})
 	checkFilters(t, ctx, s.Directives, func(d Directive) string { return projectNo(d.Project, d.No) }, []filterCase[DirectiveFilter]{
 		{"directives not deleted", DirectiveFilter{}, []string{"project-a/1", "project-b/2"}},
 		{"deleted included", DirectiveFilter{IncludeDeleted: true}, []string{"project-a/1", "project-b/1", "project-b/2"}},
 		{"one project", DirectiveFilter{Projects: []ids.ProjectID{projectB}, IncludeDeleted: true}, []string{"project-b/1", "project-b/2"}},
 		{"service level", DirectiveFilter{Projects: []ids.ProjectID{""}}, nil},
+		{"ids", DirectiveFilter{IDs: []string{"directive-b", "directive-c"}, IncludeDeleted: true}, []string{"project-a/1", "project-b/1"}},
+		{"empty id list", DirectiveFilter{IDs: []string{}}, nil},
 	})
 	checkFilters(t, ctx, s.Reports, func(r Report) string { return string(r.ID) }, []filterCase[ReportFilter]{
 		{"every report", ReportFilter{}, []string{"rep-c", "rep-a", "rep-b"}},

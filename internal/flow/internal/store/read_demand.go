@@ -26,9 +26,10 @@ func (s *Store) Requirements(ctx context.Context, tx *gorm.DB, f RequirementFilt
 		})
 }
 
-// GrantFilter selects grants; its list works as UnitFilter's does.
+// GrantFilter selects grants; its lists work as UnitFilter's do.
 type GrantFilter struct {
 	Projects []ids.ProjectID
+	IDs      []string
 	// ValidAt keeps only the grants that at that time are neither revoked nor
 	// expired; without it revoked and expired grants are returned too.
 	ValidAt *time.Time
@@ -38,7 +39,7 @@ type GrantFilter struct {
 func (s *Store) Grants(ctx context.Context, tx *gorm.DB, f GrantFilter) ([]Grant, error) {
 	return list(ctx, s, tx, "grants", func(r grantRow) Grant { return r.Grant },
 		func(q *gorm.DB) *gorm.DB {
-			q = in(q, "project_id", f.Projects)
+			q = in(in(q, "project_id", f.Projects), "id", f.IDs)
 			if at := f.ValidAt; at != nil {
 				q = q.Where("(revoked_at IS NULL OR revoked_at > ?) AND (expires_at IS NULL OR expires_at > ?)", *at, *at)
 			}
@@ -46,9 +47,10 @@ func (s *Store) Grants(ctx context.Context, tx *gorm.DB, f GrantFilter) ([]Grant
 		})
 }
 
-// DirectiveFilter selects directives; its list works as UnitFilter's does.
+// DirectiveFilter selects directives; its lists work as UnitFilter's do.
 type DirectiveFilter struct {
 	Projects []ids.ProjectID
+	IDs      []string
 	// IncludeDeleted adds the deleted directives.
 	IncludeDeleted bool
 }
@@ -57,7 +59,7 @@ type DirectiveFilter struct {
 func (s *Store) Directives(ctx context.Context, tx *gorm.DB, f DirectiveFilter) ([]Directive, error) {
 	return list(ctx, s, tx, "directives", func(r directiveRow) Directive { return r.Directive },
 		func(q *gorm.DB) *gorm.DB {
-			q = in(q, "project_id", f.Projects)
+			q = in(in(q, "project_id", f.Projects), "id", f.IDs)
 			if !f.IncludeDeleted {
 				q = q.Where("deleted_at IS NULL")
 			}

@@ -257,8 +257,8 @@ func TestDemandProcessingWritesValidate(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
 	req := Requirement{ID: "req-a", Project: projectA, Words: "build it", Control: "control-a", SubmittedAt: at(1)}
-	grant := Grant{Project: projectA, Words: "may publish", Source: "user", GrantedAt: at(1)}
-	directive := Directive{Project: projectA, Words: "keep commits small", AddedAt: at(1)}
+	grant := Grant{ID: "grant-a", Project: projectA, Words: "may publish", Source: "user", GrantedAt: at(1)}
+	directive := Directive{ID: "directive-a", Project: projectA, Words: "keep commits small", AddedAt: at(1)}
 	report := Report{ID: "rep-a", Project: projectA, FromProject: projectB, Progress: "received", ReceivedAt: at(1), UpdatedAt: at(1)}
 	stop := DispatchStop{Project: projectA, No: 1, Reason: "budget", StartedAt: at(1)}
 	input := Input{Project: projectA, Kind: "timer", Identity: "id-a", At: at(1)}
@@ -266,8 +266,8 @@ func TestDemandProcessingWritesValidate(t *testing.T) {
 	result := ControlResult{ID: "res-a", Kind: "pause", CreatedAt: at(1), UpdatedAt: at(1)}
 	cases := slices.Concat(
 		missing(withoutAdded(s.AddRequirement), req, "ID", "Project", "Control", "Words"),
-		missing(withoutAdded(s.AddGrant), grant, "Project", "Words", "Source"),
-		missing(withoutAdded(s.AddDirective), directive, "Project", "Words"),
+		missing(withoutAdded(s.AddGrant), grant, "ID", "Project", "Words", "Source"),
+		missing(withoutAdded(s.AddDirective), directive, "ID", "Project", "Words"),
 		missing(s.PutReport, report, "ID", "Project", "FromProject", "Progress"),
 		notJSON(s.PutReport, report, "KnownItems", "Conclusion", "UserAnswer"),
 		[]invalidCase{{"Report.Basis", func(ctx context.Context, tx *gorm.DB) error {

@@ -112,57 +112,67 @@ func TestRequirementWithdrawOnce(t *testing.T) {
 }
 
 // TestGrantNumbersAndRevoke checks that grants are numbered 1, 2, 3 in each
-// project, that a control already used returns its grant, that only the first
-// revocation is kept and that an unknown grant is ErrNotFound.
+// project, that a control already used returns its grant, that a grant needs
+// an ID, that revocation finds a grant by ID and keeps only the first, and
+// that an unknown or empty ID is ErrNotFound.
 func TestGrantNumbersAndRevoke(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
-	grant := func(project ids.ProjectID, control ids.IdempotencyKey) Grant {
-		return Grant{Project: project, Words: "may publish", Source: "user", Credentials: []string{"npm"}, Control: control, GrantedAt: at(1)}
+	grant := func(project ids.ProjectID, id string, control ids.IdempotencyKey) Grant {
+		return Grant{ID: id, Project: project, Words: "may publish", Source: "user", Credentials: []string{"npm"}, Control: control, GrantedAt: at(1)}
 	}
 	for _, c := range []struct {
 		project ids.ProjectID
+		id      string
 		control ids.IdempotencyKey
 		no      int64
-	}{{projectB, "grant-c", 1}, {projectA, "grant-b", 1}, {projectB, "", 2}, {projectB, "", 3}} {
-		got, added, err := addIn(tn.first, s, s.AddGrant, grant(c.project, c.control))
-		if err != nil || !added || got.No != c.no {
-			t.Fatalf("AddGrant in %s: number %d, %t, %v; want %d and true", c.project, got.No, added, err, c.no)
+	}{{projectB, "grant-d", "grant-c", 1}, {projectA, "grant-c", "grant-b", 1}, {projectB, "grant-b", "", 2}, {projectB, "grant-a", "", 3}} {
+		got, added, err := addIn(tn.first, s, s.AddGrant, grant(c.project, c.id, c.control))
+		if err != nil || !added || got.No != c.no || got.ID != c.id {
+			t.Fatalf("AddGrant %s in %s: %+v, %t, %v; want number %d and true", c.id, c.project, got, added, err, c.no)
 		}
 	}
-	if got, added, err := addIn(tn.first, s, s.AddGrant, grant(projectA, "grant-c")); err != nil || added ||
-		got.Project != projectB || got.No != 1 || !slices.Equal(got.Credentials, []string{"npm"}) {
-		t.Errorf("AddGrant under a used control: %+v, %t, %v; want grant 1 of %s and false", got, added, err, projectB)
+	if got, added, err := addIn(tn.first, s, s.AddGrant, grant(projectA, "grant-x", "grant-c")); err != nil || added ||
+		got.ID != "grant-d" || got.No != 1 || !slices.Equal(got.Credentials, []string{"npm"}) {
+		t.Errorf("AddGrant under a used control: %+v, %t, %v; want grant-d and false", got, added, err)
 	}
-	revoke := func(no int64, when time.Time, control ids.IdempotencyKey) (Grant, error) {
+	if _, _, err := addIn(tn.first, s, s.AddGrant, grant(projectA, "", "grant-e")); !errors.Is(err, ErrInvalid) {
+		t.Errorf("AddGrant without an ID: %v, want ErrInvalid", err)
+	}
+	seed(t, tn.db.WithContext(tn.first), &grantRow{Grant: Grant{Project: projectB, No: 4, GrantedAt: at(1)}})
+	revoke := func(id string, when time.Time, control ids.IdempotencyKey) (Grant, error) {
 		return inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (Grant, error) {
-			return s.RevokeGrant(ctx, tx, projectB, no, when, control)
+			return s.RevokeGrant(ctx, tx, id, when, control)
 		})
 	}
-	if got, err := revoke(2, at(5), "revoke-a"); err != nil || got.RevokedAt == nil || !got.RevokedAt.Equal(at(5)) || got.RevokeControl != "revoke-a" {
-		t.Errorf("RevokeGrant: %+v, %v; want revoked at minute 5 by revoke-a", got, err)
+	if got, err := revoke("grant-b", at(5), "revoke-a"); err != nil || got.No != 2 || got.RevokedAt == nil ||
+		!got.RevokedAt.Equal(at(5)) || got.RevokeControl != "revoke-a" {
+		t.Errorf("RevokeGrant: %+v, %v; want grant 2 revoked at minute 5 by revoke-a", got, err)
 	}
-	if got, err := revoke(2, at(6), "revoke-b"); err != nil || got.RevokedAt == nil || !got.RevokedAt.Equal(at(5)) || got.RevokeControl != "revoke-a" {
+	if got, err := revoke("grant-b", at(6), "revoke-b"); err != nil || got.RevokedAt == nil || !got.RevokedAt.Equal(at(5)) || got.RevokeControl != "revoke-a" {
 		t.Errorf("RevokeGrant again: %+v, %v; want the first revocation", got, err)
 	}
-	if _, err := revoke(9, at(7), "revoke-c"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("RevokeGrant of an unknown grant: %v, want ErrNotFound", err)
+	for _, id := range []string{"grant-x", ""} {
+		if _, err := revoke(id, at(7), "revoke-c"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("RevokeGrant of %q: %v, want ErrNotFound", id, err)
+		}
 	}
-	grants, err := s.Grants(tn.first, nil, GrantFilter{Projects: []ids.ProjectID{projectB}, ValidAt: ptr(at(6))})
-	if nos := numbers(grants, func(g Grant) int64 { return g.No }); err != nil || !slices.Equal(nos, []int64{1, 3}) {
-		t.Errorf("valid grants of %s: %v, %v; want [1 3]", projectB, nos, err)
+	grants, err := s.Grants(tn.first, nil, GrantFilter{Projects: []ids.ProjectID{projectB}, ValidAt: ptr(at(8))})
+	if nos := numbers(grants, func(g Grant) int64 { return g.No }); err != nil || !slices.Equal(nos, []int64{1, 3, 4}) {
+		t.Errorf("valid grants of %s: %v, %v; want [1 3 4]", projectB, nos, err)
 	}
 }
 
 // TestDirectiveNumbersNotReused checks that directives are numbered in each
-// project, that a deleted directive keeps its row and its number, that only
-// the first deletion is kept and that a control already used returns its
-// directive.
+// project, that a deleted directive keeps its row and its number, that a
+// directive needs an ID, that deletion finds a directive by ID and keeps only
+// the first, that an unknown or empty ID is ErrNotFound and that a control
+// already used returns its directive.
 func TestDirectiveNumbersNotReused(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
 	directive := func(project ids.ProjectID, control ids.IdempotencyKey) Directive {
-		return Directive{Project: project, Words: "keep commits small", Control: control, AddedAt: at(1)}
+		return Directive{ID: "id-" + string(control), Project: project, Words: "keep commits small", Control: control, AddedAt: at(1)}
 	}
 	for i, control := range []ids.IdempotencyKey{"directive-c", "directive-b", "directive-a"} {
 		if got, added, err := addIn(tn.first, s, s.AddDirective, directive(projectA, control)); err != nil || !added || got.No != int64(i+1) {
@@ -172,19 +182,26 @@ func TestDirectiveNumbersNotReused(t *testing.T) {
 	if got, _, err := addIn(tn.first, s, s.AddDirective, directive(projectB, "")); err != nil || got.No != 1 {
 		t.Fatalf("AddDirective in %s: number %d, %v; want 1", projectB, got.No, err)
 	}
-	remove := func(no int64, when time.Time, control ids.IdempotencyKey) (Directive, error) {
+	if _, _, err := addIn(tn.first, s, s.AddDirective, Directive{Project: projectA, Words: "no id"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("AddDirective without an ID: %v, want ErrInvalid", err)
+	}
+	seed(t, tn.db.WithContext(tn.first), &directiveRow{Directive: Directive{Project: projectB, No: 2, AddedAt: at(1)}})
+	remove := func(id string, when time.Time, control ids.IdempotencyKey) (Directive, error) {
 		return inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (Directive, error) {
-			return s.DeleteDirective(ctx, tx, projectA, no, when, control)
+			return s.DeleteDirective(ctx, tx, id, when, control)
 		})
 	}
-	if got, err := remove(3, at(5), "delete-a"); err != nil || got.DeletedAt == nil || !got.DeletedAt.Equal(at(5)) || got.DeleteControl != "delete-a" {
-		t.Errorf("DeleteDirective: %+v, %v; want deleted at minute 5 by delete-a", got, err)
+	if got, err := remove("id-directive-a", at(5), "delete-a"); err != nil || got.No != 3 || got.DeletedAt == nil ||
+		!got.DeletedAt.Equal(at(5)) || got.DeleteControl != "delete-a" {
+		t.Errorf("DeleteDirective: %+v, %v; want directive 3 deleted at minute 5 by delete-a", got, err)
 	}
-	if got, err := remove(3, at(6), "delete-b"); err != nil || got.DeletedAt == nil || !got.DeletedAt.Equal(at(5)) || got.DeleteControl != "delete-a" {
+	if got, err := remove("id-directive-a", at(6), "delete-b"); err != nil || got.DeletedAt == nil || !got.DeletedAt.Equal(at(5)) || got.DeleteControl != "delete-a" {
 		t.Errorf("DeleteDirective again: %+v, %v; want the first deletion", got, err)
 	}
-	if _, err := remove(9, at(7), "delete-c"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("DeleteDirective of an unknown directive: %v, want ErrNotFound", err)
+	for _, id := range []string{"id-directive-x", ""} {
+		if _, err := remove(id, at(7), "delete-c"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("DeleteDirective of %q: %v, want ErrNotFound", id, err)
+		}
 	}
 	if got, added, err := addIn(tn.first, s, s.AddDirective, directive(projectA, "directive-d")); err != nil || !added || got.No != 4 {
 		t.Errorf("AddDirective after deleting the last: number %d, %t, %v; want 4", got.No, added, err)
@@ -192,9 +209,9 @@ func TestDirectiveNumbersNotReused(t *testing.T) {
 	if got, added, err := addIn(tn.first, s, s.AddDirective, directive(projectB, "directive-b")); err != nil || added || got.Project != projectA || got.No != 2 {
 		t.Errorf("AddDirective under a used control: %+v, %t, %v; want directive 2 of %s and false", got, added, err, projectA)
 	}
-	list, err := s.Directives(tn.first, nil, DirectiveFilter{Projects: []ids.ProjectID{projectA}})
-	if nos := numbers(list, func(d Directive) int64 { return d.No }); err != nil || !slices.Equal(nos, []int64{1, 2, 4}) {
-		t.Errorf("directives of %s: %v, %v; want [1 2 4]", projectA, nos, err)
+	list, err := s.Directives(tn.first, nil, DirectiveFilter{Projects: []ids.ProjectID{projectA, projectB}})
+	if nos := numbers(list, func(d Directive) int64 { return d.No }); err != nil || !slices.Equal(nos, []int64{1, 2, 4, 1, 2}) {
+		t.Errorf("directives of %s and %s: %v, %v; want [1 2 4 1 2]", projectA, projectB, nos, err)
 	}
 }
 

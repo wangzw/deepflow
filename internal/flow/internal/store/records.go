@@ -52,9 +52,12 @@ type Requirement struct {
 	WithdrawControl ids.IdempotencyKey
 }
 
-// Grant is a grant of a project, referenced by (Project, No) and kept after it
-// expires or is revoked.
+// Grant is a grant of a project, kept after it expires or is revoked. No is
+// its place in the project's display order.
 type Grant struct {
+	// ID is the text of the grant's flow.GrantID; it is empty only on a row
+	// stored before grants had identifiers.
+	ID      string
 	Project ids.ProjectID `gorm:"column:project_id;primaryKey"`
 	No      int64         `gorm:"primaryKey"`
 	Words   string
@@ -73,9 +76,13 @@ type Grant struct {
 	RevokeControl ids.IdempotencyKey
 }
 
-// Directive is a directive of a project, referenced by (Project, No). A
-// deleted directive keeps its row, so its number is never given to another.
+// Directive is a directive of a project. No is its place in the project's
+// display order. A deleted directive keeps its row, so its number is never
+// given to another.
 type Directive struct {
+	// ID is the text of the directive's flow.InstructionID; it is empty only
+	// on a row stored before directives had identifiers.
+	ID            string
 	Project       ids.ProjectID `gorm:"column:project_id;primaryKey"`
 	No            int64         `gorm:"primaryKey"`
 	Words         string

@@ -123,13 +123,13 @@ func TestRowsRoundTrip(t *testing.T) {
 		Grant{Project: project, No: 1},
 		Grant{Project: project, No: 2, Credentials: []string{}},
 		Grant{
-			Project: project, No: 3, Words: "words", Scope: "push", ExpiresAt: tp(3), Credentials: []string{"github", "npm"},
+			ID: "grant", Project: project, No: 3, Words: "words", Scope: "push", ExpiresAt: tp(3), Credentials: []string{"github", "npm"},
 			Source: "pending", Pending: ids.New[ids.PendingID](), Control: "grant", GrantedAt: tm(1), RevokedAt: tp(4),
 			RevokeControl: "revoke",
 		})
 	checkEmbedded[Directive, directiveRow](t, h,
 		Directive{Project: project, No: 1},
-		Directive{Project: project, No: 2, Words: "words", Control: "add", AddedAt: tm(1), DeletedAt: tp(2), DeleteControl: "delete"})
+		Directive{ID: "directive", Project: project, No: 2, Words: "words", Control: "add", AddedAt: tm(1), DeletedAt: tp(2), DeleteControl: "delete"})
 	checkEmbedded[Report, reportRow](t, h,
 		Report{ID: ids.New[ids.ReportID]()},
 		Report{

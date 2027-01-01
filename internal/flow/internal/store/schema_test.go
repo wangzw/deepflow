@@ -162,9 +162,11 @@ func TestMigrationSchema(t *testing.T) {
 		}, nil},
 		{&grantRow{}, "flow_grants", key("project_id", "no"), []indexSpec{
 			unique("flow_grants_control", "control <> ''", "control"),
+			unique("flow_grants_id", "id <> ''", "id"),
 		}, nil},
 		{&directiveRow{}, "flow_directives", key("project_id", "no"), []indexSpec{
 			unique("flow_directives_control", "control <> ''", "control"),
+			unique("flow_directives_id", "id <> ''", "id"),
 		}, nil},
 		{&reportRow{}, "flow_reports", key("id"), []indexSpec{
 			plain("flow_reports_from_project", "", "from_project_id"),
@@ -406,21 +408,21 @@ func TestOpenRecordUniqueness(t *testing.T) {
 }
 
 // TestKeyUniqueness checks that the database refuses a repeated requirement,
-// grant or directive control, input kind and identity in a project,
-// control-result position, reply position or action seq within a tenant,
-// accepts the same key in another tenant, and accepts the repeats the partial
-// indexes leave out.
+// grant or directive control, grant or directive ID, input kind and identity
+// in a project, control-result position, reply position or action seq within
+// a tenant, accepts the same key in another tenant, and accepts the repeats
+// the partial indexes leave out.
 func TestKeyUniqueness(t *testing.T) {
 	tn := openTenants(t)
 	project, other := ids.New[ids.ProjectID](), ids.New[ids.ProjectID]()
 	requirement := func(control ids.IdempotencyKey) any {
 		return &requirementRow{Requirement: Requirement{ID: ids.New[ids.RequirementID](), Project: project, Control: control}}
 	}
-	grant := func(no int64, control ids.IdempotencyKey) any {
-		return &grantRow{Grant: Grant{Project: project, No: no, Control: control}}
+	grant := func(no int64, id string, control ids.IdempotencyKey) any {
+		return &grantRow{Grant: Grant{ID: id, Project: project, No: no, Control: control}}
 	}
-	directive := func(no int64, control ids.IdempotencyKey) any {
-		return &directiveRow{Directive: Directive{Project: project, No: no, Control: control}}
+	directive := func(no int64, id string, control ids.IdempotencyKey) any {
+		return &directiveRow{Directive: Directive{ID: id, Project: project, No: no, Control: control}}
 	}
 	input := func(project ids.ProjectID, seq int64, kind, identity string) any {
 		return &inputRow{Input: Input{Project: project, Seq: seq, Kind: kind, Identity: identity}}
@@ -442,12 +444,20 @@ func TestKeyUniqueness(t *testing.T) {
 	}{
 		{"requirement control", func() any { return requirement("c") }, func() any { return requirement("c") }, nil},
 		{
-			"grant control", func() any { return grant(1, "g") }, func() any { return grant(2, "g") },
-			[]any{grant(3, ""), grant(4, "")},
+			"grant control", func() any { return grant(1, "", "g") }, func() any { return grant(2, "", "g") },
+			[]any{grant(3, "", ""), grant(4, "", "")},
 		},
 		{
-			"directive control", func() any { return directive(1, "d") }, func() any { return directive(2, "d") },
-			[]any{directive(3, ""), directive(4, "")},
+			"grant id", func() any { return grant(5, "g", "") }, func() any { return grant(6, "g", "") },
+			[]any{grant(7, "", ""), grant(8, "", "")},
+		},
+		{
+			"directive control", func() any { return directive(1, "", "d") }, func() any { return directive(2, "", "d") },
+			[]any{directive(3, "", ""), directive(4, "", "")},
+		},
+		{
+			"directive id", func() any { return directive(5, "d", "") }, func() any { return directive(6, "d", "") },
+			[]any{directive(7, "", ""), directive(8, "", "")},
 		},
 		{
 			"input kind and identity",
