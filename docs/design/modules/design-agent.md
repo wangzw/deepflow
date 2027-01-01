@@ -449,7 +449,7 @@ SSH 访问不了不妨碍启动运行，`agent` 启动之前不检查，引擎�
 
 启动命令时，`agent` 像点名别的凭证一样点名这份凭据，只给名字。`exec` 每次请求启动之前取出值，放进命令的环境，变量名就是凭据的名字；它不拿凭证目录核对这份凭据，见 [exec 的来源和同步](design-exec.md#来源和同步)。命令行里没有令牌本身，见[启动配置](#启动配置)：MCP 配置里请求头 `Authorization` 的值写成 `DeepflowRun ${变量名}`，由 Claude Code 启动时用环境里的令牌展开；遥测的请求头由下一段的程序给出。subagent 与派出它的运行用同一个令牌。
 
-`--settings` 里的 `otelHeadersHelper` 指向程序目录里的 `deepflow-otel-headers`，它随服务发布，在沙箱里的路径固定是 `/opt/deepflow/bin/deepflow-otel-headers`。Claude Code 在第一次导出遥测之前用自己的环境运行它，之后的导出请求沿用它给出的请求头。这个程序不接受参数，在环境里找出唯一一个名字以 `DEEPFLOW_RUN_TOKEN_` 开头的变量，输出 `{"Authorization":"DeepflowRun <令牌>"}`；这样的变量不是正好一个的，输出 `{}`，退出码不为 0。它不输出别的内容，也不把令牌写进日志。
+`--settings` 里的 `otelHeadersHelper` 指向程序目录里的 `deepflow-otel-headers`，它随服务发布，在沙箱里的路径固定是 `/opt/deepflow/bin/deepflow-otel-headers`。Claude Code 在第一次导出遥测之前用自己的环境运行它，之后的导出请求沿用它给出的请求头。这个程序不接受参数，在环境里找出唯一一个名字以 `DEEPFLOW_RUN_TOKEN_` 开头的变量，输出 `{"Authorization":"DeepflowRun <令牌>"}`；给了参数的，这样的变量不是正好一个的，或者它的值为空、含有字母、数字、`-._~+/` 和末尾的 `=` 以外的字符的，都输出 `{}`，退出码不为 0，并在标准错误里写一行原因，原因里没有令牌。成功时它只在标准输出写上面那一行，不写标准错误，也不把令牌写进日志。
 
 `agent` 交付一个 speed 的校验后端，认领 `DeepflowRun` 这个 scheme，由 `host` 装进认证网关，网关守卫会话的监听，见 [host 的监听](design-host.md#监听)。speed 遮盖日志里跟在认领的 scheme 后面的词，不区分大小写，所以 scheme 不用普通文字里会出现的词（[ADR-run-token](../../adr/adr-run-token.md)）。校验后端算出摘要，跨租户查它属于哪次运行，因为这时请求还没有进入租户；查询自开只读事务，结果不缓存。运行还在进行的通过，交出的身份写明这次运行，限定租户是运行所属的租户；查不到的和运行已经结束的拒绝；数据库读不到的答暂时不可用，不答拒绝。网关之后，`agent` 提供的一层用 speed 的租户名册进入身份的限定租户，工具的处理函数和遥测的接收都在这个租户里执行。`intake` 和 `telemetry` 经[调用方](#给上层读取的内容)从请求读出是哪次运行、哪种会话，不自己解读令牌。
 
@@ -764,6 +764,7 @@ engineer 把工作项派给 subagent 之后，主会话要等 subagent 交回才
 | 能力 | 状态 | 代码 |
 |---|---|---|
 | 启动和恢复会话 | 未实现 | — |
+| 运行的令牌 | 部分实现 | `cmd/deepflow-otel-headers` |
 | 会话的沙箱管理 | 未实现 | — |
 | 消息文件和角色说明 | 部分实现 | `internal/agent/brief` |
 | 结果种类和它们的 schema | 已实现 | `internal/agent/results/kinds` 的 `All` |
