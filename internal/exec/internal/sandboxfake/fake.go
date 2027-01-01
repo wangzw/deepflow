@@ -161,17 +161,6 @@ func (f *Fake) Ping(context.Context) error {
 	return f.backendErr()
 }
 
-// Ping answers nil while the backend is reachable and an error wrapping
-// ErrRuntimeUnavailable while SetUnreachable is on.
-func (f *Fake) Ping(_ context.Context) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.enter(MethodPing); err != nil {
-		return err
-	}
-	return f.backendErr()
-}
-
 // LoseInstance makes a running sandbox's compute instance disappear: the
 // sandbox becomes suspended with SuspendInstanceLost and its running commands
 // end lost. Other sandboxes are left alone.
