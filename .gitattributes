@@ -13,3 +13,4 @@ internal/external/forge/forgetest/*.go devflow-test
 internal/reconcile/reconciletest/*.go devflow-test
 internal/exec/internal/sandboxfake/*.go devflow-test
 internal/exec/exectest/*.go devflow-test
+internal/intake/intaketest/*.go devflow-test
