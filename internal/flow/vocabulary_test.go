@@ -162,7 +162,7 @@ func TestVocabularyEnums(t *testing.T) {
 		"Priority": {"high", "normal"},
 		"MailboxKind": {
 			"approved", "returned", "landed", "pending-answer", "undelivered-answer", "withheld-credential",
-			"issue-comment", "size-exceeded", "base-check-failing", "unmeetable",
+			"issue-comment", "size-exceeded", "basic-check-failing", "never-met",
 		},
 	}
 	for name, want := range exact {

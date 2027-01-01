@@ -475,8 +475,8 @@ func ParseHeldBackKind(s string) (HeldBackKind, error) {
 // only the architect needs to know (design-flow "提问、答复、队列和信箱").
 type MailboxKind string
 
-// The mailbox kinds, in the order of the design's list. MailboxUnmeetable is
-// an unmeetable dependency or wait that needs no place in a queue.
+// The mailbox kinds, in the order of the design's list. MailboxNeverMet is a
+// dependency or wait that will never be met and needs no place in a queue.
 const (
 	MailboxApproved           MailboxKind = "approved"
 	MailboxReturned           MailboxKind = "returned"
@@ -486,14 +486,14 @@ const (
 	MailboxWithheldCredential MailboxKind = "withheld-credential"
 	MailboxIssueComment       MailboxKind = "issue-comment"
 	MailboxSizeExceeded       MailboxKind = "size-exceeded"
-	MailboxBaseCheckFailing   MailboxKind = "base-check-failing"
-	MailboxUnmeetable         MailboxKind = "unmeetable"
+	MailboxBasicCheckFailing  MailboxKind = "basic-check-failing"
+	MailboxNeverMet           MailboxKind = "never-met"
 )
 
 var mailboxKinds = []MailboxKind{
 	MailboxApproved, MailboxReturned, MailboxLanded, MailboxPendingAnswer, MailboxUndeliveredAnswer,
-	MailboxWithheldCredential, MailboxIssueComment, MailboxSizeExceeded, MailboxBaseCheckFailing,
-	MailboxUnmeetable,
+	MailboxWithheldCredential, MailboxIssueComment, MailboxSizeExceeded, MailboxBasicCheckFailing,
+	MailboxNeverMet,
 }
 
 // Valid reports whether k is one of the constants.
