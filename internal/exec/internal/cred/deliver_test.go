@@ -571,7 +571,7 @@ func TestDeliverResumed(t *testing.T) {
 		if _, err := x.deliver(sandboxA, backendA, port.DeliverResumed); err != nil {
 			t.Fatal(err)
 		}
-		x.wantMethods(from, mSync, mApply, mStatus)
+		x.wantMethods(from, mSync, mStatus, mApply, mStatus)
 		x.wantRecorded(sandboxA, backendA)
 	})
 	t.Run("the status has no plan", func(t *testing.T) {
@@ -585,15 +585,13 @@ func TestDeliverResumed(t *testing.T) {
 	})
 	t.Run("one repair only", func(t *testing.T) {
 		x := created(t)
-		if err := x.fake.Deliveries().Forget(x.ctx, environment(backendA)); err != nil {
-			t.Fatal(err)
-		}
+		x.fake.FailNext(mStatus, delivery.ErrNotFound)
 		x.fake.FailNext(mStatus, delivery.ErrNotFound)
 		from := x.mark()
 		if _, err := x.deliver(sandboxA, backendA, port.DeliverResumed); !errors.Is(err, delivery.ErrNotFound) {
 			t.Errorf("Deliver = %v, want delivery.ErrNotFound", err)
 		}
-		x.wantMethods(from, mSync, mApply, mStatus)
+		x.wantMethods(from, mSync, mStatus, mApply, mStatus)
 	})
 	t.Run("a records error is returned", func(t *testing.T) {
 		x := created(t)

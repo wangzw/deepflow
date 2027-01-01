@@ -115,16 +115,14 @@ func (d *Delivery) deliver(ctx context.Context, sandbox ids.SandboxID, env deliv
 			return err
 		}
 	}
-	repaired := false
+	// Sync of an environment without a plan returns nil; only Status reports
+	// that the credential module lost the plan.
 	err = speedError(fmt.Sprintf("sync the delivery to sandbox %s (backend %s)", sandbox, env.ID), d.deliveries.Sync(ctx, env))
-	if errors.Is(err, delivery.ErrNotFound) {
-		repaired, err = true, d.apply(ctx, sandbox, env, b)
-	}
 	if err != nil {
 		return err
 	}
 	err = d.await(ctx, sandbox, env)
-	if !repaired && errors.Is(err, delivery.ErrNotFound) {
+	if errors.Is(err, delivery.ErrNotFound) {
 		if err = d.apply(ctx, sandbox, env, b); err == nil {
 			err = d.await(ctx, sandbox, env)
 		}

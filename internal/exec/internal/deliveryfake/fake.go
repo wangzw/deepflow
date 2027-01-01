@@ -270,9 +270,10 @@ func (d deliveries) Env(ctx context.Context, env delivery.Environment) (delivery
 	return result, nil
 }
 
-// Sync records the call.
+// Sync records the call. An environment without a plan is not an error, as
+// in speed's delivery.
 func (d deliveries) Sync(ctx context.Context, env delivery.Environment) error {
-	_, err := d.f.planOf(ctx, MethodSync, env)
+	_, err := d.f.enter(ctx, MethodSync, env)
 	return err
 }
 

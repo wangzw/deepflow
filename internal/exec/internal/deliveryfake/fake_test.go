@@ -284,6 +284,19 @@ func statusOf(t *testing.T, fx *fixture, path string) delivery.ItemStatus {
 	return delivery.ItemStatus{}
 }
 
+func TestFakeSyncWithoutPlanIsNil(t *testing.T) {
+	fx := newFixture(t)
+	if err := fx.d.Sync(fx.ctx, env); err != nil {
+		t.Fatalf("Sync without a plan: got %v, want nil", err)
+	}
+	if _, ok := fx.fake.Plan(tenantA, env); ok {
+		t.Fatal("Sync created a plan")
+	}
+	if c := fx.fake.Calls(); len(c) != 1 || c[0].Method != MethodSync {
+		t.Fatalf("calls: %+v, want one Sync", c)
+	}
+}
+
 func TestFakeStatusFollowsValues(t *testing.T) {
 	fx := newFixture(t)
 	if _, err := fx.d.Status(fx.ctx, env); !errors.Is(err, delivery.ErrNotFound) {
@@ -342,11 +355,13 @@ func TestFakeForgetReleases(t *testing.T) {
 	}
 	for _, f := range []func() error{
 		func() error { _, err := fx.d.Env(fx.ctx, env); return err },
-		func() error { return fx.d.Sync(fx.ctx, env) },
 		func() error { _, err := fx.d.Status(fx.ctx, env); return err },
 	} {
 		if err := f(); !errors.Is(err, delivery.ErrNotFound) {
 			t.Fatalf("call after Forget: got %v, want ErrNotFound", err)
+		}
+		if err := fx.d.Sync(fx.ctx, env); err != nil {
+			t.Fatalf("Sync after Forget: got %v, want nil", err)
 		}
 	}
 	if err := fx.d.Apply(fx.ctx, env, fx.plan()); err != nil {
