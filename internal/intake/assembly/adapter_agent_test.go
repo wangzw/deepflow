@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,8 +150,8 @@ func TestAssistantRunsStartResume(t *testing.T) {
 }
 
 // TestAssistantRunsKeyConflict checks that a key agent holds for another
-// request is intake's typed conflict. agent's error names no run, so Session
-// and Run stay empty.
+// request is intake's typed conflict, naming the session and run agent
+// reports as holding the key.
 func TestAssistantRunsKeyConflict(t *testing.T) {
 	ctx := context.Background()
 	f := agenttest.New()
@@ -167,10 +168,13 @@ func TestAssistantRunsKeyConflict(t *testing.T) {
 	if !errors.Is(err, intake.ErrAgentKeyConflict) || !errors.As(err, &conflict) {
 		t.Fatalf("Resume with a start's key = %v; want an *intake.AgentKeyConflictError", err)
 	}
-	if *conflict != (intake.AgentKeyConflictError{}) {
-		t.Errorf("conflict = %+v; want no session and run", *conflict)
+	if want := (intake.AgentKeyConflictError{Session: first.Session, Run: first.Run}); *conflict != want {
+		t.Errorf("conflict = %+v; want %+v", *conflict, want)
 	}
 	wantFailure(t, "key conflict", err, agent.ErrKeyConflict, conflict.Error())
+	if !strings.Contains(err.Error(), string(first.Run)) {
+		t.Errorf("conflict text %q does not name run %s", err, first.Run)
+	}
 }
 
 // TestAssistantRunsNotStarted checks every reason agent gives for a run that

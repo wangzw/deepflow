@@ -71,11 +71,12 @@ func startedOf(s agent.Started) intake.AssistantStarted {
 	return intake.AssistantStarted{Session: s.Session, Run: s.Run, Unknown: s.Unknown, UnknownReason: s.UnknownReason}
 }
 
-// runError maps agent's errors of a start or resume. agent's ErrKeyConflict
-// names no run, so the conflict leaves Session and Run empty. An unknown
-// session counts as ended: resuming it again cannot succeed.
+// runError maps agent's errors of a start or resume. A key conflict names
+// the session and run agent reports as holding the key. An unknown session
+// counts as ended: resuming it again cannot succeed.
 func runError(op string, err error) error {
 	var notStarted *agent.NotStartedError
+	var conflict *agent.KeyConflictError
 	switch {
 	case err == nil:
 		return nil
@@ -83,8 +84,8 @@ func runError(op string, err error) error {
 		return mapped(&intake.AgentNotStartedError{
 			Session: notStarted.Session, Run: notStarted.Run, Reason: notStartedReason(notStarted.Reason),
 		}, err)
-	case errors.Is(err, agent.ErrKeyConflict):
-		return mapped(&intake.AgentKeyConflictError{}, err)
+	case errors.As(err, &conflict):
+		return mapped(&intake.AgentKeyConflictError{Session: conflict.Session, Run: conflict.Run}, err)
 	case errors.Is(err, agent.ErrSessionRunning):
 		return mapped(intake.ErrAgentSessionRunning, err)
 	case errors.Is(err, agent.ErrSessionEnded), errors.Is(err, agent.ErrUnknownSession):
