@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,29 +16,11 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
+	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/money"
 )
-
-// testSeq is a changeseq.Seq that counts bumps.
-type testSeq struct{ n atomic.Uint64 }
-
-func (s *testSeq) ChangeSeq() uint64 { return s.n.Load() }
-func (s *testSeq) Bump()             { s.n.Add(1) }
-
-func (s *testSeq) WaitChange(ctx context.Context, seen uint64) (uint64, error) {
-	for {
-		if n := s.n.Load(); n > seen {
-			return n, nil
-		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-time.After(time.Millisecond):
-		}
-	}
-}
 
 // execDouble is a port.Exec that answers CommandActivity from a map and
 // records the calls. With probe set, each call also tries a write in the
@@ -78,14 +59,14 @@ func (e *execDouble) CommandActivity(_ context.Context, tx *gorm.DB, cmds []ids.
 type fixture struct {
 	store      *Store
 	handle     *gorm.DB
-	seq        *testSeq
+	seq        changeseq.Seq
 	exec       *execDouble
 	ctxA, ctxB context.Context
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{handle: openDB(t), seq: &testSeq{}, exec: &execDouble{activity: map[ids.CommandID]time.Time{}}}
+	f := &fixture{handle: openDB(t), seq: changeseq.New(), exec: &execDouble{activity: map[ids.CommandID]time.Time{}}}
 	f.ctxA, f.ctxB = tenantContexts(t)
 	f.store = New(f.handle, f.seq, f.exec, nil)
 	return f
