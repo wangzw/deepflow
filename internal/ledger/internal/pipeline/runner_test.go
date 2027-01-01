@@ -553,6 +553,40 @@ func TestRunFillsChangedItems(t *testing.T) {
 	})
 }
 
+// TestRunRefusesUnorderedChangedItems checks that a ChangedItems answer out of
+// ascending order or with a repeated item fails the call and writes nothing.
+func TestRunRefusesUnorderedChangedItems(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changed []ids.ItemID
+	}{
+		{"descending", []ids.ItemID{"item-1", "item-3", "item-2"}},
+		{"repeated", []ids.ItemID{"item-1", "item-2", "item-2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.derivation.changed = tc.changed
+			r.commit(t, func(ctx context.Context, tx *gorm.DB) {
+				applied, err := r.runner.Run(ctx, tx, writing("unordered", projectA))
+				if err == nil {
+					t.Fatalf("Run = %+v, nil; want an error", applied)
+				}
+				if !reflect.DeepEqual(applied, model.Applied{}) {
+					t.Errorf("Applied on error = %+v, want zero", applied)
+				}
+				r.nothingWritten(t, tx)
+			})
+			r.nothingWritten(t, r.f.DB)
+			if n := r.store.persistCalls(); n != 0 {
+				t.Errorf("Persist called %d times, want 0", n)
+			}
+			if s := r.seq.ChangeSeq(); s != 0 {
+				t.Errorf("sequence after commit = %d, want 0", s)
+			}
+		})
+	}
+}
+
 // TestRunFillsProjects checks that the Book's Projects holds the Projects
 // port's answer, read in the caller's transaction, for every project of the
 // scope, and that a port error writes nothing.

@@ -117,7 +117,8 @@ func New(c Config) (*Runner, error) {
 // the time of the write, then, in a savepoint of tx, persists the rows,
 // appends the changes in the derivation's order, numbering them, and
 // registers the bump of Config.Seq for after the commit. Changed is the
-// derivation's ChangedItems.
+// derivation's ChangedItems, which must be in ascending order without
+// repeats.
 //
 // A nil tx or one outside a transaction is refused with an error wrapping
 // dbtx.ErrNotTransaction, and a ctx without a tenant with one wrapping
@@ -162,6 +163,11 @@ func (r *Runner) Run(ctx context.Context, tx *gorm.DB, m model.Mutation) (model.
 	changed, err := r.derivation.ChangedItems(before, w)
 	if err != nil {
 		return model.Applied{}, fmt.Errorf("pipeline: changed items: %w", err)
+	}
+	for i := 1; i < len(changed); i++ {
+		if changed[i-1] >= changed[i] {
+			return model.Applied{}, fmt.Errorf("pipeline: changed items not strictly ascending: %q after %q", changed[i], changed[i-1])
+		}
 	}
 	after, err := r.derivation.Apply(before, w)
 	if err != nil {
