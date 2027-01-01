@@ -125,12 +125,12 @@ func newDispatcher(c dispatchConfig) (*assistantDispatcher, error) {
 	return &assistantDispatcher{c: c}, nil
 }
 
-// start begins the pass over every tenant of the roster, in the background:
-// rows marked and not recorded are sent again with their key, planned rows
-// dispatched, waiting words sent and recorded runs followed. Wakes before
-// start are ignored. The work keeps the values of ctx but not its
-// cancellation; stop ends it. start fails when called a second time or after
-// stop.
+// start begins, in the background, reading agent's assistant stream and the
+// pass over every tenant of the roster: rows marked and not recorded are sent
+// again with their key, planned rows dispatched, waiting words sent, recorded
+// runs followed and owed stuck reports made. Wakes before start are ignored.
+// The work keeps the values of ctx but not its cancellation; stop ends it.
+// start fails when called a second time or after stop.
 func (d *assistantDispatcher) start(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -140,13 +140,14 @@ func (d *assistantDispatcher) start(ctx context.Context) error {
 	d.lines.base, d.lines.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	d.lines.life = lifeRunning
 	d.restartLocked()
+	d.startReaderLocked()
 	return nil
 }
 
-// stop ends every line and the timers, then waits within ctx for the passes
-// in flight, agent calls included. When ctx ends first it cancels them and
-// returns an error wrapping ctx.Err(). It may be called more than once and
-// before start.
+// stop ends every line, the timers and the reading, cancelling a read in
+// progress, then waits within ctx for the passes in flight, agent calls
+// included. When ctx ends first it cancels them and returns an error wrapping
+// ctx.Err(). It may be called more than once and before start.
 func (d *assistantDispatcher) stop(ctx context.Context) error {
 	d.mu.Lock()
 	d.lines.life = lifeStopped
@@ -161,10 +162,12 @@ func (d *assistantDispatcher) stop(ctx context.Context) error {
 		d.lines.restart = nil
 	}
 	cancel := d.lines.cancel
+	reader := d.reader
 	d.mu.Unlock()
 	if cancel != nil {
 		defer cancel()
 	}
+	readErr := reader.stop(ctx)
 	done := make(chan struct{})
 	go func() {
 		d.lines.wg.Wait()
@@ -172,7 +175,7 @@ func (d *assistantDispatcher) stop(ctx context.Context) error {
 	}()
 	select {
 	case <-done:
-		return nil
+		return readErr
 	case <-ctx.Done():
 		return fmt.Errorf("intake: stop the dispatcher: %w", ctx.Err())
 	}
@@ -762,22 +765,6 @@ func (d *assistantDispatcher) afterApply(ctx context.Context, id tenant.ID, a ap
 	d.tellStuck(ctx, a)
 }
 
-// tellStuck makes the stuck reports a owes to flow; a failure is logged.
-func (d *assistantDispatcher) tellStuck(ctx context.Context, a applied) {
-	if a.Clear != nil {
-		if err := d.c.Flow.ClearStuck(ctx, *a.Clear); err != nil {
-			logLine(ctx, slog.LevelWarn, "intake: flow did not take the withdrawal of a stuck report", a.Conversation, err,
-				slog.String("run", string(a.Clear.Run)))
-		}
-	}
-	if a.Propose != nil {
-		if err := d.c.Flow.ProposeStuck(ctx, *a.Propose); err != nil {
-			logLine(ctx, slog.LevelWarn, "intake: flow did not take a stuck report", a.Conversation, err,
-				slog.String("run", string(a.Propose.Run)))
-		}
-	}
-}
-
 // restartLocked runs the start pass in the background and, when it fails,
 // again after the retry interval.
 func (d *assistantDispatcher) restartLocked() {
@@ -802,8 +789,8 @@ func (d *assistantDispatcher) restartLocked() {
 	}()
 }
 
-// restart passes over every tenant of the roster that can be entered and
-// reports whether each was read.
+// restart passes over every tenant of the roster that can be entered, makes
+// the stuck reports each owes, and reports whether all of it succeeded.
 func (d *assistantDispatcher) restart(ctx context.Context) bool {
 	tenants, err := d.c.Tenants.List(ctx)
 	if err != nil {
@@ -819,6 +806,11 @@ func (d *assistantDispatcher) restart(ctx context.Context) bool {
 		}
 		if err = d.restartTenant(tctx, t.ID); err != nil {
 			log.FromContext(tctx).LogAttrs(tctx, slog.LevelWarn, "intake: cannot read a tenant's dispatch work; retrying later",
+				slog.String("error", err.Error()))
+			ok = false
+		}
+		if err = d.stuckAtStart(tctx); err != nil {
+			log.FromContext(tctx).LogAttrs(tctx, slog.LevelWarn, "intake: cannot make a tenant's owed stuck reports; retrying later",
 				slog.String("error", err.Error()))
 			ok = false
 		}

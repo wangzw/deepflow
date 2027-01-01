@@ -30,7 +30,7 @@ var (
 
 // dispatchAgentCall is one call the agent double received.
 type dispatchAgentCall struct {
-	Op           string // "start", "resume", "send", "changes"
+	Op           string // "start", "resume", "send"
 	Key          ids.IdempotencyKey
 	Conversation ids.ConversationID
 	Session      ids.SessionID
@@ -39,6 +39,19 @@ type dispatchAgentCall struct {
 	Text         string
 	Start        intake.AssistantStart
 	Resume       intake.AssistantResume
+}
+
+// dispatchRead is one Changes call the agent double received.
+type dispatchRead struct {
+	Tenant tenant.ID
+	After  uint64
+	Limit  int
+}
+
+// dispatchPublished is one change of the double's stream and its tenant.
+type dispatchPublished struct {
+	Tenant tenant.ID
+	Change intake.AssistantChange
 }
 
 // dispatchStartAnswer scripts the answer to one start or resume.
@@ -50,7 +63,8 @@ type dispatchStartAnswer struct {
 // dispatchFakeAgent scripts intake.AssistantRuns. A start or resume answers
 // what is scripted for its key; without a script it creates a session (start)
 // and a run, and repeating a key returns the same run. Send answers
-// MessageWritten unless scripted for the message.
+// MessageWritten unless scripted for the message. Changes serves the changes
+// Publish added for the tenant of its ctx, numbered across tenants.
 type dispatchFakeAgent struct {
 	mu sync.Mutex
 
@@ -70,12 +84,13 @@ type dispatchFakeAgent struct {
 	Hook func(c dispatchAgentCall)
 
 	calls     []dispatchAgentCall
+	reads     []dispatchRead
 	started   map[ids.IdempotencyKey]intake.AssistantStarted
 	sessions  map[ids.SessionID]ids.ConversationID
 	runs      map[ids.RunID]ids.ConversationID
 	inFlight  map[ids.ConversationID]int
 	overlaps  int
-	changes   []intake.AssistantChange
+	changes   []dispatchPublished
 	seq       uint64
 	changed   chan struct{}
 	changeSeq uint64
@@ -202,37 +217,49 @@ func (a *dispatchFakeAgent) Send(_ context.Context, run ids.RunID, msg string, t
 }
 
 // Changes implements intake.AssistantRuns.
-func (a *dispatchFakeAgent) Changes(_ context.Context, tx *gorm.DB, after uint64, limit int) ([]intake.AssistantChange, error) {
+func (a *dispatchFakeAgent) Changes(ctx context.Context, tx *gorm.DB, after uint64, limit int) ([]intake.AssistantChange, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.init()
-	a.calls = append(a.calls, dispatchAgentCall{Op: "changes"})
-	if a.ChangeErr != nil {
+	id, ok := tenant.FromContext(ctx)
+	a.reads = append(a.reads, dispatchRead{Tenant: id, After: after, Limit: limit})
+	switch {
+	case a.ChangeErr != nil:
 		return nil, a.ChangeErr
-	}
-	if tx == nil {
+	case !ok:
+		return nil, tenant.ErrNoTenantInContext
+	case tx == nil:
 		return nil, fmt.Errorf("Changes without a transaction")
 	}
 	var out []intake.AssistantChange
-	for _, c := range a.changes {
-		if c.Seq > after && len(out) < limit {
-			out = append(out, c)
+	for _, p := range a.changes {
+		if p.Tenant == id && p.Change.Seq > after && len(out) < limit {
+			out = append(out, p.Change)
 		}
 	}
 	return out, nil
 }
 
-// Publish appends a change to the stream, numbering it, and wakes waiters.
-func (a *dispatchFakeAgent) Publish(c intake.AssistantChange) {
+// Publish appends a change to the stream of tenant id, numbering it, wakes
+// waiters and returns its number.
+func (a *dispatchFakeAgent) Publish(id tenant.ID, c intake.AssistantChange) uint64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.init()
 	a.seq++
 	c.Seq = a.seq
-	a.changes = append(a.changes, c)
+	a.changes = append(a.changes, dispatchPublished{Tenant: id, Change: c})
 	a.changeSeq++
 	close(a.changed)
 	a.changed = make(chan struct{})
+	return c.Seq
+}
+
+// Reads returns the Changes calls in order.
+func (a *dispatchFakeAgent) Reads() []dispatchRead {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]dispatchRead(nil), a.reads...)
 }
 
 // ChangeSeq implements changeseq.Waiter.
@@ -260,7 +287,7 @@ func (a *dispatchFakeAgent) WaitChange(ctx context.Context, seen uint64) (uint64
 	}
 }
 
-// Calls returns the start, resume, send and changes calls in order.
+// Calls returns the start, resume and send calls in order.
 func (a *dispatchFakeAgent) Calls() []dispatchAgentCall {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -1,0 +1,242 @@
+package intake_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/vislake/speed/pkg/log"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/intake"
+)
+
+// dispatchPosition returns the position of agent's assistant stream stored in
+// the tenant of ctx.
+func dispatchPosition(t *testing.T, ctx context.Context, h *gorm.DB) string {
+	t.Helper()
+	pos, err := intake.ReadPosition(ctx, h, intake.AssistantChangesSource)
+	if err != nil {
+		t.Fatalf("read the position: %v", err)
+	}
+	return pos
+}
+
+// read applies the changes after the position of the tenant of ctx as one
+// read of the reader does.
+func (r *dispatchRig) read(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if err := intake.DispatchRead(ctx, r.d); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+}
+
+// readUpTo waits until the running reader applied the changes of the tenant
+// of ctx up to seq and until what followed settled.
+func (r *dispatchRig) readUpTo(t *testing.T, ctx context.Context, seq uint64) {
+	t.Helper()
+	want := strconv.FormatUint(seq, 10)
+	dispatchWait(t, "position "+want, func() bool { return dispatchPosition(t, ctx, r.h) == want })
+	dispatchWait(t, "an idle reader", func() bool { return intake.DispatchReaderIdle(r.d) })
+	r.settle(t)
+}
+
+// dispatchConfirmed is the change confirming that run received message msg,
+// or its first input when msg is empty.
+func dispatchConfirmed(run ids.RunID, msg string) intake.AssistantChange {
+	return intake.AssistantChange{Kind: intake.ChangeMessageConfirmed, At: dispatchNow, Run: run, Session: dispatchSession, Message: msg, FirstInput: msg == ""}
+}
+
+// TestReaderAppliesChangesWithPosition checks that the changes of a batch and
+// the position of its last change commit together, that a failing apply
+// leaves both as they were, and that a long stream is applied in batches.
+func TestReaderAppliesChangesWithPosition(t *testing.T) {
+	r := newDispatchRig(t)
+	ctx := inTenant(t, tenantA)
+	conv := ids.New[ids.ConversationID]()
+	r.conversation(t, ctx, conv)
+	first, _ := r.say(t, ctx, conv, "hello")
+	r.record(t, ctx, conv, dispatchSession, "run-1")
+	r.agent.Publish(tenantA, dispatchConfirmed("run-1", ""))
+	r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid()))
+	r.read(t, ctx)
+	if e := storedRow(t, ctx, r.h, conv, first); e.Delivery != string(intake.DeliveryDelivered) || !e.Settled {
+		t.Errorf("words: delivery %q settled %v, want delivered and settled", e.Delivery, e.Settled)
+	}
+	if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-1" {
+		t.Errorf("replies = %+v, want one of run-1", replies)
+	}
+	if pos := dispatchPosition(t, ctx, r.h); pos != "2" {
+		t.Errorf("position = %q, want 2", pos)
+	}
+	if n := intake.SeqBumps(r.seq); n != 1 {
+		t.Errorf("bumps = %d, want 1", n)
+	}
+
+	failing := ids.New[ids.ConversationID]()
+	r.conversation(t, ctx, failing)
+	dispatchSet(t, ctx, r.h, failing, map[string]any{"project_id": "p-1"})
+	words, _ := r.say(t, ctx, failing, "hello")
+	r.record(t, ctx, failing, "session-2", "run-2")
+	r.agent.Publish(tenantA, dispatchConfirmed("run-2", ""))
+	r.agent.Publish(tenantA, dispatchOutcome("run-2", dispatchInvalid()))
+	r.flow.PolicyErr = errors.New("policy unavailable")
+	if err := intake.DispatchRead(ctx, r.d); err == nil {
+		t.Fatal("read with the policy unavailable: no error")
+	}
+	if e := storedRow(t, ctx, r.h, failing, words); e.Delivery != string(intake.DeliveryReceived) {
+		t.Errorf("words after the failed read: delivery %q, want received", e.Delivery)
+	}
+	if row := dispatchOpenRun(t, ctx, r.h, failing); row.RunID != "run-2" {
+		t.Errorf("open row after the failed read = %+v, want run-2", row.RunRow)
+	}
+	if pos := dispatchPosition(t, ctx, r.h); pos != "2" {
+		t.Errorf("position after the failed read = %q, want 2", pos)
+	}
+	r.flow.PolicyErr = nil
+	r.read(t, ctx)
+	if e := storedRow(t, ctx, r.h, failing, words); e.Delivery != string(intake.DeliveryDelivered) {
+		t.Errorf("words: delivery %q, want delivered", e.Delivery)
+	}
+	if runs := dispatchRuns(t, ctx, r.h, failing); len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) || runs[1].Outcome != "" {
+		t.Errorf("rows = %+v, want run-2 ended invalid and the next planned", runs)
+	}
+	dispatchCheckStuck(t, ctx, r.h, failing, 1, false, "")
+	if pos := dispatchPosition(t, ctx, r.h); pos != "4" {
+		t.Errorf("position = %q, want 4", pos)
+	}
+
+	reads := len(r.agent.Reads())
+	var last uint64
+	for range intake.DispatchReadBatch + 1 {
+		last = r.agent.Publish(tenantA, intake.AssistantChange{Kind: intake.ChangeOther, At: dispatchNow})
+	}
+	r.read(t, ctx)
+	if pos, want := dispatchPosition(t, ctx, r.h), strconv.FormatUint(last, 10); pos != want {
+		t.Errorf("position = %q, want %s", pos, want)
+	}
+	var afters []uint64
+	for _, rd := range r.agent.Reads()[reads:] {
+		afters = append(afters, rd.After)
+	}
+	if want := []uint64{4, 4 + intake.DispatchReadBatch}; !slices.Equal(afters, want) {
+		t.Errorf("reads after = %v, want %v", afters, want)
+	}
+	if n := intake.SeqBumps(r.seq); n != 4 {
+		t.Errorf("bumps = %d, want 4: one per committed batch", n)
+	}
+}
+
+// TestReaderResumesFromPositionAfterRestart checks that a new dispatcher goes
+// on reading after the stored position, so that nothing is applied twice, and
+// that a read that failed is made again after the backoff.
+func TestReaderResumesFromPositionAfterRestart(t *testing.T) {
+	r := newDispatchLineRig(t)
+	ctx, conv := r.talking(t, "hello")
+	r.wake(t, conv)
+	r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchInvalid())))
+	if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) {
+		t.Fatalf("resumes = %+v, want one with key 2", resumes)
+	}
+	r.stopDispatcher(t, r.d)
+
+	seq := r.agent.Publish(tenantA, dispatchOutcome("run-2", dispatchValid()))
+	reads := len(r.agent.Reads())
+	r.agent.ChangeErr = errors.New("agent unavailable")
+	r.d = r.startDispatcher(t)
+	due := r.clock.Now().Add(intake.DispatchReadBackoff)
+	dispatchWait(t, "the read after the backoff", func() bool { return dispatchTimersDue(r.clock, due) == 1 })
+	if pos := dispatchPosition(t, ctx, r.h); pos != "1" {
+		t.Fatalf("position after the failed read = %q, want 1", pos)
+	}
+	r.agent.ChangeErr = nil
+	r.clock.Advance(intake.DispatchReadBackoff)
+	r.readUpTo(t, ctx, seq)
+
+	for _, rd := range r.agent.Reads()[reads:] {
+		if rd.Tenant == tenantA && rd.After != 1 && rd.After != seq {
+			t.Errorf("read of %s after %d, want after the stored position 1", tenantA, rd.After)
+		}
+	}
+	runs := dispatchRuns(t, ctx, r.h, conv)
+	if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) || runs[1].Outcome != string(intake.OutcomeValidResult) {
+		t.Errorf("rows = %+v, want run-1 invalid and run-2 valid", runs)
+	}
+	if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-2" {
+		t.Errorf("replies = %+v, want one of run-2", replies)
+	}
+	dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+}
+
+// TestReaderSkipsUnknownRun checks that a change naming a run no row records
+// is logged and passed over, the position moving past it.
+func TestReaderSkipsUnknownRun(t *testing.T) {
+	r := newDispatchRig(t)
+	var logs bytes.Buffer
+	ctx := log.WithLogger(inTenant(t, tenantA), slog.New(slog.NewJSONHandler(&logs, nil)))
+	conv := ids.New[ids.ConversationID]()
+	r.conversation(t, ctx, conv)
+	r.say(t, ctx, conv, "hello")
+	r.record(t, ctx, conv, dispatchSession, "run-1")
+	r.agent.Publish(tenantA, dispatchOutcome("run-x", dispatchValid()))
+	r.agent.Publish(tenantA, dispatchConfirmed("run-y", intake.MessageID(1)))
+	r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid()))
+	r.read(t, ctx)
+	if pos := dispatchPosition(t, ctx, r.h); pos != "3" {
+		t.Errorf("position = %q, want 3", pos)
+	}
+	if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-1" {
+		t.Errorf("replies = %+v, want one of run-1", replies)
+	}
+	for _, run := range []string{"run-x", "run-y"} {
+		if !strings.Contains(logs.String(), fmt.Sprintf("%q:%q", "run", run)) {
+			t.Errorf("log lacks the change of %s:\n%s", run, logs.String())
+		}
+	}
+}
+
+// TestReaderPerTenant checks that each tenant's stream is applied in that
+// tenant only, with a position of its own.
+func TestReaderPerTenant(t *testing.T) {
+	r := newDispatchLineRig(t)
+	ctxA, ctxB := inTenant(t, tenantA), inTenant(t, tenantB)
+	convA, convB := ids.New[ids.ConversationID](), ids.New[ids.ConversationID]()
+	r.conversation(t, ctxA, convA)
+	r.conversation(t, ctxB, convB)
+	r.say(t, ctxA, convA, "to a")
+	r.say(t, ctxB, convB, "to b")
+	r.record(t, ctxA, convA, "session-a", "run-a")
+	r.record(t, ctxB, convB, "session-b", "run-b")
+
+	r.agent.Publish(tenantB, dispatchOutcome("run-b", dispatchValid()))
+	r.agent.Publish(tenantA, dispatchOutcome("run-b", dispatchInvalid()))
+	lastA := r.agent.Publish(tenantA, dispatchOutcome("run-a", dispatchInvalid()))
+	lastB := r.agent.Publish(tenantB, intake.AssistantChange{Kind: intake.ChangeOther, At: dispatchNow})
+	r.readUpTo(t, ctxA, lastA)
+	r.readUpTo(t, ctxB, lastB)
+
+	if replies := dispatchReplies(t, ctxB, r.h, convB); len(replies) != 1 || replies[0].RunID != "run-b" {
+		t.Errorf("replies of %s = %+v, want one of run-b", tenantB, replies)
+	}
+	if runs := dispatchRuns(t, ctxB, r.h, convB); len(runs) != 1 || runs[0].Outcome != string(intake.OutcomeValidResult) {
+		t.Errorf("rows of %s = %+v, want run-b ended valid", tenantB, runs)
+	}
+	dispatchCheckStuck(t, ctxB, r.h, convB, 0, false, "")
+	if runs := dispatchRuns(t, ctxA, r.h, convA); len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) {
+		t.Errorf("rows of %s = %+v, want run-a ended invalid and a resume", tenantA, runs)
+	}
+	dispatchCheckStuck(t, ctxA, r.h, convA, 1, false, "")
+	if replies := dispatchReplies(t, ctxA, r.h, convA); len(replies) != 0 {
+		t.Errorf("replies of %s = %+v, want none", tenantA, replies)
+	}
+	if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Resume.Session != "session-a" {
+		t.Errorf("resumes = %+v, want one of session-a", resumes)
+	}
+}
