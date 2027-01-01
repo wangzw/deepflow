@@ -197,6 +197,10 @@ type Mutation interface {
 type Applied struct {
 	Writes  Writes
 	Changes []ledger.Change
+	// Changed are the items whose records the write changed, each once, in
+	// ascending order of identifier; empty when it changed none. The Runner
+	// fills it from the derivation's ChangedItems.
+	Changed []ids.ItemID
 }
 
 // Runner is the write pipeline. Run loads the mutation's scope, derives the
