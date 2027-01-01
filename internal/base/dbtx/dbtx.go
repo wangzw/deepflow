@@ -3,8 +3,9 @@
 //
 // A query method takes tx *gorm.DB as its second parameter, after ctx, and
 // calls ReadOnly with it; nil is allowed. Several modules' queries run in one
-// caller transaction read the same moment. Speed defines no transaction
-// propagation, so passing a transaction between modules is this convention.
+// caller transaction read the same moment. Speed passes no transaction handle
+// between callers, so passing it as the query method's parameter is this
+// convention.
 package dbtx
 
 import (
