@@ -153,7 +153,7 @@ func (e *Executor) readOutput(ctx context.Context, command ids.CommandID, stream
 
 // stepResult returns the result of r's step that ran command and ended as end: a fetch or a push that did not
 // succeed carries a failure of the class other with its input, a ref step has no input and fails unless it
-// succeeded, and the other steps carry no failure.
+// succeeded, its next try starting the step again, and the other steps carry no failure.
 func (e *Executor) stepResult(ctx context.Context, r store.ActionRecord, command ids.CommandID, end stepEnd) result {
 	key, d := core.ActionKey(r.Key), end.doc
 	ok := end.lost == "" && d.Outcome == steps.OutcomeOK
@@ -170,6 +170,7 @@ func (e *Executor) stepResult(ctx context.Context, r store.ActionRecord, command
 	case isRef(r.Kind) && ok:
 		return result{}
 	case isRef(r.Kind):
+		unfinished.commandEnded = true
 		return result{outcome: outcome{failure: unfinished}}
 	case end.lost != "":
 		return failed

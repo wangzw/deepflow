@@ -87,6 +87,48 @@ func TestRefStepsKeepLists(t *testing.T) {
 	}
 }
 
+// TestRefStepRedoneAfterFailure checks that a ref step whose command ended without success, with an error document
+// or lost, stays running and starts a new command at its next try, under the exec key of that try, and that its
+// record ends without an input once the new command succeeds.
+func TestRefStepRedoneAfterFailure(t *testing.T) {
+	env := newStepEnv(t)
+	lost := fakeEnd{status: port.CommandStatus{State: port.CommandEnded, EndReason: port.EndLost, ConfirmedStarted: true}}
+	for _, c := range []struct {
+		key   ids.IdempotencyKey
+		kind  train.ActionKind
+		first fakeEnd
+	}{
+		{"sweep/build/7", train.ActionSweepRefs, exited(steps.Sweep, steps.OutcomeError, steps.ReasonRefDeleteFailed, nil)},
+		{"drop/build/7", train.ActionDropRefs, exited(steps.Drop, steps.OutcomeError, steps.ReasonRefDeleteFailed, nil)},
+		{"hold/4", train.ActionHoldRef, lost},
+	} {
+		r := env.addStep(t, c.key, c.kind, nil)
+		env.box.ends = func(q port.StepRequest) fakeEnd {
+			if q.Key == execKey(r) {
+				return c.first
+			}
+			return okEnd(steps.Name(q.Args[0]))
+		}
+		env.exec.settle(env.ctx, r, env.exec.runStep(env.ctx, r, func() {}))
+		failed := env.record(t, c.key)
+		if !failed.FinishedAt.IsZero() || failed.Attempts != r.Attempts+1 || failed.BlockedClass != train.BlockedOther {
+			t.Errorf("%s after its command failed: %+v; want it running after one more attempt, class other", c.key, failed)
+		}
+		before := len(env.box.starts())
+		res := env.exec.runStep(env.ctx, failed, func() {})
+		env.exec.settle(env.ctx, failed, res)
+		starts := env.box.starts()[before:]
+		key := ids.IdempotencyKey(fmt.Sprintf("train/%s/%d/%d", testProject, r.Seq, r.Attempts+1))
+		if len(starts) != 1 || starts[0].Key != key || res.input != nil || res.failure != nil {
+			t.Errorf("%s tried again: starts %+v, input %#v, failure %+v; want one start under %s, no input or failure",
+				c.key, starts, res.input, res.failure, key)
+		}
+		if done := env.record(t, c.key); done.FinishedAt.IsZero() {
+			t.Errorf("%s after its new command succeeded: %+v; want it finished", c.key, done)
+		}
+	}
+}
+
 // TestSweepBeforeLaterReplay checks that a replay recorded after a sweep starts its command only after the sweep
 // started its own, so that exec runs it after the sweep on the main clone; that the build of a replay started
 // before the sweep and still running is among the builds the sweep keeps; and that a started command is written
