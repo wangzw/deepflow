@@ -143,6 +143,17 @@ func (s *fakeStore) hasPending(ctx context.Context, id ids.ProjectID) bool {
 	return ok
 }
 
+// pendingEntry returns a copy of the pending registration of id.
+func (s *fakeStore) pendingEntry(ctx context.Context, id ids.ProjectID) (entry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.space(ctx).pending[id]
+	if e == nil {
+		return entry{}, false
+	}
+	return *e, true
+}
+
 // interval returns the interval of the confirmed project or pending first
 // registration id.
 func (s *fakeStore) interval(ctx context.Context, id ids.ProjectID) time.Duration {
