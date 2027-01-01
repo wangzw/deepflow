@@ -15,7 +15,6 @@ import (
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
-	"github.com/wangzw/deepflow/internal/external/externaltest"
 	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/ledger/ledgertest"
 	"github.com/wangzw/deepflow/internal/stats"
@@ -32,13 +31,13 @@ func (s *statsRuns) Runs(context.Context, *gorm.DB, agent.RunQuery) ([]agent.Run
 	return s.records, nil
 }
 
-// statsLower returns a wiring entry whose module provides the four lower
-// capabilities of stats over doubles scripted with one project and one
-// finished run that used 7 input tokens at a cost of 70.
+// statsLower returns a wiring entry whose module provides the lower
+// capabilities of stats that the production wiring list does not, ledger's and
+// agent's, over doubles scripted with one finished run of the global assistant
+// that used 7 input tokens at a cost of 70. The run belongs to no project, so
+// the wired external, which holds none, is consistent with it.
 func statsLower() wiringEntry {
 	ended := time.Date(2020, 1, 1, 12, 0, 0, 0, time.UTC)
-	projects := externaltest.New()
-	projects.AddProject(external.Project{ID: "p1", Name: "one"}, "remote")
 	reader := &ledgertest.Fake{
 		ListItemsFunc: func(context.Context, *gorm.DB, ledger.ItemFilter) (ledger.ItemPage, error) {
 			return ledger.ItemPage{}, nil
@@ -46,8 +45,7 @@ func statsLower() wiringEntry {
 		PlansFunc: func(context.Context, *gorm.DB, []ids.ItemID) ([]ledger.ItemPlans, error) { return nil, nil },
 	}
 	runs := &statsRuns{records: []agent.RunRecord{{
-		ID: "r1", Kind: agent.KindEngineer, StartedAt: ended.Add(-time.Hour), EndedAt: ended,
-		Owner:   agent.Owner{Project: "p1", Item: "u1"},
+		ID: "r1", Kind: agent.KindAssistant, StartedAt: ended.Add(-time.Hour), EndedAt: ended,
 		Outcome: &agent.Outcome{Kind: agent.OutcomeValidResult},
 		Usage: &agent.RunUsage{
 			Usage:  agent.Usage{Models: []agent.ModelUsage{{Model: "m", Tokens: agent.Tokens{Input: 7}}}, Cost: 70},
@@ -62,7 +60,6 @@ func statsLower() wiringEntry {
 		}
 	}
 	return asmEntry("statstest-lower",
-		lower("external", (*external.Projects)(nil), projects),
 		lower("ledger", (*ledger.Reader)(nil), reader),
 		lower("agent", (*agent.RecordReads)(nil), runs),
 	)
@@ -79,7 +76,7 @@ func TestStatsWired(t *testing.T) {
 	for _, e := range wiring {
 		names = append(names, e.module)
 	}
-	if want := []string{stats.ModuleName, telemetry.ModuleName, exec.ModuleName}; !slices.Equal(names, want) {
+	if want := []string{stats.ModuleName, telemetry.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
 		t.Errorf("wiring entries %v, want %v", names, want)
 	}
 	modules, err := wiring[at].build(wireInput{cfg: asmConfig(t)})
