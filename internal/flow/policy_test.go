@@ -287,10 +287,33 @@ func TestPolicyParameters(t *testing.T) {
 			{`null`, "parameters"},
 			{``, "parameters"},
 			{`"engineers"`, "parameters"},
+			{`{"engineers": 6} {}`, "parameters"},
+			{`{"engineers": 6`, "parameters"},
 		}
 		for _, r := range refusals {
 			_, err := flow.DecodePolicyParameters(json.RawMessage(r.raw))
 			wantInvalid(t, err, r.key)
+		}
+	})
+
+	t.Run("duplicate keys refused", func(t *testing.T) {
+		refusals := []struct{ raw, key string }{
+			{`{"engineers": 6, "engineers": 7}`, "duplicate parameter engineers"},
+			{`{"engineers": 6, "engineers": 6}`, "duplicate parameter engineers"},
+			{`{"engineers": 6, "engin\u0065ers": 7}`, "duplicate parameter engineers"},
+			{`{"loops": {"review-returns": 5}, "loops": {"plan-round-trips": 2}}`, "duplicate parameter loops"},
+			{`{"loops": {"review-returns": 5, "review-returns": 6}}`, "duplicate parameter loops.review-returns"},
+			{`{"limits": {"silent-for": {"fixed": "1m", "fixed": "2m"}}}`, "duplicate parameter limits.silent-for.fixed"},
+			{`{"train": {"max-segments": 4}, "train": {"max-segments": 5}}`, "duplicate parameter train"},
+			{`{"train": {"max-segments": 4, "max-segments": 5}}`, "duplicate parameter train.max-segments"},
+			{`{"loops.review-returns": 3, "loops": {"review-returns": 4}}`, "unknown parameter loops.review-returns"},
+			{`{"loops.review-returns": 3}`, "unknown parameter loops.review-returns"},
+		}
+		for _, r := range refusals {
+			t.Run(r.raw, func(t *testing.T) {
+				_, err := flow.DecodePolicyParameters(json.RawMessage(r.raw))
+				wantInvalid(t, err, r.key)
+			})
 		}
 	})
 

@@ -3,6 +3,8 @@ package flow
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"maps"
 	"reflect"
 	"slices"
@@ -135,18 +137,19 @@ func (p Policy) With(c PolicyChange) (Policy, error) {
 // an object with the kebab-case names of TrainParams' fields. Only the keys
 // present change, inside groups too.
 //
-// An input that is not a JSON object, an unknown key, or a value of the wrong
-// type is ErrInvalidRequest naming the key. It checks only the form of each
-// value; Policy.With validates the policy that results.
+// An input that is not a JSON object, a key given twice in one object, a
+// dotted key outside a group, an unknown key, or a value of the wrong type is
+// ErrInvalidRequest naming the key. It checks only the form of each value;
+// Policy.With validates the policy that results.
 func DecodePolicyParameters(raw json.RawMessage) (PolicyChange, error) {
-	obj, err := decodeObject("parameters", raw)
+	obj, err := decodeObject("parameters", "", raw)
 	if err != nil {
 		return PolicyChange{}, err
 	}
 	var c PolicyChange
 	if t, ok := obj[trainMember]; ok {
 		delete(obj, trainMember)
-		tobj, terr := decodeObject(trainMember, t)
+		tobj, terr := decodeObject(trainMember, trainMember+".", t)
 		if terr != nil {
 			return PolicyChange{}, terr
 		}
@@ -161,10 +164,36 @@ func DecodePolicyParameters(raw json.RawMessage) (PolicyChange, error) {
 	return c, nil
 }
 
-func decodeObject(path string, raw json.RawMessage) (map[string]json.RawMessage, error) {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return nil, invalid("%s: want a JSON object", path)
+// decodeObject decodes raw, a JSON object named path in error messages, into
+// its members. A key given twice is refused as a duplicate parameter, named
+// with keyPrefix, the path of the object's members in the whole object.
+func decodeObject(path, keyPrefix string, raw json.RawMessage) (map[string]json.RawMessage, error) {
+	notObject := invalid("%s: want a JSON object", path)
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, notObject
+	}
+	obj := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, notObject
+		}
+		key, _ := tok.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, notObject
+		}
+		if _, ok := obj[key]; ok {
+			return nil, invalid("duplicate parameter %s%s", keyPrefix, key)
+		}
+		obj[key] = value
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, notObject
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, notObject
 	}
 	return obj, nil
 }
@@ -186,14 +215,14 @@ func isGroup[S any](table []param[S], key string) bool {
 func decodeParams[S any](table []param[S], prefix string, obj map[string]json.RawMessage, dst *S) ([]string, error) {
 	present := map[string]json.RawMessage{}
 	for _, k := range slices.Sorted(maps.Keys(obj)) {
-		if _, ok := findParam(table, k); ok {
+		if _, ok := findParam(table, k); ok && !strings.Contains(k, ".") {
 			present[k] = obj[k]
 			continue
 		}
 		if !isGroup(table, k) {
 			return nil, invalid("unknown parameter %s%s", prefix, k)
 		}
-		group, err := decodeObject(prefix+k, obj[k])
+		group, err := decodeObject(prefix+k, prefix+k+".", obj[k])
 		if err != nil {
 			return nil, err
 		}
@@ -260,7 +289,7 @@ func decodeDuration(path string, d *time.Duration, raw json.RawMessage) error {
 }
 
 func decodeLimit(path string, spec *LimitSpec, raw json.RawMessage) error {
-	obj, err := decodeObject("parameter "+path, raw)
+	obj, err := decodeObject("parameter "+path, path+".", raw)
 	if err != nil {
 		return err
 	}
