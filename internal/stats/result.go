@@ -149,9 +149,9 @@ type UnitDetail struct {
 	Split                     *Split
 }
 
-// Split divides an engineer's usage into the main session and its subagents.
-// Complete is false when telemetry lacks some detail; when detail and run totals
-// disagree the run totals win.
+// Split divides the usage of a unit's runs, engineer's and reviewer's, into the
+// main sessions and their subagents. Complete is false when telemetry lacks some
+// detail; when detail and run totals disagree the run totals win.
 type Split struct {
 	Main      Usage
 	Subagents Usage
