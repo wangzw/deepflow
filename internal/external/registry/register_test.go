@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -82,6 +83,41 @@ func wantReason(t *testing.T, err error, reason external.RefusalReason) *externa
 		t.Fatalf("error = %v, want a %s refusal", err, reason)
 	}
 	return re
+}
+
+// wantNoPath fails unless err is an error none of whose chain has a text
+// containing one of paths once every occurrence of dir, the directory the
+// caller gave, is taken out.
+func wantNoPath(t *testing.T, err error, dir string, paths ...string) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, e := range errorChain(err) {
+		text := e.Error()
+		if dir != "" {
+			text = strings.ReplaceAll(text, dir, "")
+		}
+		for _, p := range paths {
+			if strings.Contains(text, p) {
+				t.Errorf("error text %q names the configured directory %s", e.Error(), p)
+			}
+		}
+	}
+}
+
+// errorChain returns err and every error it wraps, depth first.
+func errorChain(err error) []error {
+	chain := []error{err}
+	if next := errors.Unwrap(err); next != nil {
+		chain = append(chain, errorChain(next)...)
+	}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, next := range multi.Unwrap() {
+			chain = append(chain, errorChain(next)...)
+		}
+	}
+	return chain
 }
 
 // wantNoForgeCalls fails if a token, forge or credential call was made.
@@ -177,6 +213,50 @@ func TestRegisterInvalidDirectory(t *testing.T) {
 			ctx, dir := tc.setup(t, r)
 			_, err := r.reg.Register(ctx, dir)
 			tc.check(t, err)
+			r.wantNoForgeCalls(t)
+			r.wantNoStoreCalls(t)
+		})
+	}
+}
+
+// TestRegisterRefusalsNameNoProjectRoot checks that the refusals of a
+// directory outside every project root and of a project root that cannot be
+// opened name no project root beyond the directory given, in their texts and
+// causes, and that the cause still matches its sentinel.
+func TestRegisterRefusalsNameNoProjectRoot(t *testing.T) {
+	base := t.TempDir()
+	p1, p2, missing := filepath.Join(base, "p1"), filepath.Join(base, "p2"), filepath.Join(base, "missing")
+	for _, dir := range []string{p1, p2} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(base, "elsewhere", "a")
+	writeClone(t, outside, forgeURL+"/owner/a.git")
+	for _, tc := range []struct {
+		name  string
+		roots []string
+		dir   string
+		want  external.RefusalReason
+		cause error
+	}{
+		{"outside every project root", []string{p1, p2}, outside, external.RefusedOutsideProjectRoots, nil},
+		{"project root that cannot be opened", []string{missing, p2}, filepath.Join(missing, "a"), external.RefusedNotRepositoryRoot, fs.ErrNotExist},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			o := r.options()
+			o.ProjectRoots = tc.roots
+			reg, err := registry.New(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = reg.Register(r.ctx, tc.dir)
+			wantReason(t, err, tc.want)
+			if tc.cause != nil && !errors.Is(err, tc.cause) {
+				t.Errorf("error %v does not match %v", err, tc.cause)
+			}
+			wantNoPath(t, err, tc.dir, tc.roots...)
 			r.wantNoForgeCalls(t)
 			r.wantNoStoreCalls(t)
 		})

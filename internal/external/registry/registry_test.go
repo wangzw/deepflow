@@ -3,6 +3,7 @@ package registry_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -223,6 +224,57 @@ func TestConfirmCreatesMemoryDirFirst(t *testing.T) {
 			t.Errorf("store Confirm calls = %v, want none", calls)
 		}
 	})
+}
+
+// TestConfirmErrorsNameNoMemoryRoot checks that Confirm's failures on the
+// memory directory name the project but neither the memory root nor the
+// memory directory, in their texts and causes, and that a failure of the file
+// system keeps its category.
+func TestConfirmErrorsNameNoMemoryRoot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, r *rig, p *external.Project) (*registry.Registry, string)
+		cause error
+	}{
+		{"memory directory outside the memory root", func(t *testing.T, r *rig, p *external.Project) (*registry.Registry, string) {
+			p.MemoryDir = filepath.Join(t.TempDir(), string(p.ID))
+			return r.reg, r.memoryRoot
+		}, nil},
+		{"memory root that cannot be opened", func(t *testing.T, r *rig, p *external.Project) (*registry.Registry, string) {
+			o := r.options()
+			o.MemoryRoot = filepath.Join(t.TempDir(), "missing")
+			p.MemoryDir = filepath.Join(o.MemoryRoot, string(p.ID))
+			reg, err := registry.New(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reg, o.MemoryRoot
+		}, fs.ErrNotExist},
+		{"memory directory that cannot be created", func(t *testing.T, r *rig, p *external.Project) (*registry.Registry, string) {
+			if err := os.WriteFile(p.MemoryDir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return r.reg, r.memoryRoot
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			p := r.project("alpha")
+			reg, memoryRoot := tc.setup(t, r, &p)
+			r.store.addPending(r.ctx, p, forgeURL, repoOf(p), remoteOf(forgeURL, p))
+			err := reg.Confirm(r.ctx, p.ID)
+			wantNoPath(t, err, "", memoryRoot, p.MemoryDir)
+			if !strings.Contains(err.Error(), p.Name) {
+				t.Errorf("error %q does not name the project %s", err, p.Name)
+			}
+			if tc.cause != nil && !errors.Is(err, tc.cause) {
+				t.Errorf("error %v does not match %v", err, tc.cause)
+			}
+			if calls := r.store.callsTo(mConfirm); len(calls) != 0 {
+				t.Errorf("store Confirm calls = %v, want none", calls)
+			}
+		})
+	}
 }
 
 // TestWithdraw checks that Withdraw drops a pending registration, keeps a
