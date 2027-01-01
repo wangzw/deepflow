@@ -185,6 +185,8 @@ sequenceDiagram
 
 命令记录单独存一张表，不随原始事件清理。凭据模块的[审计](design-exec.md#取用的记录)写明是哪个沙箱；令牌的取用，请求里有主机的带上主机，SSH 的签名带密钥的指纹，连接上报告过服务器主机公钥的，另带那个公钥的指纹。它不写是哪条命令，要对上命令只能拿时刻与命令记录比对。审计是尽力而为的，写不进时取用和签名照常进行，所以审计里没有的，不能断定没有发生过。会话没有登记决策就做了对外动作的，留下的线索只有命令记录和取用凭证的记录（[ADR-session-judged-authorization](../../adr/adr-session-judged-authorization.md)）。
 
+Bash 的命令只存在命令记录里，原始事件里的工具结果凭运行和工具调用的标识对上它，不再存一份。命令从会话记录补上的，同样经写者截到长度上限之内，写明的原长不变。
+
 ### 白名单
 
 保存的事件只有下列这些，字段名取自 Claude Code 的文档：
@@ -252,6 +254,8 @@ subagent 与主会话在同一个进程里，用同一个令牌。事件上的 `
 ### 写入和去重
 
 写者隔一小段时间，或攒满一批时，取出一批，在一个事务里写入原始事件、命令记录和运行的汇总。每批要小，两批之间留出间隔，让引擎的事务先取得写锁。
+
+每批的事件数、两批之间的间隔和每次清理的条数是代码里的常量，不是服务的设置。补全要写的内容也交给写者，在两批之间用它自己的一个事务写入，每个事务提交之后变化序号加一。
 
 去重凭运行标识加事件的序号 `event.sequence`。这个序号在一个 Claude Code 进程里递增，而一次运行正好是一个进程。已经有的事件不写，也不更新汇总，所以重复到达和乱序到达都不影响结果。
 
@@ -371,11 +375,11 @@ subagent 与主会话在同一个进程里，用同一个令牌。事件上的 `
 | 能力 | 状态 | 代码 |
 |---|---|---|
 | 接收和筛选事件 | 已实现 | `internal/telemetry/receive` |
-| 分批写入和去重 | 未实现 | — |
-| 命令记录 | 未实现 | — |
-| 运行的汇总和明细 | 未实现 | — |
+| 分批写入和去重 | 已实现 | `internal/telemetry/writer`、`internal/telemetry/internal/store` |
+| 命令记录 | 部分实现 | `internal/telemetry/internal/store`、`internal/telemetry/read` |
+| 运行的汇总和明细 | 已实现 | `internal/telemetry/internal/store`、`internal/telemetry/read` |
 | 运行结束之后的补全 | 未实现 | — |
 | 写回加总的用量 | 未实现 | — |
-| 清理原始事件 | 未实现 | — |
-| 丢弃的计数 | 部分实现 | `internal/telemetry/receive` |
-| 等变化 | 未实现 | — |
+| 清理原始事件 | 已实现 | `internal/telemetry/writer`、`internal/telemetry/internal/store` |
+| 丢弃的计数 | 已实现 | `internal/telemetry/receive`、`internal/telemetry/writer`、`internal/telemetry/internal/store`、`internal/telemetry/read` |
+| 等变化 | 已实现 | `internal/telemetry/writer`、`internal/telemetry/read` |
