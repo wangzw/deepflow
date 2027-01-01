@@ -524,22 +524,82 @@ func TestGitRemoteUsesRegisteredURL(t *testing.T) {
 
 	t.Run("userinfo never in errors", func(t *testing.T) {
 		t.Parallel()
-		for userinfo, secret := range map[string]string{"user:s3cret": "s3cret", "t0ken": "t0ken"} {
+		for _, c := range []struct{ url, userinfo, secret string }{
+			{"ssh://user:s3cret@stepkit.invalid/repo.git", "user:s3cret", "s3cret"},
+			{"ssh://t0ken@stepkit.invalid/repo.git", "t0ken", "t0ken"},
+			{"ssh://t0ken@stepkit.invalid:2222/repo.git", "t0ken", "t0ken"},
+			{"t0ken@stepkit.invalid:repo.git", "t0ken", "t0ken"},
+		} {
 			fx := newFixture(t)
 			repo := fx.repo("repo")
-			ssh := fx.program("ssh-args", `echo "ssh saw: $*" >&2; exit 255`)
-			g := fx.runner("ssh://"+userinfo+"@stepkit.invalid/repo.git", "GIT_SSH_COMMAND="+ssh)
+			ssh := fx.programAt(fx.path("bin", "ssh"), "ssh-args",
+				`echo "ssh saw: $*" >&2; echo "mirror: https://m1rror:pw@mirror.invalid/repo.git" >&2; exit 255`)
+			g := fx.runner(c.url, "GIT_SSH_COMMAND="+ssh)
 			_, err := g.LsRemote(t.Context(), repo, nil)
 			gitErr := requireGitError(t, err)
 			data, _ := os.ReadFile(fx.path("ssh-args.ran"))
-			if !strings.Contains(string(data), userinfo+"@stepkit.invalid") {
-				t.Fatalf("the fake ssh recorded %q; the fixture does not put the userinfo into git's output", data)
+			if !strings.Contains(string(data), c.userinfo+"@stepkit.invalid") {
+				t.Fatalf("%s: the fake ssh recorded %q; the fixture does not put the userinfo into git's output", c.url, data)
 			}
-			if !strings.Contains(gitErr.Stderr, "ssh saw:") || !strings.Contains(gitErr.Stderr, "stepkit.invalid") {
-				t.Errorf("GitError.Stderr %q lost the ssh output", gitErr.Stderr)
+			for _, kept := range []string{"ssh saw:", "stepkit.invalid", "https://mirror.invalid/repo.git"} {
+				if !strings.Contains(gitErr.Stderr, kept) {
+					t.Errorf("%s: GitError.Stderr %q lost %q of the ssh output", c.url, gitErr.Stderr, kept)
+				}
 			}
-			if strings.Contains(err.Error(), secret) {
-				t.Errorf("error %q contains the userinfo %s", err, userinfo)
+			for _, secret := range []string{c.secret, "m1rror", ":pw@"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Errorf("%s: error %q contains the userinfo %q", c.url, err, secret)
+				}
+			}
+		}
+	})
+
+	t.Run("redaction", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			url, stderr string
+			gone, kept  []string
+		}{
+			{
+				url:    "ssh://t0ken@stepkit.invalid:2222/repo.git",
+				stderr: "t0ken@stepkit.invalid: Permission denied (publickey).\nfatal: Could not read from remote repository.\n",
+				gone:   []string{"t0ken"},
+				kept:   []string{"stepkit.invalid: Permission denied", "Could not read from remote repository"},
+			},
+			{
+				url:    "ssh://t0ken@[2001:db8::1]:2222/repo.git",
+				stderr: "t0ken@2001:db8::1: Permission denied (publickey).\nssh://t0ken@[2001:db8::1]:2222/repo.git\n",
+				gone:   []string{"t0ken"},
+				kept:   []string{"2001:db8::1: Permission denied", "ssh://[2001:db8::1]:2222/repo.git"},
+			},
+			{
+				url:    "https://example.invalid/repo.git",
+				stderr: "error: bad url.https://other:pw@mirror.invalid/.insteadof\nwarning: see ssh://u2@h2.invalid:22/x and HTTPS://u3:p3@h3.invalid\n",
+				gone:   []string{"other:pw", "u2@", "u3:p3"},
+				kept:   []string{"url.https://mirror.invalid/.insteadof", "ssh://h2.invalid:22/x", "HTTPS://h3.invalid"},
+			},
+			{
+				url:    "",
+				stderr: "fatal: unable to access 'https://user:s3cret@other.invalid/repo.git/': The requested URL returned error: 403\n",
+				gone:   []string{"user:s3cret"},
+				kept:   []string{"'https://other.invalid/repo.git/'", "error: 403"},
+			},
+		}
+		for _, c := range cases {
+			g, err := NewGit(GitOptions{RemoteURL: c.url, Env: []string{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := g.redact(c.stderr)
+			for _, s := range c.gone {
+				if strings.Contains(got, s) {
+					t.Errorf("registered %q: redacted stderr %q still contains %q", c.url, got, s)
+				}
+			}
+			for _, s := range c.kept {
+				if !strings.Contains(got, s) {
+					t.Errorf("registered %q: redacted stderr %q lost %q", c.url, got, s)
+				}
 			}
 		}
 	})

@@ -53,8 +53,8 @@ type GitError struct {
 	Subcommand string
 	// ExitCode is git's exit status.
 	ExitCode int
-	// Stderr is the end of git's standard error, at most 64 KiB starting at a line, with
-	// the registered URL's userinfo removed.
+	// Stderr is the end of git's standard error, at most 64 KiB starting at a line,
+	// without the userinfo of any URL in it or of the registered address.
 	Stderr string
 }
 
@@ -172,7 +172,7 @@ func (g *Git) remoteCommand(ctx context.Context, dir, sub string, fixed, options
 	}
 	for _, o := range options {
 		if !strings.HasPrefix(o, "-") || o == "-" || o == "--" {
-			return nil, fmt.Errorf("stepkit: git %s: %q is not a single option argument", sub, g.remote.redact(o))
+			return nil, fmt.Errorf("stepkit: git %s: %q is not a single option argument", sub, g.redact(o))
 		}
 	}
 	args := make([]string, 0, 3+len(options)+len(fixed)+len(operands))
@@ -225,11 +225,14 @@ func (g *Git) start(ctx context.Context, dir string, args, env []string) ([]byte
 	return nil, fmt.Errorf("stepkit: git %s: %w", args[0], err)
 }
 
+// redact removes the userinfo of every URL in s, and the registered address's userinfo
+// wherever it is written before the address's host.
 func (g *Git) redact(s string) string {
-	if g.remote == nil {
-		return s
+	s = urlUserinfo.ReplaceAllString(s, "${1}")
+	if g.remote != nil {
+		s = g.remote.redact(s)
 	}
-	return g.remote.redact(s)
+	return s
 }
 
 // environment returns the environment of one git process: the kept base variables, the
@@ -294,6 +297,9 @@ type remoteURL struct {
 	raw       string
 	transport string
 	host      string
+	// hosts are the forms of host that git and ssh write after the userinfo: as written,
+	// without the port, and without the brackets of an IPv6 address.
+	hosts []string
 	// userinfo holds the userinfo as written and, when it differs, percent-decoded.
 	userinfo []string
 	// nick reports an address without "/", for which git also reads the legacy remote
@@ -304,6 +310,9 @@ type remoteURL struct {
 var (
 	schemeSyntax = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 	helperSyntax = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*::`)
+	// urlUserinfo matches a URL's scheme and userinfo: after "://", up to the last "@"
+	// before the next "/" or white space.
+	urlUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s]*@`)
 )
 
 func parseRemoteURL(raw string) (*remoteURL, error) {
@@ -355,14 +364,25 @@ func parseRemoteURL(raw string) (*remoteURL, error) {
 	if r.host == "" && r.transport != "file" {
 		return nil, fail("no host")
 	}
+	r.hosts = []string{r.host}
+	if strings.HasPrefix(r.host, "[") {
+		if end := strings.IndexByte(r.host, ']'); end > 0 {
+			r.hosts = append(r.hosts, r.host[:end+1], r.host[1:end])
+		}
+	} else if colon := strings.LastIndexByte(r.host, ':'); colon >= 0 {
+		r.hosts = append(r.hosts, r.host[:colon])
+	}
 	return r, nil
 }
 
 // redact removes the registered URL's userinfo from s: every "<userinfo>@<host>" becomes
-// "<host>", and a userinfo that carries a password is removed wherever it appears.
+// "<host>" for each form of the host, and a userinfo that carries a password is removed
+// wherever it appears.
 func (r *remoteURL) redact(s string) string {
 	for _, info := range r.userinfo {
-		s = strings.ReplaceAll(s, info+"@"+r.host, r.host)
+		for _, host := range r.hosts {
+			s = strings.ReplaceAll(s, info+"@"+host, host)
+		}
 		if strings.Contains(info, ":") {
 			s = strings.ReplaceAll(s, info, "")
 		}
