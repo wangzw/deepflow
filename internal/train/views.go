@@ -409,6 +409,11 @@ var actionClasses = []actionClass{
 	{ActionReadCapacity, StageOther, true, false},
 	{ActionFastForward, StageLand, true, false},
 	{ActionDeleteBranch, StageOther, true, false},
+	{ActionHoldRef, StageOther, false, true},
+	{ActionDropRefs, StageOther, false, true},
+	{ActionSweepRefs, StageOther, false, true},
+	{ActionCheckLanded, StageOther, true, false},
+	{ActionRetryTipCheck, StageOther, true, false},
 }
 
 // ActionKinds returns every declared action kind in declaration order, in a
