@@ -43,6 +43,8 @@ func runHelper(mode string) {
 		os.Exit(1)
 	case "garbage":
 		os.Stdout.WriteString("not a token " + "!!")
+	case "near-token":
+		os.Stdout.WriteString(testToken + "-x\n")
 	case "token":
 		os.Stdout.WriteString("  " + testToken + "\n")
 	}
@@ -156,11 +158,20 @@ func TestRunnerFailureScrubbed(t *testing.T) {
 	}
 }
 
+// TestRunnerInvalidOutput checks that output failing ValidToken, including
+// output that contains a token, is unobtainable and not quoted in the text.
 func TestRunnerInvalidOutput(t *testing.T) {
-	_, err := runToken(context.Background(), helperForge(t, "garbage", nil))
-	te := requireUnobtainable(t, err)
-	if strings.Contains(te.Text, "not a token !!") {
-		t.Fatal("text quotes the output")
+	for _, c := range []struct{ mode, output string }{
+		{"garbage", "not a token !!"},
+		{"near-token", testToken},
+	} {
+		t.Run(c.mode, func(t *testing.T) {
+			_, err := runToken(context.Background(), helperForge(t, c.mode, nil))
+			te := requireUnobtainable(t, err)
+			if strings.Contains(te.Text, c.output) || strings.Contains(te.Error(), c.output) {
+				t.Fatal("text quotes the output")
+			}
+		})
 	}
 }
 
