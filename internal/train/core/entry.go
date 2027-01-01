@@ -49,6 +49,8 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.fastForwardDone(in)
 	case TipReadDone:
 		d.tipReadDone(in)
+	case LandedPageChecked:
+		d.landedPageChecked(in)
 	case ReplayConflict:
 		d.replayConflict(in)
 	case CheckFailed:
@@ -104,14 +106,20 @@ type decider struct {
 	events  []Event
 	actions []Action
 	reply   *Reply
+	// updated tells that the decision has recorded a new tip, so it has made its update of the recorded tip.
+	updated bool
 }
 
 func (d *decider) decision() Decision {
 	return Decision{State: d.state, Events: d.events, Actions: d.actions, Reply: d.reply}
 }
 
-// readTip is step 1 of a round: observe the target branch unless an observation is in flight.
+// readTip is step 1 of a round: report the entries that need it while the target branch is missing, and observe
+// the branch unless an observation is in flight.
 func (d *decider) readTip() {
+	if d.state.Branch.Missing {
+		d.reportMissing()
+	}
 	if d.state.Branch.TipRead == "" {
 		d.observe()
 	}

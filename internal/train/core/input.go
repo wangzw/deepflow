@@ -179,6 +179,26 @@ type CommitOnBranch struct {
 	On     bool
 }
 
+// LandedPageChecked is the result of a CheckLandedPage action: the landed boarding entries of the page.
+type LandedPageChecked struct {
+	Key     ActionKey
+	Entries []LandedCheck
+}
+
+// LandedCheck is one landed boarding entry of a page of the rollback walk.
+type LandedCheck struct {
+	GoneUnit
+	// Update is the update of the recorded tip at which the entry was recorded landed.
+	Update TipUpdate
+	// FromTrain tells that the entry landed with a segment that was on the train when it landed; false for a voided
+	// segment found on the target branch and for an entry that ended as landed without a segment.
+	FromTrain bool
+	// Reported tells that the entry was already reported as no longer on the target branch.
+	Reported bool
+	// On tells whether the landed tip is on the tip the walk checks against.
+	On bool
+}
+
 // ReplayConflict is the result of a Replay action that met a conflict; Commits and Files name what conflicted.
 type ReplayConflict struct {
 	Key     ActionKey
@@ -282,6 +302,7 @@ func (CheckConcluded) input()     {}
 func (CheckRetried) input()       {}
 func (FastForwardDone) input()    {}
 func (TipReadDone) input()        {}
+func (LandedPageChecked) input()  {}
 
 func (SandboxResumed) input()     {}
 func (CredentialsPresent) input() {}

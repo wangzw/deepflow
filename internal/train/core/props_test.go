@@ -40,6 +40,7 @@ var stateChecks = []stateCheck{
 	{6, checkOneBuild},
 	{7, checkOneOpenReport},
 	{9, checkLocationUser},
+	{15, checkGoneReported},
 }
 
 var stepChecks = []stepCheck{
@@ -50,6 +51,7 @@ var stepChecks = []stepCheck{
 	{8, checkLandingNotVoided},
 	{10, checkReplies},
 	{11, checkNoOvertaking},
+	{15, checkGoneEvent},
 }
 
 func (sc *scenario) invariant(w world) error {
@@ -139,10 +141,11 @@ func property12(g *exploration[world, step]) error {
 }
 
 // property13 fails when a configuration cannot reach one where every boarding entry has landed or alighted, with
-// every transition except submitting a unit no entry depends on, hold, and alight of an entry that is not held.
+// every transition except submitting a unit no entry depends on, hold, alight of an entry that is not held, and
+// the changes others make on the platform; the caller creating a deleted target branch again counts.
 func property13(g *exploration[world, step]) error {
 	return g.cannotReach(-1, markSettled, kindsOf(kindSubmitDependency, kindRelease, kindAlightHeld, kindAnswer,
-		kindSuccess, kindFailure, kindPending, kindRound, kindTime), "property 13")
+		kindSuccess, kindFailure, kindPending, kindRound, kindTime, kindTargetRecreated), "property 13")
 }
 
 // property14 fails when a priority entry that is not held, not awaiting an answer and has its dependencies landed
@@ -229,9 +232,12 @@ func (sc *scenario) locationUnit(loc BuildLocationRef) int {
 
 // checkLinearHistory checks the state part of property 1: the recorded tip holds the landed units, each once, and
 // otherwise only commits of no scenario unit; it is on the platform's target branch; the segments on the train
-// follow each other from the recorded tip, each adding its own unit.
-func checkLinearHistory(_ *scenario, w *world) error {
+// follow each other from the recorded tip, each adding its own unit. In a scenario where the target branch can be
+// rolled back or deleted, the recorded tip holds only landed units, each once, and may be off the platform's branch
+// until the core reads it: property 15 holds the landed units it lost.
+func checkLinearHistory(sc *scenario, w *world) error {
 	s := &w.State
+	rewinds := sc.budget[budgetRollback]+sc.budget[budgetTargetDeleted] > 0
 	units := slices.DeleteFunc(tipUnits(s.Branch.RecordedTip), func(u UnitRef) bool { return u == foreignUnit })
 	onTip := slices.Sorted(slices.Values(units))
 	var landed []UnitRef
@@ -241,13 +247,14 @@ func checkLinearHistory(_ *scenario, w *world) error {
 		}
 	}
 	slices.Sort(landed)
-	if !slices.Equal(landed, onTip) {
+	if len(slices.Compact(slices.Clone(onTip))) != len(onTip) || len(slices.Compact(slices.Clone(landed))) != len(landed) {
+		return fmt.Errorf("a unit landed twice: landed entries of %v, recorded tip %s", landed, s.Branch.RecordedTip)
+	}
+	switch {
+	case !rewinds && !slices.Equal(landed, onTip),
+		rewinds && slices.ContainsFunc(onTip, func(u UnitRef) bool { return !slices.Contains(landed, u) }):
 		return fmt.Errorf("the landed entries are of %v, the recorded tip is %s", landed, s.Branch.RecordedTip)
-	}
-	if len(slices.Compact(onTip)) != len(landed) {
-		return fmt.Errorf("a unit landed twice: recorded tip %s", s.Branch.RecordedTip)
-	}
-	if !onBranch(s.Branch.RecordedTip, w.Tip) {
+	case !rewinds && !onBranch(s.Branch.RecordedTip, w.Tip):
 		return fmt.Errorf("the recorded tip %s is not on the target branch at %s", s.Branch.RecordedTip, w.Tip)
 	}
 	base := s.Branch.RecordedTip
@@ -341,11 +348,14 @@ func checkLocationUser(sc *scenario, w *world) error {
 	return nil
 }
 
+// platformKinds are the transitions that change the target branch on the platform other than by the train.
+var platformKinds = kindsOf(kindExternalPush, kindTipPush, kindRollback, kindTargetDeleted, kindTargetRecreated)
+
 // checkTipMoves checks the transition part of property 1: the platform's tip moves only by the result of a
-// fast-forward, by one unit, or by a push of others; the recorded tip moves only by a landing from it to the new
-// tip, on the result of a fast-forward or of an observation, or to the tip an observation read.
+// fast-forward, by one unit, or by a change others make; the recorded tip moves only by a landing from it to the
+// new tip, on the result of a fast-forward or of an observation, or to the tip an observation read.
 func checkTipMoves(_ *scenario, from *world, t *transition[world, step]) error {
-	if t.to.Tip != from.Tip && t.kind != kindExternalPush && t.kind != kindTipPush {
+	if (t.to.Tip != from.Tip || t.to.Deleted != from.Deleted) && !platformKinds.has(t.kind) {
 		_, ff := t.label.input.(FastForwardDone)
 		if _, one := oneOn(from.Tip, t.to.Tip); !ff || !one {
 			return fmt.Errorf("the target branch moved from %s to %s other than by a fast-forward", from.Tip, t.to.Tip)
@@ -499,6 +509,7 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 // heldVoids are the reasons a held entry's segment may be voided for.
 var heldVoids = []VoidReason{
 	VoidCascaded, VoidYieldedToPriority, VoidCheckRequestClosed, VoidExternalChange, VoidBranchChanged,
+	VoidTargetMissing,
 }
 
 func liftsHold(in Input, u UnitRef) bool {
@@ -595,6 +606,54 @@ func claims(s *State, g *Segment) bool {
 	}
 	e := s.entryBySequence(g.Entry)
 	return e != nil && !e.Held && !s.Paused && (!s.Branch.Broken || g.Urgent)
+}
+
+// checkGoneReported checks the state part of property 15: once no rollback walk is in progress and the recorded tip
+// is the tip of the target branch on the platform, every landed entry whose landed tip is off it has been reported.
+func checkGoneReported(_ *scenario, w *world) error {
+	s := &w.State
+	if w.Deleted || s.Branch.Missing || s.Branch.Walk != nil || s.Branch.RecordedTip != w.Tip {
+		return nil
+	}
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		if e.Status != EntryLanded || e.GoneReported {
+			continue
+		}
+		if tip, _, _ := landedTip(s, e); !onBranch(tip, w.Tip) {
+			return fmt.Errorf("landed entry %d of %s has its landed tip %s off the target branch at %s and was not reported",
+				e.Sequence, e.Unit, tip, w.Tip)
+		}
+	}
+	return nil
+}
+
+// checkGoneEvent checks the transition part of property 15: "已落地的内容不在了" names landed entries not reported
+// before, each once, whose landed tips are off the tip it names as read.
+func checkGoneEvent(_ *scenario, from *world, t *transition[world, step]) error {
+	s := &from.State
+	for _, ev := range t.label.events {
+		gone, ok := ev.(LandedContentGone)
+		if !ok {
+			continue
+		}
+		var named []SequenceNumber
+		for _, u := range gone.Units {
+			e := s.entryBySequence(u.Entry)
+			switch {
+			case e == nil || e.Status != EntryLanded:
+				return fmt.Errorf("the content of entry %d reported gone, which has not landed", u.Entry)
+			case e.GoneReported || slices.Contains(named, u.Entry):
+				return fmt.Errorf("the content of entry %d of %s reported gone again", e.Sequence, e.Unit)
+			}
+			if tip, _, _ := landedTip(s, e); onBranch(tip, gone.NewTip) {
+				return fmt.Errorf("the content of entry %d of %s reported gone, its landed tip %s is on %s",
+					e.Sequence, e.Unit, tip, gone.NewTip)
+			}
+			named = append(named, u.Entry)
+		}
+	}
+	return nil
 }
 
 func isOperation(in Input) bool {
@@ -1072,6 +1131,25 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 		}
 	})
 
+	rewinding := *sc
+	rewinding.budget[budgetRollback] = 1
+	rolledBack := changed(valid, func(w *world) {
+		w.State.Segments[0].Status, w.State.Entries[0].Status = SegmentLanded, EntryLanded
+		w.State.Entries[0].LandedAt, w.State.Branch.Updates = 1, 2
+	})
+	t.Run("landed content off the branch", func(t *testing.T) {
+		if err := rewinding.invariant(changed(rolledBack, func(w *world) { w.State.Entries[0].GoneReported = true })); err != nil {
+			t.Fatalf("reported: %v", err)
+		}
+		walking := changed(rolledBack, func(w *world) {
+			w.State.Branch.Walk = &RollbackWalk{From: "T0+a", Tip: "T0", First: 2, Start: 2, Below: 2}
+		})
+		if err := rewinding.invariant(walking); err != nil {
+			t.Fatalf("while walking: %v", err)
+		}
+		wantProperty(t, rewinding.invariant(rolledBack), 15)
+	})
+
 	at := func(kind edgeKind, in Input, reply *Reply, events []Event, actions []Action, to world) transition[world, step] {
 		label := step{kind: kind, input: in, reply: reply, events: events, actions: actions}
 		return transition[world, step]{kind: kind, label: label, to: to}
@@ -1100,6 +1178,11 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	holdPending := changed(valid, func(w *world) {
 		w.State.Entries[1].Held, w.State.Entries[1].HoldYieldPending = true, true
 	})
+	page := LandedPageChecked{Key: "page/2/2"}
+	goneUnitA := GoneUnit{Entry: 1, Unit: "a", Approval: "ap-a", LandedTip: "T0+a"}
+	goneA := func(tip CommitRef) []Event {
+		return []Event{LandedContentGone{OldTip: "T0+a", NewTip: tip, Units: []GoneUnit{goneUnitA}}}
+	}
 	everyHold := *sc
 	everyHold.apply = func(s State, in Input, now time.Time) Decision {
 		d := Apply(s, in, now)
@@ -1272,6 +1355,16 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				&Reply{}, nil, nil, awaiting)},
 			{"checks start in the order of the claims", 0, sc, twoClaims, rounded(sc, twoClaims)},
 			{"check started ahead of a waiting claim", 11, &overtaking, twoClaims, rounded(&overtaking, twoClaims)},
+			{"content off the read tip reported gone", 0, sc, rolledBack, at(kindSuccess, page, nil, goneA("T0"), nil, rolledBack)},
+			{"content on the read tip reported gone", 15, sc, rolledBack, at(kindSuccess, page, nil, goneA("T0+a"), nil, rolledBack)},
+			{
+				"content reported gone again", 15, sc, changed(rolledBack, func(w *world) { w.State.Entries[0].GoneReported = true }),
+				at(kindSuccess, page, nil, goneA("T0"), nil, rolledBack),
+			},
+			{"content reported gone twice in one event", 15, sc, rolledBack, at(kindSuccess, page, nil, []Event{LandedContentGone{
+				OldTip: "T0+a", NewTip: "T0", Units: []GoneUnit{goneUnitA, goneUnitA},
+			}}, nil, rolledBack)},
+			{"content of an entry not landed reported gone", 15, sc, valid, at(kindSuccess, page, nil, goneA("T0"), nil, valid)},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				err := c.s.stepProperty(c.from, c.t)
@@ -1580,16 +1673,41 @@ func flipFlop(s State, now time.Time) Decision {
 	return d
 }
 
-// TestExplorerFindsSeededFaults checks that the explorer finds each fault seeded around Apply or Round, with a
-// trace, as a violation of the property it breaks, and finds nothing in the same scenario without the fault.
+// seededFault is a fault seeded around Apply or Round, the property it breaks and the scenario it shows in.
+type seededFault struct {
+	name     string
+	property int
+	sc       scenario
+}
+
+// findSeededFaults checks that the explorer finds each fault, with a trace, as a violation of the property it
+// breaks, and finds nothing in the same scenario without the fault.
+func findSeededFaults(t *testing.T, faults []seededFault) {
+	for _, f := range faults {
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			f.sc.params, f.sc.ceiling = quickParams(), 100_000
+			clean := f.sc
+			clean.apply, clean.round = nil, nil
+			if _, err := clean.check(nil); err != nil {
+				t.Fatalf("without the fault: %v", err)
+			}
+			_, err := f.sc.check(nil)
+			var v *violation
+			if !errors.As(err, &v) || len(v.trace) == 0 {
+				t.Fatalf("want a violation with a trace, got %v", err)
+			}
+			wantProperty(t, err, f.property)
+			t.Logf("found with a %d-step trace: %v", len(v.trace), v.err)
+		})
+	}
+}
+
+// TestExplorerFindsSeededFaults runs findSeededFaults on the faults of the gate.
 func TestExplorerFindsSeededFaults(t *testing.T) {
 	a, b := scenarioUnit{unit: "a", priority: PriorityRegular}, scenarioUnit{unit: "b", priority: PriorityRegular}
 	pb := scenarioUnit{unit: "b", priority: PriorityHigh}
-	for _, f := range []struct {
-		name     string
-		property int
-		sc       scenario
-	}{
+	findSeededFaults(t, []seededFault{
 		{"landing a held entry's segment", 4, scenario{units: []scenarioUnit{a}, budget: budget{budgetHold: 1}, round: landHeld}},
 		{"a void without cascade", 1, scenario{units: []scenarioUnit{a, b}, budget: budget{budgetAlight: 1}, apply: voidWithoutCascade}},
 		{"a build while an alighted entry's step runs", 6, scenario{
@@ -1629,22 +1747,5 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 			round: reportAgain,
 		}},
 		{"a retry loop past the limit", 12, scenario{units: []scenarioUnit{a}, budget: budget{budgetInfrastructure: 1}, apply: retryAgain}},
-	} {
-		t.Run(f.name, func(t *testing.T) {
-			t.Parallel()
-			f.sc.params, f.sc.ceiling = quickParams(), 100_000
-			clean := f.sc
-			clean.apply, clean.round = nil, nil
-			if _, err := clean.check(nil); err != nil {
-				t.Fatalf("without the fault: %v", err)
-			}
-			_, err := f.sc.check(nil)
-			var v *violation
-			if !errors.As(err, &v) || len(v.trace) == 0 {
-				t.Fatalf("want a violation with a trace, got %v", err)
-			}
-			wantProperty(t, err, f.property)
-			t.Logf("found with a %d-step trace: %v", len(v.trace), v.err)
-		})
-	}
+	})
 }

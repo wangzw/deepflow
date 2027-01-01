@@ -107,13 +107,33 @@ type SandboxUnusable struct {
 	Credentials []string
 }
 
-func (Boarded) event()         {}
-func (AuthorNeeded) event()    {}
-func (JudgementNeeded) event() {}
-func (Voided) event()          {}
-func (Yielded) event()         {}
-func (Landed) event()          {}
-func (SandboxUnusable) event() {}
+// LandedContentGone is appended when a rollback of the target branch took landed boarding entries' landed tips off
+// it. OldTip is the recorded tip before the rollback was read, NewTip the tip read.
+type LandedContentGone struct {
+	OldTip CommitRef
+	NewTip CommitRef
+	Units  []GoneUnit
+}
+
+// GoneUnit is a landed boarding entry whose landed tip is no longer on the target branch.
+type GoneUnit struct {
+	Entry    SequenceNumber
+	Unit     UnitRef
+	Approval ApprovalRef
+	// LandedTip is the tip of the entry's landed segment, or the base the entry ended as landed on.
+	LandedTip CommitRef
+	// AsLanded tells that the entry ended as landed without a segment.
+	AsLanded bool
+}
+
+func (LandedContentGone) event() {}
+func (Boarded) event()           {}
+func (AuthorNeeded) event()      {}
+func (JudgementNeeded) event()   {}
+func (Voided) event()            {}
+func (Yielded) event()           {}
+func (Landed) event()            {}
+func (SandboxUnusable) event()   {}
 
 type keyed struct{ key ActionKey }
 
@@ -229,6 +249,15 @@ type ReadTip struct {
 type BranchTip struct {
 	Branch BranchRef
 	Tip    CommitRef
+}
+
+// CheckLandedPage reads one page of the rollback walk: the landed boarding entries of Target recorded landed at
+// updates below Below, the newest updates first and each update whole, with whether each landed tip is on Tip.
+type CheckLandedPage struct {
+	keyed
+	Target BranchRef
+	Tip    CommitRef
+	Below  TipUpdate
 }
 
 // Cleanup closes a check request and deletes a branch; either may be empty.

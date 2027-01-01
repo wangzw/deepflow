@@ -57,10 +57,10 @@ func (s *State) voidedOn(seq SequenceNumber, on map[CommitRef]bool) *Segment {
 	return nil
 }
 
-// tipReadDone handles an observation of the target branch in the order of steps 1 and 2 of a round: the landing
-// in progress, an external change, then the segment branches. A result of another observation changes nothing. A
-// result that misses a commit the handling needs, because the train changed since the observation was issued, is
-// dropped; the observation is issued again.
+// tipReadDone handles an observation of the target branch in the order of steps 1 and 2 of a round: a missing or
+// reappearing branch, the landing in progress, an external change, then the segment branches. A result of another
+// observation changes nothing. A result that misses a commit the handling needs, because the train changed since
+// the observation was issued, is dropped; the observation is issued again.
 func (d *decider) tipReadDone(in TipReadDone) {
 	b := &d.state.Branch
 	if in.Key == "" || in.Key != b.TipRead {
@@ -68,6 +68,7 @@ func (d *decider) tipReadDone(in TipReadDone) {
 	}
 	b.TipRead = ""
 	if !in.Exists {
+		d.targetMissing()
 		return
 	}
 	on := make(map[CommitRef]bool, len(in.Commits))
@@ -77,6 +78,10 @@ func (d *decider) tipReadDone(in TipReadDone) {
 	head := d.state.headSegment()
 	landing := head != nil && head.Landing != ""
 	switch {
+	case b.Missing:
+		if !d.externalChange(in.Tip, on) {
+			return
+		}
 	case landing && in.Tip == head.Tip:
 		d.land(head)
 	case in.Tip == b.RecordedTip:
@@ -90,9 +95,11 @@ func (d *decider) tipReadDone(in TipReadDone) {
 }
 
 // externalChange handles a read tip that differs from the recorded tip and is not the tip of the segment landing,
-// per "目标分支被外部改动": the segments on the train whose tips are on the branch land in train order, the rest
-// are voided, the unfinished boarding entries with a voided segment on the branch land with it, and the read tip
-// is recorded. It reports false, changing nothing, when on lacks a commit it needs.
+// and a branch that exists again after it was found missing, per "目标分支被外部改动": the segments on the train
+// whose tips are on the branch land in train order, the rest are voided, the unfinished boarding entries with a
+// voided segment on the branch land with it, and the read tip is recorded. A recorded tip no longer on the branch,
+// and a branch that exists again, start the rollback walk; a walk in progress starts again. It reports false,
+// changing nothing, when on lacks a commit it needs.
 //
 // It waits, changing nothing, while the fast-forward of a landing intent is in flight (property 8), and while a
 // script step runs for an entry it would land: the landing gives the build location back to the caller.
@@ -101,6 +108,10 @@ func (d *decider) externalChange(tip CommitRef, on map[CommitRef]bool) bool {
 	head := s.headSegment()
 	if head != nil && head.Landing != "" && !head.LandingUnknown {
 		return true
+	}
+	from := s.Branch.RecordedTip
+	if _, ok := on[from]; !ok {
+		return false
 	}
 	voided := s.voidedOfUnfinished()
 	for _, i := range s.trainOrder() {
@@ -118,6 +129,7 @@ func (d *decider) externalChange(tip CommitRef, on map[CommitRef]bool) bool {
 			return true
 		}
 	}
+	rewound := s.Branch.Missing || !on[from]
 	if head != nil {
 		head.Landing, head.LandingUnknown = "", false
 	}
@@ -136,7 +148,11 @@ func (d *decider) externalChange(tip CommitRef, on map[CommitRef]bool) bool {
 			}
 		}
 	}
-	s.Branch.RecordedTip = tip
+	d.recordTip(tip)
+	s.Branch.Missing = false
+	if rewound || s.Branch.Walk != nil {
+		d.startWalk(from)
+	}
 	return true
 }
 

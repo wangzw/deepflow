@@ -153,7 +153,7 @@ func headRank(e *BoardingEntry) int {
 
 // buildMayStart reports the conditions for starting a build that do not depend on the entry.
 func (s *State) buildMayStart() bool {
-	if s.Paused || s.Branch.Broken {
+	if s.Paused || s.Branch.Broken || s.Branch.Missing {
 		return false
 	}
 	count, failed := s.segmentCount()

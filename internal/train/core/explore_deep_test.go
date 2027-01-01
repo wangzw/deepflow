@@ -2,7 +2,10 @@
 
 package core
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // deepScenarios are the rungs of the scheduled tier. Each ceiling is at most 1.2 times the states the rung reached
 // when its bounds were chosen.
@@ -14,6 +17,7 @@ func deepScenarios() []namedScenario {
 	credentials := quickParamsWith(func(p *TrainParams) { p.BuildCredentials = []string{"token"} })
 	twoFailures := quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 })
 	return []namedScenario{
+		{"rollback-tip-push", scenario{units: two, budget: budget{budgetRollback: 1, budgetTipPush: 1}, ceiling: 8608}},
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),
 		}, budget: budget{budgetHold: 1}, ceiling: 17_607}},
@@ -63,4 +67,24 @@ func TestExploreDeep(t *testing.T) {
 			runScenario(t, q, nil)
 		})
 	}
+}
+
+// forgetFirst lets a restarted rollback walk stop at any update, as a new walk may.
+func forgetFirst(s State, in Input, now time.Time) Decision {
+	d := Apply(s, in, now)
+	if w, old := d.State.Branch.Walk, s.Branch.Walk; w != nil && old != nil && w.Start != old.Start {
+		w.First = w.Start
+	}
+	return d
+}
+
+// TestExplorerFindsDeepSeededFaults runs findSeededFaults on the faults of the scheduled tier.
+func TestExplorerFindsDeepSeededFaults(t *testing.T) {
+	a := regularUnit("a")
+	findSeededFaults(t, []seededFault{
+		{"a restarted rollback walk that forgets where the first began", 15, scenario{
+			units:  []scenarioUnit{a, regularUnit("b", Dependency{Unit: "a", Step: DependencyLanded})},
+			budget: budget{budgetRollback: 1, budgetExternalPush: 1}, apply: forgetFirst,
+		}},
+	})
 }

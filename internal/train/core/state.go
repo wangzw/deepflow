@@ -41,6 +41,10 @@ type SegmentID int64
 // ReportNumber identifies a train report within its project.
 type ReportNumber int64
 
+// TipUpdate numbers the updates of a target branch's recorded tip. A decision that records a new tip makes one
+// update, and the boarding entries it records landed carry its number.
+type TipUpdate int64
+
 // EntryStatus is the status of a boarding entry.
 type EntryStatus string
 
@@ -234,6 +238,30 @@ type TargetBranch struct {
 	FetchedTip CommitRef
 	// FetchedAgainst is the recorded tip FetchedTip differed from.
 	FetchedAgainst CommitRef
+	// Missing tells that the last observation found the branch missing.
+	Missing bool
+	// Updates counts the updates of RecordedTip.
+	Updates TipUpdate
+	// Walk is the rollback walk in progress; nil when none.
+	Walk *RollbackWalk
+}
+
+// RollbackWalk checks, after the recorded tip was found no longer on the target branch, which landed boarding
+// entries lost their landed tips, one page of recorded-tip updates at a time, the newest first.
+type RollbackWalk struct {
+	// From is the recorded tip before the rollback was read.
+	From CommitRef
+	// Tip is the tip read, which the landed tips are checked against.
+	Tip CommitRef
+	// First is the update at which the first walk of this chain of restarts started. The entries recorded landed at
+	// it or later were recorded on top of the rollback, so none of them stops the walk.
+	First TipUpdate
+	// Start is the update at which the walk started; it tells walks apart.
+	Start TipUpdate
+	// Below is where the next page starts: the entries recorded landed at updates below it are not checked yet.
+	Below TipUpdate
+	// Gone are the entries found not on Tip that were not reported before, in the order found.
+	Gone []GoneUnit
 }
 
 // BoardingEntry is one approval of one unit handed to the train.
@@ -286,6 +314,8 @@ type BoardingEntry struct {
 	RestorePending bool
 	// GoneReported tells, for a landed entry, that its content was reported as no longer on the target branch.
 	GoneReported bool
+	// LandedAt is the update of the recorded tip at which the entry was recorded landed; zero unless landed.
+	LandedAt TipUpdate
 }
 
 // CommitRange is the approved commits From..To: those reachable from To and not from From.
@@ -552,6 +582,7 @@ type SandboxCondition struct {
 func (s State) Clone() State {
 	c := s
 	c.Branch.TipFailedChecks = slices.Clone(s.Branch.TipFailedChecks)
+	c.Branch.Walk = clonePtr(s.Branch.Walk, RollbackWalk.clone)
 	c.Entries = cloneEach(s.Entries, BoardingEntry.clone)
 	c.Segments = cloneEach(s.Segments, Segment.clone)
 	c.Reports = cloneEach(s.Reports, TrainReport.clone)
@@ -561,6 +592,11 @@ func (s State) Clone() State {
 	c.YieldPreparation = clonePtr(s.YieldPreparation, identity[YieldPreparation])
 	c.ForeignLanded = maps.Clone(s.ForeignLanded)
 	return c
+}
+
+func (w RollbackWalk) clone() RollbackWalk {
+	w.Gone = slices.Clone(w.Gone)
+	return w
 }
 
 func (e BoardingEntry) clone() BoardingEntry {

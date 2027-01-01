@@ -36,6 +36,13 @@ const (
 	kindTipPush
 	// kindBranchDeleted deletes the branch of a segment on the train.
 	kindBranchDeleted
+	// kindRollback forces the target branch back to an earlier commit of its history.
+	kindRollback
+	// kindTargetDeleted deletes the target branch.
+	kindTargetDeleted
+	// kindTargetRecreated creates the deleted target branch again at a commit of its former history; the caller
+	// does it.
+	kindTargetRecreated
 )
 
 var kindNames = [...]string{
@@ -43,6 +50,7 @@ var kindNames = [...]string{
 	kindAlight: "alight", kindAlightHeld: "alight held", kindUpdate: "update", kindAnswer: "answer",
 	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time", kindPending: "pending",
 	kindExternalPush: "external push", kindTipPush: "segment tip push", kindBranchDeleted: "branch deleted",
+	kindRollback: "rollback", kindTargetDeleted: "target deleted", kindTargetRecreated: "target recreated",
 }
 
 // budgetClass is a class of events a scenario limits.
@@ -76,6 +84,8 @@ const (
 	budgetExternalPush
 	budgetTipPush
 	budgetBranchDeleted
+	budgetRollback
+	budgetTargetDeleted
 	budgetClasses
 	noBudget budgetClass = -1
 )
@@ -121,8 +131,10 @@ type world struct {
 	State State
 	// Now is the logical clock.
 	Now time.Time
-	// Tip is the tip of the target branch on the platform.
+	// Tip is the tip of the target branch on the platform; while the branch is deleted, the tip it had.
 	Tip CommitRef
+	// Deleted tells that the target branch is deleted on the platform.
+	Deleted bool
 	// Pushed are the segment branches on the platform, in push order.
 	Pushed []pushedBranch
 	// Flights are the actions emitted and not answered, in emission order.
@@ -306,20 +318,36 @@ func decided(kind edgeKind, in Input, d Decision) step {
 
 // external emits the changes others make on the platform, each within the budget of its class: a commit of no
 // scenario unit pushed onto the target branch; the tip of a segment the key holds, on the train or voided, pushed
-// onto it when the tip extends it; the branch of a segment on the train deleted.
+// onto it when the tip extends it; the branch of a segment on the train deleted; the target branch forced back to
+// an earlier commit of its history; the target branch deleted. The caller creates a deleted target branch again at
+// any commit of its former history, without a budget. Nothing is pushed onto a deleted target branch.
 func (sc *scenario) external(w world, emit func(transition[world, step])) {
-	if w.Budget[budgetExternalPush]+w.Budget[budgetTipPush]+w.Budget[budgetBranchDeleted] == 0 {
-		return
-	}
 	change := func(kind edgeKind, c budgetClass, detail string, effect func(*world)) {
-		if w.Budget[c] == 0 {
+		if c != noBudget && w.Budget[c] == 0 {
 			return
 		}
 		n := w
-		n.Budget[c]--
+		if c != noBudget {
+			n.Budget[c]--
+		}
 		effect(&n)
 		emit(transition[world, step]{kind: kind, label: step{kind: kind, detail: detail}, to: n})
 	}
+	if w.Deleted {
+		for _, c := range history(w.Tip) {
+			change(kindTargetRecreated, noBudget, "at "+string(c), func(n *world) { n.Tip, n.Deleted = c, false })
+		}
+	}
+	if w.Deleted || w.Budget[budgetExternalPush]+w.Budget[budgetTipPush]+w.Budget[budgetBranchDeleted]+
+		w.Budget[budgetRollback]+w.Budget[budgetTargetDeleted] == 0 {
+		return
+	}
+	for _, c := range history(w.Tip) {
+		if c != w.Tip {
+			change(kindRollback, budgetRollback, "to "+string(c), func(n *world) { n.Tip = c })
+		}
+	}
+	change(kindTargetDeleted, budgetTargetDeleted, "", func(n *world) { n.Deleted = true })
 	pushed := w.Tip + "+" + foreignUnit
 	change(kindExternalPush, budgetExternalPush, "to "+string(pushed), func(n *world) { n.Tip = pushed })
 	var tips []CommitRef
@@ -358,10 +386,60 @@ func onBranch(c, tip CommitRef) bool {
 // extends tells whether commit c was made on tip.
 func extends(c, tip CommitRef) bool { return strings.HasPrefix(string(c), string(tip)+"+") }
 
-// observed is the result the platform of w gives to observation a. It answers for the candidates and segment
-// branches the state asks for now, not for those a carries: a result that missed one would be dropped and the
-// observation issued again, which is the same as the result arriving later.
+// history returns the commits of a branch whose tip is tip, oldest first, tip included.
+func history(tip CommitRef) []CommitRef {
+	var h []CommitRef
+	for i, r := range string(tip) {
+		if r == '+' {
+			h = append(h, tip[:i])
+		}
+	}
+	return append(h, tip)
+}
+
+// landedTip returns what a landed boarding entry's content is checked by after a rollback: its landed segment's
+// tip, or the base it ended as landed on; fromTrain tells that the segment was on the train when it landed.
+func landedTip(s *State, e *BoardingEntry) (tip CommitRef, fromTrain, asLanded bool) {
+	for i := range s.Segments {
+		if g := &s.Segments[i]; g.Entry == e.Sequence && g.Status == SegmentLanded {
+			return g.Tip, g.VoidReason == "", false
+		}
+	}
+	return e.LandAsLandedBase, false, true
+}
+
+// landedPage is the page the platform gives to read a: the landed entries of the newest update below a.Below that
+// has any, the higher sequence number first.
+func landedPage(w world, a CheckLandedPage) LandedPageChecked {
+	s := &w.State
+	var top TipUpdate
+	for i := range s.Entries {
+		if e := &s.Entries[i]; e.Status == EntryLanded && e.LandedAt < a.Below {
+			top = max(top, e.LandedAt)
+		}
+	}
+	in := LandedPageChecked{Key: a.Key()}
+	for i := len(s.Entries) - 1; i >= 0 && top > 0; i-- {
+		e := &s.Entries[i]
+		if e.Status != EntryLanded || e.LandedAt != top {
+			continue
+		}
+		tip, fromTrain, asLanded := landedTip(s, e)
+		in.Entries = append(in.Entries, LandedCheck{
+			GoneUnit: GoneUnit{Entry: e.Sequence, Unit: e.Unit, Approval: e.Approval, LandedTip: tip, AsLanded: asLanded},
+			Update:   top, FromTrain: fromTrain, Reported: e.GoneReported, On: onBranch(tip, a.Tip),
+		})
+	}
+	return in
+}
+
+// observed is the result the platform of w gives to observation a; a deleted target branch is missing. It answers
+// for the candidates and segment branches the state asks for now, not for those a carries: a result that missed
+// one would be dropped and the observation issued again, which is the same as the result arriving later.
 func observed(w world, a ReadTip) TipReadDone {
+	if w.Deleted {
+		return TipReadDone{Key: a.Key()}
+	}
 	ask := w.State.observation()
 	in := TipReadDone{Key: a.Key(), Tip: w.Tip, Exists: true}
 	for _, c := range ask.Candidates {
@@ -480,10 +558,15 @@ func (sc *scenario) operation(w world, kind edgeKind, in Input, emit func(transi
 
 // answer emits the answers the caller gives to open report n: a fix on the report's base, and rebuild; with
 // allAnswers also retry, waive with a reason and who waived, waive with neither, wait for ahead and land as landed.
+// The caller answers a report that the target branch is missing only once the read-only state shows the branch
+// exists: every earlier answer would bring the same report again.
 func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, step])) error {
 	r := w.State.reportByNumber(n)
 	if r == nil {
 		return fmt.Errorf("the caller read report %d, which the state does not hold", n)
+	}
+	if r.Reason == ReasonTargetMissing && w.State.Branch.Missing {
+		return nil
 	}
 	e := w.State.entryBySequence(r.Entry)
 	if e == nil {
@@ -594,7 +677,7 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		}
 		failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, RequestClosed: true}, nil)
 	case FastForward:
-		if w.Tip != a.From {
+		if w.Deleted || w.Tip != a.From {
 			success(FastForwardDone{Key: a.Key(), Outcome: FastForwardTipMoved}, nil)
 			return nil
 		}
@@ -627,6 +710,8 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 			}
 		}
 		success(ContainsChecked{Key: k, On: on}, nil)
+	case CheckLandedPage:
+		success(landedPage(w, a), nil)
 	default:
 		return fmt.Errorf("the environment has no result for %T", a)
 	}
@@ -667,8 +752,8 @@ func (sc *scenario) emitResult(w world, i int, kind edgeKind, c budgetClass, in 
 // absorb returns the configuration after decision d on input in (nil for a round): flight done answered (none
 // when negative), the platform changed by effect, the new actions in flight, and what the caller read in the reply
 // and the events. Cleanup and CancelCheck take effect at once: no input answers them, so when they run does not
-// reach the core. An observation the state no longer waits for is dropped: its result would change nothing.
-// Configurations share slices; a slice is copied before it changes.
+// reach the core. An observation or a page of a rollback walk the state no longer waits for is dropped: its result
+// would change nothing. Configurations share slices; a slice is copied before it changes.
 func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(*world)) world {
 	n := w
 	n.State = d.State
@@ -693,8 +778,13 @@ func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(
 		}
 	}
 	outdated := func(a Action) bool {
-		_, ok := a.(ReadTip)
-		return ok && a.Key() != n.State.Branch.TipRead
+		switch a.(type) {
+		case ReadTip:
+			return a.Key() != n.State.Branch.TipRead
+		case CheckLandedPage:
+			return n.State.Branch.Walk == nil || a.Key() != n.State.Branch.Walk.key()
+		}
+		return false
 	}
 	if slices.ContainsFunc(n.Flights, outdated) {
 		n.Flights = slices.DeleteFunc(slices.Clone(n.Flights), outdated)
@@ -818,7 +908,10 @@ func yieldedIn(events []Event, cause YieldCause) bool {
 // (noChangeTips). The actions in flight and the pushed branches are written as multisets.
 // keyRules lists the fields left out or reduced; a report's times are reduced to its expiry and whether its failure
 // deadline stands still, a segment's poll time
-// to whether a read is due, and the branch's check usage to the usage a claim gets from it.
+// to whether a read is due, and the branch's check usage to the usage a claim gets from it. Updates of the
+// recorded tip are written as ranks among those the configuration holds, since the rules only compare them and
+// count up from the largest; they, and the landed tips, are written only while a rollback walk can still start
+// or is in progress (keyWriter.rewinds, landedTips).
 func (sc *scenario) key(w world, buf []byte) []byte {
 	k := sc.keyWriter(buf)
 	k.world(&w)
@@ -891,10 +984,15 @@ var keyRules = map[keyField]keyRule{
 
 // keyWriter appends a canonical key; labels holds the segment identifiers met so far, in order of appearance.
 // voided tells that the environment gives NoChange, so the key writes what it reads of the voided segments.
+// rewinds tells that a rollback walk can still start or is in progress: the target branch can still be rolled back
+// or deleted, is deleted or found missing, is being walked, or no longer holds the recorded tip. updates then holds
+// the update numbers of the configuration, sorted, whose indexes the key writes.
 type keyWriter struct {
-	buf    []byte
-	labels []SegmentID
-	voided bool
+	buf     []byte
+	labels  []SegmentID
+	voided  bool
+	rewinds bool
+	updates []TipUpdate
 }
 
 func (k *keyWriter) int(v int64) { k.buf = binary.AppendVarint(k.buf, v) }
@@ -928,6 +1026,42 @@ func (k *keyWriter) commits(s []CommitRef) {
 
 func (k *keyWriter) time(t time.Time) { k.bool(!t.IsZero()) }
 
+// update writes update number u as its rank.
+func (k *keyWriter) update(u TipUpdate) {
+	i, found := slices.BinarySearch(k.updates, u)
+	if !found {
+		panic(fmt.Sprintf("canonical key: update %d is not ranked", u))
+	}
+	k.int(int64(i))
+}
+
+// rankUpdates collects the update numbers of s and of the pages in flight, with zero.
+func (k *keyWriter) rankUpdates(s *State, flights []Action) {
+	u := append(k.updates[:0], 0, s.Branch.Updates)
+	if w := s.Branch.Walk; w != nil {
+		u = append(u, w.First, w.Start, w.Below)
+	}
+	for i := range s.Entries {
+		u = append(u, s.Entries[i].LandedAt)
+	}
+	for _, a := range flights {
+		if p, ok := a.(CheckLandedPage); ok {
+			start, below := pageKey(p.Key())
+			u = append(u, p.Below, start, below)
+		}
+	}
+	slices.Sort(u)
+	k.updates = slices.Compact(u)
+}
+
+// pageKey returns the numbers a page's action key embeds.
+func pageKey(a ActionKey) (start, below TipUpdate) {
+	if _, err := fmt.Sscanf(string(a), "page/%d/%d", &start, &below); err != nil {
+		panic(fmt.Sprintf("canonical key: %q is not a page key: %v", a, err))
+	}
+	return start, below
+}
+
 func (k *keyWriter) segment(id SegmentID) {
 	i := slices.Index(k.labels, id)
 	if i < 0 {
@@ -938,8 +1072,8 @@ func (k *keyWriter) segment(id SegmentID) {
 }
 
 // actionKeyForms are the first fields of the action keys the core stores and waits for; each such key ends in a
-// segment identifier. plainKeyForms are those of keys that name no segment, written as they are. Keys of actions
-// no input answers never reach the key.
+// segment identifier. plainKeyForms are those of keys that name no segment, written as they are; a page key names
+// two updates, written as ranks. Keys of actions no input answers never reach the key.
 var (
 	actionKeyForms = []string{
 		string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepBaseCheck), string(StepPush), "check",
@@ -955,6 +1089,14 @@ func (k *keyWriter) actionKey(a ActionKey) {
 		return
 	}
 	form, _, _ := strings.Cut(s, "/")
+	if form == "page" {
+		start, below := pageKey(a)
+		k.bool(true)
+		k.str(form)
+		k.update(start)
+		k.update(below)
+		return
+	}
 	if slices.Contains(plainKeyForms, form) {
 		k.bool(true)
 		k.str(s)
@@ -1024,6 +1166,7 @@ func (k *keyWriter) sorted(n int, each func(i int)) {
 func (k *keyWriter) world(w *world) {
 	k.state(&w.State, w)
 	k.str(string(w.Tip))
+	k.bool(w.Deleted)
 	k.sorted(len(w.Pushed), func(i int) {
 		k.name(string(w.Pushed[i].Branch))
 		k.str(string(w.Pushed[i].Tip))
@@ -1053,6 +1196,11 @@ func (k *keyWriter) world(w *world) {
 // state writes s; the actions in flight and the platform of w decide which ended segments it writes.
 func (k *keyWriter) state(s *State, w *world) {
 	b := &s.Branch
+	k.rewinds = w.Budget[budgetRollback]+w.Budget[budgetTargetDeleted] > 0 || w.Deleted || b.Missing || b.Walk != nil ||
+		!onBranch(b.RecordedTip, w.Tip)
+	if k.rewinds {
+		k.rankUpdates(s, w.Flights)
+	}
 	k.name(string(b.Name))
 	k.str(string(b.RecordedTip))
 	k.bool(b.Broken)
@@ -1064,10 +1212,16 @@ func (k *keyWriter) state(s *State, w *world) {
 	k.actionKey(b.TipRead)
 	k.str(string(b.FetchedTip))
 	k.str(string(b.FetchedAgainst))
+	k.bool(b.Missing)
+	if k.rewinds {
+		k.update(b.Updates)
+	}
+	k.walk(b.Walk)
 	k.int(int64(len(s.Entries)))
 	for i := range s.Entries {
 		k.entry(&s.Entries[i])
 	}
+	k.landedTips(s, w)
 	kept := keptSegments(s, w.Flights)
 	k.int(int64(len(kept)))
 	for _, i := range kept {
@@ -1166,6 +1320,52 @@ func (k *keyWriter) entry(e *BoardingEntry) {
 	k.int(int64(e.StepFailures))
 	k.bool(e.RestorePending)
 	k.bool(e.GoneReported)
+	if k.rewinds {
+		k.update(e.LandedAt)
+	}
+}
+
+func (k *keyWriter) walk(w *RollbackWalk) {
+	k.bool(w != nil)
+	if w == nil {
+		return
+	}
+	k.str(string(w.From))
+	k.str(string(w.Tip))
+	k.update(w.First)
+	k.update(w.Start)
+	k.update(w.Below)
+	k.int(int64(len(w.Gone)))
+	for _, g := range w.Gone {
+		k.goneUnit(g)
+	}
+}
+
+func (k *keyWriter) goneUnit(g GoneUnit) {
+	k.int(int64(g.Entry))
+	k.str(string(g.Unit))
+	k.str(string(g.Approval))
+	k.str(string(g.LandedTip))
+	k.bool(g.AsLanded)
+}
+
+// landedTips writes, for each landed entry, whether its landed tip is on the platform's target branch, which
+// property 15 reads. While a walk can still start or is in progress (rewinds), it also writes what a walk reads of
+// the entry: the landed tip and whether the segment was on the train when it landed. Otherwise no rule reads them
+// again: the branch only moves onto commits made on its tip.
+func (k *keyWriter) landedTips(s *State, w *world) {
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		if e.Status != EntryLanded {
+			continue
+		}
+		tip, fromTrain, _ := landedTip(s, e)
+		k.bool(onBranch(tip, w.Tip))
+		if k.rewinds {
+			k.str(string(tip))
+			k.bool(fromTrain)
+		}
+	}
 }
 
 func (k *keyWriter) fixed(f *FixedSegment) {
@@ -1364,6 +1564,11 @@ func (k *keyWriter) action(a Action) {
 	case RetryCheck:
 		k.buf = append(k.buf, 13)
 		k.name(string(a.CheckRequest))
+	case CheckLandedPage:
+		k.buf = append(k.buf, 14)
+		k.name(string(a.Target))
+		k.str(string(a.Tip))
+		k.update(a.Below)
 	default:
 		panic(fmt.Sprintf("canonical key: no encoding for action %T", a))
 	}
@@ -1393,6 +1598,7 @@ func keyFixture(t *testing.T) world {
 		ResumeSandbox{keyed: keyed{"yield_resume/1/7"}},
 		CheckCredentials{keyed: keyed{"credentials/1/7"}, Names: []string{"k"}},
 		RetryCheck{keyed: keyed{"retry/1/7"}, CheckRequest: "req/train/7"},
+		CheckLandedPage{keyed: keyed{"page/1/1"}, Target: "main", Tip: "T0", Below: 1},
 	}
 	return w
 }
