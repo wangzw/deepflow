@@ -60,7 +60,7 @@ func TestNewConversationPositionIsCommittedTail(t *testing.T) {
 	r.controls.add(intake.ControlChange{Pos: 2, Kind: intake.ControlRecorded})
 	const conv ids.ConversationID = "c_one"
 	appendIn(t, ctx, h, words(conv, "one", ""))
-	appendIn(t, ctx, h, words(conv, "two", ""))
+	appendIn(t, ctx, h, digestAnswerEntry(conv, "s_arch", 1))
 
 	got := digestTailOf(t, ctx, h, r)
 	want := intake.DigestVector{Ledger: 9, Anomalies: 6, Controls: 2, Entries: 2}
@@ -77,6 +77,14 @@ func TestNewConversationPositionIsCommittedTail(t *testing.T) {
 	if got.Ledger != after.Ledger || got.Anomalies != after.Anomalies || got.Controls != after.Controls {
 		t.Errorf("tail of unchanged sources moved: %+v -> %+v", got, after)
 	}
+
+	answer, _ := appendIn(t, ctx, h, digestAnswerEntry(conv, "s_arch", 1))
+	last := digestTailOf(t, ctx, h, r)
+	items := digestCollectIn(t, ctx, h, r, intake.DigestRequest{Conversation: conv, From: intake.EncodeDigestPosition(got), To: intake.EncodeDigestPosition(last)})
+	digestWantIDs(t, "answers between the tails", items.Answers, digestEntryID(answer))
+	digestWantIDs(t, "pending between the tails", items.Pending)
+	digestWantIDs(t, "anomalies between the tails", items.Anomalies)
+	digestWantIDs(t, "controls between the tails", items.OtherControls)
 }
 
 func TestDigestTailUsesCallerTx(t *testing.T) {
