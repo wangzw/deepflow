@@ -29,9 +29,10 @@ func New(d db.Database) *Store {
 // else moves it.
 func (s *Store) ProjectsChanged() changeseq.Waiter { return s.projects }
 
-// ChangesAppended grows once after every commit of a transaction that appended
-// external changes.
-func (s *Store) ChangesAppended() changeseq.Waiter { return s.changes }
+// ChangesAppended is the module's one sequence of changes: it grows once after
+// every commit of a transaction of the Store that appended external changes,
+// and every other writer of changes in the module bumps it after its commit.
+func (s *Store) ChangesAppended() changeseq.Seq { return s.changes }
 
 // transact runs fn in a transaction of its own, opened with db.Transact.
 func (s *Store) transact(ctx context.Context, fn func(ctx context.Context, tx *gorm.DB) error) error {

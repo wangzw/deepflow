@@ -161,6 +161,40 @@ func TestAppendChangesNumbering(t *testing.T) {
 	}
 }
 
+// TestChangesAppendedSharedSequence checks that ChangesAppended is the one
+// sequence of the module's changes: a token-state flip that appends changes
+// and a Bump on the returned sequence each wake a waiter on it.
+func TestChangesAppendedSharedSequence(t *testing.T) {
+	s, f := openStore(t)
+	confirmedOn(t, s, f.ctx, testForge, "acme/deepflow", "R_1")
+	seq := s.ChangesAppended()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, c := range []struct {
+		name string
+		grow func()
+	}{
+		{"token-state flip", func() { mustSetState(t, s, f.ctx, testForge, true, external.TokenRejected, base) }},
+		{"bump", seq.Bump},
+	} {
+		seen := seq.ChangeSeq()
+		woken := make(chan uint64, 1)
+		go func() {
+			n, _ := seq.WaitChange(ctx, seen)
+			woken <- n
+		}()
+		c.grow()
+		select {
+		case n := <-woken:
+			if n <= seen {
+				t.Errorf("%s: the waiter woke at %d, want above %d", c.name, n, seen)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s woke no waiter on the returned sequence", c.name)
+		}
+	}
+}
+
 // TestAppendChangesWithoutBump checks that AppendChanges numbers changes on
 // from the tenant's highest number and leaves ChangesAppended alone.
 func TestAppendChangesWithoutBump(t *testing.T) {

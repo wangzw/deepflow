@@ -8,31 +8,51 @@ import (
 )
 
 // TestOptionsValidate checks that valid options pass and that every problem
-// of MemoryRoot is named in the one error returned.
+// of ProjectRoots and MemoryRoot is named in the one error returned.
 func TestOptionsValidate(t *testing.T) {
-	for _, root := range []string{"/var/lib/deepflow/memory", "/"} {
-		if err := (external.Options{MemoryRoot: root}).Validate(); err != nil {
-			t.Errorf("MemoryRoot %q: %v", root, err)
+	roots := []string{"/srv/projects"}
+	for _, o := range []external.Options{
+		{ProjectRoots: roots, MemoryRoot: "/var/lib/deepflow/memory"},
+		{ProjectRoots: []string{"/srv/a", "/"}, MemoryRoot: "/"},
+	} {
+		if err := o.Validate(); err != nil {
+			t.Errorf("%+v: %v", o, err)
 		}
 	}
 
 	cases := []struct {
 		name string
-		root string
+		o    external.Options
 		want []string
 	}{
-		{"missing", "", []string{"MemoryRoot is required"}},
-		{"relative", "memory", []string{`MemoryRoot "memory" is not an absolute path`}},
-		{"not clean", "/var/lib//memory", []string{`MemoryRoot "/var/lib//memory" is not clean`}},
-		{"trailing slash", "/var/lib/memory/", []string{`MemoryRoot "/var/lib/memory/" is not clean`}},
-		{"relative and not clean", "memory/../other", []string{
+		{"memory root missing", external.Options{ProjectRoots: roots}, []string{"MemoryRoot is required"}},
+		{"memory root relative", external.Options{ProjectRoots: roots, MemoryRoot: "memory"}, []string{
+			`MemoryRoot "memory" is not an absolute path`,
+		}},
+		{"memory root not clean", external.Options{ProjectRoots: roots, MemoryRoot: "/var/lib//memory"}, []string{
+			`MemoryRoot "/var/lib//memory" is not clean`,
+		}},
+		{"memory root trailing slash", external.Options{ProjectRoots: roots, MemoryRoot: "/var/lib/memory/"}, []string{
+			`MemoryRoot "/var/lib/memory/" is not clean`,
+		}},
+		{"memory root relative and not clean", external.Options{ProjectRoots: roots, MemoryRoot: "memory/../other"}, []string{
 			`MemoryRoot "memory/../other" is not an absolute path`,
 			`MemoryRoot "memory/../other" is not clean`,
+		}},
+		{"no project root", external.Options{MemoryRoot: "/memory"}, []string{"ProjectRoots needs at least one directory"}},
+		{"project roots wrong", external.Options{ProjectRoots: []string{"/srv/a", "", "projects", "/srv/b/"}, MemoryRoot: "/memory"}, []string{
+			"ProjectRoots[1] is required",
+			`ProjectRoots[2] "projects" is not an absolute path`,
+			`ProjectRoots[3] "/srv/b/" is not clean`,
+		}},
+		{"everything missing", external.Options{}, []string{
+			"ProjectRoots needs at least one directory",
+			"MemoryRoot is required",
 		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := external.Options{MemoryRoot: c.root}.Validate()
+			err := c.o.Validate()
 			if err == nil {
 				t.Fatalf("Validate() = nil, want an error naming %q", c.want)
 			}
@@ -40,6 +60,9 @@ func TestOptionsValidate(t *testing.T) {
 				if !strings.Contains(err.Error(), w) {
 					t.Errorf("Validate() = %q, want it to contain %q", err, w)
 				}
+			}
+			if strings.Contains(err.Error(), "ProjectRoots[0]") {
+				t.Errorf("Validate() = %q names the valid first project root", err)
 			}
 		})
 	}
