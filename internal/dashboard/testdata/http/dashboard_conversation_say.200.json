@@ -1,0 +1,18 @@
+{
+  "request": {"key": "k-0003", "text": "Let it continue."},
+  "response": {
+    "entry": {
+      "no": 9,
+      "kind": "user",
+      "time": "2027-01-01T10:30:00Z",
+      "settled": false,
+      "text": "Let it continue.",
+      "html": "",
+      "user": {"key": "k-0003", "delivery": "received", "from_conversation": ""},
+      "reply": null,
+      "control": null,
+      "tell": null,
+      "answer": null
+    }
+  }
+}

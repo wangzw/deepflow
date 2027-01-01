@@ -1,0 +1,337 @@
+package dashboard
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+var baseEventFixtures = []string{
+	"snapshot.json", "snapshot-empty.json", "update.json", "message.json", "reply.json", "ping.json",
+}
+
+func readFixture(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"stdout", "stderr", "password", "secret", "sandbox_id", "command_id"} {
+		if bytes.Contains(bytes.ToLower(raw), []byte(w)) {
+			t.Errorf("%s contains %q", path, w)
+		}
+	}
+	return raw
+}
+
+func strictDecode(raw []byte, into any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errTrailing
+	}
+	return nil
+}
+
+var errTrailing = errors.New("data after the JSON value")
+
+func sameJSON(t *testing.T, what string, a, b []byte) {
+	t.Helper()
+	var x, y any
+	if err := json.Unmarshal(a, &x); err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	if err := json.Unmarshal(b, &y); err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	if !reflect.DeepEqual(x, y) {
+		t.Errorf("%s: re-encoding gives different JSON:\n got %s\nwant %s", what, b, a)
+	}
+}
+
+// walk calls f for every member of every struct of this package inside v,
+// with the member's path.
+func walk(v reflect.Value, path string, f func(owner reflect.Type, name, path string, m reflect.Value)) {
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return
+		}
+		v = v.Elem()
+	}
+	switch {
+	case v.Kind() == reflect.Slice:
+		for i := range v.Len() {
+			walk(v.Index(i), path+"[]", f)
+		}
+	case isOwnStruct(v.Type()):
+		for i := range v.NumField() {
+			if name := memberName(v.Type().Field(i)); name != "" {
+				p := path + "." + name
+				f(v.Type(), name, p, v.Field(i))
+				walk(v.Field(i), p, f)
+			}
+		}
+	}
+}
+
+// checkShape fails for a list member that is null and for a Date that is not
+// a calendar day.
+func checkShape(t *testing.T, what string, v any) {
+	t.Helper()
+	walk(reflect.ValueOf(v), what, func(_ reflect.Type, _, path string, m reflect.Value) {
+		if m.Kind() == reflect.Slice && m.IsNil() {
+			t.Errorf("%s is null, want a list", path)
+		}
+		if m.Kind() == reflect.Pointer && !m.IsNil() {
+			m = m.Elem()
+		}
+		if m.Type() == reflect.TypeOf(Date("")) && m.String() != "" {
+			if _, err := time.Parse(time.DateOnly, m.String()); err != nil {
+				t.Errorf("%s: %v", path, err)
+			}
+		}
+	})
+}
+
+func newEvent(name string) Event {
+	switch name {
+	case "snapshot":
+		return &SnapshotEvent{}
+	case "update":
+		return &UpdateEvent{}
+	case "message":
+		return &MessageEvent{}
+	case "reply":
+		return &ReplyEvent{}
+	case "ping":
+		return &PingEvent{}
+	}
+	return nil
+}
+
+// decodeEventFixture decodes the fixture into its event and, for a snapshot
+// or update, each block into its type. It returns every typed value that
+// belongs to the event.
+func decodeEventFixture(t *testing.T, path string) []any {
+	t.Helper()
+	raw := readFixture(t, path)
+	var file struct {
+		Event string          `json:"event"`
+		Data  json.RawMessage `json:"data"`
+	}
+	if err := strictDecode(raw, &file); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	ev := newEvent(file.Event)
+	if ev == nil {
+		t.Fatalf("%s: unknown event %q", path, file.Event)
+	}
+	if err := strictDecode(file.Data, ev); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	name, data, err := Encode(ev)
+	if err != nil || name != file.Event {
+		t.Fatalf("%s: Encode = %q, %v", path, name, err)
+	}
+	sameJSON(t, path, file.Data, data)
+	values := []any{ev}
+	var blocks map[BlockName]json.RawMessage
+	switch e := ev.(type) {
+	case *SnapshotEvent:
+		blocks = e.Blocks
+		if len(blocks) != len(BlockNames()) {
+			t.Errorf("%s: snapshot holds %d blocks, want %d", path, len(blocks), len(BlockNames()))
+		}
+	case *UpdateEvent:
+		blocks = e.Blocks
+	}
+	for n, rawBlock := range blocks {
+		b, ok := NewBlockValue(n)
+		if !ok {
+			t.Fatalf("%s: unknown block %q", path, n)
+		}
+		if err := strictDecode(rawBlock, b); err != nil {
+			t.Fatalf("%s: block %s: %v", path, n, err)
+		}
+		again, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameJSON(t, path+" block "+string(n), rawBlock, again)
+		values = append(values, b)
+	}
+	for _, v := range values {
+		checkShape(t, path, v)
+		if u, ok := v.(*UnitsBlock); ok {
+			for _, unit := range u.Units {
+				if s, _ := StageOf(unit.Status); s != unit.Stage {
+					t.Errorf("%s: unit %s status %s has stage %s, want %s", path, unit.ID, unit.Status, unit.Stage, s)
+				}
+			}
+		}
+	}
+	return values
+}
+
+func eventFixtures(t *testing.T) []string {
+	t.Helper()
+	var paths []string
+	err := filepath.WalkDir("testdata/events", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".json") {
+			paths = append(paths, p)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+func TestEventFixturesMatchTypes(t *testing.T) {
+	paths := eventFixtures(t)
+	for _, b := range baseEventFixtures {
+		if !slices.Contains(paths, filepath.Join("testdata/events", b)) {
+			t.Errorf("base fixture %s is missing", b)
+		}
+	}
+	for _, p := range paths {
+		decodeEventFixture(t, p)
+	}
+}
+
+type httpOp struct{ req, resp reflect.Type }
+
+var httpOps = map[string]httpOp{
+	OpConversationCreate:  {reflect.TypeOf(CreateConversationBody{}), reflect.TypeOf(CreatedConversation{})},
+	OpConversationEarlier: {nil, reflect.TypeOf(EarlierEntries{})},
+	OpConversationSay:     {reflect.TypeOf(SayBody{}), reflect.TypeOf(SaidEntry{})},
+	OpConversationDiscard: {reflect.TypeOf(DiscardBody{}), reflect.TypeOf(DiscardedConversation{})},
+}
+
+func TestHTTPFixturesMatchTypes(t *testing.T) {
+	paths, err := filepath.Glob("testdata/http/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	succeeded := map[string]bool{}
+	problems := map[string]bool{}
+	for _, p := range paths {
+		op, rest, _ := strings.Cut(strings.TrimSuffix(filepath.Base(p), ".json"), ".")
+		status, name, isProblem := strings.Cut(rest, "-")
+		code, err := strconv.Atoi(status)
+		spec, known := httpOps[op]
+		if err != nil || !known {
+			t.Errorf("%s: name is not <operation id>.<status>[-<problem name>].json", p)
+			continue
+		}
+		var file struct {
+			Request  json.RawMessage `json:"request"`
+			Response json.RawMessage `json:"response"`
+		}
+		if err := strictDecode(readFixture(t, p), &file); err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		if spec.req == nil {
+			if string(file.Request) != "null" {
+				t.Errorf("%s: request is %s, want null", p, file.Request)
+			}
+		} else {
+			checkBody(t, p+" request", file.Request, spec.req)
+		}
+		if !isProblem {
+			if code != 200 {
+				t.Errorf("%s: a success fixture has status 200", p)
+			}
+			succeeded[op] = true
+			checkBody(t, p+" response", file.Response, spec.resp)
+			continue
+		}
+		var doc struct {
+			Type   string `json:"type"`
+			Title  string `json:"title"`
+			Status int    `json:"status"`
+			Detail string `json:"detail"`
+		}
+		if err := strictDecode(file.Response, &doc); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+		want, ok := ProblemStatus(doc.Type)
+		if !ok || want != code || doc.Status != code || doc.Type != "dashboard."+name || doc.Title == "" {
+			t.Errorf("%s: problem %+v does not match the name and ProblemStatus", p, doc)
+		}
+		problems[doc.Type] = true
+	}
+	for op := range httpOps {
+		if !succeeded[op] {
+			t.Errorf("no success fixture for %s", op)
+		}
+	}
+	for _, typ := range []string{ProblemConversationNotFound, ProblemConversationDiscarded, ProblemProjectNotRegistered, ProblemInvalidRequest} {
+		if !problems[typ] {
+			t.Errorf("no fixture for problem type %s", typ)
+		}
+	}
+}
+
+func checkBody(t *testing.T, what string, raw json.RawMessage, typ reflect.Type) {
+	t.Helper()
+	v := reflect.New(typ)
+	if err := strictDecode(raw, v.Interface()); err != nil {
+		t.Errorf("%s: %v", what, err)
+		return
+	}
+	again, err := json.Marshal(v.Interface())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, what, raw, again)
+	checkShape(t, what, v.Interface())
+}
+
+// present records every member of every struct inside v that holds a value:
+// not null, and not an empty string, list or map. A false or zero value of a
+// boolean or number counts as a value.
+func present(v any, seen map[string]bool) {
+	walk(reflect.ValueOf(v), "", func(owner reflect.Type, name, _ string, m reflect.Value) {
+		switch m.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			if m.IsNil() {
+				return
+			}
+		case reflect.Slice, reflect.Map, reflect.String:
+			if m.Len() == 0 {
+				return
+			}
+		}
+		seen[owner.Name()+"."+name] = true
+	})
+}
+
+func TestFixturesCoverEveryField(t *testing.T) {
+	seen := map[string]bool{}
+	for _, b := range baseEventFixtures {
+		for _, v := range decodeEventFixture(t, filepath.Join("testdata/events", b)) {
+			present(v, seen)
+		}
+	}
+	for _, l := range memberLines(reachable(eventRoots())) {
+		key, _, _ := strings.Cut(l, " ")
+		if !seen[key] {
+			t.Errorf("no base event fixture gives %s a value", key)
+		}
+	}
+}

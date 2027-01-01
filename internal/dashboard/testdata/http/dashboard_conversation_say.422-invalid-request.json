@@ -1,0 +1,1 @@
+{"request": {"key": "k-0006", "text": ""}, "response": {"type": "dashboard.invalid-request", "title": "Unprocessable Entity", "status": 422, "detail": "text is empty"}}

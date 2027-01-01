@@ -1,0 +1,4 @@
+{
+  "request": {"key": "k-0005", "text": "Hello"},
+  "response": {"type": "dashboard.conversation-discarded", "title": "Conflict", "status": 409, "detail": "conversation conv-7 is discarded"}
+}

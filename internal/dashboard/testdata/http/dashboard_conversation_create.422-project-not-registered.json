@@ -1,0 +1,4 @@
+{
+  "request": {"key": "k-create-2", "project": "project-z"},
+  "response": {"type": "dashboard.project-not-registered", "title": "Unprocessable Entity", "status": 422, "detail": "project project-z is not registered"}
+}

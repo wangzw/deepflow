@@ -1,0 +1,4 @@
+{
+  "request": {"key": "k-0004", "text": "Hello"},
+  "response": {"type": "dashboard.conversation-not-found", "title": "Not Found", "status": 404, "detail": "no conversation conv-99"}
+}

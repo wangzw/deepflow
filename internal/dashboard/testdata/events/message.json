@@ -1,0 +1,19 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 9,
+      "kind": "reply",
+      "time": "2027-01-01T10:31:00Z",
+      "settled": true,
+      "text": "",
+      "html": "<p>Unit 12 is paused; it is running again now.</p>",
+      "user": null,
+      "reply": {"run": "run-104"},
+      "control": null,
+      "tell": null,
+      "answer": null
+    }
+  }
+}

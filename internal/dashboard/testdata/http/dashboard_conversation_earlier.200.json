@@ -1,0 +1,47 @@
+{
+  "request": null,
+  "response": {
+    "entries": [
+      {
+        "no": 1,
+        "kind": "user",
+        "time": "2027-01-01T07:20:00Z",
+        "settled": true,
+        "text": "Which units block the train?",
+        "html": "",
+        "user": {"key": "k-0001", "delivery": "delivered", "from_conversation": ""},
+        "reply": null,
+        "control": null,
+        "tell": null,
+        "answer": null
+      },
+      {
+        "no": 2,
+        "kind": "reply",
+        "time": "2027-01-01T07:22:00Z",
+        "settled": true,
+        "text": "",
+        "html": "<p>Unit #12 is held at the head of the train.</p>",
+        "user": null,
+        "reply": {"run": "run-101"},
+        "control": null,
+        "tell": null,
+        "answer": null
+      },
+      {
+        "no": 3,
+        "kind": "user",
+        "time": "2027-01-01T10:00:00Z",
+        "settled": true,
+        "text": "Ask the architect about the format.",
+        "html": "",
+        "user": {"key": "k-0002", "delivery": "delivered", "from_conversation": "conv-3"},
+        "reply": null,
+        "control": null,
+        "tell": null,
+        "answer": null
+      }
+    ],
+    "earlier": false
+  }
+}
