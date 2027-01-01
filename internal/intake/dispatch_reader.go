@@ -137,8 +137,10 @@ func (d *assistantDispatcher) readTenant(ctx context.Context, id tenant.ID) erro
 // changes left. A change naming a run no row records is logged and passed
 // over, unless a start or resume of the tenant is marked and not recorded:
 // then the batch ends before that change and readBatch fails with
-// errRunNotRecorded, so the change is read again. Any other failure rolls the
-// batch back. It returns how many changes it applied or passed over.
+// errRunNotRecorded, so the change is read again. An outcome that is missing
+// or of a kind intake does not know is logged as a defect and passed over.
+// Any other failure rolls the batch back. It returns how many changes it
+// applied or passed over.
 func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int, error) {
 	var (
 		after   uint64
@@ -161,10 +163,11 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 	var (
 		done    []applied
 		skipped []AssistantChange
+		defects []skippedDefect
 		n       int
 	)
 	err = d.write(ctx, func(ctx context.Context, tx *gorm.DB) (bool, error) {
-		done, skipped, n = nil, nil, 0
+		done, skipped, defects, n = nil, nil, nil, 0
 		pos, posErr := readAssistantPosition(ctx, tx)
 		if posErr != nil {
 			return false, posErr
@@ -181,6 +184,8 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 					return n > 0, d.endBatch(ctx, tx, changes[:n], waitErr)
 				}
 				skipped = append(skipped, ch)
+			case errors.Is(applyErr, errOutcomeUnknown):
+				defects = append(defects, skippedDefect{ch: ch, err: applyErr})
 			case applyErr != nil:
 				return false, fmt.Errorf("intake: apply change %d of agent's assistant stream: %w", ch.Seq, applyErr)
 			default:
@@ -197,6 +202,10 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "intake: passed over a change of agent's assistant stream naming a run intake has no row for",
 			slog.Uint64("seq", ch.Seq), slog.String("kind", string(ch.Kind)), slog.String("run", string(ch.Run)))
 	}
+	for _, s := range defects {
+		log.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "intake: defect: passed over an outcome of agent's assistant stream intake cannot apply",
+			slog.Uint64("seq", s.ch.Seq), slog.String("run", string(s.ch.Run)), slog.String("error", s.err.Error()))
+	}
 	for _, a := range done {
 		d.afterApply(ctx, id, a)
 	}
@@ -205,6 +214,12 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 		return n, fmt.Errorf("%w: change %d names run %s", errRunNotRecorded, ch.Seq, ch.Run)
 	}
 	return n, nil
+}
+
+// skippedDefect is a change passed over as a defect and why.
+type skippedDefect struct {
+	ch  AssistantChange
+	err error
 }
 
 // endBatch stores the position of the last of applied, when there is one and
