@@ -336,14 +336,22 @@ func TestQueueHeadPriorityAndDependencies(t *testing.T) {
 // TestQueueHeadSelection checks that an entry waiting for its base after an answer to end as landed is not the
 // queue head, does not occupy it and does not make a held segment yield to it.
 func TestQueueHeadSelection(t *testing.T) {
-	awaiting := func(h *harness, seq SequenceNumber) { h.state.entryBySequence(seq).LandAsLandedBase = "B1" }
+	awaiting := func(h *harness, seq SequenceNumber, base CommitRef) {
+		h.state.entryBySequence(seq).LandAsLandedBase = base
+	}
 
 	for _, first := range []Submit{submit("A"), submit("A", priority)} {
 		t.Run("skipped, the regular entry behind it builds ("+string(first.Priority)+")", func(t *testing.T) {
 			h := newHarness(t, baseState())
 			h.apply(first)
 			h.apply(submit("B"))
-			awaiting(h, 1)
+			h.apply(submit("W"))
+			h.state.entryBySequence(3).Status = EntryOnTrain
+			h.state.Segments = []Segment{{
+				ID: 1, Entry: 3, Position: 1, Base: "T0", Tip: "W1", Branch: "train/1", Status: SegmentChecking, CheckKey: "check/1",
+			}}
+			h.state.NextSegment = 2
+			awaiting(h, 1, "W1")
 			if fetch := only[Fetch](t, h.round()); fetch.Location != "loc-B" {
 				t.Fatalf("fetch %+v", fetch)
 			}
@@ -355,7 +363,7 @@ func TestQueueHeadSelection(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("A"))
 		h.apply(submit("B"))
-		awaiting(h, 1)
+		awaiting(h, 1, "B1")
 		h.apply(Hold{Unit: "A"})
 		h.apply(Hold{Unit: "B"})
 		if !h.entry(1).BlockingSince.IsZero() || h.entry(2).BlockingSince.IsZero() {
@@ -369,7 +377,7 @@ func TestQueueHeadSelection(t *testing.T) {
 		h.build("U1")
 		h.apply(Hold{Unit: "U"})
 		h.apply(submit("P", priority))
-		awaiting(h, 2)
+		awaiting(h, 2, "U1")
 		if d := h.round(); len(voidedEvents(d)) != 0 || h.segment(1).Status == SegmentVoided || len(find0[ResumeSandbox](d)) != 0 {
 			t.Fatalf("voided or prepared: %+v", d)
 		}
