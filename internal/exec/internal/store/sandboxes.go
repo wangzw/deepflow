@@ -18,9 +18,10 @@ import (
 // already holds s.Key with the same content and false. The caller sets ID,
 // Key, Project, Kind, Labels, Declaration and CreatedAt; the other fields are
 // ignored. It returns exec.ErrIdempotencyConflict for the same key with other
-// content, exec.ErrSandboxDestroyed when the key's sandbox is destroyed and
+// content, exec.ErrSandboxDestroyed when the key's sandbox is destroyed,
 // exec.ErrDedicatedExists when the project has an undestroyed dedicated
-// sandbox under another key.
+// sandbox under another key, and exec.ErrInvalidRequest when another sandbox
+// holds s.ID.
 func CreateSandbox(ctx context.Context, tx *gorm.DB, s Sandbox) (Sandbox, bool, error) {
 	h := tx.WithContext(ctx)
 	var existing sandboxRow
@@ -55,8 +56,10 @@ func CreateSandbox(ctx context.Context, tx *gorm.DB, s Sandbox) (Sandbox, bool, 
 	s.BackendID, s.Plan, s.SignerCommandID = "", nil, ""
 	row := newSandboxRow(s)
 	if err := h.Create(&row).Error; err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) && s.Kind == exec.KindDedicated {
-			return Sandbox{}, false, exec.ErrDedicatedExists
+		// The key and dedicated checks above ran in this write transaction, so
+		// only the id can collide here.
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return Sandbox{}, false, fmt.Errorf("%w: sandbox id %s is taken: %w", exec.ErrInvalidRequest, s.ID, err)
 		}
 		return Sandbox{}, false, fmt.Errorf("insert sandbox: %w", err)
 	}

@@ -191,6 +191,28 @@ func TestDedicatedSandboxUnique(t *testing.T) {
 	}
 }
 
+// TestSandboxReusedID checks that a new sandbox under an id another sandbox
+// holds is refused as an invalid request, for a dedicated sandbox too, and not
+// as a second dedicated sandbox of the project.
+func TestSandboxReusedID(t *testing.T) {
+	tn := openTenants(t)
+	project := ids.New[ids.ProjectID]()
+	taken := mustCreateSandbox(t, tn.first, tn.db, newTestSandbox("session", project, exec.KindSession))
+
+	for _, kind := range []exec.SandboxKind{exec.KindDedicated, exec.KindSession} {
+		s := newTestSandbox(ids.IdempotencyKey("reused-"+string(kind)), project, kind)
+		s.ID = taken.ID
+		_, _, err := CreateSandbox(tn.first, tn.db, s)
+		if !errors.Is(err, exec.ErrInvalidRequest) || errors.Is(err, exec.ErrDedicatedExists) {
+			t.Errorf("%s sandbox under a taken id: error %v, want exec.ErrInvalidRequest", kind, err)
+		}
+	}
+	if _, err := DedicatedSandbox(tn.first, tn.db, project); !errors.Is(err, exec.ErrNoSuchSandbox) {
+		t.Errorf("DedicatedSandbox after the refusals: error %v, want exec.ErrNoSuchSandbox", err)
+	}
+	mustCreateSandbox(t, tn.first, tn.db, newTestSandbox("dedicated", project, exec.KindDedicated))
+}
+
 func TestSandboxBackendHistory(t *testing.T) {
 	tn := openTenants(t)
 	s := mustCreateSandbox(t, tn.first, tn.db, newTestSandbox("key", "", exec.KindSession))
