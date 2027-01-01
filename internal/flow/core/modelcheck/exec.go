@@ -28,7 +28,8 @@ type ActionModel struct {
 type Outcome struct {
 	// Outcome is what the handler returns. Its status is one a handler
 	// returns: not retry-limit or not-executed, which the world records
-	// itself.
+	// itself. It is Uncounted only for a failure of a kind whose props say
+	// RetriesByCause.
 	Outcome core.ActionOutcome
 	// Class is the outcome's budget class, "" for one that is not adverse.
 	Class string
@@ -195,13 +196,16 @@ func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
 }
 
 // end ends the execution of the record at i with o: it applies o's effect,
-// then records its outcome.
+// then records its outcome. It returns an error for an outcome no handler
+// returns: a status the world records itself, or Uncounted on an outcome
+// other than a failure of a kind that retries by cause.
 func (w *World) end(i int, o Outcome) error {
+	kind := w.Actions[i].Action.Kind
 	switch s := o.Outcome.Status; s {
 	case core.StatusDone, core.StatusFailed, core.StatusNoSandboxPlace, core.StatusSandboxBackendUnreachable,
 		core.StatusCredentialsMissing, core.StatusStartUnknown:
-		if o.Outcome.Uncounted && s != core.StatusFailed {
-			return fmt.Errorf("uncounted outcome of status %s", s)
+		if o.Outcome.Uncounted && (s != core.StatusFailed || !kind.Props().RetriesByCause) {
+			return fmt.Errorf("uncounted outcome of status %s for action kind %s", s, kind)
 		}
 	default:
 		return fmt.Errorf("outcome of status %q, which no handler returns", s)

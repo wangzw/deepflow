@@ -25,8 +25,11 @@ func outcome(s core.ActionStatus, class string) modelcheck.Outcome {
 	return modelcheck.Outcome{Outcome: core.ActionOutcome{Status: s}, Class: class}
 }
 
-func result(try int, s core.ActionStatus) core.Input {
-	in := coretest.ActionResult(project, t0, start.Ref(), core.ActionOutcome{Status: s})
+func result(try int, s core.ActionStatus) core.Input { return resultOf(start, try, s) }
+
+// resultOf returns the result of a's try with status s.
+func resultOf(a core.Action, try int, s core.ActionStatus) core.Input {
+	in := coretest.ActionResult(project, t0, a.Ref(), core.ActionOutcome{Status: s})
 	p, _ := in.Payload.(core.ActionResultInput)
 	p.Try = try
 	in.Payload, in.Identity = p, p.Identity()
@@ -294,4 +297,119 @@ func TestRunStatesFollowRuns(t *testing.T) {
 	equal(t, "run state after another run's result", runOf(take(t, moves(t, m, begun), delivery(other)).To.Snapshot, unitRef), flow.RunRunning)
 	equal(t, "run state after the engineer's result while the review runs",
 		runOf(take(t, moves(t, m, both), delivery(own)).To.Snapshot, unitRef), flow.RunRunning)
+}
+
+// TestResultFinishesAtLatestTry checks that reading a done result finishes
+// its action only when it is the latest outcome recorded (design-flow
+// "核心数据结构", row 动作记录): an action restarted after a done outcome and
+// failed since stays unfinished and advancing when the earlier result is
+// read, and its next done result finishes it.
+func TestResultFinishesAtLatestTry(t *testing.T) {
+	check := action(core.ActionCheckSubmission, "check-1")
+	m := quiet()
+	m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionCheckSubmission: {
+		Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+			return []modelcheck.Outcome{outcome(core.StatusDone, ""), outcome(core.StatusFailed, "")}
+		},
+	}}
+	w := newWorld(t)
+	w.Snapshot.ProjectView.Policy.Loops.ActionRetries = 3
+	if err := w.ApplyPlan(plan(nil, check), unitRef, &modelcheck.Applied{}); err != nil {
+		t.Fatalf("recording the check: %v", err)
+	}
+	execute := func(w *modelcheck.World, s core.ActionStatus) *modelcheck.World {
+		t.Helper()
+		begun := take(t, moves(t, m, w), "begin check-submission check-1").To
+		return take(t, moves(t, m, begun), "end check-submission check-1 "+string(s)).To
+	}
+	done := execute(w, core.StatusDone)
+	apply(t, done, core.ActionWrite{Action: check.Ref(), Restart: true})
+	earlier := take(t, moves(t, m, execute(done, core.StatusFailed)), delivery(resultOf(check, 1, core.StatusDone)))
+	r := earlier.To.Actions[0]
+	equal(t, "earlier done read: phase, tries, advancing, finished",
+		[]any{r.Phase, r.Tries, earlier.To.Snapshot.Units[unit].Flow.Advancing != nil, earlier.Step.Registered.Actions},
+		[]any{modelcheck.PhaseRecorded, 2, true, []core.ActionRef(nil)})
+	latest := take(t, moves(t, m, execute(earlier.To, core.StatusDone)), delivery(resultOf(check, 3, core.StatusDone)))
+	equal(t, "latest done read: phase, finished", []any{latest.To.Actions[0].Phase, latest.Step.Registered.Actions},
+		[]any{modelcheck.PhaseFinished, []core.ActionRef{check.Ref()}})
+}
+
+// TestRetryLimitAndRestart checks that an action whose counted failures pass
+// the retry limit is not executed again and holds its object's train lane,
+// before and after its result is read (design-flow "各状态通用的规定", row
+// 重试到上限), and that an action write restarting it lets it execute again
+// with its count started over.
+func TestRetryLimitAndRestart(t *testing.T) {
+	hold, release := action(core.ActionHoldOnTrain, "hold-1"), action(core.ActionReleaseOnTrain, "release-1")
+	outcomes := func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+		return []modelcheck.Outcome{outcome(core.StatusDone, ""), outcome(core.StatusFailed, "")}
+	}
+	m := quiet()
+	m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionHoldOnTrain: {Outcomes: outcomes}, core.ActionReleaseOnTrain: {Outcomes: outcomes}}
+	w := newWorld(t)
+	w.Snapshot.ProjectView.Policy.Loops.ActionRetries = 1
+	if err := w.ApplyPlan(plan(nil, hold, release), unitRef, &modelcheck.Applied{}); err != nil {
+		t.Fatalf("recording the train operations: %v", err)
+	}
+	beginHold := "begin hold-on-train hold-1"
+	execute := func(w *modelcheck.World, s core.ActionStatus) *modelcheck.World {
+		t.Helper()
+		return take(t, moves(t, m, take(t, moves(t, m, w), beginHold).To), "end hold-on-train hold-1 "+string(s)).To
+	}
+	limit := execute(execute(w, core.StatusFailed), core.StatusFailed)
+	equal(t, "status at the limit", limit.Actions[0].Status, core.StatusRetryLimit)
+	read := take(t, moves(t, m, limit), delivery(resultOf(hold, 2, core.StatusRetryLimit))).To
+	for _, c := range []struct {
+		name string
+		w    *modelcheck.World
+	}{{"at the limit", limit}, {"with its result read", read}} {
+		for _, mv := range moves(t, m, c.w) {
+			if strings.HasPrefix(mv.Label, "begin") {
+				t.Errorf("%s: %s", c.name, mv.Label)
+			}
+		}
+	}
+
+	apply(t, read, core.ActionWrite{Action: hold.Ref(), Restart: true})
+	again := execute(read, core.StatusFailed)
+	r := again.Actions[0]
+	equal(t, "failed after the restart: status, counted, failures", []any{r.Status, r.Counted, r.Failures}, []any{core.StatusFailed, 1, 3})
+	take(t, moves(t, m, execute(again, core.StatusDone)), "begin release-on-train release-1")
+}
+
+// TestUncountedOnlyWhenRetriedByCause checks that an execution may end with
+// an uncounted outcome only when it failed and its kind retries by cause
+// (core.ActionProps.RetriesByCause), and that such a failure adds to
+// Failures and not to Counted.
+func TestUncountedOnlyWhenRetriedByCause(t *testing.T) {
+	for _, tc := range []struct {
+		kind   core.ActionKind
+		status core.ActionStatus
+		ok     bool
+	}{
+		{core.ActionCheckSubmission, core.StatusFailed, true},
+		{core.ActionCheckSubmission, core.StatusDone, false},
+		{core.ActionHoldOnTrain, core.StatusFailed, false},
+	} {
+		name := "uncounted " + string(tc.status) + " of " + string(tc.kind)
+		m := quiet()
+		m.Actions = map[core.ActionKind]modelcheck.ActionModel{tc.kind: {
+			Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+				return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: tc.status, Uncounted: true}}}
+			},
+		}}
+		w := newWorld(t)
+		w.Actions = append(w.Actions, modelcheck.ActionRecord{Action: action(tc.kind, "a-1"), Phase: modelcheck.PhaseBegun, Begun: true})
+		var got []modelcheck.Move
+		err := m.Moves(w, func(mv modelcheck.Move) { got = append(got, mv) })
+		switch {
+		case tc.ok && err != nil:
+			t.Errorf("%s: %v", name, err)
+		case tc.ok:
+			r := take(t, got, "end "+string(tc.kind)+" a-1 "+string(tc.status)).To.Actions[0]
+			equal(t, name+": failures, counted", []int{r.Failures, r.Counted}, []int{1, 0})
+		case err == nil:
+			t.Errorf("%s was recorded", name)
+		}
+	}
 }
