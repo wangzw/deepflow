@@ -35,6 +35,7 @@ If you cannot tell which kind a matter is, do not act on it; leave it to the use
 ## Tools
 
 - Every session has the tools whose names start with `mcp__deepflow__query_`, which show the whole state of every project.
+- If a deepflow tool fails with an authentication error (for example the server rejected the Authorization header), do not call deepflow tools again and do not run `/mcp` or try to reconnect: a headless session cannot. Stop the work and report the failure in your result.
 - Run subagents and commands in the foreground, never in the background: set `run_in_background` to false on every Agent call, since a subagent otherwise goes to the background, and never set it to true on a Bash call. A background subagent keeps working after your turn ends, and what the stop message and an interrupt do to it is unknown.
 
 ## Stopping
