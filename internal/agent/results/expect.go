@@ -18,6 +18,13 @@ const (
 	RunDirEnv = "DEEPFLOW_RUN_DIR"
 	// MaxResultBytes bounds the size of a result file.
 	MaxResultBytes = 1 << 20
+	// ExitValid is the exit code of deepflow-check-result for a valid result.
+	ExitValid = 0
+	// ExitInvalid is its exit code for a result that is not valid, including
+	// a missing result file.
+	ExitInvalid = 1
+	// ExitCannotCheck is its exit code when the check could not be made.
+	ExitCannotCheck = 2
 )
 
 // Expect is the content of expect.json.
