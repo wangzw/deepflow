@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"strings"
 
@@ -137,7 +138,7 @@ func (f *Files) sessionRoot() (*hostfs.Dir, error) {
 	}
 	root, err := openBelow(base, below)
 	if err != nil {
-		return nil, rootErr(err, "session record directory", f.o.SessionRecordDir)
+		return nil, rootErr(err, "session record directory")
 	}
 	return root, nil
 }
@@ -165,7 +166,7 @@ func (f *Files) root(ctx context.Context, project ids.ProjectID, create bool) (*
 		}
 		d, err := open(f.o.ServiceDir)
 		if err != nil {
-			return nil, rootErr(err, "service directory", f.o.ServiceDir)
+			return nil, rootErr(err, "service directory")
 		}
 		return d, nil
 	}
@@ -180,11 +181,11 @@ func (f *Files) root(ctx context.Context, project ids.ProjectID, create bool) (*
 		}
 	}
 	if source == "" {
-		return nil, fmt.Errorf("%w: project root %s is not inside a project directory", exec.ErrPathNotAllowed, p.Root)
+		return nil, fmt.Errorf("%w: the project root is not inside a project directory", exec.ErrPathNotAllowed)
 	}
 	d, err := openBelow(source, below)
 	if err != nil {
-		return nil, rootErr(err, "project root", p.Root)
+		return nil, rootErr(err, "project root")
 	}
 	return d, nil
 }
@@ -210,16 +211,22 @@ func inside(dir, p string) (string, bool) {
 	return rel, true
 }
 
-// rootErr maps an error opening a root: a root that is missing or not a
-// directory is exec.ErrFileNotFound.
-func rootErr(err error, what, dir string) error {
+// rootErr maps an error opening the root named by what: a root that is
+// missing or not a directory is exec.ErrFileNotFound. An absolute path in
+// err, a configured directory or one above it, is left out because the text
+// may reach a session.
+func rootErr(err error, what string) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) && filepath.IsAbs(pe.Path) {
+		err = fmt.Errorf("%s: %w", pe.Op, pe.Err)
+	}
 	switch {
 	case errors.Is(err, hostfs.ErrNotFound), errors.Is(err, hostfs.ErrNotDir):
-		return fmt.Errorf("%w: %s %s: %w", exec.ErrFileNotFound, what, dir, err)
+		return fmt.Errorf("%w: %s: %w", exec.ErrFileNotFound, what, err)
 	case errors.Is(err, hostfs.ErrSymlink):
-		return fmt.Errorf("%w: %s %s: %w", exec.ErrSymlink, what, dir, err)
+		return fmt.Errorf("%w: %s: %w", exec.ErrSymlink, what, err)
 	}
-	return fmt.Errorf("exec: %s %s: %w", what, dir, err)
+	return fmt.Errorf("exec: %s: %w", what, err)
 }
 
 // opErr maps an error of an operation below a root to the sentinel of its

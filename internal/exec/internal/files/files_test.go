@@ -263,6 +263,56 @@ func TestFilesServiceDirCreated(t *testing.T) {
 	}
 }
 
+// TestRootErrorsHideHostPaths checks that the error of a root that cannot be
+// used keeps its sentinel and names the root by its role, never by a
+// configured directory or a project root, since the text may reach a
+// session.
+func TestRootErrorsHideHostPaths(t *testing.T) {
+	x := newFixture(t)
+	gone := x.register(filepath.Join(x.base, "projects", "gone"))
+	outside := x.register(filepath.Join(x.base, "elsewhere"))
+	if err := os.RemoveAll(x.o.SessionRecordDir); err != nil {
+		t.Fatal(err)
+	}
+	o := x.o
+	o.SessionRecordDir = filepath.Join(x.base, "records")
+	apart := files.New(o, x.ext)
+	ops := x.ops(true)
+	onProject := func(id ids.ProjectID) []error {
+		var errs []error
+		for _, op := range x.ops(false) {
+			errs = append(errs, op(exec.FileRef{Project: id, Path: "f"}))
+		}
+		return errs
+	}
+	type rootCase struct {
+		name, role string
+		want       error
+		errs       []error
+	}
+	cases := []rootCase{
+		{"service directory missing", "service directory", exec.ErrFileNotFound, []error{ops["ReadFile"](exec.FileRef{Path: "f"}), ops["ListDir"](exec.FileRef{})}},
+		{"project root missing", "project root", exec.ErrFileNotFound, onProject(gone)},
+		{"project root outside every project directory", "project root", exec.ErrPathNotAllowed, onProject(outside)},
+		{"session record directory missing", "session record directory", exec.ErrFileNotFound, []error{ops["ReadSessionRecord"](exec.FileRef{Path: "r.jsonl"}), ops["ListSessionRecords"](exec.FileRef{})}},
+		{"session record directory outside the configuration directory missing", "session record directory", exec.ErrFileNotFound, func() []error {
+			_, rerr := apart.ReadSessionRecord(x.ctx, "r.jsonl")
+			_, lerr := apart.ListSessionRecords(x.ctx, "")
+			return []error{rerr, lerr}
+		}()},
+	}
+	writeHost(t, filepath.Join(x.base, "service"), "file")
+	cases = append(cases, rootCase{"service directory below a file", "service directory", exec.ErrFileNotFound, append(onProject(""), ops["ListDir"](exec.FileRef{}))})
+
+	for _, c := range cases {
+		for _, err := range c.errs {
+			if !errors.Is(err, c.want) || !strings.Contains(fmt.Sprint(err), c.role) || strings.Contains(fmt.Sprint(err), x.base) {
+				t.Errorf("%s: error %v, want %v naming the %s and no path below %s", c.name, err, c.want, c.role, x.base)
+			}
+		}
+	}
+}
+
 // TestPathOutsideRootRejected checks that a path that is not clean and
 // relative, or has a NUL, is ErrInvalidRequest for every operation, a
 // session record included, before the host is touched.
