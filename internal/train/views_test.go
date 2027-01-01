@@ -123,6 +123,11 @@ func TestActionKindsClassified(t *testing.T) {
 		{ActionReadCapacity, StageOther, true, false},
 		{ActionFastForward, StageLand, true, false},
 		{ActionDeleteBranch, StageOther, true, false},
+		{ActionHoldRef, StageOther, false, true},
+		{ActionDropRefs, StageOther, false, true},
+		{ActionSweepRefs, StageOther, false, true},
+		{ActionCheckLanded, StageOther, true, false},
+		{ActionRetryTipCheck, StageOther, true, false},
 	}
 	if got := []string{string(StageBuild), string(StageLand), string(StageOther)}; !slices.Equal(got, []string{"build", "land", "other"}) {
 		t.Fatalf("stages = %q", got)
