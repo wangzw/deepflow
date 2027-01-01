@@ -6,8 +6,10 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
@@ -181,6 +183,65 @@ func TestBeginRoundCredentialFailureAfterUpdate(t *testing.T) {
 
 	r.creds.failNext("Get", errors.New("get failed"))
 	wantRoundTokenError(t, "credential step failed", r.k.BeginRound(r.ctx, roundForge), external.TokenRejected)
+}
+
+// TestBeginRoundFailureBeforeLaterUpdate checks that a round's failed fetch,
+// the disabling of the credential and the token-invalid mark cannot land after
+// a credential step that fetched a token after them.
+func TestBeginRoundFailureBeforeLaterUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fetchDone := make(chan struct{})
+		failedFetch := func() (string, error) {
+			<-fetchDone
+			return "", noLogin()
+		}
+		r := newRoundRig(t, "tok-1", failedFetch, "tok-2")
+		if err := r.k.UpdateCredential(r.ctx, roundForge); err != nil {
+			t.Fatal(err)
+		}
+		getDone := make(chan struct{})
+		var fetchOnce, getOnce sync.Once
+		t.Cleanup(func() {
+			fetchOnce.Do(func() { close(fetchDone) })
+			getOnce.Do(func() { close(getDone) })
+		})
+		var getHeld atomic.Bool
+		r.creds.hook = func(c credCall) {
+			if c.method == "Get" && getHeld.CompareAndSwap(false, true) {
+				<-getDone
+			}
+		}
+
+		holder, round, later := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+		go func() { holder <- r.k.UpdateCredential(r.ctx, roundForge) }()
+		synctest.Wait()
+		go func() { round <- r.k.BeginRound(r.ctx, roundForge) }()
+		synctest.Wait()
+		// Senders blocked on the credLock channel are served in arrival order.
+		go func() { later <- r.k.UpdateCredential(r.ctx, roundForge) }()
+		synctest.Wait()
+		fetchOnce.Do(func() { close(fetchDone) })
+		synctest.Wait()
+		getOnce.Do(func() { close(getDone) })
+
+		if err := <-holder; err != nil {
+			t.Fatalf("credential step holding the lock: %v", err)
+		}
+		wantRoundTokenError(t, "round", <-round, external.TokenUnobtainable)
+		if err := <-later; err != nil {
+			t.Fatalf("credential step after the round: %v", err)
+		}
+		if got := r.unavailable(t); got != "" {
+			t.Fatalf("credential %q after the later update, want enabled", got)
+		}
+		r.wantPassword(t, "later update", "tok-2")
+		if r.mode() != forge.GateTokenInvalid {
+			t.Fatalf("gate mode %q, want token-invalid", r.mode())
+		}
+		if err := r.k.gate.check(roundForge); err != nil {
+			t.Fatalf("no probe after the later update: %v", err)
+		}
+	})
 }
 
 func TestBeginRoundPaused(t *testing.T) {
