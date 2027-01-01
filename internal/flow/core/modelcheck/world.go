@@ -1,0 +1,259 @@
+package modelcheck
+
+import (
+	"fmt"
+	"reflect"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+// LedgerModel is the ledger of the model world, the seam an abstract ledger
+// implements: it derives the ledger's values from the events its writes
+// record, as the ledger does (design-ledger "从事件推导状态").
+type LedgerModel interface {
+	// Seed loads the ledger values of the units and tasks of s as the state
+	// the model starts from. It returns an error for a value it cannot
+	// derive from events of its own.
+	Seed(s *core.Snapshot) error
+	// Apply performs w at now, as port.LedgerWriter.Write does, and returns
+	// its result and the changes it appended, in order (design-ledger
+	// "账的变化"). After an error the model is unchanged.
+	Apply(w port.LedgerWrite, now time.Time) (port.WriteResult, []port.LedgerChange, error)
+	// Fill sets the ledger values in s: the Ledger of each unit and task the
+	// model holds, adding a view for one s lacks, and the Tasks of each
+	// report s holds.
+	Fill(s *core.Snapshot) error
+	// Clone returns a copy that shares no mutable state with the model.
+	Clone() LedgerModel
+	// AppendKey appends to buf the canonical key of the model's state.
+	AppendKey(buf []byte) []byte
+}
+
+// World is one configuration of the model: the snapshot the stages read and
+// everything else that decides what can happen next (design-flow
+// "算法保持的性质和验证").
+type World struct {
+	// Snapshot is the project's state as the stages read it.
+	Snapshot *core.Snapshot
+	// Ledger is the ledger the world writes through; the snapshot's ledger
+	// values are filled from it.
+	Ledger LedgerModel
+	// Actions are the actions recorded, in the order recorded. Finished ones
+	// stay, so recording a key again records nothing.
+	Actions []ActionRecord
+	// Sessions are the sessions started, by identifier. A scenario that
+	// starts with a session running lists it.
+	Sessions map[ids.SessionID]Session
+	// Runs are the runs in progress, by session.
+	Runs map[Session]ids.RunID
+	// Pending are the inputs that may be processed next, in any order.
+	Pending []core.Input
+	// Changes, TrainEvents and External are the ledger's changes, train's
+	// events and the external changes not yet processed; each is processed
+	// in order.
+	Changes     []port.LedgerChange
+	TrainEvents []port.TrainEvent
+	External    []port.ExternalChange
+	// Timers is the timer table by key (design-flow "核心数据结构", row
+	// 定时表).
+	Timers map[string]core.TimerWrite
+	// Budgets is how many more events of each budget class may happen.
+	Budgets map[string]int
+	// Env is each source's own state, by source name, canonically encoded.
+	Env map[string]string
+	// Records are flow's records the snapshot does not carry.
+	Records Records
+}
+
+// ActionRecord is one action the world recorded (design-flow "核心数据结构",
+// row 动作记录).
+type ActionRecord struct {
+	Action core.Action
+	Phase  Phase
+	// Status is the latest outcome's status, empty before the first.
+	Status core.ActionStatus
+	// Tries counts the outcomes recorded; the next one carries Tries+1.
+	Tries int
+	// Failures counts the failed executions; it gives the next execution
+	// its key.
+	Failures int
+	// Counted counts the failures toward the retry limit.
+	Counted int
+	// NextTryAt is when the next execution may begin, zero for at once.
+	NextTryAt time.Time
+	// Begun says an execution under the current key has begun; a restart of
+	// the service returns a begun action to PhaseRecorded and keeps it.
+	Begun bool
+}
+
+// Phase is how far a recorded action has got.
+type Phase string
+
+// The phases: waiting for its next execution, or for none once its latest
+// outcome ended automatic execution (done, not executed, at the retry
+// limit); executing, with no outcome yet; finished, so it no longer counts
+// as unfinished.
+const (
+	PhaseRecorded Phase = "recorded"
+	PhaseBegun    Phase = "begun"
+	PhaseFinished Phase = "finished"
+)
+
+// Role is the role of a session the engine manages (design-flow
+// "启动、恢复和结束会话").
+type Role string
+
+// The roles.
+const (
+	RoleEngineer   Role = "engineer"
+	RoleReview     Role = "review"
+	RoleArchitect  Role = "architect"
+	RoleDispatcher Role = "dispatcher"
+	RoleTriage     Role = "triage"
+)
+
+// Session names a session by its role and the object it works on: the unit
+// of an engineer or review session, the task of an architect, the project of
+// a dispatcher, the report of a triage session.
+type Session struct {
+	Role   Role
+	Object core.ObjectRef
+}
+
+// Records are flow's records the snapshot does not carry, kept beside it for
+// the properties (design-flow "核心数据结构"). No stage reads them, so the
+// world's key leaves them out, except which requirements are withdrawn: a
+// task added from one of them later is withdrawing too.
+type Records struct {
+	Controls     map[ids.IdempotencyKey]flow.ControlReply
+	Requirements map[ids.RequirementID]core.RequirementWrite
+	Grants       map[flow.GrantID]core.GrantWrite
+	Instructions map[flow.InstructionID]core.InstructionWrite
+	// Stalls are the stall records by key: the kind, the object, then the
+	// run, the dispatch-stop reason and a deferred input, when set.
+	Stalls map[string]core.StallWrite
+	// Deliveries are the latest write of each delivery, the answer
+	// included; the snapshot carries the delivery states of the units' and
+	// the architects' sessions.
+	Deliveries map[DeliveryRef]core.DeliveryWrite
+}
+
+// DeliveryRef names a delivery by its kind and reference.
+type DeliveryRef struct {
+	Kind core.DeliveryKind
+	Ref  string
+}
+
+// NewWorld returns the world of s, holding a copy of s, with l seeded from
+// s's ledger values.
+func NewWorld(s *core.Snapshot, l LedgerModel) (*World, error) {
+	w := &World{Snapshot: cloneOf(s), Ledger: l}
+	if err := l.Seed(w.Snapshot); err != nil {
+		return nil, fmt.Errorf("seeding the ledger: %w", err)
+	}
+	if err := w.Refresh(); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// Clone returns a copy of w that shares no mutable state with it.
+func (w *World) Clone() *World {
+	c := &World{}
+	dst, src := reflect.ValueOf(c).Elem(), reflect.ValueOf(w).Elem()
+	for i := range src.NumField() {
+		if src.Type().Field(i).Name != "Ledger" {
+			deepCopy(dst.Field(i), src.Field(i))
+		}
+	}
+	if w.Ledger != nil {
+		c.Ledger = w.Ledger.Clone()
+	}
+	return c
+}
+
+// Refresh reads the ledger's values into the snapshot again, as the engine
+// reads them again after registering an input (design-flow "处理一条输入"),
+// and marks the tasks of withdrawn requirements.
+func (w *World) Refresh() error {
+	if err := w.Ledger.Fill(w.Snapshot); err != nil {
+		return fmt.Errorf("filling the snapshot from the ledger: %w", err)
+	}
+	for _, t := range w.Snapshot.Tasks {
+		if r, ok := w.Records.Requirements[t.Ledger.Origin.Requirement]; ok && r.Withdrawn {
+			t.RequirementWithdrawn = true
+		}
+	}
+	return nil
+}
+
+// cloneOf returns a copy of v that shares no pointer, slice or map with it.
+func cloneOf[T any](v T) T {
+	var c T
+	deepCopy(reflect.ValueOf(&c).Elem(), reflect.ValueOf(&v).Elem())
+	return c
+}
+
+// deepCopy sets dst, which is settable, to a copy of src that shares no
+// pointer, slice or map with it. Unexported fields are copied as they are:
+// the world's types hold none but time.Time's, which are immutable.
+func deepCopy(dst, src reflect.Value) {
+	switch src.Kind() {
+	case reflect.Pointer:
+		if src.IsNil() {
+			dst.SetZero()
+			return
+		}
+		p := reflect.New(src.Type().Elem())
+		deepCopy(p.Elem(), src.Elem())
+		dst.Set(p)
+	case reflect.Interface:
+		if src.IsNil() {
+			dst.SetZero()
+			return
+		}
+		e := reflect.New(src.Elem().Type()).Elem()
+		deepCopy(e, src.Elem())
+		dst.Set(e)
+	case reflect.Slice:
+		if src.IsNil() {
+			dst.SetZero()
+			return
+		}
+		s := reflect.MakeSlice(src.Type(), src.Len(), src.Len())
+		for i := range src.Len() {
+			deepCopy(s.Index(i), src.Index(i))
+		}
+		dst.Set(s)
+	case reflect.Map:
+		if src.IsNil() {
+			dst.SetZero()
+			return
+		}
+		m := reflect.MakeMapWithSize(src.Type(), src.Len())
+		for it := src.MapRange(); it.Next(); {
+			k, v := reflect.New(src.Type().Key()).Elem(), reflect.New(src.Type().Elem()).Elem()
+			deepCopy(k, it.Key())
+			deepCopy(v, it.Value())
+			m.SetMapIndex(k, v)
+		}
+		dst.Set(m)
+	case reflect.Struct:
+		dst.Set(src)
+		for i := range src.NumField() {
+			if dst.Field(i).CanSet() {
+				deepCopy(dst.Field(i), src.Field(i))
+			}
+		}
+	case reflect.Array:
+		for i := range src.Len() {
+			deepCopy(dst.Index(i), src.Index(i))
+		}
+	default:
+		dst.Set(src)
+	}
+}
