@@ -27,8 +27,9 @@ var _ modelcheck.LedgerModel = (*Ledger)(nil)
 // fail. The other values (StartableAt, Returns, the content of
 // Verifications, ArrangedAt, the registrations of Submissions) are not
 // compared: they are computed from the events, which Seed writes from s.
-// Seed adds a submission for a valid submission or open review issues that
-// s does not list, and a return for open review issues without one. l is
+// Seed adds the valid submission when s does not list it. When there are
+// open review issues and s lists no return, Seed adds a return of the last
+// submission; if there is no submission at that point, Seed fails. l is
 // unchanged on failure.
 func (l *Ledger) Seed(s *core.Snapshot) error {
 	d := &seeder{l: New(), s: s, events: map[ids.EventID]bool{}}
