@@ -153,7 +153,7 @@ func TestIntakeWired(t *testing.T) {
 	if _, ok := reader.(intakeServiceLog); !ok {
 		t.Errorf("intake's service log is %T, want host's adapter", reader)
 	}
-	for _, name := range []string{intake.ModuleName, intakeKindsModule, intakeServiceLogModule, asmStubPrefix + flow.ModuleName, asmStubPrefix + reconcile.ModuleName} {
+	for _, name := range []string{intake.ModuleName, intakeKindsModule, intakeServiceLogModule, asmStubPrefix + flow.ModuleName, reconcile.ModuleName} {
 		if !slices.Contains(participants, name) {
 			t.Errorf("participants %v, want %s among them", participants, name)
 		}

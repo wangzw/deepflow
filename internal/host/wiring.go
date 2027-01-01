@@ -14,6 +14,7 @@ import (
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/intake"
+	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
 )
@@ -41,6 +42,7 @@ type wireInput struct {
 var wiring = []wiringEntry{
 	{module: intake.ModuleName, build: wireIntake},
 	{module: stats.ModuleName, build: wireStats},
+	{module: reconcile.ModuleName, build: wireReconcile},
 	{module: telemetry.ModuleName, build: wireTelemetry},
 	{module: agent.ModuleName, build: wireAgent},
 	{module: exec.ModuleName, build: wireExec},

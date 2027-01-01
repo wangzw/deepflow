@@ -32,6 +32,8 @@ import (
 	"github.com/wangzw/deepflow/internal/ledger/ledgertest"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/reconcile/reconciletest"
+	"github.com/wangzw/deepflow/internal/train"
+	"github.com/wangzw/deepflow/internal/train/traintest"
 )
 
 const (
@@ -224,6 +226,7 @@ var asmDoubles = map[string]func() any{
 	flow.ModuleName:      func() any { return &flowtest.Fake{} },
 	ledger.ModuleName:    func() any { return &ledgertest.Fake{} },
 	reconcile.ModuleName: func() any { return &reconciletest.FakeService{} },
+	train.ModuleName:     func() any { return &traintest.Fake{} },
 }
 
 // asmStubs returns entries followed by an entry that stands in for the
