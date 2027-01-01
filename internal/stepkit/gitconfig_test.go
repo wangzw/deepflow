@@ -183,6 +183,9 @@ type refusal struct {
 	step func(ctx context.Context, g *Git) error
 	// ran reports whether the program ran or the decoy was reached.
 	ran func() bool
+	// wrote reports whether the command changed the repository; nil means it is not
+	// checked.
+	wrote func() bool
 }
 
 func refusalCases() []struct {
@@ -283,13 +286,19 @@ func refusalCases() []struct {
 			fx.git(fx.dir, "config", "-f", included, "filter.x.smudge", fx.program("program", ""))
 			fx.commitFile(repo, "f", "content\n")
 			fx.write(filepath.Join(repo, ".git", "info", "attributes"), "* filter=x\n")
-			args := []string{"worktree", "add", "-q", "--detach", fx.path("wt")}
+			wt := fx.path("wt")
+			args := []string{"worktree", "add", "-q", "--detach", wt}
 			return refusal{
 				key: "includeIf.gitdir:**/.git/worktrees/**.path", value: included,
 				want:  "includeif.gitdir:**/.git/worktrees/**.path",
 				plain: func() error { _, err := fx.run(repo, "", nil, args...); return err },
 				step:  func(ctx context.Context, g *Git) error { _, err := g.Run(ctx, repo, args...); return err },
 				ran:   program(fx),
+				wrote: func() bool {
+					_, wtErr := os.Stat(wt)
+					_, adminErr := os.Stat(filepath.Join(repo, ".git", "worktrees"))
+					return wtErr == nil || adminErr == nil
+				},
 			}
 		}},
 		{"url.<base>.insteadOf", func(fx *fixture, repo string) refusal {
@@ -346,6 +355,9 @@ func TestGitRejectsExternalProgramConfig(t *testing.T) {
 				if !r.ran() {
 					t.Fatal("plain git did not run the program; the fixture is broken")
 				}
+				if r.wrote != nil && !r.wrote() {
+					t.Fatal("plain git did not change the repository; the fixture is broken")
+				}
 			})
 			for _, scope := range []string{"local", "worktree", "include"} {
 				t.Run(scope, func(t *testing.T) {
@@ -361,6 +373,9 @@ func TestGitRejectsExternalProgramConfig(t *testing.T) {
 					}
 					if r.ran() {
 						t.Error("the program ran")
+					}
+					if r.wrote != nil && r.wrote() {
+						t.Error("the refused command changed the repository")
 					}
 				})
 			}
