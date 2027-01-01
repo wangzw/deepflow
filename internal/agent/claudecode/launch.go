@@ -19,10 +19,6 @@ import (
 const OtelHeadersHelper = "/opt/deepflow/bin/deepflow-otel-headers"
 
 const (
-	mcpServerName       = "deepflow"
-	runScheme           = "DeepflowRun"
-	tokenVariablePrefix = "DEEPFLOW_RUN_TOKEN_" //nolint:gosec // G101: a variable-name prefix; the token value is never in this package
-
 	// maxArgLen is Linux's per-argument limit, the terminating NUL included.
 	maxArgLen = 131072
 
@@ -85,10 +81,10 @@ type Command struct {
 func (l Launch) Command() (Command, error) {
 	problems := l.problems()
 	session := sessionEnv(l.TelemetryURL)
-	mcpArg, err := encodeJSON(mcpConfig{MCPServers: map[string]mcpServer{mcpServerName: {
+	mcpArg, err := encodeJSON(mcpConfig{MCPServers: map[string]mcpServer{agent.MCPServerName: {
 		Type:    "http",
 		URL:     l.MCPURL,
-		Headers: map[string]string{"Authorization": runScheme + " ${" + l.TokenVariable + "}"},
+		Headers: map[string]string{"Authorization": agent.RunScheme + " ${" + l.TokenVariable + "}"},
 	}}})
 	if err != nil {
 		return Command{}, err
@@ -178,8 +174,8 @@ func (l Launch) problems() []string {
 	if l.CleanupPeriodDays <= 0 {
 		p = append(p, fmt.Sprintf("CleanupPeriodDays %d is not positive", l.CleanupPeriodDays))
 	}
-	if !validVariableName(l.TokenVariable) || !strings.HasPrefix(l.TokenVariable, tokenVariablePrefix) || len(l.TokenVariable) == len(tokenVariablePrefix) {
-		p = append(p, fmt.Sprintf("TokenVariable %q is not a variable name of the form %s<run>", l.TokenVariable, tokenVariablePrefix))
+	if !validVariableName(l.TokenVariable) || !strings.HasPrefix(l.TokenVariable, agent.RunTokenVariablePrefix) || len(l.TokenVariable) == len(agent.RunTokenVariablePrefix) {
+		p = append(p, fmt.Sprintf("TokenVariable %q is not a variable name of the form %s<run>", l.TokenVariable, agent.RunTokenVariablePrefix))
 	}
 	own := Variables()
 	for _, k := range slices.Sorted(maps.Keys(l.Env)) {
@@ -188,7 +184,7 @@ func (l Launch) problems() []string {
 			p = append(p, fmt.Sprintf("Env key %q is not a variable name", k))
 		case slices.Contains(own, k):
 			p = append(p, fmt.Sprintf("Env key %s is set by this package", k))
-		case strings.HasPrefix(k, tokenVariablePrefix):
+		case strings.HasPrefix(k, agent.RunTokenVariablePrefix):
 			p = append(p, fmt.Sprintf("Env key %s has the run token prefix", k))
 		}
 	}
