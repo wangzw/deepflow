@@ -301,16 +301,19 @@ func TestStopRecordsNothing(t *testing.T) {
 	})
 }
 
-// staleActions is a store.Repository whose first Actions call returns the
-// list it holds, when set, as a run of the loop reads it before an execution
-// of the same action commits.
+// staleActions is a store.Repository whose Actions call number skip+1
+// returns the list it holds, when set, as a run of the loop reads it before
+// an execution of the same action commits; every other call is the store's.
 type staleActions struct {
 	store.Repository
-	list []store.Action
+	skip  int
+	calls int
+	list  []store.Action
 }
 
 func (s *staleActions) Actions(ctx context.Context, tx *gorm.DB, f store.ActionFilter) ([]store.Action, error) {
-	if list := s.list; list != nil {
+	s.calls++
+	if list := s.list; list != nil && s.calls > s.skip {
 		s.list = nil
 		return list, nil
 	}
@@ -339,6 +342,65 @@ func TestStaleRecordNotExecutedAgain(t *testing.T) {
 		}
 		if s := r.get(a.Key); s.Tries != 1 || s.Failures != 1 {
 			t.Errorf("record %+v, want the failure recorded once", s)
+		}
+	})
+}
+
+// TestStaleWaiterNotStartedAgain checks that a run that read a session
+// start as pending and due, when it has since recorded no-sandbox-place with
+// its next try ahead, does not start it again: only a release may start a
+// waiter before then.
+func TestStaleWaiterNotStartedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stale := &staleActions{}
+		r := newRig(t, func(c *executor.Config) { stale.Repository, c.Repo = c.Repo, stale })
+		h := r.handler(core.ActionCloseUnitIssue)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		stale.list = []store.Action{r.get(a.Key)}
+		later := r.clock.Now().Add(time.Hour)
+		r.put(a.Key, func(s *store.Action) {
+			s.Status, s.Tries, s.NextTryAt = string(core.StatusNoSandboxPlace), 1, &later
+		})
+		r.start()
+
+		if got := h.called(); len(got) != 0 {
+			t.Errorf("handler called %d times with no release pending, want none: %v", len(got), got)
+		}
+		if s := r.get(a.Key); s.Tries != 1 {
+			t.Errorf("Tries %d, want 1", s.Tries)
+		}
+	})
+}
+
+// TestReleaseGivenBack checks that a release spent on a head that is no
+// longer there is given back, so that the next waiter starts with it.
+func TestReleaseGivenBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stale := &staleActions{skip: 1}
+		r := newRig(t, func(c *executor.Config) { stale.Repository, c.Repo = c.Repo, stale })
+		r.handler(core.ActionEndSession)
+		starts := r.handler(core.ActionStartEngineer)
+		now := r.clock.Now()
+		later := now.Add(time.Hour)
+		var waiters []store.Action
+		for i, unit := range []string{"unit-1", "unit-2"} {
+			a := rigAction(core.ActionStartEngineer, unit)
+			r.record(r.ctx, a)
+			since := now.Add(-time.Duration(2-i) * time.Minute)
+			r.put(a.Key, func(s *store.Action) {
+				s.Status, s.Tries, s.NextTryAt, s.FirstFailureAt = string(core.StatusNoSandboxPlace), 1, &later, &since
+			})
+			waiters = append(waiters, r.get(a.Key))
+		}
+		stale.list = waiters
+		r.put(waiters[0].Key, func(s *store.Action) { s.FinishedAt = &now })
+		r.record(r.ctx, rigAction(core.ActionEndSession, "session-1"))
+		r.start()
+
+		want := []ids.IdempotencyKey{waiters[1].Key}
+		if got := starts.keys(); !slices.Equal(got, want) {
+			t.Errorf("session starts %v, want %v", got, want)
 		}
 	})
 }

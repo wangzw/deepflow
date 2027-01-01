@@ -245,7 +245,7 @@ func (e *Executor) runTenant(ctx context.Context, id tenant.ID) (time.Time, erro
 		e.running[x] = true
 		delete(e.retry, x)
 		e.execs.Add(1)
-		go e.execute(ctx, x, a)
+		go e.execute(ctx, x, a, a.Key == sel.head)
 	}
 	// A timer already due failed to fire; the loop's backoff retries it.
 	if armed && timer.DueAt.After(now) {

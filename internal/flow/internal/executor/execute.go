@@ -16,15 +16,20 @@ import (
 )
 
 // execute carries out the recorded action r as the execution x, then wakes
-// the loop. When a transaction or the snapshot loader fails, the record
+// the loop. byRelease is true when a pending place release started r, the
+// head of the place queue; when that finds nothing to execute, the release is
+// given back. When a transaction or the snapshot loader fails, the record
 // stays as it is, the action runs again RetryMin later and the failure's
 // class is logged.
-func (e *Executor) execute(ctx context.Context, x execID, r store.Action) {
+func (e *Executor) execute(ctx context.Context, x execID, r store.Action, byRelease bool) {
 	defer e.execs.Done()
-	err := e.executeOnce(ctx, x.tenant, r.Key)
+	idle, err := e.executeOnce(ctx, x.tenant, r.Key, byRelease)
 	failed := err != nil && ctx.Err() == nil
 	e.mu.Lock()
 	delete(e.running, x)
+	if byRelease && idle && err == nil {
+		e.release[x.tenant]++
+	}
 	if failed {
 		e.retry[x] = e.cfg.Clock.Now().Add(e.cfg.RetryMin)
 	}
@@ -41,16 +46,16 @@ func (e *Executor) execute(ctx context.Context, x execID, r store.Action) {
 // begin starts it in one transaction, the handler runs outside any
 // transaction, and another transaction records the outcome with its result
 // input. Once ctx is cancelled nothing more is recorded.
-func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.IdempotencyKey) error {
-	r, h, err := e.begin(ctx, id, key)
+func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.IdempotencyKey, byRelease bool) (idle bool, err error) {
+	r, h, idle, err := e.begin(ctx, id, key, byRelease)
 	if err != nil || h == nil {
-		return err
+		return idle, err
 	}
 	o, class := call(ctx, h, actionOf(r), string(ExecKey(r.Key, r.Failures)))
 	if ctx.Err() != nil {
-		return nil
+		return false, nil
 	}
-	return e.transact(ctx, func(ctx context.Context, tx *gorm.DB) (func(context.Context), error) {
+	return false, e.transact(ctx, func(ctx context.Context, tx *gorm.DB) (func(context.Context), error) {
 		cur, err := e.cfg.Repo.Action(ctx, tx, key)
 		if errors.Is(err, store.ErrNotFound) || err == nil && cur.FinishedAt != nil {
 			return nil, nil
@@ -68,14 +73,17 @@ func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.Idempo
 // at a status that ends its execution, or not due yet (the run that chose it
 // read it before an execution ended), or begin recorded an outcome instead,
 // not-executed when the re-check of a session start that is not a resend
-// finds it no longer due, or a defect.
-func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyKey) (store.Action, core.Handler, error) {
+// finds it no longer due, or a defect. idle reports that it did none of
+// these and changed nothing. A record waiting for a place runs before its
+// NextTryAt only when byRelease, a pending release having started it.
+func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyKey, byRelease bool) (store.Action, core.Handler, bool, error) {
 	var (
-		run store.Action
-		h   core.Handler
+		run  store.Action
+		h    core.Handler
+		idle bool
 	)
 	err := e.transact(ctx, func(ctx context.Context, tx *gorm.DB) (func(context.Context), error) {
-		h = nil
+		h, idle = nil, true
 		r, err := e.cfg.Repo.Action(ctx, tx, key)
 		if errors.Is(err, store.ErrNotFound) || err == nil && (r.FinishedAt != nil || endsExecution(core.ActionStatus(r.Status))) {
 			return nil, nil
@@ -83,7 +91,7 @@ func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyK
 		if err != nil {
 			return nil, err
 		}
-		if core.ActionStatus(r.Status) != core.StatusNoSandboxPlace && !due(r, e.cfg.Clock.Now()) {
+		if !byRelease && !due(r, e.cfg.Clock.Now()) {
 			return nil, nil
 		}
 		a := actionOf(r)
@@ -102,6 +110,7 @@ func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyK
 			}
 			o, class = recheck(handler, s, a)
 		}
+		idle = false
 		if o.Status != "" {
 			return e.record(ctx, tx, id, r, o, class)
 		}
@@ -114,9 +123,9 @@ func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyK
 		return nil, nil
 	})
 	if err != nil {
-		return store.Action{}, nil, err
+		return store.Action{}, nil, false, err
 	}
-	return run, h, nil
+	return run, h, idle, nil
 }
 
 // record applies the outcome o, of defect class class, to r in tx and adds

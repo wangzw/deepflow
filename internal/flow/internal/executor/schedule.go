@@ -38,6 +38,9 @@ type scheduled struct {
 	// released reports that a pending release is used up: the head of the
 	// place queue is launched with it, or no action waits for a place.
 	released bool
+	// head is the head of the place queue when launch holds it with a pending
+	// release; the release may start it before its NextTryAt.
+	head ids.IdempotencyKey
 }
 
 type trainLane struct {
@@ -103,7 +106,11 @@ func schedule(in scheduleInput) scheduled {
 	launch := ready[:min(len(ready), max(in.free, 0))]
 	released := in.release && (len(queue) == 0 ||
 		slices.ContainsFunc(launch, func(a store.Action) bool { return a.Key == headKey }))
-	return scheduled{launch: launch, next: next, released: released}
+	var head ids.IdempotencyKey
+	if in.release && slices.ContainsFunc(launch, func(a store.Action) bool { return a.Key == headKey }) {
+		head = headKey
+	}
+	return scheduled{launch: launch, next: next, released: released, head: head}
 }
 
 func due(a store.Action, now time.Time) bool {
