@@ -299,6 +299,7 @@ func (f *fakeRuns) EndedSince(ctx context.Context, from time.Time) ([]telemetry.
 // when set, receives the run of every call as it starts.
 type fakeTranscripts struct {
 	calls *callLog
+	hook  callHook
 
 	mu      sync.Mutex
 	byRun   map[ids.RunID]telemetry.TranscriptCommands
@@ -332,6 +333,9 @@ func (f *fakeTranscripts) callsOf(run ids.RunID) int {
 }
 
 func (f *fakeTranscripts) RunCommands(ctx context.Context, run ids.RunID) (telemetry.TranscriptCommands, error) {
+	if err := f.hook.run(ctx, "RunCommands"); err != nil {
+		return telemetry.TranscriptCommands{}, err
+	}
 	f.calls.add("transcript", run)
 	f.mu.Lock()
 	f.count[run]++
@@ -393,11 +397,13 @@ func (f *fakeUsage) BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunI
 }
 
 // flusher is a telemetrytest.FakeFlusher that also writes, as the writer
-// does, the batch the test left queued for the run. hook, when set, runs
-// first; the flush then fails when ctx has ended.
+// does, the batch the test left queued for the run. call runs before
+// anything else; hook, when set, runs after the fake's own flush, which then
+// fails when ctx has ended.
 type flusher struct {
 	telemetrytest.FakeFlusher
-	r *rig
+	r    *rig
+	call callHook
 
 	mu      sync.Mutex
 	pending map[ids.RunID]queue.Batch
@@ -418,6 +424,9 @@ func (f *flusher) onFlush(hook func()) {
 }
 
 func (f *flusher) Flush(ctx context.Context, run ids.RunID) error {
+	if err := f.call.run(ctx, "Flush"); err != nil {
+		return err
+	}
 	f.r.calls.add("flush", run)
 	if err := f.FakeFlusher.Flush(ctx, run); err != nil {
 		return err
@@ -442,8 +451,11 @@ func (f *flusher) Flush(ctx context.Context, run ids.RunID) error {
 // applier runs each function as the writer's Apply does, in a db.Transact of
 // its own with telemetry's change sequence registered. after, when set, is
 // returned once the function succeeded, which rolls its transaction back.
+// hook runs with method "Apply" before the transaction and "Applied" after
+// it committed.
 type applier struct {
-	r *rig
+	r    *rig
+	hook callHook
 
 	mu    sync.Mutex
 	after error
@@ -459,10 +471,13 @@ func (a *applier) Apply(ctx context.Context, fn func(ctx context.Context, tx *go
 	if _, ok := tenant.FromContext(ctx); !ok {
 		return fmt.Errorf("applier: %w", tenant.ErrNoTenantInContext)
 	}
+	if err := a.hook.run(ctx, "Apply"); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	after := a.after
 	a.mu.Unlock()
-	return db.Transact(ctx, a.r.db, func(ctx context.Context, tx *gorm.DB) error {
+	err := db.Transact(ctx, a.r.db, func(ctx context.Context, tx *gorm.DB) error {
 		if err := changeseq.BumpAfterCommit(ctx, a.r.seq); err != nil {
 			return err
 		}
@@ -471,6 +486,10 @@ func (a *applier) Apply(ctx context.Context, fn func(ctx context.Context, tx *go
 		}
 		return after
 	})
+	if err != nil {
+		return err
+	}
+	return a.hook.run(ctx, "Applied")
 }
 
 type rig struct {

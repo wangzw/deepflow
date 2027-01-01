@@ -108,9 +108,9 @@ func New(c Config) (*Completer, error) {
 // CompleteEnded completes, one at a time and under the tenant of ctx, those of
 // runs that agent reports ended and started and whose stored state is not
 // final. A call that finds a run being completed by another waits for it,
-// until ctx ends, and does not complete it again. Failures are logged through
-// log.FromContext(ctx), a failed read only while ctx is live, and leave their
-// runs pending.
+// until ctx ends, and does not complete it again. Failures leave their runs
+// pending and are logged through log.FromContext(ctx) only while ctx is live:
+// once ctx has ended the call returns without logging.
 func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 	logger := log.FromContext(ctx)
 	id, ok := tenant.FromContext(ctx)
@@ -124,7 +124,7 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 	}
 	infos, err := c.cfg.Runs.Infos(ctx, runs)
 	if err != nil {
-		logFailure(ctx, logger, "telemetry completion could not read agent's run records", "error", err)
+		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read agent's run records", "error", err)
 		return
 	}
 	var ended []telemetry.RunInfo
@@ -141,20 +141,19 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 	}
 	stored, err := readRuns(ctx, c.cfg.DB, endedRuns, store.RunDetails)
 	if err != nil {
-		logFailure(ctx, logger, "telemetry completion could not read the runs' states", "error", err)
+		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read the runs' states", "error", err)
 		return
 	}
 	for _, info := range ended {
 		if stored[info.Run].State.Final() {
 			continue
 		}
-		if err = ctx.Err(); err != nil {
-			logger.Warn("telemetry completion stopped; the remaining runs stay pending", "error", err)
+		if ctx.Err() != nil {
 			return
 		}
 		err = c.flights.do(ctx, flightKey{tenant: id, run: info.Run}, func() error { return c.complete(ctx, info) })
 		if err != nil {
-			logger.Warn("telemetry completion failed; the run stays pending", "run", info.Run, "error", err)
+			logFailure(ctx, logger, slog.LevelWarn, "telemetry completion failed; the run stays pending", "run", info.Run, "error", err)
 		}
 	}
 }
@@ -199,7 +198,8 @@ func (c *Completer) readTranscript(ctx context.Context, run ids.RunID) (telemetr
 		return "", nil, fmt.Errorf("read transcript: %w", err)
 	}
 	if tc.Unreadable {
-		log.FromContext(ctx).Warn("telemetry completion found the transcript unreadable", "run", run, "reason", tc.Reason)
+		logFailure(ctx, log.FromContext(ctx), slog.LevelWarn, "telemetry completion found the transcript unreadable",
+			"run", run, "reason", tc.Reason)
 		return telemetry.StateIncomplete, nil, nil
 	}
 	return telemetry.StateFilled, transcriptCommands(ctx, run, tc.Commands), nil
@@ -275,14 +275,14 @@ func (c *Completer) backfill(ctx context.Context, tx *gorm.DB, run ids.RunID, st
 	return err
 }
 
-// logFailure logs msg at Error level, or nothing once ctx has ended: a
-// failure then comes from the cancellation, whose error need not be
-// context.Canceled, because database/sql reports a transaction rolled back.
-func logFailure(ctx context.Context, logger *slog.Logger, msg string, args ...any) {
+// logFailure logs msg at level, or nothing once ctx has ended: a failure
+// then comes from the cancellation, whose error need not be context.Canceled,
+// because database/sql reports a transaction rolled back.
+func logFailure(ctx context.Context, logger *slog.Logger, level slog.Level, msg string, args ...any) {
 	if ctx.Err() != nil {
 		return
 	}
-	logger.Error(msg, args...)
+	logger.Log(ctx, level, msg, args...)
 }
 
 // readRuns runs read on runs in a read-only transaction of its own on h.

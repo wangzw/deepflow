@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -176,30 +177,63 @@ func TestSweepErrorDoesNotEndLoop(t *testing.T) {
 
 // TestSweepCancelledByStopLogsNothing checks that a sweep whose ctx Stop
 // cancels logs nothing at any level, wherever the cancellation meets it, and
-// leaves the run pending.
+// leaves the run it interrupts pending.
 func TestSweepCancelledByStopLogsNothing(t *testing.T) {
+	hold := func(hookOf func(*rig) *callHook, method string, fail bool) func(*testing.T, *rig) <-chan struct{} {
+		return func(_ *testing.T, r *rig) <-chan struct{} {
+			hook, entered := holdUntilCancelled(method, fail)
+			hookOf(r).set(hook)
+			return entered
+		}
+	}
 	tenants := func(r *rig) *callHook { return &r.tenants.hook }
 	agent := func(r *rig) *callHook { return &r.runs.hook }
+	flush := func(r *rig) *callHook { return &r.flusher.call }
+	transcript := func(r *rig) *callHook { return &r.transcripts.hook }
+	apply := func(r *rig) *callHook { return &r.applier.hook }
 	for _, tc := range []struct {
-		name   string
-		hookOf func(*rig) *callHook
-		method string
-		fail   bool
+		name string
+		// arm prepares the cancellation point and returns a channel closed
+		// once the startup sweep has reached it.
+		arm func(*testing.T, *rig) <-chan struct{}
+		// pending is the run that must stay pending; run-1 when empty.
+		pending ids.RunID
 	}{
-		{name: "listing the tenants", hookOf: tenants, method: "List", fail: true},
-		{name: "entering a tenant", hookOf: tenants, method: "EnterRegistered", fail: true},
-		{name: "reading the pending runs", hookOf: tenants, method: "EnterRegistered", fail: false},
-		{name: "asking agent for ended runs", hookOf: agent, method: "EndedSince", fail: true},
-		{name: "reading the runs' states", hookOf: agent, method: "Infos", fail: false},
+		{name: "listing the tenants", arm: hold(tenants, "List", true)},
+		{name: "entering a tenant", arm: hold(tenants, "EnterRegistered", true)},
+		{name: "reading the pending runs", arm: hold(tenants, "EnterRegistered", false)},
+		{name: "asking agent for ended runs", arm: hold(agent, "EndedSince", true)},
+		{name: "reading the runs' states", arm: hold(agent, "Infos", false)},
+		{name: "flushing", arm: hold(flush, "Flush", true)},
+		{name: "reading the transcript", arm: hold(transcript, "RunCommands", true)},
+		{
+			name: "a transcript found unreadable after the stop",
+			arm: func(t *testing.T, r *rig) <-chan struct{} {
+				r.transcripts.set("run-1", telemetry.TranscriptCommands{Unreadable: true, Reason: "gone"})
+				return hold(transcript, "RunCommands", false)(t, r)
+			},
+		},
+		{name: "writing", arm: hold(apply, "Apply", true)},
+		{
+			name: "between two runs",
+			arm: func(t *testing.T, r *rig) <-chan struct{} {
+				r.store(tenantA, "run-2", bash(1, "T1", "ls"))
+				r.mark(tenantA, "run-2")
+				r.runs.set(tenantA, endedRun("run-2"))
+				return hold(apply, "Applied", false)(t, r)
+			},
+			pending: "run-2",
+		},
+		{name: "waiting for another completion of the run", arm: waitOnAnotherFlight},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t)
 			r.store(tenantA, "run-1", bash(1, "T1", "ls"))
+			r.mark(tenantA, "run-1")
 			r.runs.set(tenantA, endedRun("run-1"))
-			hook, entered := holdUntilCancelled(tc.method, tc.fail)
-			tc.hookOf(r).set(hook)
+			entered := tc.arm(t, r)
 			r.start(nil)
-			receive(t, entered, "the startup sweep to call "+tc.method)
+			receive(t, entered, "the startup sweep to reach the cancellation point")
 
 			ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
 			defer cancel()
@@ -209,11 +243,34 @@ func TestSweepCancelledByStopLogsNothing(t *testing.T) {
 			if lines := r.logs.completionLines(); len(lines) != 0 {
 				t.Errorf("a sweep cancelled by Stop logged %q", lines)
 			}
-			if d := r.mustDetail(tenantA, "run-1"); d.State != telemetry.StatePending {
-				t.Errorf("state %s, want pending", d.State)
+			pending := tc.pending
+			if pending == "" {
+				pending = "run-1"
+			}
+			if d := r.mustDetail(tenantA, pending); d.State != telemetry.StatePending {
+				t.Errorf("%s is %s, want pending", pending, d.State)
 			}
 		})
 	}
+}
+
+// waitOnAnotherFlight has a call outside the sweep hold the completion of
+// run-1 in its transcript read, and returns a channel closed once the
+// sweep's completion waits for that call. The call is released when the test
+// ends.
+func waitOnAnotherFlight(t *testing.T, r *rig) <-chan struct{} {
+	started := make(chan ids.RunID, 1)
+	gate := r.transcripts.gate("run-1", started)
+	waiting := make(chan struct{})
+	var once sync.Once
+	r.c.flights.onWait = func(flightKey) { once.Do(func() { close(waiting) }) }
+	done := async(func() { r.c.CompleteEnded(r.ctx(tenantA), []ids.RunID{"run-1"}) })
+	t.Cleanup(func() {
+		close(gate)
+		receive(t, done, "the other completion to return")
+	})
+	receive(t, started, "the other completion to read the transcript")
+	return waiting
 }
 
 // TestSweepFailureLogsError checks that a sweep step that fails while the
