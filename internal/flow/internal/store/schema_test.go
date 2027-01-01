@@ -136,7 +136,7 @@ func tableForeignKeys(t *testing.T, handle *gorm.DB, table string) []foreignSpec
 }
 
 // TestMigrationSchema checks that the migrations apply on a fresh database and
-// create flow's 25 tables, each with tenant_id and project_id, its primary
+// create flow's 26 tables, each with tenant_id and project_id, its primary
 // key, unique, partial unique and plain indexes and foreign key, every primary
 // key and unique index led by tenant_id, and that each row model maps onto
 // exactly its table's columns and primary key.
@@ -197,6 +197,7 @@ func TestMigrationSchema(t *testing.T) {
 			plain("flow_actions_object", "", "object_kind", "object_id"),
 			unique("flow_actions_seq", "", "seq"),
 		}, nil},
+		{&actionSequenceRow{}, "flow_action_sequences", key("project_id", "object_kind", "object_id"), nil, nil},
 		{&timerRow{}, "flow_timers", key("project_id", "key"), []indexSpec{
 			plain("flow_timers_due", "", "due_at"),
 			plain("flow_timers_object", "", "object_kind", "object_id"),
@@ -248,8 +249,8 @@ func TestMigrationSchema(t *testing.T) {
 		want = append(want, c.table)
 	}
 	slices.Sort(want)
-	if len(want) != 25 || !slices.Equal(tables, want) {
-		t.Fatalf("flow tables = %q, want the 25 tables %q", tables, want)
+	if len(want) != 26 || !slices.Equal(tables, want) {
+		t.Fatalf("flow tables = %q, want the 26 tables %q", tables, want)
 	}
 
 	for _, c := range cases {
@@ -554,6 +555,7 @@ func sampleRows() []any {
 		&stallRow{Stall: Stall{Project: project, No: 1, Key: "k", Kind: "deferred"}},
 		&controlResultRow{ControlResult: ControlResult{ID: "r", Project: project, Kind: "pause", Position: 1}},
 		&actionRow{Action: Action{Key: "a", Seq: 1, Project: project, Kind: "notify", Object: Object{Kind: "project"}, Status: "pending"}},
+		&actionSequenceRow{ProjectID: project, ObjectKind: "unit", ObjectID: string(unit), Count: 1},
 		&timerRow{Timer: Timer{Project: project, Key: "t"}},
 		&queueItemRow{QueueItem: QueueItem{Project: project, No: 1, Owner: Object{Kind: "unit"}, Box: "queue", Kind: "k"}},
 		ptr(newDeliveryRow(Delivery{Project: project, Kind: "words", Ref: "w"})),
@@ -584,8 +586,8 @@ func TestTablesTenantScoped(t *testing.T) {
 	}
 
 	rows := sampleRows()
-	if len(rows) != 25 {
-		t.Fatalf("%d sample rows, want one for each of the 25 tables", len(rows))
+	if len(rows) != 26 {
+		t.Fatalf("%d sample rows, want one for each of the 26 tables", len(rows))
 	}
 	for _, row := range rows {
 		model := reflect.New(reflect.TypeOf(row).Elem()).Interface()

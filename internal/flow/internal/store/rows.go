@@ -15,7 +15,8 @@ import (
 
 // The row types are the GORM models of the tables: each embeds its record, whose
 // tags name the columns. A row converts to its record by its embedded field,
-// except a delivery, whose reply is stored in flat columns.
+// except a delivery, whose reply is stored in flat columns, and an action
+// sequence, whose object's columns are part of its primary key.
 
 type requirementRow struct {
 	tenant.Model
@@ -100,6 +101,20 @@ type actionRow struct {
 }
 
 func (actionRow) TableName() string { return "flow_actions" }
+
+type actionSequenceRow struct {
+	tenant.Model
+	ProjectID  ids.ProjectID `gorm:"primaryKey"`
+	ObjectKind string        `gorm:"primaryKey"`
+	ObjectID   string        `gorm:"primaryKey"`
+	Count      int
+}
+
+func (actionSequenceRow) TableName() string { return "flow_action_sequences" }
+
+func (r actionSequenceRow) record() ActionSequence {
+	return ActionSequence{Project: r.ProjectID, Object: Object{Kind: r.ObjectKind, ID: r.ObjectID}, Count: r.Count}
+}
 
 type timerRow struct {
 	tenant.Model

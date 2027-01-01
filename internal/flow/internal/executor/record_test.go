@@ -94,6 +94,75 @@ func TestRecordAddsOrKeeps(t *testing.T) {
 	}
 }
 
+// TestRecordCountsAdvancingActions checks that Record adds one to the
+// sequence of an advancing action's object when it adds the record, nothing
+// when the action is recorded again with equal content or does not advance,
+// and that a refused action or a failed bump rolls the transaction's bumps
+// back with its records.
+func TestRecordCountsAdvancingActions(t *testing.T) {
+	r := newRig(t)
+	count := func(unit string) int {
+		t.Helper()
+		qs, err := r.store.ActionSequences(r.ctx, nil, store.SequenceFilter{
+			Projects: []ids.ProjectID{rigProject}, Objects: []store.Object{{Kind: "unit", ID: unit}},
+		})
+		if err != nil {
+			t.Fatalf("ActionSequences: %v", err)
+		}
+		if len(qs) == 0 {
+			return 0
+		}
+		return qs[0].Count
+	}
+	start := rigAction(core.ActionStartEngineer, "unit-1")
+	for _, step := range []struct {
+		what    string
+		actions []core.Action
+		want    int
+	}{
+		{"a new advancing action", []core.Action{start}, 1},
+		{"the same action again", []core.Action{start}, 1},
+		{"an action that does not advance", []core.Action{rigAction(core.ActionCloseUnitIssue, "unit-1")}, 1},
+	} {
+		r.record(r.ctx, step.actions...)
+		if got := count("unit-1"); got != step.want {
+			t.Errorf("after recording %s: count %d, want %d", step.what, got, step.want)
+		}
+	}
+	at := r.clock.Now()
+	r.put(start.Key, func(a *store.Action) { a.FinishedAt = &at })
+	review := rigAction(core.ActionStartReview, "unit-1")
+	r.record(r.ctx, review)
+	if got := count("unit-1"); got != 2 {
+		t.Errorf("after recording a second advancing action: count %d, want 2", got)
+	}
+
+	other := review
+	other.Payload = json.RawMessage(`{"other":true}`)
+	err := recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+		return r.exec.Record(ctx, tx, []core.Action{rigAction(core.ActionStartEngineer, "unit-2"), other}, at)
+	})
+	if !errors.Is(err, store.ErrConflict) {
+		t.Errorf("Record with a refused action: %v, want store.ErrConflict", err)
+	}
+	if one, two := count("unit-1"), count("unit-2"); one != 2 || two != 0 {
+		t.Errorf("after the refusal: counts %d and %d, want 2 and 0", one, two)
+	}
+
+	boom := errors.New("boom")
+	r.repo.Fail("BumpActionSequence", boom, 1)
+	third := rigAction(core.ActionStartEngineer, "unit-3")
+	err = recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+		return r.exec.Record(ctx, tx, []core.Action{third}, at)
+	})
+	if !errors.Is(err, boom) {
+		t.Errorf("Record with a failed bump: %v, want boom", err)
+	}
+	if _, err := r.store.Action(r.ctx, nil, third.Key); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("record after the failed bump: %v, want store.ErrNotFound", err)
+	}
+}
+
 // resultOf is the action-result input of the try-th outcome of a, of status.
 func resultOf(a core.Action, status core.ActionStatus, try int, at time.Time) core.Input {
 	p := core.ActionResultInput{Action: a.Ref(), Outcome: core.ActionOutcome{Status: status}, Try: try}

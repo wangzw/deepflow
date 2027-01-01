@@ -43,15 +43,22 @@ func actionOf(r store.Action) core.Action {
 }
 
 // Record adds the record of each of actions, recorded at at, in the caller's
-// transaction tx. An action already recorded with equal content keeps its
-// record. It returns an error wrapping core.ErrInvalid for an invalid action,
-// and one wrapping store.ErrConflict when a key is recorded with other
-// content or an object would get a second unfinished advancing action.
+// transaction tx. The new record of an advancing action adds one to the count
+// of advancing actions recorded about its object (design-flow "核心数据结构",
+// row 动作记录). An action already recorded with equal content keeps its
+// record and adds nothing. It returns an error wrapping core.ErrInvalid for an
+// invalid action, and one wrapping store.ErrConflict when a key is recorded
+// with other content or an object would get a second unfinished advancing
+// action.
 func (e *Executor) Record(ctx context.Context, tx *gorm.DB, actions []core.Action, at time.Time) error {
 	for _, a := range actions {
 		r, err := newRecord(a, at)
+		var added bool
 		if err == nil {
-			_, _, err = e.cfg.Repo.AddAction(ctx, tx, r)
+			_, added, err = e.cfg.Repo.AddAction(ctx, tx, r)
+		}
+		if err == nil && added && r.Advancing {
+			_, err = e.cfg.Repo.BumpActionSequence(ctx, tx, r.Project, r.Object)
 		}
 		if err != nil {
 			return fmt.Errorf("flow executor: recording action %q: %w", a.Key, err)
