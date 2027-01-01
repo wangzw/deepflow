@@ -228,7 +228,7 @@ type Result struct {
 	StderrCut bool
 	// Detail describes the ending for people in English: the step, the ending and, for an
 	// error document, its reason and the document's Detail. It never holds standard
-	// error.
+	// error, and is at most 64 KiB, cut without splitting a UTF-8 character.
 	Detail string
 }
 
