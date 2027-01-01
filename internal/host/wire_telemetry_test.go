@@ -132,7 +132,7 @@ func TestTelemetryWired(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(kinds)
-	if want := []string{"telemetry.command", "telemetry.drop", "telemetry.event", "telemetry.run"}; !slices.Equal(kinds, want) {
+	if want := []string{"stats.usage", "telemetry.command", "telemetry.drop", "telemetry.event", "telemetry.run"}; !slices.Equal(kinds, want) {
 		t.Errorf("query kinds %v, want %v", kinds, want)
 	}
 	if !slices.Contains(participants, asmStubPrefix+agent.ModuleName) {
@@ -162,7 +162,7 @@ func TestTelemetryWired(t *testing.T) {
 		f := agenttest.New()
 		provider := asmEntry("telemetrytest-agent", core.Module{
 			Name:     "telemetrytest.agent",
-			Provides: []core.Provision{{Token: (*agent.Reads)(nil)}, {Token: (*agent.TelemetrySupport)(nil)}, {Token: (*agent.Callers)(nil)}},
+			Provides: []core.Provision{{Token: (*agent.Reads)(nil)}, {Token: (*agent.RecordReads)(nil)}, {Token: (*agent.TelemetrySupport)(nil)}, {Token: (*agent.Callers)(nil)}},
 			New:      func(context.Context, *core.Registry) (any, error) { return f, nil },
 		})
 		var participants []string
@@ -174,8 +174,8 @@ func TestTelemetryWired(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i := slices.IndexFunc(participants, func(name string) bool { return strings.HasPrefix(name, asmStubPrefix) }); i >= 0 {
-			t.Errorf("participant %s stands in although agent's capabilities are wired", participants[i])
+		if slices.Contains(participants, asmStubPrefix+agent.ModuleName) {
+			t.Errorf("participants %v, want no stand-in for agent although its capabilities are wired", participants)
 		}
 		if !slices.ContainsFunc(f.Calls(), func(c agenttest.Call) bool { return c.Method == "Runs" }) {
 			t.Errorf("the wired agent's calls %v, want telemetry's marking to read its runs", f.Calls())

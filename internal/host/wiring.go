@@ -10,6 +10,7 @@ import (
 	"github.com/vislake/speed/pkg/core"
 	"github.com/vislake/speed/pkg/sandbox/docker"
 
+	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
 )
 
@@ -34,6 +35,7 @@ type wireInput struct {
 // wiring lists the business modules in the architecture's module order, from
 // top to bottom.
 var wiring = []wiringEntry{
+	{module: stats.ModuleName, build: wireStats},
 	{module: telemetry.ModuleName, build: wireTelemetry},
 }
 
