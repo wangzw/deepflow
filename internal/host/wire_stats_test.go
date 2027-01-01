@@ -35,7 +35,7 @@ func (s *statsRuns) Runs(context.Context, *gorm.DB, agent.RunQuery) ([]agent.Run
 // capabilities of stats over doubles scripted with one project and one
 // finished run that used 7 input tokens at a cost of 70.
 func statsLower() wiringEntry {
-	ended := time.Now().Add(-48 * time.Hour)
+	ended := time.Date(2020, 1, 1, 12, 0, 0, 0, time.UTC)
 	projects := externaltest.New()
 	projects.AddProject(external.Project{ID: "p1", Name: "one"}, "remote")
 	reader := &ledgertest.Fake{
