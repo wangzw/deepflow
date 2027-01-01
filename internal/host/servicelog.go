@@ -135,7 +135,10 @@ func NewServiceLog(dataDir string) *ServiceLog {
 
 // Read returns the page of req. ctx must carry a tenant: records whose
 // tenant_id names another tenant are skipped, records without one are
-// returned. A missing log is an empty page with AtEnd true and Next empty.
+// returned. A line whose tenant cannot be confirmed is skipped without a
+// marker: one that contains "tenant_id" and does not parse as JSON, and one
+// longer than 32 MiB. A missing log is an empty page with AtEnd true and Next
+// empty.
 // Errors are ErrInvalidLogRequest, ErrInvalidPosition, an error wrapping
 // tenant.ErrNoTenantInContext, or a file system failure naming its file.
 func (l *ServiceLog) Read(ctx context.Context, req LogRequest) (LogPage, error) {
