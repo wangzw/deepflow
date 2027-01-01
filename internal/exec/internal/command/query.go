@@ -168,7 +168,7 @@ func (s *Service) streamInfo(tid tenant.ID, id ids.CommandID, name exec.Stream) 
 		return exec.StreamInfo{}, nil
 	}
 	if err != nil {
-		return exec.StreamInfo{}, fmt.Errorf("command: the %s of %s: %w", name, id, err)
+		return exec.StreamInfo{}, outputFailure("reading", id, string(name), err)
 	}
 	out := exec.StreamInfo{End: in.End}
 	for _, g := range in.Gaps {

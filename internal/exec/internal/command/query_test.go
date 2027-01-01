@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -482,6 +484,80 @@ func TestReadOutputWaitsForWriter(t *testing.T) {
 	if _, err := rd2.Next(short); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a writer closed without finishing: %v, want a wait", err)
 	}
+}
+
+// corruptStream saves two records to the stream of id in tenant "tenant-a" and breaks the first: its
+// header, which every open of the file finds, or else one of its data bytes, which only a read that
+// reaches it finds. It returns the file's contents.
+func (r *rig) corruptStream(id ids.CommandID, name sandbox.Stream, header bool) []byte {
+	r.t.Helper()
+	w, err := r.svc.output.Writer(r.key(id, name))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err = w.Append(0, []byte("aaaa")); err != nil {
+		r.t.Fatal(err)
+	}
+	if err = w.Append(4, []byte("bbbb")); err != nil {
+		r.t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		r.t.Fatal(err)
+	}
+	path := filepath.Join(r.outDir, "tenant-a", string(id), string(name))
+	file, err := os.ReadFile(path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if header {
+		file[0] ^= 0xff // the offset of the first record
+	} else {
+		file[17] ^= 0xff // a data byte of the first record
+	}
+	if err = os.WriteFile(path, file, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+	return file
+}
+
+// TestQueryErrorsNameNoPath checks that Get, List and ReadOutput, opening or reading a stream file that
+// is corrupt in the middle, fail with deepflow's own text naming the command and the stream, and with
+// no part of the output directory's path.
+func TestQueryErrorsNameNoPath(t *testing.T) {
+	r := newRig(t)
+	opened := r.interrupted(r.req("header"), time.Now())
+	r.corruptStream(opened.ID, sandbox.Stdout, true)
+	read := r.interrupted(r.req("data"), time.Now())
+	r.corruptStream(read.ID, sandbox.Stderr, false)
+
+	check := func(what string, err error, id ids.CommandID, name exec.Stream) {
+		t.Helper()
+		switch {
+		case err == nil:
+			t.Errorf("%s: no error for a corrupt stream file", what)
+		case strings.Contains(err.Error(), r.outDir) || strings.ContainsRune(err.Error(), filepath.Separator):
+			t.Errorf("%s: the error names a path: %v", what, err)
+		case !strings.Contains(err.Error(), string(id)) || !strings.Contains(err.Error(), string(name)):
+			t.Errorf("%s: the error does not name the %s of %s: %v", what, name, id, err)
+		}
+	}
+	_, err := r.svc.Get(r.ctx, opened.ID)
+	check("Get", err, opened.ID, exec.Stdout)
+	_, err = r.svc.List(r.ctx, exec.ByID(r.sandbox), exec.CommandQuery{})
+	check("List", err, opened.ID, exec.Stdout)
+	rd, err := r.svc.ReadOutput(r.ctx, opened.ID, exec.Stdout, 0, false)
+	if rd != nil {
+		_ = rd.Close()
+	}
+	check("ReadOutput", err, opened.ID, exec.Stdout)
+
+	rd, err = r.svc.ReadOutput(r.ctx, read.ID, exec.Stderr, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	_, err = next(t, rd)
+	check("Next", err, read.ID, exec.Stderr)
 }
 
 // TestTenantsAreSeparate checks that records, the main clone queue and output files of two tenants do

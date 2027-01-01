@@ -112,9 +112,9 @@ func (r *outputReader) open() error {
 		}
 		r.rd = nil
 	case errors.Is(err, output.ErrInvalidOffset), errors.Is(err, output.ErrOffsetBeyondEnd):
-		return fmt.Errorf("%w: %w", exec.ErrInvalidRequest, err)
+		return fmt.Errorf("%w: offset %d is outside the saved output of the %s of %s", exec.ErrInvalidRequest, r.pos, r.key.Stream, r.id)
 	default:
-		return fmt.Errorf("command: opening the %s of %s: %w", r.key.Stream, r.id, err)
+		return outputFailure("opening", r.id, r.key.Stream, err)
 	}
 	return nil
 }
@@ -152,7 +152,7 @@ func (r *outputReader) Next(ctx context.Context) (exec.OutputItem, error) {
 				if ierr := r.interrupted(ctx); ierr != nil {
 					return exec.OutputItem{}, ierr
 				}
-				return exec.OutputItem{}, err
+				return exec.OutputItem{}, outputFailure("reading", r.id, r.key.Stream, err)
 			}
 			r.release()
 		} else if !r.follow {

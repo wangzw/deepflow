@@ -265,6 +265,12 @@ func cause(err error) error {
 	return errors.New("command: the sandbox module answered: " + className(err))
 }
 
+// outputFailure words a failure of the output store for a caller: the command, the stream and the
+// failure's class, never the store's text, which names host paths.
+func outputFailure(doing string, id ids.CommandID, stream string, err error) error {
+	return fmt.Errorf("command: %s the %s of %s: %s", doing, stream, id, className(err))
+}
+
 // lockKey is a caller's key within one tenant.
 type lockKey struct {
 	tenant tenant.ID
