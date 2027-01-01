@@ -155,8 +155,9 @@ func TestJudgeUnexplained(t *testing.T) {
 }
 
 // TestJudgeNeverMet checks that an unmeetable dependency or wait is reported
-// under its writing unless a queue entry names the same one, an unanswered
-// pending item names the waiting unit, or the waiting unit is excluded.
+// under its writing on the waiting unit unless a queue entry of that unit
+// names the same one, an unanswered pending item names the waiting unit, or
+// the waiting unit is excluded, also when the waiting side is a work item.
 func TestJudgeNeverMet(t *testing.T) {
 	u1 := onReadObj("p1", reconcile.ObjectItem, "u1")
 	dep := reconcile.DependencyRef{
@@ -167,17 +168,21 @@ func TestJudgeNeverMet(t *testing.T) {
 	wait := reconcile.DependencyRef{Kind: reconcile.DependencyKindWait, Project: "p1", Waiting: "u1", Counterpart: "u8"}
 	recorded := onReadWait(reconcile.WaitDependency, onReadObj("p1", reconcile.ObjectItem, "u9"), onReadT0)
 	base := []reconciletest.SnapshotOption{
-		reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: dep, Since: onReadAt(1)}),
+		reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: dep, Since: onReadAt(1), Unit: "u1"}),
 		reconciletest.WithItem(reconcile.FlowItem{Object: u1, Waits: []reconcile.WaitFact{recorded}}),
 	}
-	queue := func(answers reconcile.DependencyRef) reconciletest.SnapshotOption {
+	queueOf := func(item ids.ItemID, answers reconcile.DependencyRef) reconciletest.SnapshotOption {
 		return reconciletest.WithQueueEntry(reconcile.QueueEntryFact{
-			Object: onReadObj("p1", reconcile.ObjectQueueEntry, "qe1"), Session: "arch", Item: "u1", Answers: answers, Since: onReadT0,
+			Object: onReadObj("p1", reconcile.ObjectQueueEntry, "qe1"), Session: "arch", Item: item, Answers: answers, Since: onReadT0,
 		})
+	}
+	queue := func(answers reconcile.DependencyRef) reconciletest.SnapshotOption { return queueOf("u1", answers) }
+	pending := func(item ids.ItemID) reconciletest.SnapshotOption {
+		return reconciletest.WithPending(reconcile.PendingFact{Project: "p1", ID: "q1", Items: []ids.ItemID{item}, Unanswered: true})
 	}
 
 	t.Run("writing", func(t *testing.T) {
-		got := onReadJudge(t, append(slices.Clone(base), reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: wait, Since: onReadAt(2)}))...)
+		got := onReadJudge(t, append(slices.Clone(base), reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: wait, Since: onReadAt(2), Unit: "u1"}))...)
 		want := []reconcile.Anomaly{
 			onReadFound("never-met:dependency:u1:u9:landed:start",
 				reconcile.Affected{Object: u1, Waiting: []reconcile.WaitFact{recorded}, Since: onReadAt(1)}),
@@ -197,23 +202,16 @@ func TestJudgeNeverMet(t *testing.T) {
 	}{
 		{"nobody handles it", nil, reported},
 		{"queue entry about the same dependency", []reconciletest.SnapshotOption{queue(dep)}, nil},
+		{"queue entry of another unit about the same dependency", []reconciletest.SnapshotOption{queueOf("u2", dep)}, reported},
 		{"queue entry of the unit about another dependency", []reconciletest.SnapshotOption{queue(other)}, reported},
 		{"queue entry of the unit naming no dependency", []reconciletest.SnapshotOption{queue(reconcile.DependencyRef{})}, reported},
-		{
-			"unanswered pending item naming the unit",
-			[]reconciletest.SnapshotOption{reconciletest.WithPending(reconcile.PendingFact{Project: "p1", ID: "q1", Items: []ids.ItemID{"u1"}, Unanswered: true})},
-			nil,
-		},
+		{"unanswered pending item naming the unit", []reconciletest.SnapshotOption{pending("u1")}, nil},
 		{
 			"answered pending item naming the unit",
 			[]reconciletest.SnapshotOption{reconciletest.WithPending(reconcile.PendingFact{Project: "p1", ID: "q1", Items: []ids.ItemID{"u1"}})},
 			reported,
 		},
-		{
-			"unanswered pending item naming another unit",
-			[]reconciletest.SnapshotOption{reconciletest.WithPending(reconcile.PendingFact{Project: "p1", ID: "q1", Items: []ids.ItemID{"u2"}, Unanswered: true})},
-			reported,
-		},
+		{"unanswered pending item naming another unit", []reconciletest.SnapshotOption{pending("u2")}, reported},
 		{"unprocessed waiting unit", []reconciletest.SnapshotOption{reconciletest.WithUnprocessed(u1)}, nil},
 		{
 			"external changes pending",
@@ -230,6 +228,44 @@ func TestJudgeNeverMet(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := onReadKeys(onReadJudge(t, append(slices.Clone(base), c.opts...)...))
+			if !slices.Equal(got, c.want) {
+				t.Errorf("keys = %v, want %v", got, c.want)
+			}
+		})
+	}
+
+	w1 := onReadObj("p1", reconcile.ObjectItem, "w1")
+	ofWork := reconcile.DependencyRef{
+		Kind: reconcile.DependencyKindDependency, Project: "p1", Waiting: "w1", Counterpart: "u9", Until: "landed", Blocks: "start",
+	}
+	work := []reconciletest.SnapshotOption{
+		reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: ofWork, Since: onReadAt(3), Unit: "u1"}),
+		reconciletest.WithItem(reconcile.FlowItem{Object: u1, Waits: []reconcile.WaitFact{recorded}}),
+		reconciletest.WithItem(reconcile.FlowItem{Object: w1, Waits: []reconcile.WaitFact{onReadWait(reconcile.WaitHoldOpen, reconcile.Object{}, onReadT0)}}),
+	}
+	t.Run("waiting work item", func(t *testing.T) {
+		got := onReadJudge(t, work...)
+		want := []reconcile.Anomaly{onReadFound("never-met:dependency:w1:u9:landed:start",
+			reconcile.Affected{Object: u1, Waiting: []reconcile.WaitFact{recorded}, Since: onReadAt(3)})}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("JudgeOnRead =\n%+v\nwant\n%+v", got, want)
+		}
+	})
+	ofWorkReported := []reconcile.CauseKey{"never-met:dependency:w1:u9:landed:start"}
+	for _, c := range []struct {
+		name string
+		opts []reconciletest.SnapshotOption
+		want []reconcile.CauseKey
+	}{
+		{"unanswered pending item naming the unit", []reconciletest.SnapshotOption{pending("u1")}, nil},
+		{"unanswered pending item naming only the work item", []reconciletest.SnapshotOption{pending("w1")}, ofWorkReported},
+		{"queue entry of the unit", []reconciletest.SnapshotOption{queueOf("u1", ofWork)}, nil},
+		{"queue entry naming the work item", []reconciletest.SnapshotOption{queueOf("w1", ofWork)}, ofWorkReported},
+		{"unprocessed unit", []reconciletest.SnapshotOption{reconciletest.WithUnprocessed(u1)}, nil},
+		{"unprocessed work item", []reconciletest.SnapshotOption{reconciletest.WithUnprocessed(w1)}, ofWorkReported},
+	} {
+		t.Run("waiting work item/"+c.name, func(t *testing.T) {
+			got := onReadKeys(onReadJudge(t, append(slices.Clone(work), c.opts...)...))
 			if !slices.Equal(got, c.want) {
 				t.Errorf("keys = %v, want %v", got, c.want)
 			}
@@ -304,6 +340,13 @@ func TestJudgeOnReadFailsOnBadFact(t *testing.T) {
 			[]string{`unmeetable "wait:u1:u2"`},
 		},
 		{
+			"unmeetable without its waiting unit",
+			[]reconciletest.SnapshotOption{reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: reconcile.DependencyRef{
+				Kind: reconcile.DependencyKindWait, Project: "p1", Waiting: "u1", Counterpart: "u2",
+			}})},
+			[]string{`unmeetable "wait:u1:u2"`},
+		},
+		{
 			"sandbox with an empty id",
 			[]reconciletest.SnapshotOption{reconciletest.WithSandbox(reconcile.SandboxFact{State: reconcile.SandboxRecordNone})},
 			[]string{`sandbox ""`},
@@ -344,7 +387,7 @@ func TestJudgeOnReadDeterministic(t *testing.T) {
 		reconciletest.WithTrainEntry(reconcile.TrainEntryFact{Object: onReadObj("p1", reconcile.ObjectTrainEntry, "e1")}),
 		reconciletest.WithUnmeetable(reconcile.UnmeetableFact{Ref: reconcile.DependencyRef{
 			Kind: reconcile.DependencyKindWait, Project: "p1", Waiting: "u3", Counterpart: "u4",
-		}}),
+		}, Unit: "u3"}),
 		reconciletest.WithOpenItem(reconcile.OpenItemFact{Object: onReadObj("p1", reconcile.ObjectItem, "t1"), Type: reconcile.ItemTask}),
 	}
 	got := onReadJudge(t, opts...)

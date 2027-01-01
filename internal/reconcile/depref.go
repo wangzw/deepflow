@@ -96,4 +96,9 @@ type UnmeetableFact struct {
 	Ref DependencyRef
 	// Since is when the dependency or wait became unmeetable.
 	Since time.Time
+	// Unit is the waiting unit, in Ref.Project: Ref.Waiting itself when that
+	// is a unit, and the unit it belongs to when it is a work item. The
+	// architect's queue entry and the pending item that handle the fact name
+	// this unit.
+	Unit ids.ItemID
 }

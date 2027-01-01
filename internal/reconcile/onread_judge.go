@@ -11,15 +11,17 @@ import (
 
 // JudgeOnRead judges the rows of s that are reported as soon as they are
 // read: an open task, unit or train entry with no direct wait; an unmeetable
-// dependency or wait of flow for which no architect queue entry names the
-// same dependency or wait and no unanswered pending item names the waiting
-// item; and, when the sandbox backend answered, a sandbox exec has no record
-// of. Objects that OnReadExcluded leaves out are not judged; sandboxes have no
-// project and are always judged. Each anomaly has one affected object, source
-// SourceReconcile and Since s.Now, and the result is sorted by key, then by
-// object. The error joins one error per fact that cannot be keyed and per
-// invalid DependencyRef, each matching ErrInvalidCauseKey; the result is then
-// nil.
+// dependency or wait of flow for which no architect queue entry of the
+// waiting unit names the same dependency or wait and no unanswered pending
+// item names the waiting unit, reported on the waiting unit; and, when the
+// sandbox backend answered, a sandbox exec has no record of. Objects that
+// OnReadExcluded leaves out are not judged, the waiting unit standing for an
+// unmeetable fact; sandboxes have no project and are always judged. Each
+// anomaly has one affected object, source SourceReconcile and Since s.Now,
+// and the result is sorted by key, then by object. The error joins one error
+// per fact that cannot be keyed, per invalid DependencyRef and per unmeetable
+// fact without its waiting unit, each matching ErrInvalidCauseKey; the result
+// is then nil.
 func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 	waits := DirectWaits(s)
 	var found []Anomaly
@@ -46,24 +48,22 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 		}
 	}
 
-	answered := map[string]bool{}
-	for _, e := range s.Flow.QueueEntries {
-		if !e.Answers.IsZero() {
-			answered[e.Answers.String()] = true
-		}
-	}
 	for _, f := range s.Flow.Unmeetable {
 		what := fmt.Sprintf("unmeetable %q", f.Ref.String())
 		if err := f.Ref.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", what, err))
 			continue
 		}
-		waiting := onReadItem(f.Ref.Project, f.Ref.Waiting)
-		if OnReadExcluded(s, waiting) || answered[f.Ref.String()] || onReadPendingNames(s, waiting) {
+		if f.Unit == "" {
+			errs = append(errs, fmt.Errorf("%s: %w", what, invalidKey("the waiting unit is empty")))
+			continue
+		}
+		unit := onReadItem(f.Ref.Project, f.Unit)
+		if OnReadExcluded(s, unit) || onReadQueueAnswers(s, unit, f.Ref) || onReadPendingNames(s, unit) {
 			continue
 		}
 		key, err := NeverMetKey(f.Ref.String())
-		add(what, key, err, Affected{Object: waiting, Waiting: waits.Of(waiting), Since: f.Since})
+		add(what, key, err, Affected{Object: unit, Waiting: waits.Of(unit), Since: f.Since})
 	}
 
 	if s.Sandboxes.BackendReachable {
@@ -83,6 +83,12 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 		return cmp.Or(cmp.Compare(a.Key, b.Key), onReadCompareObject(a.Affected[0].Object, b.Affected[0].Object))
 	})
 	return found, nil
+}
+
+func onReadQueueAnswers(s Snapshot, unit Object, ref DependencyRef) bool {
+	return slices.ContainsFunc(s.Flow.QueueEntries, func(e QueueEntryFact) bool {
+		return onReadItem(e.Object.Project, e.Item) == unit && !e.Answers.IsZero() && e.Answers.String() == ref.String()
+	})
 }
 
 func onReadPendingNames(s Snapshot, item Object) bool {
