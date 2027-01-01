@@ -44,14 +44,15 @@ type rawComment struct {
 
 // ListIssues lists one page of the repository's issues by update time,
 // oldest first, pull requests left out. Full is decided on the entries
-// GitHub returned, before pull requests are dropped.
+// GitHub returned, before pull requests are dropped. A not-modified reply
+// gives the page of the cached body.
 func (r *Reader) ListIssues(ctx context.Context, repo forge.Repo, q forge.ListQuery) (forge.IssuePage, error) {
 	var raw []rawIssue
 	notModified, err := r.listPage(ctx, repo, "/issues", q, "issues", &raw)
-	if err != nil || notModified {
-		return forge.IssuePage{NotModified: notModified}, err
+	if err != nil {
+		return forge.IssuePage{}, err
 	}
-	page := forge.IssuePage{Full: len(raw) >= perPage}
+	page := forge.IssuePage{Full: len(raw) >= perPage, NotModified: notModified}
 	for _, in := range raw {
 		if len(in.PullRequest) > 0 && string(in.PullRequest) != "null" {
 			continue
@@ -83,10 +84,10 @@ func (r *Reader) ListIssues(ctx context.Context, repo forge.Repo, q forge.ListQu
 func (r *Reader) ListComments(ctx context.Context, repo forge.Repo, q forge.ListQuery) (forge.CommentPage, error) {
 	var raw []rawComment
 	notModified, err := r.listPage(ctx, repo, "/issues/comments", q, "comments", &raw)
-	if err != nil || notModified {
-		return forge.CommentPage{NotModified: notModified}, err
+	if err != nil {
+		return forge.CommentPage{}, err
 	}
-	page := forge.CommentPage{Full: len(raw) >= perPage}
+	page := forge.CommentPage{Full: len(raw) >= perPage, NotModified: notModified}
 	for _, c := range raw {
 		pageURL, _, _ := strings.Cut(c.HTMLURL, "#")
 		if isPullRequestURL(pageURL) {
@@ -110,8 +111,9 @@ func (r *Reader) ListComments(ctx context.Context, repo forge.Repo, q forge.List
 	return page, nil
 }
 
-// listPage reads one page of the list at suffix below the repository into v
-// and reports whether GitHub answered not modified.
+// listPage reads one page of the list at suffix below the repository into v,
+// the cached body when GitHub answered not modified, and reports whether it
+// did.
 func (r *Reader) listPage(ctx context.Context, repo forge.Repo, suffix string, q forge.ListQuery, list string, v any) (bool, error) {
 	base, err := repoPath(repo)
 	if err != nil {
@@ -136,16 +138,14 @@ func (r *Reader) listPage(ctx context.Context, repo forge.Repo, suffix string, q
 	if err != nil {
 		return false, err
 	}
-	if status == http.StatusNotModified {
-		return true, nil
-	}
-	if status < 200 || status > 299 {
+	notModified := status == http.StatusNotModified
+	if !notModified && (status < 200 || status > 299) {
 		return false, fmt.Errorf("reads: GET %s: unexpected status %d", path, status)
 	}
 	if err = json.Unmarshal(body, v); err != nil {
 		return false, fmt.Errorf("reads: read %s: decode reply: %w", list, err)
 	}
-	return false, nil
+	return notModified, nil
 }
 
 // isPullRequestURL reports whether u, a web link without fragment, names a

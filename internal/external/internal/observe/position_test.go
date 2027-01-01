@@ -3,10 +3,12 @@ package observe
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"testing"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/forge"
 )
 
@@ -150,17 +152,65 @@ func TestReadPositionStopsAtLatestWhenBudgetSpent(t *testing.T) {
 	}
 }
 
+// issueScript is a forge.Reader whose ListIssues answers each query with the
+// page answer gives and records the queries.
+type issueScript struct {
+	forge.Reader
+	answer  func(q forge.ListQuery) forge.IssuePage
+	queries []forge.ListQuery
+}
+
+func (s *issueScript) ListIssues(_ context.Context, _ forge.Repo, q forge.ListQuery) (forge.IssuePage, error) {
+	s.queries = append(s.queries, q)
+	return s.answer(q), nil
+}
+
+func listed(ref string, updated time.Time) forge.Issue {
+	return forge.Issue{Ref: external.IssueRef{Ref: ref}, Open: true, Updated: updated}
+}
+
+// TestReadPositionNotModifiedKeepsPosition checks that a page answered not
+// modified, carrying the entries the same request read before, leaves the
+// position where it is.
 func TestReadPositionNotModifiedKeepsPosition(t *testing.T) {
 	since := hours(3)
-	fetch := func(context.Context, forge.ListQuery) (listPage[item], error) {
-		return listPage[item]{NotModified: true}, nil
-	}
-	got, err := readList(t.Context(), since, fetch, itemTime)
+	s := &issueScript{answer: func(forge.ListQuery) forge.IssuePage {
+		return forge.IssuePage{Issues: []forge.Issue{listed("1", since.Add(time.Minute))}, NotModified: true}
+	}}
+	got, err := readList(t.Context(), since, kinds{reader: s}.issuePage, issueUpdated)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Position.Equal(since) || !got.Complete || len(got.Entries) != 0 {
-		t.Fatalf("got %+v", got)
+	if !got.Position.Equal(since) || !got.Complete || len(got.Entries) != 1 || len(s.queries) != 1 {
+		t.Fatalf("got %+v after %d requests", got, len(s.queries))
+	}
+}
+
+// TestReadPositionFullNotModifiedPageReadOn checks that a full page answered
+// not modified is read on like any full page, so entries updated after it are
+// read and the list is complete only at a page that is not full.
+func TestReadPositionFullNotModifiedPageReadOn(t *testing.T) {
+	since := hours(1)
+	cached := []forge.Issue{listed("1", hours(2)), listed("2", hours(3))}
+	s := &issueScript{answer: func(q forge.ListQuery) forge.IssuePage {
+		if q.Since.Equal(since) {
+			return forge.IssuePage{Issues: cached, Full: true, NotModified: true}
+		}
+		return forge.IssuePage{Issues: []forge.Issue{cached[1], listed("3", hours(4))}}
+	}}
+	got, err := readList(t.Context(), since, kinds{reader: s}.issuePage, issueUpdated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []forge.ListQuery{{Since: since, Page: 1}, {Since: hours(3), Page: 1}}
+	if !slices.Equal(s.queries, want) {
+		t.Fatalf("queries = %+v, want %+v", s.queries, want)
+	}
+	if !slices.ContainsFunc(got.Entries, func(is forge.Issue) bool { return is.Ref.Ref == "3" }) {
+		t.Fatalf("entries = %+v, want issue 3 of the restarted page", got.Entries)
+	}
+	if !got.Complete || !got.Position.Equal(hours(4).Add(-5*time.Minute)) {
+		t.Fatalf("position = %v, complete = %v", got.Position, got.Complete)
 	}
 }
 

@@ -63,7 +63,7 @@ func (k kinds) observeComments(ctx context.Context) (int, error) {
 
 func (k kinds) commentPage(ctx context.Context, q forge.ListQuery) (listPage[forge.Comment], error) {
 	p, err := k.reader.ListComments(ctx, k.repo, q)
-	return listPage[forge.Comment]{Entries: p.Comments, Full: p.Full, NotModified: p.NotModified}, err
+	return listPage[forge.Comment]{Entries: p.Comments, Full: p.Full}, err
 }
 
 func commentUpdated(c forge.Comment) time.Time { return c.Updated }

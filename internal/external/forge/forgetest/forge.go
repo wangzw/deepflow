@@ -553,11 +553,8 @@ func (f *Forge) ListIssues(_ context.Context, repo forge.Repo, q forge.ListQuery
 		}
 		return recs[i].seq < recs[j].seq
 	})
-	if f.notModified(rs, "issues", q, len(recs)) {
-		return forge.IssuePage{NotModified: true}, nil
-	}
 	lo, hi := f.window(len(recs), q.Page)
-	page := forge.IssuePage{Full: hi-lo == f.pageSize}
+	page := forge.IssuePage{Full: hi-lo == f.pageSize, NotModified: f.notModified(rs, "issues", q, len(recs))}
 	for _, r := range recs[lo:hi] {
 		page.Issues = append(page.Issues, r.issue)
 	}
@@ -584,11 +581,8 @@ func (f *Forge) ListComments(_ context.Context, repo forge.Repo, q forge.ListQue
 		}
 		return recs[i].seq < recs[j].seq
 	})
-	if f.notModified(rs, "comments", q, len(recs)) {
-		return forge.CommentPage{NotModified: true}, nil
-	}
 	lo, hi := f.window(len(recs), q.Page)
-	page := forge.CommentPage{Full: hi-lo == f.pageSize}
+	page := forge.CommentPage{Full: hi-lo == f.pageSize, NotModified: f.notModified(rs, "comments", q, len(recs))}
 	for _, r := range recs[lo:hi] {
 		page.Comments = append(page.Comments, r.comment)
 	}

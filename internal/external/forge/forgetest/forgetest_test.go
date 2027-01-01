@@ -132,8 +132,8 @@ func TestFakeForgeNotModified(t *testing.T) {
 		t.Fatalf("first = %+v", first)
 	}
 	again, _ := f.ListIssues(ctx, repo, q)
-	if !again.NotModified || len(again.Issues) != 0 {
-		t.Fatalf("repeat = %+v, want not modified", again)
+	if !again.NotModified || len(again.Issues) != 1 || again.Issues[0] != first.Issues[0] {
+		t.Fatalf("repeat = %+v, want the first page, not modified", again)
 	}
 	fresh, _ := f.ListIssues(ctx, repo, forge.ListQuery{Since: t0, Page: 1, Fresh: true})
 	if fresh.NotModified || len(fresh.Issues) != 1 {

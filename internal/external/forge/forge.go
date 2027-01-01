@@ -109,7 +109,7 @@ type IssuePage struct {
 	// next page may exist.
 	Full bool
 	// NotModified is true when a conditional request found nothing changed;
-	// Issues is then empty.
+	// Issues and Full are then those of the page the forge answered before.
 	NotModified bool
 }
 
@@ -130,7 +130,7 @@ type CommentPage struct {
 	// Full is true when the page holds the forge's whole page size.
 	Full bool
 	// NotModified is true when a conditional request found nothing changed;
-	// Comments is then empty.
+	// Comments and Full are then those of the page the forge answered before.
 	NotModified bool
 }
 

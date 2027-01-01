@@ -1,6 +1,7 @@
 package reads
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -96,21 +97,38 @@ func TestListIssuesExcludesPullRequests(t *testing.T) {
 	}
 }
 
+// TestListIssuesNotModified checks that a not-modified reply gives the page
+// of the cached body the transport returns with it, marked NotModified.
 func TestListIssuesNotModified(t *testing.T) {
+	var issues []map[string]any
+	for i := 1; i <= 100; i++ {
+		issues = append(issues, map[string]any{"number": i, "html_url": "u", "state": "open"})
+	}
+	cachedIssues, err := json.Marshal(issues)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := newFake(t)
-	q := queryOf(issueQuery("1", ""))
-	f.reply(issuesPath, q, http.StatusNotModified, nil)
+	f.reply(issuesPath, queryOf(issueQuery("1", "")), http.StatusNotModified, cachedIssues)
 	page, err := New(f, nil).ListIssues(t.Context(), probeRepo, forge.ListQuery{Page: 1})
 	if err != nil {
 		t.Fatalf("ListIssues: %v", err)
 	}
-	if !page.NotModified || page.Full || len(page.Issues) != 0 {
-		t.Errorf("page = %+v; want only NotModified", page)
+	if !page.NotModified || !page.Full || len(page.Issues) != 100 {
+		t.Errorf("NotModified = %v, Full = %v, issues = %d; want true, true, 100", page.NotModified, page.Full, len(page.Issues))
 	}
-	f.fail(commentsPath, queryOf(map[string]string{"sort": "updated", "direction": "asc", "per_page": "100", "page": "1"}), http.StatusNotModified, nil)
+
+	cachedComments, err := json.Marshal([]map[string]any{{
+		"id": 9, "html_url": "https://github.com/probe-owner/probe-repo/issues/3#issuecomment-9",
+		"issue_url": "https://api.github.com/repos/probe-owner/probe-repo/issues/3", "user": map[string]any{"login": "a"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reply(commentsPath, queryOf(map[string]string{"sort": "updated", "direction": "asc", "per_page": "100", "page": "1"}), http.StatusNotModified, cachedComments)
 	cp, err := New(f, nil).ListComments(t.Context(), probeRepo, forge.ListQuery{Page: 1})
-	if err != nil || !cp.NotModified || len(cp.Comments) != 0 {
-		t.Errorf("comments = %+v, %v; want NotModified", cp, err)
+	if err != nil || !cp.NotModified || cp.Full || len(cp.Comments) != 1 || cp.Comments[0].ID != "9" {
+		t.Errorf("comments = %+v, %v; want comment 9, NotModified", cp, err)
 	}
 }
 

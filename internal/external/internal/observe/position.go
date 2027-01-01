@@ -13,9 +13,8 @@ const (
 )
 
 type listPage[T any] struct {
-	Entries     []T
-	Full        bool
-	NotModified bool
+	Entries []T
+	Full    bool
 }
 
 type pageFetcher[T any] func(ctx context.Context, q forge.ListQuery) (listPage[T], error)
@@ -61,7 +60,7 @@ func readList[T any](ctx context.Context, since time.Time, fetch pageFetcher[T],
 		if pageLatest.After(latest) {
 			latest = pageLatest
 		}
-		if !page.Full || page.NotModified || len(page.Entries) == 0 {
+		if !page.Full || len(page.Entries) == 0 {
 			out.Complete = true
 			if !latest.IsZero() {
 				out.Position = laterOf(since, latest.Add(-positionLag))
