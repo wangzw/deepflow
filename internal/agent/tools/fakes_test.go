@@ -56,8 +56,11 @@ func (f *fakeCallers) CallerOf(context.Context) (agent.Caller, error) {
 }
 
 // fakeStore keeps sessions, runs and questions by ID and records every call
-// with the tenant of its context and every tx it is given.
+// with the tenant of its context and every tx it is given. It embeds a nil
+// port.Store so that the assertion below checks its own methods against the
+// port; any other method of the port panics.
 type fakeStore struct {
+	port.Store
 	sessions  map[ids.SessionID]agent.SessionRecord
 	runs      map[ids.RunID]agent.RunRecord
 	questions map[agent.QuestionID]agent.QuestionRecord
@@ -66,6 +69,11 @@ type fakeStore struct {
 	tenants   []tenant.ID
 	txs       []*gorm.DB
 }
+
+var (
+	_ port.Store = (*fakeStore)(nil)
+	_ Store      = (*fakeStore)(nil)
+)
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
