@@ -28,12 +28,14 @@ const (
 	kindFailure
 	kindRound
 	kindTime
+	// kindPending is a conclusion read that finds the check still running.
+	kindPending
 )
 
 var kindNames = [...]string{
 	kindSubmit: "submit", kindSubmitDependency: "submit dependency", kindHold: "hold", kindRelease: "release",
 	kindAlight: "alight", kindAlightHeld: "alight held", kindUpdate: "update", kindAnswer: "answer",
-	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time",
+	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time", kindPending: "pending",
 }
 
 // budgetClass is a class of events a scenario limits.
@@ -59,6 +61,11 @@ const (
 	budgetNoChange
 	budgetMountRefused
 	budgetCredentialsMissing
+	// budgetInfrastructure limits the check failures of no test or code: a failed item cancelled, timed out or not
+	// started, and the check request closed outside the train.
+	budgetInfrastructure
+	// budgetPending limits the conclusion reads that find the check still running.
+	budgetPending
 	budgetClasses
 	noBudget budgetClass = -1
 )
@@ -67,17 +74,25 @@ const (
 type budget [budgetClasses]int
 
 // scenario is one exploration of the core: the units the caller submits, the event budgets, the train params and
-// the state ceiling. apply and round are the entry points explored, so a test can wrap them; nil means Apply and
-// Round. unchecked is a property the search leaves unchecked, so a seeded fault can show that another one finds it;
-// zero checks every property.
+// the state ceiling. capacity, when set, is the platform's check capacity; otherwise the platform gives none.
+// allAnswers offers all six answers to each open report instead of fix and rebuild. apply and round are the entry
+// points explored, so a test can wrap them; nil means Apply and Round. unchecked is a property the search leaves
+// unchecked, so a seeded fault can show that another one finds it; zero checks every property.
 type scenario struct {
-	units     []scenarioUnit
-	budget    budget
-	params    TrainParams
-	ceiling   int
-	apply     func(State, Input, time.Time) Decision
-	round     func(State, time.Time) Decision
-	unchecked int
+	units      []scenarioUnit
+	budget     budget
+	params     TrainParams
+	capacity   *platformCapacity
+	allAnswers bool
+	ceiling    int
+	apply      func(State, Input, time.Time) Decision
+	round      func(State, time.Time) Decision
+	unchecked  int
+}
+
+// platformCapacity is how many checks the platform runs at once, and how many checks each check request runs.
+type platformCapacity struct {
+	total, usage int
 }
 
 // scenarioUnit is a unit the caller submits.
@@ -161,7 +176,7 @@ func (sc *scenario) system() *system[world, step] {
 }
 
 func (sc *scenario) initial() world {
-	return world{
+	w := world{
 		State: State{
 			Branch: TargetBranch{Name: "main", RecordedTip: "T0"}, Params: sc.params, NextSequence: 1, NextSegment: 1,
 		},
@@ -170,6 +185,46 @@ func (sc *scenario) initial() world {
 		Views:  make([]unitView, len(sc.units)),
 		Budget: sc.budget,
 	}
+	sc.setCapacity(&w)
+	return w
+}
+
+// setCapacity sets the check capacity the target branch may use in its next round, as the runtime would: the usage
+// of the claims AllocateCapacity starts within what the running checks leave of the platform's capacity. A check
+// runs from its start until its conclusion is taken over, and a retry from its start until it is done.
+func (sc *scenario) setCapacity(w *world) {
+	if sc.capacity == nil {
+		return
+	}
+	s := &w.State
+	running := 0
+	for i := range s.Segments {
+		g := &s.Segments[i]
+		if g.Status == SegmentChecking || g.Status == SegmentFailed && strings.HasPrefix(string(g.CheckKey), "retry/") {
+			running++
+		}
+	}
+	claims := CapacityClaims(*s)
+	grant := 0
+	for i, start := range AllocateCapacity(claims, sc.capacity.total-running*sc.capacity.usage, running > 0) {
+		if start {
+			grant += claims[i].Usage
+		}
+	}
+	s.Capacity = CapacityGrant{Provided: true, Grant: grant}
+}
+
+// requestChecks are the checks a check request of the environment runs: one, or as many as the platform's capacity
+// says.
+func (sc *scenario) requestChecks() []Check {
+	if sc.capacity == nil || sc.capacity.usage <= 1 {
+		return []Check{{Ref: "ci"}}
+	}
+	checks := make([]Check, sc.capacity.usage)
+	for i := range checks {
+		checks[i] = Check{Ref: CheckRef(fmt.Sprintf("ci-%d", i))}
+	}
+	return checks
 }
 
 // tick is how far a time advance moves the clock: past every timeout of the params.
@@ -324,7 +379,8 @@ func (sc *scenario) operation(w world, kind edgeKind, in Input, emit func(transi
 	emit(transition[world, step]{kind: kind, label: step{kind, in, d.Reply, d.Events, d.Actions}, to: n})
 }
 
-// answer emits the two answers the caller gives to open report n: a fix on the report's base, and rebuild.
+// answer emits the answers the caller gives to open report n: a fix on the report's base, and rebuild; with
+// allAnswers also retry, waive with a reason and who waived, waive with neither, wait for ahead and land as landed.
 func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, step])) error {
 	r := w.State.reportByNumber(n)
 	if r == nil {
@@ -336,7 +392,12 @@ func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, 
 	}
 	fixed := CommitRef(e.Unit + "!")
 	fix := FixedSegment{Base: r.Evidence.Base, Tip: r.Evidence.Base + "+" + fixed, Fixes: []CommitRef{fixed}}
-	for _, in := range []Input{FixAnswer{Report: n, Fix: fix}, RebuildAnswer{Report: n}} {
+	answers := []Input{FixAnswer{Report: n, Fix: fix}, RebuildAnswer{Report: n}}
+	if sc.allAnswers {
+		answers = append(answers, RetryAnswer{Report: n}, WaiveAnswer{Report: n, Reason: "flaky", By: "run-1"},
+			WaiveAnswer{Report: n}, WaitForAheadAnswer{Report: n}, LandAsLandedAnswer{Report: n})
+	}
+	for _, in := range answers {
 		d := sc.applyIn(w.State, in, w.Now)
 		next := sc.absorb(w, in, d, -1, nil)
 		if d.Reply != nil && d.Reply.Err == nil {
@@ -347,9 +408,20 @@ func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, 
 	return nil
 }
 
-// results emits every result the environment may give to flight i, with its effect on the platform. Failures
-// spend the budget of their class; the result of the basic check on a build's base spends none, since it runs at
-// most once for each base.
+// infrastructureFailures are the failed items of the environment's infrastructure failures: one item of each class,
+// all of which can be retried, or one item that cannot.
+var infrastructureFailures = [][]CheckFailure{
+	{
+		{Check: "ci", Class: FailureCancelled, Retryable: true},
+		{Check: "lint", Class: FailureTimeout, Retryable: true},
+		{Check: "e2e", Class: FailureNotStarted, Retryable: true},
+	},
+	{{Check: "ci", Class: FailureTimeout}},
+}
+
+// results emits every result the environment may give to flight i, with its effect on the platform. Failures and
+// pending reads spend the budget of their class; the result of the basic check on a build's base spends none,
+// since it runs at most once for each base.
 func (sc *scenario) results(w world, i int, a Action, emit func(transition[world, step])) error {
 	success := func(in Input, effect func(*world)) { sc.result(w, i, kindSuccess, noBudget, in, effect, emit) }
 	failure := func(c budgetClass, in Input, effect func(*world)) { sc.result(w, i, kindFailure, c, in, effect, emit) }
@@ -403,14 +475,25 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		remoteStepFails()
 	case StartCheck:
 		success(CheckStartDone{Key: a.Key(), Request: CheckRequestRef("req/" + a.Branch)}, nil)
+	case RetryCheck:
+		success(CheckRetried{Key: a.Key()}, nil)
 	case ReadConclusion:
-		success(CheckConcluded{Key: a.Key(), Conclusion: ConclusionPassed, Checks: []Check{{Ref: "ci"}}}, nil)
+		success(CheckConcluded{Key: a.Key(), Conclusion: ConclusionPassed, Checks: sc.requestChecks()}, nil)
+		sc.result(w, i, kindPending, budgetPending, CheckConcluded{Key: a.Key(), Conclusion: ConclusionPending}, nil, emit)
+		var runs []Check
+		if sc.capacity != nil {
+			runs = sc.requestChecks()
+		}
 		for _, file := range []string{"changed", "elsewhere"} {
 			failure(budgetCheckFailure, CheckFailed{
-				Key: a.Key(), ChangedFiles: []string{"changed"},
+				Key: a.Key(), ChangedFiles: []string{"changed"}, Checks: runs,
 				Failures: []CheckFailure{{Check: "ci", Class: FailureTestOrCode, Retryable: true, Files: []string{file}, FilesKnown: true}},
 			}, nil)
 		}
+		for _, fs := range infrastructureFailures {
+			failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, Checks: runs, Failures: fs}, nil)
+		}
+		failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, RequestClosed: true}, nil)
 	case FastForward:
 		if w.Tip != a.From {
 			return fmt.Errorf("fast-forward of %s from %s while its tip is %s: no outcome modelled", a.Target, a.From, w.Tip)
@@ -509,6 +592,7 @@ func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(
 			n.setView(sc.unitIndex(ev.Unit), func(v *unitView) { v.TrainOwns = false })
 		}
 	}
+	sc.setCapacity(&n)
 	return n
 }
 
@@ -537,12 +621,11 @@ func (sc *scenario) ownByReply(w world, in Input, d Decision, n *world) {
 		})
 		n.setView(sc.unitIndex(in.Unit), func(v *unitView) { v.TrainOwns = !answering })
 		return
-	case FixAnswer:
-		report = in.Report
-	case RebuildAnswer:
-		report = in.Report
 	default:
-		return
+		var ok bool
+		if report, _, ok = answerOf(in); !ok {
+			return
+		}
 	}
 	before, after := w.State.reportByNumber(report), d.State.reportByNumber(report)
 	if before == nil || before.Answer != nil || after == nil || after.Answer == nil {
@@ -551,6 +634,25 @@ func (sc *scenario) ownByReply(w world, in Input, d Decision, n *world) {
 	if e := w.State.entryBySequence(before.Entry); e != nil {
 		n.setView(sc.unitIndex(e.Unit), func(v *unitView) { v.TrainOwns = !e.Held })
 	}
+}
+
+// answerOf returns the report an answer operation answers and the answer it gives; false for any other input.
+func answerOf(in Input) (ReportNumber, Answer, bool) {
+	switch in := in.(type) {
+	case FixAnswer:
+		return in.Report, Answer{Kind: AnswerFix, Fix: &in.Fix}, true
+	case RebuildAnswer:
+		return in.Report, Answer{Kind: AnswerRebuild}, true
+	case RetryAnswer:
+		return in.Report, Answer{Kind: AnswerRetry}, true
+	case WaiveAnswer:
+		return in.Report, Answer{Kind: AnswerWaive, Waiver: &Waiver{Reason: in.Reason, By: in.By, Report: in.Report}}, true
+	case WaitForAheadAnswer:
+		return in.Report, Answer{Kind: AnswerWaitForAhead}, true
+	case LandAsLandedAnswer:
+		return in.Report, Answer{Kind: AnswerLandAsLanded}, true
+	}
+	return 0, Answer{}, false
 }
 
 // setView changes what the caller read about unit i; an event for a unit outside the scenario changes nothing.
