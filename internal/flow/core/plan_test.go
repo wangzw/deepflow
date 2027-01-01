@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -70,6 +71,23 @@ func TestPlanValidate(t *testing.T) {
 			p.Flow = []core.FlowWrite{core.EngineRecordWrite{Unit: planUnitA}}
 		}), true},
 		{"empty apply", apply(), true},
+		{"apply finishing an action, carrying a timer payload and ending records", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{
+				core.ActionWrite{Action: start.Ref()},
+				core.ActionWrite{Action: start.Ref(), Restart: true},
+				core.TimerWrite{Key: "deferred", Kind: core.InputTimerDeferredInputRetry, At: inputAt, Payload: json.RawMessage(`{"attempts":2}`)},
+				core.EngineRecordWrite{Unit: planUnitA, Ended: true},
+				core.TaskRecordWrite{Task: planUnitB, Ended: true},
+			}
+		}), true},
+		{"apply with a bound write", with(apply(), func(p *core.Plan) {
+			p.Ledger = []port.LedgerWrite{port.PlaceHold{}}
+			p.Bound = []core.BoundWrite{{After: 0, Flow: boundFlow}}
+		}), true},
+		{"discard with a bound write", with(apply(), func(p *core.Plan) {
+			p.Verdict = core.VerdictDiscard
+			p.Bound = []core.BoundWrite{{After: 0, Flow: boundFlow}}
+		}), false},
 		{"one advancing action per unit on two units", apply(start, unitAction(core.ActionStartReview, planUnitB)), true},
 		{"advancing and non-advancing actions on one unit", apply(start, unitAction(core.ActionComputeChangeSize, planUnitA)), true},
 		{"two advancing actions on one unit", apply(start, unitAction(core.ActionPrepareWorktree, planUnitA)), false},
@@ -214,7 +232,8 @@ var flowRecords = []struct {
 	{"处理位置", "", nil, "the line moves it with the input it handled"},
 	{"引擎自己的输入", "", nil, "the input's source records it; a plan writes timers and releases answers through 定时表 and 投递状态"},
 	{"控制的结果", "控制的结果", core.ControlResultWrite{}, ""},
-	{"动作记录", "", nil, "Plan.Actions records new actions"},
+	{"动作记录", "", nil, "Plan.Actions, Next.Action and Next.Actions record new actions"},
+	{"动作记录", "动作记录", core.ActionWrite{}, ""},
 	{"定时表", "定时表", core.TimerWrite{}, ""},
 	{"会话的队列和信箱", "architect 排着的事", core.QueueWrite{}, ""},
 	{"会话的队列和信箱", "architect 只需知悉的事", core.MailboxWrite{}, ""},

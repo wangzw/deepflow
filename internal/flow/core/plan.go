@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ type Plan struct {
 	// Actions are the actions to record. An object gets at most one advancing
 	// action (design-flow "算法保持的性质和验证", property 2).
 	Actions []Action
+	// Bound are the writes that need the result of one of Ledger's writes;
+	// the line applies each right after that write.
+	Bound []BoundWrite
 }
 
 // StallNote is what a plan that stalls gives the stall record the line writes
@@ -65,9 +69,10 @@ type StallNote struct {
 // Validate returns ErrInvalid, naming the field, when Row is not written
 // "design-flow#<heading>|<row>"; when Verdict is not valid; when Stall is
 // missing for VerdictStall or set for another verdict; when a discard or
-// stall plan carries a write or an action; when a write is nil; when an
-// action fails Action.Validate; or when two advancing actions are about one
-// object of one project.
+// stall plan carries a write, a bound write or an action; when a write is
+// nil; when a bound write sets both or neither of its functions or names a
+// ledger write the plan does not have; when an action fails Action.Validate;
+// or when two advancing actions are about one object of one project.
 func (p Plan) Validate() error {
 	if err := validRow(p.Row); err != nil {
 		return err
@@ -78,11 +83,14 @@ func (p Plan) Validate() error {
 	if (p.Stall != nil) != (p.Verdict == VerdictStall) {
 		return invalid("stall note present: %v for verdict %s", p.Stall != nil, p.Verdict)
 	}
-	if p.Verdict != VerdictApply && len(p.Ledger)+len(p.Flow)+len(p.Actions) > 0 {
+	if p.Verdict != VerdictApply && len(p.Ledger)+len(p.Flow)+len(p.Bound)+len(p.Actions) > 0 {
 		return invalid("%s plan with writes or actions", p.Verdict)
 	}
 	if slices.Contains(p.Ledger, nil) || slices.Contains(p.Flow, nil) {
 		return invalid("nil write")
+	}
+	if err := validBound(p.Bound, len(p.Ledger)); err != nil {
+		return err
 	}
 	type target struct {
 		project ids.ProjectID
@@ -229,18 +237,22 @@ type WorktreeWrite struct {
 	Record WorktreeRecord
 }
 
-// EngineRecordWrite puts the engine record of Unit (row 单元的引擎记录).
+// EngineRecordWrite puts the engine record of Unit, or with Ended removes
+// every record of Unit once the unit has ended and its close-out is done
+// (row 单元的引擎记录).
 type EngineRecordWrite struct {
 	Unit   ids.ItemID
 	Record EngineRecord
+	Ended  bool
 }
 
 // TaskRecordWrite puts the engine record of Task: whether the architect has
-// returned a result since the task was registered or last reopened
-// (row 任务的引擎记录).
+// returned a result since the task was registered or last reopened; Ended
+// removes it once the task has ended (row 任务的引擎记录).
 type TaskRecordWrite struct {
 	Task              ids.ItemID
 	ArchitectReturned bool
+	Ended             bool
 }
 
 // TrainRecordWrite puts Unit's side of the merge train, the board
@@ -250,14 +262,25 @@ type TrainRecordWrite struct {
 	Record TrainRecord
 }
 
+// ActionWrite finishes the recorded action Action, or with Restart lets an
+// action at its retry limit run again with its count started over
+// (row 动作记录).
+type ActionWrite struct {
+	Action  ActionRef
+	Restart bool
+}
+
 // TimerWrite puts the entry Key of the timer table, which falls due At as an
 // input of Kind, a timer's input kind, about Object; Cancelled removes it
 // (row 定时表).
 type TimerWrite struct {
-	Key       string
-	Kind      InputKind
-	Object    ObjectRef
-	At        time.Time
+	Key    string
+	Kind   InputKind
+	Object ObjectRef
+	At     time.Time
+	// Payload is what the input carries when the entry falls due, such as a
+	// deferred input's attempts; empty when there is nothing to carry.
+	Payload   json.RawMessage
 	Cancelled bool
 }
 
@@ -319,6 +342,7 @@ func (WorktreeWrite) flowWrite()      {}
 func (EngineRecordWrite) flowWrite()  {}
 func (TaskRecordWrite) flowWrite()    {}
 func (TrainRecordWrite) flowWrite()   {}
+func (ActionWrite) flowWrite()        {}
 func (TimerWrite) flowWrite()         {}
 func (StallWrite) flowWrite()         {}
 func (BatchWrite) flowWrite()         {}
@@ -338,6 +362,11 @@ type Next struct {
 	Object ObjectRef
 	// Action is the advancing action to record, nil when there is none.
 	Action *Action
+	// Actions are the non-advancing actions raised with the step, such as
+	// the clean-up of an item the step ends: closing a task's issue and
+	// ending its architect's session when the step registers the task's end
+	// (design-flow "任务的判定表").
+	Actions []Action
 	// Wait is why the object waits, empty when Action is set.
 	Wait WaitReason
 	// Ledger are the ledger writes the engine registers in the step, in
@@ -347,6 +376,9 @@ type Next struct {
 	// Flow are the changes of flow's records the step makes, in order, such
 	// as an entry of the dispatcher queue.
 	Flow []FlowWrite
+	// Bound are the writes that need the result of one of Ledger's writes;
+	// the line applies each right after that write.
+	Bound []BoundWrite
 	// Queue are the entries the step queues for an architect or withdraws.
 	// Holds, user pauses and an unfinished advancing action do not hold them
 	// back (design-flow "单元的下一步"); the rule checks the preconditions
@@ -362,14 +394,48 @@ type Next struct {
 // Applied returns what the line applies of n, given whether the precondition
 // lets n.Action go ahead: all of n when it does or n has no action, whose
 // rule then checks its row's preconditions itself; otherwise only n's queue
-// writes, since the other writes and the branch start go with the action, as
-// a start is registered in the transaction that records the engineer's
-// start (design-flow "单元从开工到批准").
+// writes, since the other writes, the actions raised with it and the branch
+// start go with the action, as a start is registered in the transaction that
+// records the engineer's start (design-flow "单元从开工到批准").
 func (n Next) Applied(allowed bool) Next {
 	if n.Action == nil || allowed {
 		return n
 	}
 	return Next{Object: n.Object, Queue: n.Queue, Row: n.Row}
+}
+
+// Validate returns ErrInvalid, naming the field, when Row is not written
+// like Plan.Row; when Action fails Action.Validate or does not advance its
+// object; when an entry of Actions fails Action.Validate or advances its
+// object; when Start is set without Action; when a write is nil; or when a
+// bound write sets both or neither of its functions or names a ledger write
+// n does not have.
+func (n Next) Validate() error {
+	if err := validRow(n.Row); err != nil {
+		return err
+	}
+	if n.Action != nil {
+		if err := n.Action.Validate(); err != nil {
+			return invalid("action: %v", err)
+		}
+		if !n.Action.Kind.Props().Advancing {
+			return invalid("action %s does not advance its object", n.Action.Kind)
+		}
+	} else if n.Start != nil {
+		return invalid("branch start without an action")
+	}
+	for i, a := range n.Actions {
+		if err := a.Validate(); err != nil {
+			return invalid("action %d raised with the step: %v", i, err)
+		}
+		if a.Kind.Props().Advancing {
+			return invalid("action %d raised with the step, %s, advances its object", i, a.Kind)
+		}
+	}
+	if slices.Contains(n.Ledger, nil) || slices.Contains(n.Flow, nil) {
+		return invalid("nil write")
+	}
+	return validBound(n.Bound, len(n.Ledger))
 }
 
 // BranchStart is the commit a unit's work branch starts from and whose

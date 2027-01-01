@@ -255,6 +255,32 @@ func (d *DispatcherRules) Lookup(input TableInput) (RuleEntry, bool) {
 // Cells returns the rows that have an entry, in the order they were added.
 func (d *DispatcherRules) Cells() []TableInput { return d.r.list() }
 
+// OtherRules holds the registration rules of the inputs outside the decision
+// tables, one per input named in the text after the table of design-flow
+// "输入的清单", with the zero value and concurrency of UnitRules. Every
+// entry is WhereOwn.
+type OtherRules struct{ r cellRules[TableInput] }
+
+// Add registers rule for the input named input with the row that holds its
+// handling. It returns ErrInvalid when input is empty, has surrounding spaces
+// or contains "|", when row is not written like Plan.Row, or when rule is
+// nil; and ErrDuplicate when the input already has a rule.
+func (o *OtherRules) Add(input TableInput, row string, rule RegisterRule) error {
+	name, err := cellName(input, nil, true)
+	if err != nil {
+		return err
+	}
+	return o.r.add(input, name, WhereOwn, row, rule)
+}
+
+// Lookup returns the entry of the input named input and whether it has one.
+func (o *OtherRules) Lookup(input TableInput) (RuleEntry, bool) {
+	return o.r.lookup(input)
+}
+
+// Cells returns the inputs that have an entry, in the order they were added.
+func (o *OtherRules) Cells() []TableInput { return o.r.list() }
+
 // NextRule is one row of a next-step table for object on s: the step and
 // true when the row's condition holds, false when the line goes on to the
 // next row. It is pure.
@@ -331,6 +357,7 @@ type Rules struct {
 	Reports    ReportRules
 	Dispatcher DispatcherRules
 	Faults     FaultRules
+	Other      OtherRules
 	UnitNext   NextRows[flow.UnitState]
 	TaskNext   NextRows[flow.TaskState]
 
