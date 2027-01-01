@@ -36,13 +36,16 @@ type designRule struct {
 
 var designRules = []designRule{
 	{"common: three kinds of matters", nil, []string{
-		"A reversible reasoning decision", "decide it yourself and record it as a decision",
+		"A reversible reasoning decision", "decide it yourself.",
 		"An irreversible external action", "accepting a report from another project: it needs a grant",
 		"only the grants in the message count", "always leave it to the user to decide",
 	}},
-	{"common: what must last is a decision or in a plan", nil, []string{
-		"recorded as a decision or written into a plan, never left only in the context",
-		"correct it with the correction tool",
+	{"common: what must last is not left in the context", nil, []string{
+		"A conclusion that must last is never left only in the context",
+	}},
+	{"askers: what must last is a decision or in a plan", askers, []string{
+		"recorded as a decision with `mcp__deepflow__agent_record_decision` or written into a plan, never left only in the context",
+		"correct it with `mcp__deepflow__agent_correct_decision`",
 	}},
 	{"common: memory", nil, []string{
 		"Memory holds only experience useful for later tasks",
@@ -109,14 +112,14 @@ var designRules = []designRule{
 	}},
 	{"table architect: credential names in the plan", architect, []string{"the names of the credentials its external actions need"}},
 	{"table architect: basis before a report", architect, []string{"Before you send a report, record its basis"}},
-	{"table engineer: how is its own", engineer, []string{"How to do the work is yours to decide; record those decisions with the decision tool"}},
+	{"table engineer: how is its own", engineer, []string{"How to do the work is yours to decide; record those decisions with `mcp__deepflow__agent_record_decision`"}},
 	{"table engineer: what is the architect's", engineer, []string{
-		"What to do is the architect's", "ask with the question tool about anything that would change the plan",
+		"What to do is the architect's", "ask with `mcp__deepflow__agent_ask_question` about anything that would change the plan",
 		"return that you cannot proceed",
 	}},
 	{"table engineer: external actions only as planned", engineer, []string{
 		"Do irreversible external actions only as the plan says",
-		"record the basis with the decision tool", "What the plan does not say, you do not do",
+		"record the basis with `mcp__deepflow__agent_record_decision`", "What the plan does not say, you do not do",
 	}},
 	{"table engineer: worktree path", engineer, []string{"name the worktree's path in every operation on code"}},
 	{"table reviewer: what it may read", reviewer, []string{
@@ -131,29 +134,29 @@ var designRules = []designRule{
 	{"table triager: recommend without a grant", triager, []string{"conclude that you recommend acceptance and the user decides"}},
 	{"table dispatcher: conflicts only", dispatcher, []string{"Point out conflicts only; do not rule on the design"}},
 	{"table dispatcher: interface lists first", dispatcher, []string{
-		"Read the interface lists the engine prepared first", "read the complete plans with the query tools",
+		"Read the interface lists the engine prepared first", "read the complete plans with the tools whose names start with `mcp__deepflow__query_`",
 	}},
 	{"table assistant: no suggested changes", assistant, []string{"do not suggest changes to the files in a project"}},
 	{"table assistant: lasting wishes become records", assistant, []string{"record it on the spot as a record in the system with a control"}},
 
-	{"tools: query", nil, []string{"the query tools"}},
+	{"tools: query", nil, []string{"the tools whose names start with `mcp__deepflow__query_`"}},
 	{"tools: question", askers, []string{
-		"The question tool:", "returns as soon as the question is stored",
+		"`mcp__deepflow__agent_ask_question`:", "returns as soon as the question is stored",
 		"sending it again does not create a second question",
 	}},
 	{"tools: architect asks any task", architect, []string{"ask the architect of any task, in this project or another"}},
 	{"tools: engineer asks its task", engineer, []string{"ask the architect of this task"}},
 	{"tools: decision", askers, []string{
-		"The decision tool:", "deduplicated by content against the decisions this session recorded",
+		"`mcp__deepflow__agent_record_decision`:", "deduplicated by content against the decisions this session recorded",
 		"do not act if recording fails",
 	}},
-	{"tools: correction", askers, []string{"The correction tool:", "stating why; the original is kept"}},
+	{"tools: correction", askers, []string{"`mcp__deepflow__agent_correct_decision`:", "stating why; the original is kept"}},
 	{"tools: work item", engineer, []string{
-		"The work item tool:", "report it started again", "starts no further work item",
+		"`mcp__deepflow__agent_report_work_item`:", "report it started again", "starts no further work item",
 	}},
 	{"tools: session message and controls", assistant, []string{
-		"The session message tool:", "does not wait for the other session to answer",
-		"The control tools:", "a project assistant is not limited to its own project",
+		"`mcp__deepflow__session_tell`:", "does not wait for the other session to answer",
+		"tools whose names start with `mcp__deepflow__control_`:", "a project assistant is not limited to its own project",
 	}},
 
 	{"returns: architect", architect, []string{

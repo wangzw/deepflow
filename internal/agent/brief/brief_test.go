@@ -155,3 +155,22 @@ func TestRoleBriefRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestNewClonesSchemas(t *testing.T) {
+	rks := stubKinds()
+	b := mustNew(t, rks)
+	want, err := b.RoleBrief(agent.KindEngineer, "platform A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rk := range rks {
+		rk.Schema[2] = 'T'
+	}
+	got, err := b.RoleBrief(agent.KindEngineer, "platform A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatal("changing the caller's schema bytes after New changed the brief")
+	}
+}

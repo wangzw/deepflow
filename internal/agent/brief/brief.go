@@ -52,7 +52,7 @@ func New(o Options) (*Briefs, error) {
 		if err := json.Unmarshal(rk.Schema, &obj); err != nil || obj == nil {
 			return nil, fmt.Errorf("%w: schema of result kind %q is not a JSON object", agent.ErrInvalidRequest, rk.Name)
 		}
-		b.byKind[sk] = append(b.byKind[sk], rk)
+		b.byKind[sk] = append(b.byKind[sk], ResultKind{Name: rk.Name, Schema: bytes.Clone(rk.Schema)})
 	}
 	for _, sk := range []agent.SessionKind{agent.KindArchitect, agent.KindEngineer, agent.KindReviewer, agent.KindTriager, agent.KindDispatcher, agent.KindAssistant} {
 		if len(b.byKind[sk]) == 0 {
