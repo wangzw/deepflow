@@ -1,0 +1,593 @@
+{
+  "resourceLogs":  [
+    {
+      "resource":  {
+        "attributes":  [
+          {
+            "key":  "deepflow.run",
+            "value":  {
+              "stringValue":  "00000000-0000-4000-8000-000000000081"
+            }
+          },
+          {
+            "key":  "host.arch",
+            "value":  {
+              "stringValue":  "arm64"
+            }
+          },
+          {
+            "key":  "os.type",
+            "value":  {
+              "stringValue":  "linux"
+            }
+          },
+          {
+            "key":  "os.version",
+            "value":  {
+              "stringValue":  "6.8.0-155-generic"
+            }
+          },
+          {
+            "key":  "service.name",
+            "value":  {
+              "stringValue":  "claude-code"
+            }
+          },
+          {
+            "key":  "service.version",
+            "value":  {
+              "stringValue":  "2.1.352"
+            }
+          }
+        ]
+      },
+      "scopeLogs":  [
+        {
+          "scope":  {
+            "name":  "com.anthropic.claude_code.events",
+            "version":  "2.1.352"
+          },
+          "logRecords":  [
+            {
+              "timeUnixNano":  "1767227339711000000",
+              "observedTimeUnixNano":  "1767227339711000000",
+              "body":  {
+                "stringValue":  "claude_code.tool_decision"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "tool_decision"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:28:59.711Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "31"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "decision",
+                  "value":  {
+                    "stringValue":  "accept"
+                  }
+                },
+                {
+                  "key":  "source",
+                  "value":  {
+                    "stringValue":  "config"
+                  }
+                },
+                {
+                  "key":  "tool_name",
+                  "value":  {
+                    "stringValue":  "Bash"
+                  }
+                },
+                {
+                  "key":  "tool_use_id",
+                  "value":  {
+                    "stringValue":  "toolu_01MPe2pG9Z6NZ6jVqDQ7zwrb"
+                  }
+                },
+                {
+                  "key":  "tool_source",
+                  "value":  {
+                    "stringValue":  "builtin"
+                  }
+                },
+                {
+                  "key":  "tool_parameters",
+                  "value":  {
+                    "stringValue":  "{\"bash_command\":\"echo\",\"full_command\":\"echo BEGIN2000 pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad padxx END2000\",\"description\":\"Echo BEGIN2000 marker test string\"}"
+                  }
+                },
+                {
+                  "key":  "classifier_verdict",
+                  "value":  {
+                    "stringValue":  "allow"
+                  }
+                },
+                {
+                  "key":  "permission_mode",
+                  "value":  {
+                    "stringValue":  "auto"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000008"
+                  }
+                },
+                {
+                  "key":  "model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                },
+                {
+                  "key":  "canonical_model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano":  "1767227339725000000",
+              "observedTimeUnixNano":  "1767227339725000000",
+              "body":  {
+                "stringValue":  "claude_code.api_request"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "api_request"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:28:59.725Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "32"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                },
+                {
+                  "key":  "input_tokens",
+                  "value":  {
+                    "intValue":  "4"
+                  }
+                },
+                {
+                  "key":  "output_tokens",
+                  "value":  {
+                    "intValue":  "3150"
+                  }
+                },
+                {
+                  "key":  "cache_read_tokens",
+                  "value":  {
+                    "intValue":  "47882"
+                  }
+                },
+                {
+                  "key":  "cache_creation_tokens",
+                  "value":  {
+                    "intValue":  "157"
+                  }
+                },
+                {
+                  "key":  "cache_creation_5m_tokens",
+                  "value":  {
+                    "intValue":  "0"
+                  }
+                },
+                {
+                  "key":  "cache_creation_1h_tokens",
+                  "value":  {
+                    "intValue":  "157"
+                  }
+                },
+                {
+                  "key":  "cost_usd",
+                  "value":  {
+                    "doubleValue":  0.00208562
+                  }
+                },
+                {
+                  "key":  "cost_usd_micros",
+                  "value":  {
+                    "intValue":  "2086"
+                  }
+                },
+                {
+                  "key":  "duration_ms",
+                  "value":  {
+                    "intValue":  "9833"
+                  }
+                },
+                {
+                  "key":  "ttft_ms",
+                  "value":  {
+                    "intValue":  "824"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000008"
+                  }
+                },
+                {
+                  "key":  "client_request_id",
+                  "value":  {
+                    "stringValue":  "client_request_id_000012"
+                  }
+                },
+                {
+                  "key":  "context_window_size",
+                  "value":  {
+                    "intValue":  "1000000"
+                  }
+                },
+                {
+                  "key":  "speed",
+                  "value":  {
+                    "stringValue":  "normal"
+                  }
+                },
+                {
+                  "key":  "query_source",
+                  "value":  {
+                    "stringValue":  "sdk"
+                  }
+                },
+                {
+                  "key":  "effort",
+                  "value":  {
+                    "stringValue":  "medium"
+                  }
+                },
+                {
+                  "key":  "cache_outcome",
+                  "value":  {
+                    "stringValue":  "hit"
+                  }
+                },
+                {
+                  "key":  "cache_ttl",
+                  "value":  {
+                    "stringValue":  "1h"
+                  }
+                },
+                {
+                  "key":  "canonical_model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano":  "1767227339751000000",
+              "observedTimeUnixNano":  "1767227339751000000",
+              "body":  {
+                "stringValue":  "claude_code.tool_result"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "tool_result"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:28:59.751Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "33"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "tool_name",
+                  "value":  {
+                    "stringValue":  "Bash"
+                  }
+                },
+                {
+                  "key":  "tool_use_id",
+                  "value":  {
+                    "stringValue":  "toolu_01MPe2pG9Z6NZ6jVqDQ7zwrb"
+                  }
+                },
+                {
+                  "key":  "success",
+                  "value":  {
+                    "stringValue":  "true"
+                  }
+                },
+                {
+                  "key":  "duration_ms",
+                  "value":  {
+                    "stringValue":  "36"
+                  }
+                },
+                {
+                  "key":  "tool_parameters",
+                  "value":  {
+                    "stringValue":  "{\"bash_command\":\"echo\",\"full_command\":\"echo BEGIN2000 pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad padxx END2000\",\"description\":\"Echo BEGIN2000 marker test string\"}"
+                  }
+                },
+                {
+                  "key":  "tool_input",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "tool_input_size_bytes",
+                  "value":  {
+                    "stringValue":  "5828"
+                  }
+                },
+                {
+                  "key":  "tool_result_size_bytes",
+                  "value":  {
+                    "stringValue":  "5759"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000008"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

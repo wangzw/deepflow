@@ -1,0 +1,734 @@
+{
+  "resourceLogs":  [
+    {
+      "resource":  {
+        "attributes":  [
+          {
+            "key":  "deepflow.run",
+            "value":  {
+              "stringValue":  "00000000-0000-4000-8000-000000000081"
+            }
+          },
+          {
+            "key":  "host.arch",
+            "value":  {
+              "stringValue":  "arm64"
+            }
+          },
+          {
+            "key":  "os.type",
+            "value":  {
+              "stringValue":  "linux"
+            }
+          },
+          {
+            "key":  "os.version",
+            "value":  {
+              "stringValue":  "6.8.0-155-generic"
+            }
+          },
+          {
+            "key":  "service.name",
+            "value":  {
+              "stringValue":  "claude-code"
+            }
+          },
+          {
+            "key":  "service.version",
+            "value":  {
+              "stringValue":  "2.1.352"
+            }
+          }
+        ]
+      },
+      "scopeLogs":  [
+        {
+          "scope":  {
+            "name":  "com.anthropic.claude_code.events",
+            "version":  "2.1.352"
+          },
+          "logRecords":  [
+            {
+              "timeUnixNano":  "1767225945553000000",
+              "observedTimeUnixNano":  "1767225945553000000",
+              "body":  {
+                "stringValue":  "claude_code.tool_decision"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "tool_decision"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:05:45.553Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "11"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "decision",
+                  "value":  {
+                    "stringValue":  "accept"
+                  }
+                },
+                {
+                  "key":  "source",
+                  "value":  {
+                    "stringValue":  "config"
+                  }
+                },
+                {
+                  "key":  "tool_name",
+                  "value":  {
+                    "stringValue":  "Bash"
+                  }
+                },
+                {
+                  "key":  "tool_use_id",
+                  "value":  {
+                    "stringValue":  "toolu_01HN99NgZvnWnnQFwwsEdE7v"
+                  }
+                },
+                {
+                  "key":  "tool_source",
+                  "value":  {
+                    "stringValue":  "builtin"
+                  }
+                },
+                {
+                  "key":  "tool_parameters",
+                  "value":  {
+                    "stringValue":  "{\"bash_command\":\"echo\",\"full_command\":\"echo BEGIN500 pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pax END500\",\"description\":\"Echo BEGIN500 marker test string\"}"
+                  }
+                },
+                {
+                  "key":  "classifier_verdict",
+                  "value":  {
+                    "stringValue":  "allow"
+                  }
+                },
+                {
+                  "key":  "permission_mode",
+                  "value":  {
+                    "stringValue":  "auto"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000001"
+                  }
+                },
+                {
+                  "key":  "model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                },
+                {
+                  "key":  "canonical_model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano":  "1767225945564000000",
+              "observedTimeUnixNano":  "1767225945564000000",
+              "body":  {
+                "stringValue":  "claude_code.api_request"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "api_request"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:05:45.564Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "12"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                },
+                {
+                  "key":  "input_tokens",
+                  "value":  {
+                    "intValue":  "2"
+                  }
+                },
+                {
+                  "key":  "output_tokens",
+                  "value":  {
+                    "intValue":  "128000"
+                  }
+                },
+                {
+                  "key":  "cache_read_tokens",
+                  "value":  {
+                    "intValue":  "12392"
+                  }
+                },
+                {
+                  "key":  "cache_creation_tokens",
+                  "value":  {
+                    "intValue":  "32651"
+                  }
+                },
+                {
+                  "key":  "cache_creation_5m_tokens",
+                  "value":  {
+                    "intValue":  "0"
+                  }
+                },
+                {
+                  "key":  "cache_creation_1h_tokens",
+                  "value":  {
+                    "intValue":  "32651"
+                  }
+                },
+                {
+                  "key":  "cost_usd",
+                  "value":  {
+                    "doubleValue":  0.07065432
+                  }
+                },
+                {
+                  "key":  "cost_usd_micros",
+                  "value":  {
+                    "intValue":  "70654"
+                  }
+                },
+                {
+                  "key":  "duration_ms",
+                  "value":  {
+                    "intValue":  "344990"
+                  }
+                },
+                {
+                  "key":  "ttft_ms",
+                  "value":  {
+                    "intValue":  "687"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000001"
+                  }
+                },
+                {
+                  "key":  "client_request_id",
+                  "value":  {
+                    "stringValue":  "client_request_id_000002"
+                  }
+                },
+                {
+                  "key":  "context_window_size",
+                  "value":  {
+                    "intValue":  "1000000"
+                  }
+                },
+                {
+                  "key":  "speed",
+                  "value":  {
+                    "stringValue":  "normal"
+                  }
+                },
+                {
+                  "key":  "query_source",
+                  "value":  {
+                    "stringValue":  "sdk"
+                  }
+                },
+                {
+                  "key":  "effort",
+                  "value":  {
+                    "stringValue":  "medium"
+                  }
+                },
+                {
+                  "key":  "cache_outcome",
+                  "value":  {
+                    "stringValue":  "cold"
+                  }
+                },
+                {
+                  "key":  "cache_ttl",
+                  "value":  {
+                    "stringValue":  "1h"
+                  }
+                },
+                {
+                  "key":  "canonical_model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano":  "1767225945567000000",
+              "observedTimeUnixNano":  "1767225945567000000",
+              "body":  {
+                "stringValue":  "claude_code.assistant_response"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "assistant_response"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:05:45.567Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "13"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "response_length",
+                  "value":  {
+                    "intValue":  "82"
+                  }
+                },
+                {
+                  "key":  "response",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000001"
+                  }
+                },
+                {
+                  "key":  "message.uuid",
+                  "value":  {
+                    "stringValue":  "message_uuid_000003"
+                  }
+                },
+                {
+                  "key":  "model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                },
+                {
+                  "key":  "query_source",
+                  "value":  {
+                    "stringValue":  "sdk"
+                  }
+                },
+                {
+                  "key":  "canonical_model",
+                  "value":  {
+                    "stringValue":  "claude-haiku-5-5"
+                  }
+                }
+              ]
+            },
+            {
+              "timeUnixNano":  "1767225945601000000",
+              "observedTimeUnixNano":  "1767225945601000000",
+              "body":  {
+                "stringValue":  "claude_code.tool_result"
+              },
+              "attributes":  [
+                {
+                  "key":  "deepflow.run",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000081"
+                  }
+                },
+                {
+                  "key":  "user.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "session.id",
+                  "value":  {
+                    "stringValue":  "00000000-0000-4000-8000-000000000001"
+                  }
+                },
+                {
+                  "key":  "app.version",
+                  "value":  {
+                    "stringValue":  "2.1.352"
+                  }
+                },
+                {
+                  "key":  "organization.id",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "user.email",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.provider",
+                  "value":  {
+                    "stringValue":  "firstParty"
+                  }
+                },
+                {
+                  "key":  "anthropic.custom_base_url",
+                  "value":  {
+                    "boolValue":  false
+                  }
+                },
+                {
+                  "key":  "anthropic.plan",
+                  "value":  {
+                    "stringValue":  "xxxx"
+                  }
+                },
+                {
+                  "key":  "anthropic.seat_type",
+                  "value":  {
+                    "stringValue":  "xxxxxxx"
+                  }
+                },
+                {
+                  "key":  "terminal.type",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "event.name",
+                  "value":  {
+                    "stringValue":  "tool_result"
+                  }
+                },
+                {
+                  "key":  "event.timestamp",
+                  "value":  {
+                    "stringValue":  "2026-01-01T00:05:45.601Z"
+                  }
+                },
+                {
+                  "key":  "event.sequence",
+                  "value":  {
+                    "intValue":  "14"
+                  }
+                },
+                {
+                  "key":  "prompt.id",
+                  "value":  {
+                    "stringValue":  "prompt_000001"
+                  }
+                },
+                {
+                  "key":  "tool_name",
+                  "value":  {
+                    "stringValue":  "Bash"
+                  }
+                },
+                {
+                  "key":  "tool_use_id",
+                  "value":  {
+                    "stringValue":  "toolu_01HN99NgZvnWnnQFwwsEdE7v"
+                  }
+                },
+                {
+                  "key":  "success",
+                  "value":  {
+                    "stringValue":  "true"
+                  }
+                },
+                {
+                  "key":  "duration_ms",
+                  "value":  {
+                    "stringValue":  "46"
+                  }
+                },
+                {
+                  "key":  "tool_parameters",
+                  "value":  {
+                    "stringValue":  "{\"bash_command\":\"echo\",\"full_command\":\"echo BEGIN500 pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pad pax END500\",\"description\":\"Echo BEGIN500 marker test string\"}"
+                  }
+                },
+                {
+                  "key":  "tool_input",
+                  "value":  {
+                    "stringValue":  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  }
+                },
+                {
+                  "key":  "tool_input_size_bytes",
+                  "value":  {
+                    "stringValue":  "563"
+                  }
+                },
+                {
+                  "key":  "tool_result_size_bytes",
+                  "value":  {
+                    "stringValue":  "495"
+                  }
+                },
+                {
+                  "key":  "request_id",
+                  "value":  {
+                    "stringValue":  "req_000001"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
