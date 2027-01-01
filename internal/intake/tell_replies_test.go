@@ -437,6 +437,49 @@ func TestTellKeptUnsettledUntilRegistered(t *testing.T) {
 	}
 }
 
+// TestTellReplyAfterKeptChangeKeepsFlowWords checks that a reply read after a
+// result change opened the kept entry of its tell registers flow's copy of the
+// words in the answer and as the kept tell's text, and that the retry replaces
+// the tell's text alone with the caller's words.
+func TestTellReplyAfterKeptChangeKeepsFlowWords(t *testing.T) {
+	e := newTellReplyEnv(t)
+	caller := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
+	target, item := ids.New[ids.SessionID](), ids.New[ids.ItemID]()
+	scoped := tellScoped(caller, "k-1")
+	r := e.reader()
+	e.flow.QueueChange(intake.TellResultChange{Key: scoped, Outcome: intake.TellHandedToEngine, Reason: "the run ended before reading"})
+	if _, err := r.Pass(e.ctx); err != nil {
+		t.Fatalf("pass of the change: %v", err)
+	}
+	e.flow.QueueReply(intake.TellReply{ID: "reply-1", Key: scoped, Session: target, Item: item, Text: "rebased", Words: "w"})
+	if _, err := r.Pass(e.ctx); err != nil {
+		t.Fatalf("pass of the reply: %v", err)
+	}
+
+	rows := tellRows(t, e.ctx, e.h, caller)
+	if len(rows) != 2 {
+		t.Fatalf("entries = %+v, want the kept tell and its answer", rows)
+	}
+	kept, answer := rows[0], rows[1]
+	if answer.Kind != string(intake.EntryAnswer) || answer.AnswersNo != kept.No || answer.Words != "w" {
+		t.Errorf("entry 2 = %s answering %d with words %q; want an answer to entry %d with flow's words %q",
+			answer.Kind, answer.AnswersNo, answer.Words, kept.No, "w")
+	}
+	if kept.Kind != string(intake.EntryTell) || kept.Text != "w" {
+		t.Errorf("entry 1 = %s with text %q, want the kept tell with flow's words %q", kept.Kind, kept.Text, "w")
+	}
+
+	got, err := intake.TellFlowTarget(e.ctx, e.h, e.flow, &tellBumps{}, intake.TellFlowTargetRequest{
+		From: caller, Run: ids.New[ids.RunID](), Key: "k-1", Target: target, Text: "please rebase", At: born,
+	})
+	if err != nil || int64(got.No) != kept.No || got.Text != "please rebase" {
+		t.Fatalf("retried tell = %+v, %v; want entry %d with the caller's words", got, err, kept.No)
+	}
+	if a := storedRow(t, e.ctx, e.h, caller, intake.EntryNo(answer.No)); a.Words != "w" {
+		t.Errorf("answer after the retry has words %q, want flow's %q", a.Words, "w")
+	}
+}
+
 // TestReplyReaderResumesFromPosition checks that a failed pass leaves
 // neither entries nor positions and is retried, that an unknown conversation
 // is skipped while the position moves, and that a new reader continues

@@ -232,12 +232,13 @@ func tellReadSource[T any](ctx context.Context, tx *gorm.DB, source string, batc
 
 // tellRegisterReply appends rep as a settled answer in the conversation its
 // key names, with the number and the words of the tell answered, and settles
-// that tell unless it is an entry kept with no target yet. For a tell that is
-// not registered it returns the error of tellRegistering.check with since when
-// this process may still register the tell; otherwise the answer goes to the
-// entry tellKeep opens with flow's copy of the words, and a reply whose
-// conversation is not in the tenant is skipped with a log line. It reports
-// whether an entry was written.
+// that tell. To an entry kept with no target yet the answer carries flow's
+// copy of the words, rep.Words, which the entry takes as its text while it
+// has none, and the entry stays unsettled. For a tell that is not registered
+// it returns the error of tellRegistering.check with since when this process
+// may still register the tell; otherwise the answer goes to the entry
+// tellKeep opens, and a reply whose conversation is not in the tenant is
+// skipped with a log line. It reports whether an entry was written.
 func tellRegisterReply(ctx context.Context, tx *gorm.DB, rep TellReply, now time.Time, since uint64) (bool, error) {
 	conv, key, ok := tellSplitKey(rep.Key)
 	if !ok {
@@ -257,18 +258,29 @@ func tellRegisterReply(ctx context.Context, tx *gorm.DB, rep TellReply, now time
 			return false, err
 		}
 	}
+	registered, words := tell.Tell.Session != "", tell.Text
+	if !registered {
+		words = rep.Words
+	}
 	_, created, err := appendEntry(ctx, tx, newEntry{
 		Conversation: conv, Kind: EntryAnswer, Time: now, Text: rep.Text, Key: rep.ID,
-		Session: rep.Session, Item: rep.Item, Answers: tell.No, Words: tell.Text, Settled: true,
+		Session: rep.Session, Item: rep.Item, Answers: tell.No, Words: words, Settled: true,
 	})
 	if err != nil || !created {
 		return kept, err
 	}
-	if !tell.Settled && tell.Tell.Session != "" {
+	var ch entryChange
+	switch {
+	case registered && !tell.Settled:
 		settled := true
-		if _, err := updateEntry(ctx, tx, conv, tell.No, entryChange{Settled: &settled}); err != nil {
-			return false, err
-		}
+		ch.Settled = &settled
+	case !registered && tell.Text == "":
+		ch.Text = &rep.Words
+	default:
+		return true, nil
+	}
+	if _, err := updateEntry(ctx, tx, conv, tell.No, ch); err != nil {
+		return false, err
 	}
 	return true, nil
 }
