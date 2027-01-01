@@ -92,6 +92,13 @@ These are the basic checks of this repository: mechanical checks that run no tes
 - A new tag goes into `SCHEDULED_TAGS` in the `Makefile`, `run.build-tags` in `.golangci.yml`, the tag list in `internal/archtest` and the matrix of `.github/workflows/scheduled.yml`, in one commit.
 - Every CI job finishes within 10 minutes. When one does not: remove tests that are not needed, split the job, or move what need not run on every change to the scheduled workflow.
 
+## Release Build
+
+- `make dist` builds the program directories `dist/<arch>/` (`deepflow`, `deepflow-step`, `deepflow-check-result`, `supervisor`, `credential-helper`, plus `dist/deploy/` with the samples); `make dist-check` verifies them.
+- The real release build runs in the `scheduled-dist` job of `.github/workflows/scheduled.yml`. It is not part of the gate or of the basic checks, and it is not run locally as a suite; a plan may ask for one architecture once.
+- The gate covers the targets with stand-in programs in `tools/dist-test.sh`.
+- The layout of a program directory is in `docs/design/modules/design-exec.md`, section "自带程序".
+
 ## Temporary Files
 
 - The Go targets of the `Makefile` run each recipe line through `tools/with-tmpdir.sh`: it creates a directory under `.workflow/tmp/` of the checkout, points `TMPDIR` and `GOTMPDIR` at it, and removes it when the command ends. To run a `go` command outside `make`, write `tools/with-tmpdir.sh go …`.
