@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
@@ -92,40 +93,38 @@ func TestSourceRefreshAlwaysRuns(t *testing.T) {
 	}
 }
 
+// TestSourceSharesConcurrentRuns checks that Token and Refresh calls arriving
+// while a run is in flight all share that one run.
 func TestSourceSharesConcurrentRuns(t *testing.T) {
-	k, s := newSourceKeeper(t, "tok-1")
-	s.release = make(chan struct{})
-	src := k.Source()
-	const callers = 20
-	var wg sync.WaitGroup
-	results := make([]string, callers)
-	errs := make([]error, callers)
-	for i := range callers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if i%2 == 0 {
-				results[i], errs[i] = src.Token(context.Background(), sourceForge)
-			} else {
-				results[i], errs[i] = src.Refresh(context.Background(), sourceForge)
-			}
-		}()
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for s.calls.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
-	close(s.release)
-	wg.Wait()
-	for i := range callers {
-		if errs[i] != nil || results[i] != "tok-1" {
-			t.Fatalf("caller %d: err %v", i, errs[i])
+	synctest.Test(t, func(t *testing.T) {
+		k, s := newSourceKeeper(t, "tok-1")
+		s.release = make(chan struct{})
+		src := k.Source()
+		const callers = 20
+		var wg sync.WaitGroup
+		results := make([]string, callers)
+		errs := make([]error, callers)
+		for i := range callers {
+			wg.Go(func() {
+				if i%2 == 0 {
+					results[i], errs[i] = src.Token(context.Background(), sourceForge)
+				} else {
+					results[i], errs[i] = src.Refresh(context.Background(), sourceForge)
+				}
+			})
 		}
-	}
-	if n := s.calls.Load(); n != 1 {
-		t.Fatalf("runs: got %d, want 1", n)
-	}
+		synctest.Wait()
+		close(s.release)
+		wg.Wait()
+		for i := range callers {
+			if errs[i] != nil || results[i] != "tok-1" {
+				t.Fatalf("caller %d: err %v", i, errs[i])
+			}
+		}
+		if n := s.calls.Load(); n != 1 {
+			t.Fatalf("runs: got %d, want 1", n)
+		}
+	})
 }
 
 func TestSourceFailureClearsToken(t *testing.T) {
@@ -155,38 +154,45 @@ func TestSourceFailureClearsToken(t *testing.T) {
 	}
 }
 
+// TestSourceCallerContext checks that a caller whose context ends stops waiting
+// while the run it shares completes for the other callers.
 func TestSourceCallerContext(t *testing.T) {
-	k, s := newSourceKeeper(t, "tok-1")
-	s.release = make(chan struct{})
-	src := k.Source()
+	synctest.Test(t, func(t *testing.T) {
+		k, s := newSourceKeeper(t, "tok-1")
+		s.release = make(chan struct{})
+		t.Cleanup(func() {
+			select {
+			case <-s.release:
+			default:
+				close(s.release)
+			}
+		})
+		src := k.Source()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	first := make(chan error, 1)
-	go func() {
-		_, err := src.Token(ctx, sourceForge)
-		first <- err
-	}()
-	other := make(chan string, 1)
-	go func() {
-		tok, _ := src.Token(context.Background(), sourceForge)
-		other <- tok
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for s.calls.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	if err := <-first; !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled caller: got %v", err)
-	}
-	close(s.release)
-	if tok := <-other; tok != "tok-1" {
-		t.Fatal("the run did not complete for the other caller")
-	}
-	if n := s.calls.Load(); n != 1 {
-		t.Fatalf("runs: got %d, want 1", n)
-	}
+		ctx, cancel := context.WithCancel(context.Background())
+		first := make(chan error, 1)
+		go func() {
+			_, err := src.Token(ctx, sourceForge)
+			first <- err
+		}()
+		other := make(chan string, 1)
+		go func() {
+			tok, _ := src.Token(context.Background(), sourceForge)
+			other <- tok
+		}()
+		synctest.Wait()
+		cancel()
+		if err := <-first; !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled caller: got %v", err)
+		}
+		close(s.release)
+		if tok := <-other; tok != "tok-1" {
+			t.Fatal("the run did not complete for the other caller")
+		}
+		if n := s.calls.Load(); n != 1 {
+			t.Fatalf("runs: got %d, want 1", n)
+		}
+	})
 }
 
 func TestSourceUnknownForge(t *testing.T) {
