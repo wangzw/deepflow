@@ -69,8 +69,8 @@ func DecidedSet(s *Snapshot, in Input, objects []ObjectRef, reg Registered, rel 
 	for _, a := range reg.Actions {
 		named = append(named, a.Object)
 	}
-	seeds := d.resolve(append(d.name(named), reg.Changed...))
-	d.relate(seeds)
+	seeds, work := d.resolve(append(d.name(named), reg.Changed...))
+	d.relate(seeds, work)
 	d.widen(s, in, reg, named)
 	return d.result()
 }
@@ -101,23 +101,24 @@ func (d *decision) name(objs []ObjectRef) []ids.ItemID {
 }
 
 // resolve returns the ledger's answer for each of items it knows, a work
-// item's answer standing for its unit, and asks for the answers rel lacks.
-func (d *decision) resolve(items []ids.ItemID) []port.ItemInfo {
+// item's answer standing for its unit, and the work items so replaced; it
+// asks for the answers rel lacks.
+func (d *decision) resolve(items []ids.ItemID) (out []port.ItemInfo, work []ids.ItemID) {
 	d.out.Need.Info = append(d.out.Need.Info, d.rel.MissingInfo(items)...)
-	var out []port.ItemInfo
 	for _, id := range sortedUnique(items) {
 		info, ok := d.rel.Info[id]
 		if !ok {
 			continue
 		}
 		if info.Kind == port.ItemKindWorkItem {
+			work = append(work, id)
 			info = port.ItemInfo{ID: info.Unit, Kind: port.ItemKindUnit, Project: info.Project, Task: info.Task, Unit: info.Unit}
 		}
 		if info.ID != "" {
 			out = append(out, info)
 		}
 	}
-	return out
+	return out, work
 }
 
 func (d *decision) add(info port.ItemInfo) {
@@ -127,10 +128,12 @@ func (d *decision) add(info port.ItemInfo) {
 }
 
 // relate adds the seeds, their waiters, their tasks and the tasks' waiters,
-// the items whose holds name them, and the open units of the tasks among
-// them; the relations of the items it adds are not followed.
-func (d *decision) relate(seeds []port.ItemInfo) {
-	var keys, waited, tasks []ids.ItemID
+// the items whose holds name them or one of the work items work the seeds
+// stand for, and the open units of the tasks among them; the relations of
+// the items it adds are not followed.
+func (d *decision) relate(seeds []port.ItemInfo, work []ids.ItemID) {
+	keys := slices.Clone(work)
+	var waited, tasks []ids.ItemID
 	for _, s := range seeds {
 		d.add(s)
 		keys = append(keys, s.ID)
@@ -152,7 +155,8 @@ func (d *decision) relate(seeds []port.ItemInfo) {
 	for _, k := range keys {
 		found = append(found, d.rel.HoldsNaming[k]...)
 	}
-	for _, info := range d.resolve(found) {
+	related, _ := d.resolve(found)
+	for _, info := range related {
 		d.add(info)
 	}
 	if len(tasks) == 0 {

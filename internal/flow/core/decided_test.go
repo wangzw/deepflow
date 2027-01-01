@@ -170,6 +170,20 @@ func TestDecidedWaitersTaskHolds(t *testing.T) {
 	})
 }
 
+// TestDecidedHoldNamingWorkItem checks class 3 for a seed that is a work item:
+// an item whose hold names the work item itself is re-decided, over the
+// complete relations and after reading what Need lists.
+func TestDecidedHoldNamingWorkItem(t *testing.T) {
+	s := coretest.NewSnapshot(testProject, stateNow,
+		coretest.WithUnit(decA, flow.UnitImplementing, withWork(decWork)),
+		coretest.WithUnit(decE, flow.UnitImplementing, coretest.HoldNaming(decWork, false)),
+		coretest.WithUnit(decG, flow.UnitImplementing),
+	)
+	c := wideCase{s: s, in: decInput, objects: []core.ObjectRef{unitRef(decWork)}, want: []ids.ItemID{decA, decE}}
+	checkItems(t, c.decide(), c.want...)
+	checkItems(t, settle(t, c), c.want...)
+}
+
 // TestDecidedTaskOpenUnits checks class 4: a task registration changed brings
 // its open units of the project, and those units bring no relations of their
 // own.
@@ -251,7 +265,7 @@ func TestDecidedNeedRounds(t *testing.T) {
 	sorted := func(items ...ids.ItemID) []ids.ItemID { return slices.Sorted(slices.Values(items)) }
 	wantNeed := []core.Need{
 		{Info: sorted(decWork, decNew, decTask2)},
-		{Waiters: sorted(decA, decNew, decTask2, decTask), HoldsNaming: sorted(decA, decNew, decTask2), Open: true},
+		{Waiters: sorted(decA, decNew, decTask2, decTask), HoldsNaming: sorted(decA, decNew, decTask2, decWork), Open: true},
 		{Info: sorted(decC, decD, decE, decFar)},
 	}
 
