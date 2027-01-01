@@ -1269,18 +1269,16 @@ func (t *txn) derive() error {
 			port.ChangeDetail{Hold: h.ID, CounterpartStatus: statusAfter(last.Kind)}, ref(port.RecordKindHold, string(h.ID)))
 	}
 	for _, id := range slices.Sorted(maps.Keys(a.items)) {
-		if a.items[id].Kind == port.ItemKindTask && a.unitsEnded(id) && !b.unitsEnded(id) {
+		if a.items[id].Kind == port.ItemKindTask && !a.ended(id) && a.unitsEnded(id) && !b.unitsEnded(id) {
 			t.add(a.items[id].Project, id, port.LedgerChangeUnitsEnded, port.ChangeDetail{})
 		}
 	}
 	return nil
 }
 
-// unitsEnded reports whether task id has not ended and has units, all ended.
+// unitsEnded reports whether task id has units, all ended, whether or not
+// the task itself has ended.
 func (l *Ledger) unitsEnded(id ids.ItemID) bool {
-	if _, ok := l.items[id]; !ok || l.ended(id) {
-		return false
-	}
 	units := 0
 	for u, rec := range l.items {
 		if rec.Kind == port.ItemKindUnit && rec.Parent == id {

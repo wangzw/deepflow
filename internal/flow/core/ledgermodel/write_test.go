@@ -376,6 +376,26 @@ func TestUnitsEnded(t *testing.T) {
 	}
 }
 
+func TestUnitsEndedNotOnTaskReopening(t *testing.T) {
+	ended := func(t *testing.T) (*rig, ids.ItemID, ids.EventID) {
+		r := newRig(t)
+		task := r.task()
+		r.ev(r.unit(task), port.Completed{})
+		res, _ := r.ev(task, port.Completed{})
+		return r, task, res.Event
+	}
+	t.Run("reopened", func(t *testing.T) {
+		r, task, _ := ended(t)
+		_, ch := r.ev(task, port.Reopened{})
+		wantKinds(t, ch, port.LedgerChangeEvent)
+	})
+	t.Run("completed deleted", func(t *testing.T) {
+		r, _, completed := ended(t)
+		_, ch := r.do(port.DeleteEvent{Event: completed, By: by})
+		wantKinds(t, ch, port.LedgerChangeEventDeleted)
+	})
+}
+
 func TestUpdateItem(t *testing.T) {
 	r := newRig(t)
 	task := r.task()
