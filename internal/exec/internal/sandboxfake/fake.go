@@ -26,7 +26,7 @@ var (
 // Method names a method of sandbox.Sandboxes for FailNext and Calls.
 type Method string
 
-// The methods of sandbox.Sandboxes.
+// The methods of sandbox.Sandboxes, and Ping of sandbox.Pinger.
 const (
 	MethodCreate        Method = "Create"
 	MethodGet           Method = "Get"
@@ -141,11 +141,24 @@ func (f *Fake) Calls(m Method) int {
 // SetUnreachable switches the backend off or on. While it is off, Command,
 // Commands, Get and List return stored rows, Run records the command and
 // returns it with an error wrapping ErrRuntimeUnavailable, and Output and the
-// lifecycle calls fail with that error.
+// lifecycle calls fail with that error. A Read of a reader that is already
+// open, a blocked one included, fails with it too.
 func (f *Fake) SetUnreachable(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.unreachable = v
+	f.broadcast()
+}
+
+// Ping answers nil while the backend is reachable, and an error wrapping
+// ErrRuntimeUnavailable while it is not (sandbox.Pinger).
+func (f *Fake) Ping(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter(MethodPing); err != nil {
+		return err
+	}
+	return f.backendErr()
 }
 
 // Ping answers nil while the backend is reachable and an error wrapping

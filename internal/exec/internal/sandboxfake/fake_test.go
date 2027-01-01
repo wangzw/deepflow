@@ -600,3 +600,118 @@ func TestFakeKeepsPreparation(t *testing.T) {
 		t.Fatalf("declaration without the preparation: %v", err)
 	}
 }
+
+func TestFakeNoTimeoutRefused(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	if _, err := f.Run(ctx, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}, NoTimeout: true, Timeout: time.Second}); !errors.Is(err, sandbox.ErrInvalidRequest) {
+		t.Fatalf("NoTimeout with Timeout: %v", err)
+	}
+	if n, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{}); len(n) != 0 {
+		t.Fatalf("a refused request recorded a command: %v", n)
+	}
+	a := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "k", Argv: []string{"x"}, NoTimeout: true})
+	if a.Timeout != 0 {
+		t.Fatalf("Timeout under NoTimeout: %v", a.Timeout)
+	}
+	b := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "k", Argv: []string{"x"}, NoTimeout: true})
+	if a.ID != b.ID {
+		t.Fatalf("same NoTimeout request gave %s and %s", a.ID, b.ID)
+	}
+	if _, err := f.Run(ctx, sb.ID, sandbox.CommandSpec{IdempotencyKey: "k", Argv: []string{"x"}}); !errors.Is(err, sandbox.ErrIdempotencyConflict) {
+		t.Fatalf("no timeout against NoTimeout: %v", err)
+	}
+	mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "p", Argv: []string{"x"}})
+	if _, err := f.Run(ctx, sb.ID, sandbox.CommandSpec{IdempotencyKey: "p", Argv: []string{"x"}, NoTimeout: true}); !errors.Is(err, sandbox.ErrIdempotencyConflict) {
+		t.Fatalf("NoTimeout against no timeout: %v", err)
+	}
+}
+
+func TestFakeCommandsByKeyQuery(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	a := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "a", Argv: []string{"x"}})
+	b := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "b", Argv: []string{"x"}})
+	mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+
+	got, err := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "b"})
+	if err != nil || len(got) != 1 || got[0].ID != b.ID {
+		t.Fatalf("by key: %+v %v", got, err)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "none"}); len(got) != 0 {
+		t.Fatalf("unknown key: %+v", got)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "b", State: sandbox.CommandFinished}); len(got) != 0 {
+		t.Fatalf("key with another state: %+v", got)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "b", After: a.ID}); len(got) != 1 {
+		t.Fatalf("key after the previous command: %+v", got)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "a", After: b.ID}); len(got) != 0 {
+		t.Fatalf("key before the page: %+v", got)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "b", Limit: 1}); len(got) != 1 {
+		t.Fatalf("key with limit: %+v", got)
+	}
+	if n := len(f.commands); n != 3 {
+		t.Fatalf("the query started or recorded a command: %d", n)
+	}
+}
+
+func TestFakeReadBreaksWhileUnreachable(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	if err := f.AppendOutput(c.ID, sandbox.Stdout, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	r, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Follow: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	buf := make([]byte, 16)
+	if n, err := r.Read(buf); err != nil || n != 3 {
+		t.Fatalf("first read: %d %v", n, err)
+	}
+
+	blocked := make(chan error, 1)
+	go func() {
+		_, err := r.Read(buf)
+		blocked <- err
+	}()
+	select {
+	case err := <-blocked:
+		t.Fatalf("read returned before the outage: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	f.SetUnreachable(true)
+	select {
+	case err := <-blocked:
+		if !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+			t.Fatalf("blocked read: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a blocked read did not return when the backend became unreachable")
+	}
+	if err := f.AppendOutput(c.ID, sandbox.Stdout, []byte("def")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Read(buf); !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("read with bytes held: %v", err)
+	}
+	if err := f.Ping(ctx); !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("Ping while unreachable: %v", err)
+	}
+
+	f.SetUnreachable(false)
+	if err := f.Ping(ctx); err != nil {
+		t.Fatalf("Ping after recovery: %v", err)
+	}
+	if n, err := r.Read(buf); err != nil || string(buf[:n]) != "def" {
+		t.Fatalf("read after recovery: %q %v", buf[:n], err)
+	}
+}

@@ -73,10 +73,12 @@ func sameSpec(c *command, s sandbox.CommandSpec) bool {
 	return c.cmd.TTY == nil || *c.cmd.TTY == *s.TTY
 }
 
-// Run starts a command in a running sandbox. A command under the same key
-// with the same Argv, Dir, Timeout, NoTimeout, Stdin, TTY and NoOutput is returned
-// again; any other content is an ErrIdempotencyConflict (Env is not
-// compared). While the backend is unreachable the command is recorded but not
+// Run starts a command in a running sandbox. NoTimeout together with a
+// non-zero Timeout is an ErrInvalidRequest; under NoTimeout the command's
+// Timeout is 0. A command under the same key with the same Argv, Dir,
+// Timeout, NoTimeout, Stdin, TTY and NoOutput is returned again (no timeout
+// and NoTimeout are different commands); any other content is an
+// ErrIdempotencyConflict (Env is not compared). While the backend is unreachable the command is recorded but not
 // started, and it is returned with an error wrapping ErrRuntimeUnavailable.
 // NoTimeout together with a non-zero Timeout is an ErrInvalidRequest.
 func (f *Fake) Run(_ context.Context, id string, spec sandbox.CommandSpec) (sandbox.Command, error) {
@@ -94,6 +96,9 @@ func (f *Fake) Run(_ context.Context, id string, spec sandbox.CommandSpec) (sand
 	}
 	if b.sb.State != sandbox.StateRunning {
 		return sandbox.Command{}, fmt.Errorf("sandboxfake: sandbox %s is %s: %w", id, b.sb.State, sandbox.ErrStateConflict)
+	}
+	if spec.NoTimeout && spec.Timeout != 0 {
+		return sandbox.Command{}, fmt.Errorf("sandboxfake: timeout %s is given together with no-timeout: %w", spec.Timeout, sandbox.ErrInvalidRequest)
 	}
 	if spec.IdempotencyKey != "" {
 		for _, cid := range b.cmdIDs {
@@ -166,9 +171,10 @@ func (f *Fake) Command(_ context.Context, commandID string) (sandbox.Command, er
 	return cloneCommand(c.cmd), nil
 }
 
-// Commands lists the sandbox's commands in start order. With IdempotencyKey
-// it returns at most the command of the sandbox holding that key, and starts
-// nothing.
+// Commands lists the sandbox's commands in start order. A non-empty
+// IdempotencyKey selects only the command holding that key, none when no
+// command holds it, combined with State, Limit and After; it never starts a
+// command.
 func (f *Fake) Commands(_ context.Context, id string, q sandbox.CommandQuery) ([]sandbox.Command, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -187,6 +193,9 @@ func (f *Fake) Commands(_ context.Context, id string, q sandbox.CommandQuery) ([
 			continue
 		}
 		c := f.commands[cid]
+		if q.IdempotencyKey != "" && c.cmd.IdempotencyKey != q.IdempotencyKey {
+			continue
+		}
 		if q.State != "" && c.cmd.State != q.State {
 			continue
 		}

@@ -194,7 +194,9 @@ func (r *reader) Offset() int64 {
 // Read returns the bytes held at the position, jumping ahead over bytes that
 // were deleted. Without Follow it ends with io.EOF at the end of what is
 // saved; with Follow it waits for new output until the command has finished.
-// It also returns when the reader is closed.
+// While the backend is unreachable a Read, blocked ones included, fails with
+// an error wrapping ErrRuntimeUnavailable, which tells a broken read from a
+// normal end. It also returns when the reader is closed.
 func (r *reader) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -206,6 +208,10 @@ func (r *reader) Read(p []byte) (int, error) {
 			r.f.mu.Unlock()
 			return 0, io.ErrClosedPipe
 		default:
+		}
+		if err := r.f.backendErr(); err != nil {
+			r.f.mu.Unlock()
+			return 0, err
 		}
 		s := r.s
 		if first := s.first(); r.pos < first {
