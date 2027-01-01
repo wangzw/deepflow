@@ -1,0 +1,163 @@
+name: ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+  # Refreshes the caches on main; pull-request runs only restore them.
+  schedule:
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GATE_JOBS: "4"
+  # Silences the default-branch hint that git init prints inside actions/checkout.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: advice.defaultBranchName
+  GIT_CONFIG_VALUE_0: "false"
+
+jobs:
+  basic-checks:
+    name: basic-checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from .mise.toml
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+
+      - name: Resolve the Go cache directories
+        id: go-cache
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "${GITHUB_OUTPUT}"
+          echo "buildcache=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore the Go module cache
+        id: mod-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+
+      - name: Restore the Go build cache
+        id: build-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-basic-checks-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-basic-checks-${{ runner.os }}-
+
+      - name: Restore the golangci-lint cache
+        id: lint-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            golangci-lint-${{ runner.os }}-
+
+      - name: Run the basic checks
+        env:
+          GOLANGCI_LINT_CACHE: ${{ runner.temp }}/golangci-lint
+        run: make -k fmt-check lint vet build tidy-check deps-check actionlint shellcheck
+
+      - name: Save the Go module cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.mod-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+
+      - name: Save the Go build cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.build-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-basic-checks-${{ runner.os }}-${{ github.sha }}
+
+      - name: Save the golangci-lint cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.lint-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ github.sha }}
+
+  unit-tests:
+    name: unit-tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Limit mise to Go
+        run: echo "MISE_ENABLE_TOOLS=go" >> "${GITHUB_ENV}"
+
+      - name: Install Go from .mise.toml
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: go
+
+      - name: Resolve the Go cache directories
+        id: go-cache
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "${GITHUB_OUTPUT}"
+          echo "buildcache=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore the Go module cache
+        id: mod-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+
+      - name: Restore the Go build cache
+        id: build-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-unit-tests-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-unit-tests-${{ runner.os }}-
+
+      - name: Run the unit tests
+        run: make -k ci-unit-tests tools-test
+
+      - name: Save the Go module cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.mod-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+
+      - name: Save the Go build cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.build-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-unit-tests-${{ runner.os }}-${{ github.sha }}

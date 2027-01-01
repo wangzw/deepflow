@@ -1,0 +1,75 @@
+name: scheduled
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GATE_JOBS: "4"
+  # Silences the default-branch hint that git init prints inside actions/checkout.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: advice.defaultBranchName
+  GIT_CONFIG_VALUE_0: "false"
+
+jobs:
+  scheduled:
+    name: scheduled-${{ matrix.suite }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [integration, browser, deepcheck]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Limit mise to Go
+        run: echo "MISE_ENABLE_TOOLS=go" >> "${GITHUB_ENV}"
+
+      - name: Install Go from .mise.toml
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: go
+
+      - name: Resolve the Go cache directories
+        id: go-cache
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "${GITHUB_OUTPUT}"
+          echo "buildcache=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore the Go module cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+
+      - name: Restore the Go build cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-scheduled-${{ matrix.suite }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-scheduled-${{ matrix.suite }}-${{ runner.os }}-
+            go-build-unit-tests-${{ runner.os }}-
+
+      - name: Run the suite
+        run: make ci-scheduled TAG=${{ matrix.suite }}
