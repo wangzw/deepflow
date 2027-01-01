@@ -99,9 +99,10 @@ func TestCommandLine(t *testing.T) {
 
 	t.Run("valid file reaches the service", func(t *testing.T) {
 		p := prepareHost(t)
+		setting(p.tree, keyListenAddress, "192.0.2.1:7400")
 		path := writeConfig(t, document(t, p.tree))
 		code, out, errOut := runMain(t, "serve", "--config", path)
-		if code != 1 || out != "" || !strings.Contains(errOut, "not implemented") {
+		if code != 1 || out != "" || !strings.Contains(errOut, keyListenAddress+" 192.0.2.1:7400") {
 			t.Fatalf("got code %d, stdout %q, stderr %q", code, out, errOut)
 		}
 	})
