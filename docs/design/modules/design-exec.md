@@ -372,7 +372,7 @@ stateDiagram-v2
 
 `deepflow` 在主机上运行。`supervisor` 由沙箱模块在主机上读取后放进沙箱，`credential-helper` 由凭据模块在主机上读取后投放进沙箱。这三个文件都不从挂载进沙箱的程序目录里运行，所以不在 `bin/` 下。
 
-`make dist` 以 `CGO_ENABLED=0` 静态构建 `deepflow`、`supervisor`、`credential-helper` 和 `bin/` 下的 `deepflow-step`、`deepflow-check-result`、`deepflow-otel-headers`。`bin/` 下的 `git`、`ssh` 和平台的命令行工具的包装，以及 `libexec/`、`share/` 和 `etc/` 下的内容，由自带程序的构建脚本在这种架构的容器里构建，同样是静态的。构建脚本只往空目录里写，所以先放入它的产物，再运行 `make dist`。`make dist-check` 核对整个程序目录：Go 程序是这种架构的静态构建，构建脚本放入的程序存在并且能执行，CA 证书是不为空的文件。构建的输入都固定了版本：Go 的工具链和依赖的模块由仓库里记下的版本决定，自带程序的源码和构建用的镜像按摘要核对。部署用的 systemd 用户服务样例和配置样例放在发布目录的 `deploy/` 里。
+`make dist` 以 `CGO_ENABLED=0` 静态构建 `deepflow`、`supervisor`、`credential-helper` 和 `bin/` 下的 `deepflow-step`、`deepflow-check-result`、`deepflow-otel-headers`。只有 `bin/` 下的 `git`、`ssh`，以及 `libexec/`、`share/` 和 `etc/` 下的内容，由自带程序的构建脚本在这种架构的容器里构建，同样是静态的；`bin/` 下平台的命令行工具的包装由同一个脚本在容器步骤之后于主机上以 `CGO_ENABLED=0` 静态构建。构建脚本只往空目录里写，所以先放入它的产物，再运行 `make dist`。`make dist-check` 核对整个程序目录：Go 程序是这种架构的静态构建，构建脚本放入的程序存在并且能执行，CA 证书是不为空的文件。构建的输入都固定了版本：Go 的工具链和依赖的模块由仓库里记下的版本决定，自带程序的源码和构建用的镜像按摘要核对。部署用的 systemd 用户服务样例和配置样例放在发布目录的 `deploy/` 里。
 
 `git`、`ssh` 和平台的命令行工具经准备步骤在 `/usr/local/bin` 下放的链接调用；`bin/` 下的其他自带程序用 `/opt/deepflow/bin` 下的绝对路径启动。
 
