@@ -15,6 +15,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
+	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/ledger/ledgertest"
 	"github.com/wangzw/deepflow/internal/stats"
@@ -76,7 +77,7 @@ func TestStatsWired(t *testing.T) {
 	for _, e := range wiring {
 		names = append(names, e.module)
 	}
-	if want := []string{stats.ModuleName, telemetry.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
+	if want := []string{intake.ModuleName, stats.ModuleName, telemetry.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
 		t.Errorf("wiring entries %v, want %v", names, want)
 	}
 	modules, err := wiring[at].build(wireInput{cfg: asmConfig(t)})

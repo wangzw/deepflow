@@ -12,6 +12,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
+	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
 )
@@ -37,6 +38,7 @@ type wireInput struct {
 // wiring lists the business modules in the architecture's module order, from
 // top to bottom.
 var wiring = []wiringEntry{
+	{module: intake.ModuleName, build: wireIntake},
 	{module: stats.ModuleName, build: wireStats},
 	{module: telemetry.ModuleName, build: wireTelemetry},
 	{module: exec.ModuleName, build: wireExec},

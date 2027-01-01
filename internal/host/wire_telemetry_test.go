@@ -164,7 +164,7 @@ func TestTelemetryWired(t *testing.T) {
 		f := agenttest.New()
 		provider := asmEntry("telemetrytest-agent", core.Module{
 			Name:     "telemetrytest.agent",
-			Provides: []core.Provision{{Token: (*agent.Reads)(nil)}, {Token: (*agent.RecordReads)(nil)}, {Token: (*agent.TelemetrySupport)(nil)}, {Token: (*agent.Callers)(nil)}},
+			Provides: []core.Provision{{Token: (*agent.Reads)(nil)}, {Token: (*agent.RecordReads)(nil)}, {Token: (*agent.TelemetrySupport)(nil)}, {Token: (*agent.Callers)(nil)}, {Token: (*agent.AssistantSessions)(nil)}},
 			New:      func(context.Context, *core.Registry) (any, error) { return f, nil },
 		})
 		var participants []string

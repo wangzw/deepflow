@@ -26,8 +26,12 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/agenttest"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/flowtest"
 	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/ledger/ledgertest"
+	"github.com/wangzw/deepflow/internal/reconcile"
+	"github.com/wangzw/deepflow/internal/reconcile/reconciletest"
 )
 
 const (
@@ -216,8 +220,10 @@ func asmEntry(module string, modules ...core.Module) wiringEntry {
 // the module while no wiring entry provides a capability of it that a wired
 // module requires. A module a new entry needs gets its double here.
 var asmDoubles = map[string]func() any{
-	agent.ModuleName:  func() any { return agenttest.New() },
-	ledger.ModuleName: func() any { return &ledgertest.Fake{} },
+	agent.ModuleName:     func() any { return agenttest.New() },
+	flow.ModuleName:      func() any { return &flowtest.Fake{} },
+	ledger.ModuleName:    func() any { return &ledgertest.Fake{} },
+	reconcile.ModuleName: func() any { return &reconciletest.FakeService{} },
 }
 
 // asmStubs returns entries followed by an entry that stands in for the
