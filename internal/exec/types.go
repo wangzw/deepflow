@@ -304,10 +304,13 @@ type CredentialUse struct {
 	At   time.Time
 	// BackendID is the sandbox module's id the record was written under.
 	BackendID string
-	// Platform and Host are for tokens.
+	// Platform (the platform address) and Host (the host in the helper request, empty for the CLI
+	// wrapper) are for tokens. Platform is empty when the audit row gives no platform address.
 	Platform string
 	Host     string
-	// Credential is the credential id in the credential module.
+	// Credential names the credential used as the audit row gives it: the text of the aliases detail
+	// for a token and for an SSH signing request that ended at the credential helper, the
+	// credential_id detail for a signature the credential manager handled.
 	Credential string
 	Outcome    UseOutcome
 	// Cause is the credential module's classification of a failure, opaque.
