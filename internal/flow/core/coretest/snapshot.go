@@ -4,11 +4,13 @@
 // NewSnapshot returns a snapshot of one project built from options:
 //
 //   - WithUnit(id, state, edits...) adds a unit whose ledger values and flow
-//     records make Snapshot.UnitState return state; edits are OfProject,
-//     OfTask, WithPriority, or any func(*core.UnitView).
+//     records make Snapshot.UnitState return state and can occur together: a
+//     started unit's engineer has received its current version, and a unit
+//     handed to train has a ready worktree and an issue; edits are
+//     OfProject, OfTask, WithPriority, or any func(*core.UnitView).
 //   - WithTask(id, state, edits...) adds a task that way for
-//     Snapshot.TaskState; edits are TaskOfProject or any
-//     func(*core.TaskView).
+//     Snapshot.TaskState, registered until it ends; edits are TaskOfProject
+//     or any func(*core.TaskView).
 //   - WithReport(id, progress, edits...) adds a cross-project report with the
 //     progress; an edit is any func(*core.ReportView).
 //   - WithProjectView(edit) edits the project's own state.
@@ -43,6 +45,10 @@ const (
 	OtherUnit   = ids.ItemID("0190a0b2-0000-7000-8000-0000000000a4")
 	OtherTask   = ids.ItemID("0190a0b2-0000-7000-8000-0000000000a5")
 	Originator  = ids.ProjectID("0190a0b2-0000-7000-8000-0000000000a6")
+	// Issue and StartCommit are the issue and the work branch start of a
+	// unit handed to train.
+	Issue       = "issue-1"
+	StartCommit = port.Commit("0000000000000000000000000000000000000a07")
 )
 
 // Option adds one thing to the snapshot NewSnapshot builds.
@@ -104,12 +110,18 @@ func fillUnit(u *core.UnitView, state flow.UnitState) {
 		l.Current = 1
 		l.Versions = []port.PlanVersion{{Version: 1, State: port.PlanVersionStateCurrent}}
 	}
+	start := func() {
+		current()
+		u.Flow.Engine.HandedPlanVersion = l.Current
+	}
 	approve := func() {
 		l.ValidSubmission = Submission
 		l.ValidApproval = &port.Approval{ID: Approval, Submission: Submission, At: time.Time{}.Add(time.Hour)}
 	}
 	handOver := func() {
 		l.OnTrain = true
+		l.Issue = &port.IssueRef{Ref: Issue}
+		u.Flow.Worktree = &core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: StartCommit}
 		u.Flow.Train = &core.TrainRecord{
 			Approval: Approval, Priority: l.Priority,
 			Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain,
@@ -125,19 +137,19 @@ func fillUnit(u *core.UnitView, state flow.UnitState) {
 		l.Status = port.StatusRegistered
 		current()
 	case flow.UnitImplementing:
-		current()
+		start()
 	case flow.UnitInReview:
-		current()
+		start()
 		l.ValidSubmission = Submission
 	case flow.UnitApproved:
-		current()
+		start()
 		approve()
 	case flow.UnitOnTrain:
-		current()
+		start()
 		approve()
 		handOver()
 	case flow.UnitHandlingTrainReport:
-		current()
+		start()
 		approve()
 		handOver()
 		u.Flow.Train.Worktree = core.WorktreeWithEngine
@@ -166,7 +178,7 @@ func TaskOfProject(p ids.ProjectID) TaskEdit {
 func WithTask(id ids.ItemID, state flow.TaskState, edits ...TaskEdit) Option {
 	return func(s *core.Snapshot) {
 		t := &core.TaskView{Ledger: port.TaskValues{
-			ID: id, Project: s.Project, Status: port.StatusStarted,
+			ID: id, Project: s.Project, Status: port.StatusRegistered,
 			Origin: port.Origin{Requirement: Requirement},
 		}}
 		unit := func(status port.Status) {

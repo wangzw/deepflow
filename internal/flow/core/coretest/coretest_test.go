@@ -1,6 +1,7 @@
 package coretest_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -26,9 +27,13 @@ var now = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 
 // TestBuilderStates checks that a unit, a task and a report built in each
 // state have that state, that a counterpart of another project has it too,
-// and that later options replace earlier ones and add the rest of the
-// snapshot.
+// that the snapshot built can occur, and that later options replace earlier
+// ones and add the rest of the snapshot.
 func TestBuilderStates(t *testing.T) {
+	started := []flow.UnitState{
+		flow.UnitImplementing, flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport,
+	}
+	handed := []flow.UnitState{flow.UnitOnTrain, flow.UnitHandlingTrainReport}
 	for _, state := range []flow.UnitState{
 		flow.UnitAwaitingPlan, flow.UnitPlanPending, flow.UnitAwaitingStart, flow.UnitImplementing,
 		flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport, flow.UnitEnded,
@@ -37,6 +42,17 @@ func TestBuilderStates(t *testing.T) {
 			s := coretest.NewSnapshot(project, now, coretest.WithUnit(unit, state))
 			if got, err := s.UnitState(unit); err != nil || got != state {
 				t.Fatalf("UnitState = %q, %v; want %q", got, err, state)
+			}
+			u := s.Units[unit]
+			// design-flow "核心数据结构", row 单元的引擎记录: a started unit's
+			// engineer has received its current version.
+			if slices.Contains(started, state) && (u.Ledger.Current == 0 || u.Flow.Engine.HandedPlanVersion != u.Ledger.Current) {
+				t.Errorf("started unit: engineer received version %d, current version %d", u.Flow.Engine.HandedPlanVersion, u.Ledger.Current)
+			}
+			// design-flow "算法保持的性质和验证", property 19: a unit handed to
+			// train has a worktree and an issue.
+			if w := u.Flow.Worktree; slices.Contains(handed, state) && (w == nil || !w.Ready || u.Ledger.Issue == nil) {
+				t.Errorf("handed unit: worktree %+v, issue %+v; want a ready worktree and an issue", w, u.Ledger.Issue)
 			}
 			s = coretest.NewSnapshot(project, now, coretest.WithUnit(unit, state, coretest.OfProject(otherProject)))
 			if got, err := s.UnitState(unit); err != nil || got != state {
@@ -54,6 +70,10 @@ func TestBuilderStates(t *testing.T) {
 			s := coretest.NewSnapshot(project, now, coretest.WithTask(task, state))
 			if got, err := s.TaskState(task); err != nil || got != state {
 				t.Fatalf("TaskState = %q, %v; want %q", got, err, state)
+			}
+			// design-ledger "状态一览": a task stays registered until it ends.
+			if got := s.Tasks[task].Ledger.Status; state != flow.TaskEnded && got != port.StatusRegistered {
+				t.Errorf("task status %q, want %q", got, port.StatusRegistered)
 			}
 		})
 	}
