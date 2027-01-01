@@ -1,0 +1,5 @@
+{
+  "kind": "reviewer.rereview_return",
+  "submission": "3f786850-e387-4550-8b36-ed7e6dc881de",
+  "issues": [{"id": "I1", "owner": "implementation", "text": "The earlier issue is still open."}]
+}

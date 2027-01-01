@@ -1,0 +1,1 @@
+{"kind": "triager.accept", "scope": "Add a retry to the fetch.", "done_criteria": "The fetch retries three times.", "target_branch": "main", "grant": "grant-12"}

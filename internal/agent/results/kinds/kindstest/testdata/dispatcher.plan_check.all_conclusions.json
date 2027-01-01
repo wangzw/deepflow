@@ -1,0 +1,10 @@
+{
+  "kind": "dispatcher.plan_check",
+  "units": [
+    {"unit": "0b6a4d7e-1c2f-4e8a-9a55-2f1d3c4b5a60", "version": 2, "conclusion": "start"},
+    {"unit": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "version": 1, "conclusion": "wait", "on": ["0b6a4d7e-1c2f-4e8a-9a55-2f1d3c4b5a60"], "explanation": "It needs the decoder to land first."},
+    {"unit": "1e0b3f0a-5d1c-4c1e-8f5b-9a1f0c2d3e41", "version": 1, "conclusion": "missing_dependency", "explanation": "It reads a table no unit creates."},
+    {"unit": "2f1c4a1b-6e2d-4d2f-9a6c-0b2a1d3e4f52", "version": 3, "conclusion": "conflict", "on": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"], "explanation": "Both units define the same result kind."},
+    {"unit": "3a2d5b2c-7f3e-4e3a-8b7d-1c3b2e4f5a63", "version": 1, "conclusion": "insufficient", "missing": ["the interface it exposes"]}
+  ]
+}

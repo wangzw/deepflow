@@ -1,0 +1,8 @@
+{
+  "kind": "reviewer.return",
+  "submission": "3f786850-e387-4550-8b36-ed7e6dc881de",
+  "issues": [
+    {"id": "I1", "owner": "implementation", "text": "The decoder accepts an empty list."},
+    {"id": "I2", "owner": "plan", "text": "The plan omits the error sentinels."}
+  ]
+}
