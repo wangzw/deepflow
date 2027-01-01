@@ -155,14 +155,16 @@ type controlFeedRead struct {
 
 // fakeControlFeed serves the results added per tenant, in the order added, at
 // most limit per page; a position is the decimal count of results before it.
-// While a failure is set every read returns it. Its Waiter is its own working
-// sequence: call Bump after add.
+// While a failure is set every read returns it; while stalled a page with
+// results carries the position read after as its Next. Its Waiter is its own
+// working sequence: call Bump after add.
 type fakeControlFeed struct {
 	fakeSeq
 
 	mu      sync.Mutex
 	results map[tenant.ID][]controlFeedResult
 	err     error
+	stalled bool
 	reads   []controlFeedRead
 }
 
@@ -180,6 +182,14 @@ func (f *fakeControlFeed) fail(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.err = err
+}
+
+// stall makes pages with results keep the position read after as their
+// Next while on is true.
+func (f *fakeControlFeed) stall(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stalled = on
 }
 
 func (f *fakeControlFeed) controlResultsAfter(ctx context.Context, tx *gorm.DB, after string, limit int) (controlFeedPage, error) {
@@ -207,7 +217,11 @@ func (f *fakeControlFeed) controlResultsAfter(ctx context.Context, tx *gorm.DB, 
 	if end == start {
 		return controlFeedPage{Next: after}, nil
 	}
-	return controlFeedPage{Results: slices.Clone(all[start:end]), Next: strconv.Itoa(end)}, nil
+	next := strconv.Itoa(end)
+	if f.stalled {
+		next = after
+	}
+	return controlFeedPage{Results: slices.Clone(all[start:end]), Next: next}, nil
 }
 
 func (f *fakeControlFeed) readCalls() []controlFeedRead {
@@ -394,8 +408,13 @@ func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 		if _, err := f.controlResultsAfter(ctx, tx, "", 2); err == nil {
 			t.Fatal("a read without a tenant succeeded")
 		}
+		f.stall(true)
+		if page, err := f.controlResultsAfter(a, tx, "1", 2); err != nil || len(page.Results) != 2 || page.Next != "1" {
+			t.Fatalf("stalled page = %+v, %v", page, err)
+		}
+		f.stall(false)
 		reads := f.readCalls()
-		if len(reads) != 6 || reads[0] != (controlFeedRead{Tenant: "tenant-a", Tx: tx, After: "", Limit: 2}) || reads[3].Tenant != "tenant-b" {
+		if len(reads) != 7 || reads[0] != (controlFeedRead{Tenant: "tenant-a", Tx: tx, After: "", Limit: 2}) || reads[3].Tenant != "tenant-b" {
 			t.Fatalf("reads = %+v", reads)
 		}
 	})

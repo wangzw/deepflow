@@ -271,6 +271,46 @@ func TestControlResultReaderResumesFromPosition(t *testing.T) {
 	controlWantBumps(t, seq, 1)
 }
 
+// TestControlResultReaderRetriesStalledPage checks that a page with results
+// whose next position equals the position read after is a failure of the
+// feed: it commits nothing, is logged and is read again only after the retry
+// delay.
+func TestControlResultReaderRetriesStalledPage(t *testing.T) {
+	rig := newControlResultsRig(t, controlTenant(tenantA, tenant.StatusActive))
+	ctx := inTenant(t, tenantA)
+	conv := controlConversation(t, ctx, rig.h, nil, nil)
+	no := controlResultsEntry(t, ctx, rig.h, conv, "k1", intake.ControlPending)
+	intake.AddControlResults(rig.feed, tenantA, controlResult(conv, "k1", intake.ControlApplied, ""))
+	intake.StallControlFeed(rig.feed, true)
+
+	logCtx, logs := controlResultsLogged()
+	runCtx, cancel := context.WithCancel(logCtx)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		_ = intake.RunControlResults(runCtx, rig.reader)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-finished
+	})
+
+	controlEventually(t, "the retry timer after the stalled page", func() bool { return rig.clk.Waiters() == 1 })
+	if n := len(intake.ControlFeedReads(rig.feed)); n != 1 {
+		t.Fatalf("reads before the retry = %d, want 1", n)
+	}
+	logs.wantFailure(t, "does not advance", string(tenantA))
+	controlWantSettled(t, storedRow(t, ctx, rig.h, conv, no), intake.ControlPending, "")
+	controlWantPosition(t, ctx, rig.h, "")
+	controlWantBumps(t, rig.seq, 0)
+
+	intake.StallControlFeed(rig.feed, false)
+	rig.clk.Advance(intake.ControlResultsRetryDelay)
+	controlEventually(t, "the retry to apply the page", func() bool { return storedRow(t, ctx, rig.h, conv, no).Settled })
+	controlWantSettled(t, storedRow(t, ctx, rig.h, conv, no), intake.ControlApplied, "")
+	controlWantPosition(t, ctx, rig.h, "1")
+}
+
 // TestControlResultReaderPerTenant checks that every tenant that is not
 // deleted keeps its own position, that a result read in one tenant changes
 // nothing in another, and that one tenant's failure does not stop the others.

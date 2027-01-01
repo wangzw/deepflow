@@ -39,6 +39,10 @@ func AddControlResults(f *ControlFeed, id tenant.ID, rs ...ControlFeedResult) { 
 // FailControlFeed makes every read of f return err; nil ends the failure.
 func FailControlFeed(f *ControlFeed, err error) { f.fail(err) }
 
+// StallControlFeed makes pages of f with results keep the position read
+// after as their Next while on is true.
+func StallControlFeed(f *ControlFeed, on bool) { f.stall(on) }
+
 // ControlFeedReads returns the reads f received.
 func ControlFeedReads(f *ControlFeed) []ControlFeedRead { return f.readCalls() }
 
