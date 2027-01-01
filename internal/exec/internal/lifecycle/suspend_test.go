@@ -192,6 +192,28 @@ func TestSuspendCancelsSigner(t *testing.T) {
 		wantSuspendedAt(t, getRecord(t, h.records, ctx, rec.ID), suspendedAt)
 	})
 
+	t.Run("a backend sandbox the sandbox module no longer has counts as suspended", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		rec := h.withSigner(ctx, "key-1")
+		if err := h.sandbox.Destroy(ctx, rec.BackendID); err != nil {
+			t.Fatal(err)
+		}
+		h.clock.Advance(time.Minute)
+		mark := h.trace.mark()
+
+		if err := h.svc.Suspend(ctx, exec.ByID(rec.ID)); err != nil {
+			t.Fatalf("Suspend: %v", err)
+		}
+		wantTrace(t, h.trace.since(mark), []string{
+			"records.BeginSuspend",
+			"sandbox.Cancel " + rec.SignerCommandID,
+			"sandbox.Get " + rec.BackendID,
+			"records.Transition suspended",
+		})
+		wantSuspendedAt(t, getRecord(t, h.records, ctx, rec.ID), h.clock.Now())
+	})
+
 	t.Run("a creating record without a backend sandbox", func(t *testing.T) {
 		h := newHarness(t)
 		ctx := h.ctx()
@@ -410,6 +432,27 @@ func TestSuspendRollsBack(t *testing.T) {
 
 		wantErr(t, h.svc.Suspend(ctx, exec.ByID(rec.ID)), errBackendFailed)
 		wantSuspendedAt(t, getRecord(t, h.records, ctx, rec.ID), lostAt)
+	})
+
+	t.Run("cancelling the helper fails after the backend sandbox is gone", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		rec := h.withSigner(ctx, "key-1")
+		if err := h.sandbox.Destroy(ctx, rec.BackendID); err != nil {
+			t.Fatal(err)
+		}
+		h.clock.Advance(time.Minute)
+		h.sandbox.FailNext(sandboxfake.MethodCancel, errSpeedFailure)
+		mark := h.trace.mark()
+
+		wantErr(t, h.svc.Suspend(ctx, exec.ByID(rec.ID)), errBackendFailed)
+		wantTrace(t, h.trace.since(mark), []string{
+			"records.BeginSuspend",
+			"sandbox.Cancel " + rec.SignerCommandID,
+			"sandbox.Get " + rec.BackendID,
+			"records.Transition suspended",
+		})
+		wantSuspendedAt(t, getRecord(t, h.records, ctx, rec.ID), h.clock.Now())
 	})
 
 	t.Run("ctx ends while the helper runs", func(t *testing.T) {
