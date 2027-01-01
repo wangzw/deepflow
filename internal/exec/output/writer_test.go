@@ -1,0 +1,283 @@
+package output
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+var testKey = Key{Tenant: "acme", Command: "cmd-1", Stream: "stdout"}
+
+func newTestStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := NewStore(filepath.Join(t.TempDir(), "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func openWriter(t *testing.T, s *Store) *Writer {
+	t.Helper()
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	return w
+}
+
+// faultFile wraps a file and fails chosen operations: a write or a sync
+// fails once, a truncate fails until the flag is cleared.
+type faultFile struct {
+	file
+	syncs                          int
+	failWrite, failSync, failTrunc bool
+}
+
+func (f *faultFile) WriteAt(p []byte, off int64) (int, error) {
+	if f.failWrite {
+		n, _ := f.file.WriteAt(p[:len(p)/2], off)
+		return n, errors.New("injected write failure")
+	}
+	return f.file.WriteAt(p, off)
+}
+
+func (f *faultFile) Sync() error {
+	f.syncs++
+	if f.failSync {
+		f.failSync = false
+		return errors.New("injected sync failure")
+	}
+	return f.file.Sync()
+}
+
+func (f *faultFile) Truncate(n int64) error {
+	if f.failTrunc {
+		return errors.New("injected truncate failure")
+	}
+	return f.file.Truncate(n)
+}
+
+func instrument(s *Store) **faultFile {
+	var ff *faultFile
+	s.wrap = func(f *os.File) file {
+		ff = &faultFile{file: f}
+		return ff
+	}
+	return &ff
+}
+
+func fileSize(t *testing.T, s *Store) int64 {
+	t.Helper()
+	p, err := testKey.path(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Size()
+}
+
+func TestAppendSync(t *testing.T) {
+	s := newTestStore(t)
+	ffp := instrument(s)
+	w := openWriter(t, s)
+	ff := *ffp
+	if err := w.Append(0, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Append(5, []byte(" world")); err != nil {
+		t.Fatal(err)
+	}
+	if ff.syncs != 2 {
+		t.Fatalf("syncs = %d, want 2", ff.syncs)
+	}
+	if w.End() != 11 {
+		t.Fatalf("End = %d, want 11", w.End())
+	}
+	if err := w.Append(20, nil); err != nil || w.End() != 11 {
+		t.Fatalf("empty append: err %v, End %d", err, w.End())
+	}
+
+	s2, err := NewStore(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w2, err := s2.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w2.Close() }()
+	if w2.End() != 11 || w2.Recovery().TruncatedBytes != 0 {
+		t.Fatalf("reopened End %d, recovery %+v", w2.End(), w2.Recovery())
+	}
+	if len(w2.st.entries) != 2 {
+		t.Fatalf("reopened entries = %d, want 2", len(w2.st.entries))
+	}
+	p, _ := testKey.path(s.root)
+	raw, err := os.ReadFile(p) //nolint:gosec // test path
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(encodeRecord(0, []byte("hello")), encodeRecord(5, []byte(" world"))...)
+	if !bytes.Equal(raw, want) {
+		t.Fatal("file bytes differ from the encoded records")
+	}
+}
+
+func TestAppendFailureRollsBack(t *testing.T) {
+	for _, mode := range []string{"write", "sync"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newTestStore(t)
+			ffp := instrument(s)
+			w := openWriter(t, s)
+			ff := *ffp
+			if err := w.Append(0, []byte("abc")); err != nil {
+				t.Fatal(err)
+			}
+			good := fileSize(t, s)
+			ff.failWrite, ff.failSync = mode == "write", mode == "sync"
+			if err := w.Append(3, []byte("defg")); err == nil || errors.Is(err, ErrWriterBroken) {
+				t.Fatalf("err = %v, want plain failure", err)
+			}
+			if w.End() != 3 || fileSize(t, s) != good {
+				t.Fatalf("End %d, size %d, want 3 and %d", w.End(), fileSize(t, s), good)
+			}
+			ff.failWrite, ff.failSync = false, false
+			if err := w.Append(3, []byte("defg")); err != nil {
+				t.Fatal(err)
+			}
+			if w.End() != 7 {
+				t.Fatalf("End = %d, want 7", w.End())
+			}
+		})
+	}
+
+	t.Run("broken", func(t *testing.T) {
+		s := newTestStore(t)
+		ffp := instrument(s)
+		w := openWriter(t, s)
+		ff := *ffp
+		ff.failSync, ff.failTrunc = true, true
+		if err := w.Append(0, []byte("abc")); !errors.Is(err, ErrWriterBroken) {
+			t.Fatalf("err = %v, want ErrWriterBroken", err)
+		}
+		ff.failTrunc = false
+		for range 2 {
+			if err := w.Append(0, []byte("abc")); !errors.Is(err, ErrWriterBroken) {
+				t.Fatalf("err = %v, want ErrWriterBroken", err)
+			}
+		}
+		if w.End() != 0 {
+			t.Fatalf("End = %d, want 0", w.End())
+		}
+	})
+}
+
+func TestWriterExclusive(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, busyErr := s.Writer(testKey); !errors.Is(busyErr, ErrWriterBusy) {
+		t.Fatalf("err = %v, want ErrWriterBusy", busyErr)
+	}
+	other := testKey
+	other.Stream = "stderr"
+	w3, err := s.Writer(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w3.Close()
+	for range 2 {
+		if closeErr := w.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+	}
+	if appendErr := w.Append(0, []byte("x")); !errors.Is(appendErr, ErrWriterClosed) {
+		t.Fatalf("err = %v, want ErrWriterClosed", appendErr)
+	}
+	w2, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w2.Close()
+	if _, err := s.Writer(Key{Tenant: "a/b", Command: "c", Stream: "s"}); !errors.Is(err, ErrInvalidKey) {
+		t.Fatalf("err = %v, want ErrInvalidKey", err)
+	}
+}
+
+func TestAppendOutOfOrder(t *testing.T) {
+	s := newTestStore(t)
+	w := openWriter(t, s)
+	if err := w.Append(10, []byte("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	size := fileSize(t, s)
+	for _, off := range []int64{19, 0, -1} {
+		if err := w.Append(off, []byte("x")); !errors.Is(err, ErrOutOfOrder) {
+			t.Fatalf("offset %d: err = %v, want ErrOutOfOrder", off, err)
+		}
+	}
+	if w.End() != 20 || fileSize(t, s) != size {
+		t.Fatalf("End %d, size %d, want 20 and %d", w.End(), fileSize(t, s), size)
+	}
+	if err := w.Append(30, []byte("gap")); err != nil || w.End() != 33 {
+		t.Fatalf("append above end: err %v, End %d", err, w.End())
+	}
+}
+
+func TestAppendSplitsLargeData(t *testing.T) {
+	s := newTestStore(t)
+	w := openWriter(t, s)
+	data := bytes.Repeat([]byte{7}, 2*MaxSegment+5)
+	if err := w.Append(100, data); err != nil {
+		t.Fatal(err)
+	}
+	if w.End() != 100+int64(len(data)) {
+		t.Fatalf("End = %d", w.End())
+	}
+	want := []entry{
+		{offset: 100, length: MaxSegment, pos: 0},
+		{offset: 100 + MaxSegment, length: MaxSegment, pos: headerSize + MaxSegment},
+		{offset: 100 + 2*MaxSegment, length: 5, pos: 2 * (headerSize + MaxSegment)},
+	}
+	if len(w.st.entries) != 3 {
+		t.Fatalf("entries = %v", w.st.entries)
+	}
+	for i, e := range want {
+		if w.st.entries[i] != e {
+			t.Fatalf("entry %d = %+v, want %+v", i, w.st.entries[i], e)
+		}
+	}
+	if got := fileSize(t, s); got != 3*headerSize+int64(len(data)) {
+		t.Fatalf("file size = %d", got)
+	}
+}
+
+func TestCreatedModes(t *testing.T) {
+	s := newTestStore(t)
+	w := openWriter(t, s)
+	p, _ := testKey.path(s.root)
+	for path, want := range map[string]os.FileMode{
+		s.root:                        0o700,
+		filepath.Join(s.root, "acme"): 0o700,
+		filepath.Dir(p):               0o700,
+		p:                             0o600,
+	} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode = %o, want %o", path, info.Mode().Perm(), want)
+		}
+	}
+	_ = w
+}
