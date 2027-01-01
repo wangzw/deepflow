@@ -24,19 +24,6 @@ import (
 // discarding conversations at Start leaves.
 const resumeFailedMessage = "intake: handing discarding conversations to flow again failed"
 
-// errorClass names the class of err for a log record. The text of err may
-// hold a host path or a lower module's raw text, and sessions read the
-// service log.
-func errorClass(err error) string {
-	switch {
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "deadline exceeded"
-	}
-	return "failed"
-}
-
 // Options holds intake's settings.
 type Options struct {
 	// GlobalLimit is the number of consecutive runs of the global assistant
@@ -304,7 +291,7 @@ func (a *Assembly) Start(ctx context.Context) error {
 	a.life = lifeRunning
 	for _, tctx := range entered {
 		if err := a.conv.resumeDiscards(tctx); err != nil {
-			log.FromContext(tctx).WarnContext(tctx, resumeFailedMessage, "error", errorClass(err))
+			log.FromContext(tctx).WarnContext(tctx, resumeFailedMessage, "class", errClass(err))
 		}
 		a.background(tctx, a.tells.run)
 	}

@@ -335,7 +335,7 @@ func TestAssembleStartLogsResumeFailureClass(t *testing.T) {
 	}{
 		{fmt.Errorf("flow: database is locked: %w", path), "failed"},
 		{fmt.Errorf("flow: database is locked: %w: %w", context.Canceled, path), "canceled"},
-		{fmt.Errorf("flow: database is locked: %w: %w", context.DeadlineExceeded, path), "deadline exceeded"},
+		{fmt.Errorf("flow: database is locked: %w: %w", context.DeadlineExceeded, path), "deadline"},
 	} {
 		t.Run(tc.class, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -349,7 +349,7 @@ func TestAssembleStartLogsResumeFailureClass(t *testing.T) {
 				logs := &dispatchLogs{}
 				startAssembly(t, a, logs)
 				synctest.Wait()
-				if recs := logs.Records(slog.LevelWarn, intake.ResumeFailedMessage, `"error":"`+tc.class+`"`); len(recs) != 1 {
+				if recs := logs.Records(slog.LevelWarn, intake.ResumeFailedMessage, `"class":"`+tc.class+`"`); len(recs) != 1 {
 					t.Errorf("warnings of class %q: %q\nlog:\n%s", tc.class, recs, logs)
 				}
 				for _, leak := range []string{"/home/u/secret", "database is locked", "permission denied"} {
