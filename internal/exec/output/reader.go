@@ -32,13 +32,15 @@ type Reader struct {
 	entries []entry
 	end     int64
 	pos     int64
+
+	// st is set only when following a stream that has a live Writer.
+	st *stream
 }
 
 // Reader opens the stream of key for reading from offset. It returns
 // ErrNotExist when the stream has no file, ErrInvalidOffset for a negative
 // offset and ErrOffsetBeyondEnd for an offset above the saved end.
 func (s *Store) Reader(key Key, offset int64, follow bool) (*Reader, error) {
-	_ = follow
 	if offset < 0 {
 		return nil, fmt.Errorf("%w: %d", ErrInvalidOffset, offset)
 	}
@@ -56,14 +58,53 @@ func (s *Store) Reader(key Key, offset int64, follow bool) (*Reader, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", v.path, err)
 	}
-	return &Reader{f: f, path: v.path, entries: v.entries, end: v.end, pos: offset}, nil
+	rd := &Reader{f: f, path: v.path, entries: v.entries, end: v.end, pos: offset}
+	if follow {
+		rd.st = v.st
+	}
+	return rd, nil
 }
 
-// Next returns the next chunk or gap, and io.EOF after the saved end.
+// Next returns the next chunk or gap. Without follow it returns io.EOF after
+// the saved end. When following a live stream it blocks at the end until more
+// is saved, and then returns io.EOF after Finish, ErrWriterClosed after Close
+// without Finish, or ctx.Err() when ctx ends. Following a stream with no live
+// writer ends at the saved end.
 func (r *Reader) Next(ctx context.Context) (Item, error) {
-	if err := ctx.Err(); err != nil {
-		return Item{}, err
+	for {
+		if err := ctx.Err(); err != nil {
+			return Item{}, err
+		}
+		var wait <-chan struct{}
+		if r.st != nil {
+			r.st.mu.RLock()
+			r.entries = r.st.entries[:len(r.st.entries):len(r.st.entries)]
+			r.end = r.st.end
+			finished, closed, signal := r.st.finished, r.st.closed, r.st.signal
+			r.st.mu.RUnlock()
+			if r.pos >= r.end {
+				switch {
+				case finished:
+					return Item{}, io.EOF
+				case closed:
+					return Item{}, ErrWriterClosed
+				}
+				wait = signal
+			}
+		}
+		if wait == nil {
+			return r.step()
+		}
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return Item{}, ctx.Err()
+		}
 	}
+}
+
+// step returns the item at r.pos from the current snapshot.
+func (r *Reader) step() (Item, error) {
 	if r.pos >= r.end {
 		return Item{}, io.EOF
 	}

@@ -50,6 +50,15 @@ type stream struct {
 	end      int64
 	finished bool
 	closed   bool
+	// signal is closed and replaced on every synced Append, on Finish and on
+	// Close.
+	signal chan struct{}
+}
+
+// notify wakes the followers. The caller holds st.mu for writing.
+func (st *stream) notify() {
+	close(st.signal)
+	st.signal = make(chan struct{})
 }
 
 // NewStore returns a Store over root, creating root when it is missing.
@@ -93,7 +102,7 @@ func (s *Store) Writer(key Key) (*Writer, error) {
 		_ = f.Close()
 		return nil, err
 	}
-	st := &stream{path: path, entries: res.entries, end: res.end}
+	st := &stream{path: path, entries: res.entries, end: res.end, signal: make(chan struct{})}
 	s.live[path] = st
 	return &Writer{store: s, st: st, f: s.wrap(f), size: res.validSize, recovery: rec}, nil
 }
@@ -162,6 +171,7 @@ type view struct {
 	entries  []entry
 	end      int64
 	finished bool
+	st       *stream
 }
 
 // snapshot returns the saved state of the stream of key: the live writer's
@@ -178,7 +188,7 @@ func (s *Store) snapshot(key Key) (view, error) {
 	if st != nil {
 		st.mu.RLock()
 		defer st.mu.RUnlock()
-		return view{path: path, entries: st.entries[:len(st.entries):len(st.entries)], end: st.end, finished: st.finished}, nil
+		return view{path: path, entries: st.entries[:len(st.entries):len(st.entries)], end: st.end, finished: st.finished, st: st}, nil
 	}
 	res, err := scanPath(path)
 	if err != nil {

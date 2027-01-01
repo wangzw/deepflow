@@ -75,6 +75,7 @@ func (w *Writer) Append(offset int64, data []byte) error {
 	w.st.mu.Lock()
 	w.st.entries = append(w.st.entries, added...)
 	w.st.end = offset + int64(len(data))
+	w.st.notify()
 	w.st.mu.Unlock()
 	return nil
 }
@@ -93,15 +94,25 @@ func (w *Writer) rollback(cause error) error {
 	return cause
 }
 
-// Finish marks the stream complete. It is idempotent.
+// Finish marks the stream complete and wakes the followers, who return
+// io.EOF after they have read everything saved. It is idempotent; on a closed
+// Writer that never finished it is ErrWriterClosed.
 func (w *Writer) Finish() error {
 	w.st.mu.Lock()
 	defer w.st.mu.Unlock()
+	if w.st.finished {
+		return nil
+	}
+	if w.st.closed {
+		return ErrWriterClosed
+	}
 	w.st.finished = true
+	w.st.notify()
 	return nil
 }
 
-// Close releases the file and the key. It is idempotent.
+// Close releases the file and the key. Followers that have not seen Finish get
+// ErrWriterClosed after they have read everything saved. It is idempotent.
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -111,6 +122,7 @@ func (w *Writer) Close() error {
 	w.closed = true
 	w.st.mu.Lock()
 	w.st.closed = true
+	w.st.notify()
 	w.st.mu.Unlock()
 	w.store.release(w.st)
 	if err := w.f.Close(); err != nil {

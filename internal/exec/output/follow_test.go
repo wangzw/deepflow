@@ -1,0 +1,249 @@
+package output
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"testing"
+	"time"
+)
+
+const waitLimit = 10 * time.Second
+
+type nextResult struct {
+	item Item
+	err  error
+}
+
+func nextAsync(ctx context.Context, r *Reader) <-chan nextResult {
+	ch := make(chan nextResult, 1)
+	go func() {
+		it, err := r.Next(ctx)
+		ch <- nextResult{it, err}
+	}()
+	return ch
+}
+
+func receive(t *testing.T, ch <-chan nextResult) nextResult {
+	t.Helper()
+	select {
+	case res := <-ch:
+		return res
+	case <-time.After(waitLimit):
+		t.Fatal("Next did not return")
+		return nextResult{}
+	}
+}
+
+func openFollower(t *testing.T, s *Store, offset int64) *Reader {
+	t.Helper()
+	r, err := s.Reader(testKey, offset, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	return r
+}
+
+func TestFollowMultipleReaders(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	// A follower started before any data.
+	early := openFollower(t, s, 0)
+	pending := nextAsync(context.Background(), early)
+	select {
+	case res := <-pending:
+		t.Fatalf("follower returned on an empty stream: %+v", res)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := w.Append(0, patterned(0, 10)); err != nil {
+		t.Fatal(err)
+	}
+	first := receive(t, pending)
+	if first.err != nil || first.item.Chunk.Offset != 0 || !bytes.Equal(first.item.Chunk.Data, patterned(0, 10)) {
+		t.Fatalf("first item = %+v, %v", first.item, first.err)
+	}
+
+	late := openFollower(t, s, 5)
+	mid := openFollower(t, s, 10)
+
+	const total = 40
+	var wg sync.WaitGroup
+	got := make([][]byte, 3)
+	starts := []int64{10, 5, 10}
+	readers := []*Reader{early, late, mid}
+	for i, r := range readers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			at := starts[i]
+			for {
+				it, err := r.Next(context.Background())
+				if errors.Is(err, io.EOF) {
+					return
+				}
+				if err != nil {
+					t.Errorf("reader %d: %v", i, err)
+					return
+				}
+				if it.Gap != nil || it.Chunk.Offset != at {
+					t.Errorf("reader %d: item %+v at %d", i, it, at)
+					return
+				}
+				got[i] = append(got[i], it.Chunk.Data...)
+				at += int64(len(it.Chunk.Data))
+			}
+		}()
+	}
+	for at := int64(10); at < total; at += 10 {
+		if err := w.Append(at, patterned(at, 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	for i, from := range starts {
+		if !bytes.Equal(got[i], patterned(from, int(total-from))) {
+			t.Errorf("reader %d got %d bytes, want %d", i, len(got[i]), total-from)
+		}
+	}
+	if err := w.Finish(); err != nil {
+		t.Fatalf("second Finish: %v", err)
+	}
+}
+
+func TestFollowCancel(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	cancelled := openFollower(t, s, 0)
+	other := openFollower(t, s, 0)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	res1 := nextAsync(ctx, cancelled)
+	res2 := nextAsync(context.Background(), other)
+	cancel()
+	if r := receive(t, res1); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("cancelled follower: %v", r.err)
+	}
+	select {
+	case r := <-res2:
+		t.Fatalf("other follower returned: %+v", r)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := w.Append(0, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if r := receive(t, res2); r.err != nil || string(r.item.Chunk.Data) != "abc" {
+		t.Fatalf("other follower: %+v, %v", r.item, r.err)
+	}
+}
+
+func TestFollowClosedWithoutFinish(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Append(0, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	r := openFollower(t, s, 0)
+	waiting := openFollower(t, s, 3)
+	pending := nextAsync(context.Background(), waiting)
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res := receive(t, pending); !errors.Is(res.err, ErrWriterClosed) {
+		t.Fatalf("waiting follower: %v", res.err)
+	}
+	it, err := r.Next(context.Background())
+	if err != nil || string(it.Chunk.Data) != "abc" {
+		t.Fatalf("drain: %+v, %v", it, err)
+	}
+	if _, err := r.Next(context.Background()); !errors.Is(err, ErrWriterClosed) {
+		t.Fatalf("after drain: %v", err)
+	}
+	if err := w.Finish(); !errors.Is(err, ErrWriterClosed) {
+		t.Fatalf("Finish after Close: %v", err)
+	}
+}
+
+func TestFollowNoWriterEndsAtOnce(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Append(0, []byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := openFollower(t, s, 0)
+	it, err := r.Next(context.Background())
+	if err != nil || string(it.Chunk.Data) != "abc" {
+		t.Fatalf("first: %+v, %v", it, err)
+	}
+	if _, err := r.Next(context.Background()); !errors.Is(err, io.EOF) {
+		t.Fatalf("second: %v", err)
+	}
+}
+
+func TestFollowNoLostWakeup(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	const n = 200
+	done := make(chan error, 1)
+	go func() {
+		for i := range n {
+			if err := w.Append(int64(i), []byte{byte(i)}); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- w.Finish()
+	}()
+	r := openFollower(t, s, 0)
+	var got []byte
+	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+	defer cancel()
+	for {
+		it, err := r.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("after %d bytes: %v", len(got), err)
+		}
+		got = append(got, it.Chunk.Data...)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != n {
+		t.Fatalf("got %d bytes, want %d", len(got), n)
+	}
+	for i, b := range got {
+		if b != byte(i) {
+			t.Fatalf("byte %d = %d", i, b)
+		}
+	}
+}
