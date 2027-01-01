@@ -51,8 +51,9 @@ type flowControls interface {
 	answerPending(ctx context.Context, o controlOrigin, a pendingAnswer) (pendingAnswered, error)
 	giveGrant(ctx context.Context, o controlOrigin, g grantRequest) (grantGiven, error)
 	revokeGrant(ctx context.Context, o controlOrigin, grant string) (controlReply, error)
-	// addInstruction stores text, the instruction as the user said it.
-	addInstruction(ctx context.Context, o controlOrigin, project ids.ProjectID, text string) (instructionAdded, error)
+	// addInstruction stores the instruction as the user said it: the adapter
+	// passes o.Words as the instruction's words.
+	addInstruction(ctx context.Context, o controlOrigin, project ids.ProjectID) (instructionAdded, error)
 	deleteInstruction(ctx context.Context, o controlOrigin, instruction string) (controlReply, error)
 }
 

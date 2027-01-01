@@ -86,7 +86,6 @@ type revokeGrantOut struct {
 type addInstructionIn struct {
 	Key     string `json:"key" description:"Your key for this control."`
 	Project string `json:"project" description:"Identifier of the project the instruction is for."`
-	Text    string `json:"text" description:"The instruction as the user said it."`
 }
 
 type addInstructionOut struct {
@@ -198,19 +197,16 @@ func revokeGrantTool(d controlDeps) tool {
 func addInstructionTool(d controlDeps) tool {
 	const id = controlIDAddInstruction
 	op := controlOperation[addInstructionIn, addInstructionOut](id, "Add a project instruction",
-		"Adds an instruction of the user to a project, stored as the user said it.")
+		"Adds an instruction of the user to a project. The instruction is stored in the user's own words, which the system attaches.")
 	return newTool(d.Guard, op, AudienceAssistant, func(ctx context.Context, c Caller, in addInstructionIn) (addInstructionOut, error) {
 		project, err := controlParseID[ids.ProjectID]("project", in.Project)
 		if err != nil {
 			return addInstructionOut{}, err
 		}
-		if strings.TrimSpace(in.Text) == "" {
-			return addInstructionOut{}, controlInvalid("text", "must not be blank")
-		}
 		var reply instructionAdded
 		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o controlOrigin) (controlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.addInstruction(ctx, o, project, in.Text)
+			reply, ferr = d.Flow.addInstruction(ctx, o, project)
 			return reply.controlReply, ferr
 		})
 		if err != nil {

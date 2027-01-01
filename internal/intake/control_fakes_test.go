@@ -121,10 +121,10 @@ func (f *fakeFlowControls) revokeGrant(_ context.Context, o controlOrigin, grant
 	return f.revoked, nil
 }
 
-func (f *fakeFlowControls) addInstruction(_ context.Context, o controlOrigin, project ids.ProjectID, text string) (instructionAdded, error) {
+func (f *fakeFlowControls) addInstruction(_ context.Context, o controlOrigin, project ids.ProjectID) (instructionAdded, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("addInstruction", o, project, text); err != nil {
+	if err := f.record("addInstruction", o, project); err != nil {
 		return instructionAdded{}, err
 	}
 	return f.added, nil
@@ -334,7 +334,7 @@ func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 		if _, err := f.revokeGrant(ctx, origin, "g1"); !errors.Is(err, boom) {
 			t.Fatalf("revokeGrant error = %v, want boom", err)
 		}
-		if got, err := f.addInstruction(ctx, origin, project, "text"); err != nil || got.Instruction != "i1" {
+		if got, err := f.addInstruction(ctx, origin, project); err != nil || got.Instruction != "i1" {
 			t.Fatalf("addInstruction = %+v, %v", got, err)
 		}
 		if _, err := f.deleteInstruction(ctx, origin, "i1"); err != nil {
@@ -355,7 +355,7 @@ func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 		if got, ok := calls[1].Args[1].(json.RawMessage); !ok || string(got) != string(params) || calls[1].Args[0] != project {
 			t.Fatalf("setPolicy args = %v", calls[1].Args)
 		}
-		if len(calls[7].Args) != 2 || calls[7].Args[1] != "text" {
+		if len(calls[7].Args) != 1 || calls[7].Args[0] != project {
 			t.Fatalf("addInstruction args = %v", calls[7].Args)
 		}
 	})
