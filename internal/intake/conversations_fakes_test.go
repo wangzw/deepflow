@@ -279,7 +279,7 @@ func TestConversationsFakesRecordWhatTheyReceive(t *testing.T) {
 			ctx := inTenant(t, tenantA)
 			conv := convSeed(t, ctx, f.db, intake.ConversationRow{ProjectID: string(project)})
 			later := born.Add(time.Minute)
-			first := convSeedRun(t, ctx, f.db, intake.RunRow{ConversationID: conv.ID})
+			first := convSeedRun(t, ctx, f.db, intake.RunRow{ConversationID: conv.ID, Outcome: "valid-result", EndedAt: convPtr(born)})
 			second := convSeedRun(t, ctx, f.db, intake.RunRow{ConversationID: conv.ID, Entries: "[1]", PlannedAt: later})
 			if first.Key != "intake:"+conv.ID+":1" || second.Key != "intake:"+conv.ID+":2" {
 				t.Errorf("run keys = %q, %q; want the conversation's runs 1 and 2", first.Key, second.Key)
