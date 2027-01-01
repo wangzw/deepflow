@@ -233,7 +233,7 @@ func TestEventKindPaging(t *testing.T) {
 	for round := range 60 {
 		var all []ledger.EventRecord
 		for _, it := range items {
-			for seq := 1; seq <= rng.Intn(7); seq++ {
+			for seq, n := 1, rng.Intn(7); seq <= n; seq++ {
 				all = append(all, sampleEvent(it, seq, kinds[rng.Intn(len(kinds))]))
 			}
 		}
@@ -299,7 +299,5 @@ func TestEventKindCursorRejected(t *testing.T) {
 		}
 	}
 	_, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 5, Filter: map[string]any{"item": string(a)}})
-	if err == nil {
-		t.Error("a call without a tenant succeeded")
-	}
+	requireNoTenant(t, err)
 }

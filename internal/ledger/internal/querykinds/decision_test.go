@@ -141,7 +141,6 @@ func TestDecisionKindFilters(t *testing.T) {
 			t.Errorf("%s: got %v, want ErrInvalidFilter", name, err)
 		}
 	}
-	if _, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1}); err == nil {
-		t.Error("a call without a tenant succeeded")
-	}
+	_, noTenant := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1})
+	requireNoTenant(t, noTenant)
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -118,9 +119,8 @@ func TestChangeKindAscendingPaging(t *testing.T) {
 			t.Errorf("%s: got %v, want ErrInvalidFilter", name, err)
 		}
 	}
-	if _, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1}); err == nil {
-		t.Error("a call without a tenant succeeded")
-	}
+	_, noTenant := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1})
+	requireNoTenant(t, noTenant)
 	if err := querykind.Validate(k.Descriptor()); err != nil {
 		t.Error(err)
 	}
@@ -161,8 +161,8 @@ func TestChangeKindLatest(t *testing.T) {
 }
 
 func TestChangeKindKindFilterFillsPage(t *testing.T) {
-	// Every fourth change is a hold-placed one, so one read of three changes
-	// holds at most one match.
+	// Every fourth change is a hold-placed one, so a page of three matches
+	// spans twelve changes within one read of up to 1000.
 	all := sequence(40, func(i int64) ledger.ChangeKind {
 		if i%4 == 0 {
 			return ledger.ChangeHoldPlaced
@@ -316,6 +316,101 @@ func TestChangeKindGet(t *testing.T) {
 	for _, id := range []string{"13", "0", "-1", "012", "1e1", "abc", ""} {
 		if _, err := k.Get(ctx, tx, id); !errors.Is(err, querykind.ErrNotFound) {
 			t.Errorf("Get(%q): got %v, want ErrNotFound", id, err)
+		}
+	}
+}
+
+// TestChangeKindCappedScanCursor scripts a ledger of 9000 change numbers of
+// which the tenant owns those not divisible by three. Each read covers a
+// window of numbers and reports the window's end as ChangePage.Next, beyond
+// the last change it returns. Five changes match the kind filter, fewer than
+// the limit, so the scan ends on its cap of 5000 changes and the page is not
+// cut by the limit.
+func TestChangeKindCappedScanCursor(t *testing.T) {
+	const total = 9000
+	var reads []ledger.ChangeQuery
+	var nexts, lasts []int64
+	fake := &ledgertest.Fake{ChangesFunc: func(_ context.Context, _ *gorm.DB, q ledger.ChangeQuery) (ledger.ChangePage, error) {
+		reads = append(reads, q)
+		end := min(q.After+int64(q.Limit)*3/2, total)
+		page := ledger.ChangePage{Next: end, More: end < total}
+		for n := q.After + 1; n <= end; n++ {
+			switch {
+			case n%3 == 0:
+			case n%1500 == 1 && n < 7000:
+				page.Changes = append(page.Changes, sampleChange(n, ledger.ChangeHoldPlaced))
+			default:
+				page.Changes = append(page.Changes, sampleChange(n, ledger.ChangeEvent))
+			}
+		}
+		nexts = append(nexts, page.Next)
+		lasts = append(lasts, page.Changes[len(page.Changes)-1].Number)
+		return page, nil
+	}}
+	k := changeKind{r: fake}
+	ctx := tenantCtx(t)
+	filter := map[string]any{"kind": "hold-placed"}
+
+	page, err := k.List(ctx, nil, querykind.ListRequest{Limit: 10, Filter: filter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(numbers(page.Items), []string{"1", "1501", "3001", "4501", "6001"}) || page.Total != 5 {
+		t.Fatalf("page %+v", page)
+	}
+	if page.Next == "" {
+		t.Fatal("a scan that reached its cap gave no next page")
+	}
+	first := len(reads)
+	last := nexts[first-1]
+	if last <= lasts[first-1] {
+		t.Fatalf("script error: Next %d is not beyond the last number %d", last, lasts[first-1])
+	}
+
+	page, err = k.List(ctx, nil, querykind.ListRequest{Limit: 10, Cursor: page.Next, Filter: filter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads[first].After != last {
+		t.Errorf("next read after %d, want the previous ChangePage.Next %d", reads[first].After, last)
+	}
+	if len(page.Items) != 0 || page.Total != 0 || page.Next != "" {
+		t.Errorf("second page %+v", page)
+	}
+}
+
+func TestChangeKindNextAdvances(t *testing.T) {
+	// A Reader whose More is set while Next does not move must end the scan
+	// instead of reading the same stretch again.
+	reads := 0
+	fake := &ledgertest.Fake{ChangesFunc: func(_ context.Context, _ *gorm.DB, q ledger.ChangeQuery) (ledger.ChangePage, error) {
+		reads++
+		return ledger.ChangePage{Next: q.After, More: true}, nil
+	}}
+	page, err := changeKind{r: fake}.List(tenantCtx(t), nil, querykind.ListRequest{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 || page.Next != "" {
+		t.Errorf("reads %d, next %q", reads, page.Next)
+	}
+}
+
+func TestKindsRequireTenant(t *testing.T) {
+	kinds := Kinds(&ledgertest.Fake{})
+	if len(kinds) != 9 {
+		t.Fatalf("%d kinds", len(kinds))
+	}
+	item := string(testID[ids.ItemID](1))
+	for _, k := range kinds {
+		name := k.Descriptor().Name
+		filter := map[string]any{}
+		if name == "ledger.event" || name == "ledger.plan_version" || name == "ledger.submission" {
+			filter["item"] = item
+		}
+		_, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1, Filter: filter})
+		if !errors.Is(err, tenant.ErrNoTenantInContext) {
+			t.Errorf("%s List: got %v, want tenant.ErrNoTenantInContext", name, err)
 		}
 	}
 }

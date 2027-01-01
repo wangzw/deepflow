@@ -225,9 +225,8 @@ func TestItemKindPaging(t *testing.T) {
 	if _, err := k.List(ctx, nil, querykind.ListRequest{Limit: 1}); !errors.Is(err, other) || errors.Is(err, querykind.ErrInvalidFilter) {
 		t.Errorf("reader error: got %v", err)
 	}
-	if _, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1}); err == nil {
-		t.Error("a call without a tenant succeeded")
-	}
+	_, noTenant := k.List(context.Background(), nil, querykind.ListRequest{Limit: 1})
+	requireNoTenant(t, noTenant)
 }
 
 func TestItemRecordKeys(t *testing.T) {

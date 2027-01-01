@@ -221,7 +221,6 @@ func TestItemScopedGetForms(t *testing.T) {
 			}
 		}
 	}
-	if _, err := (planVersionKind{r: fake}).Get(context.Background(), nil, string(a)+"/1"); err == nil {
-		t.Error("a call without a tenant succeeded")
-	}
+	_, err := (planVersionKind{r: fake}).Get(context.Background(), nil, string(a)+"/1")
+	requireNoTenant(t, err)
 }

@@ -75,9 +75,8 @@ func TestConstraintKindListAndGet(t *testing.T) {
 	k := constraintKind{r: &ledgertest.Fake{ConstraintsFunc: constraintsOf(all, &asked)}}
 	ctx := tenantCtx(t)
 
-	if _, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 5}); err == nil {
-		t.Error("a list without a tenant succeeded")
-	}
+	_, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 5})
+	requireNoTenant(t, err)
 	page, err := k.List(ctx, nil, querykind.ListRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +281,7 @@ func TestConstraintIdentifierParts(t *testing.T) {
 	if _, err := k.Get(ctx, nil, "wait/"+w+"/-/-/-/2027-01-01T07:30:15Z"); !errors.Is(err, querykind.ErrNotFound) {
 		t.Errorf("a time without the nanoseconds: %v", err)
 	}
-	if _, err := k.Get(ctx, nil, "wait/-/-/-/-/2027-01-01T07:30:15.123456789Z"); !errors.Is(err, querykind.ErrNotFound) || len(asked) != 1 && len(asked) != 0 {
+	if _, err := k.Get(ctx, nil, "wait/-/-/-/-/2027-01-01T07:30:15.123456789Z"); !errors.Is(err, querykind.ErrNotFound) || len(asked) != 1 {
 		t.Errorf("no waiting item: %v", err)
 	}
 }

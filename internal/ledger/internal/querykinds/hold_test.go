@@ -47,9 +47,8 @@ func TestHoldKindListAndGet(t *testing.T) {
 	k := holdKind{r: &ledgertest.Fake{HoldsFunc: holdsOf(all, &asked)}}
 	ctx := tenantCtx(t)
 
-	if _, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 5}); err == nil {
-		t.Error("a list without a tenant succeeded")
-	}
+	_, err := k.List(context.Background(), nil, querykind.ListRequest{Limit: 5})
+	requireNoTenant(t, err)
 	first, err := k.List(ctx, nil, querykind.ListRequest{Limit: 2, Filter: map[string]any{"project": "p1"}})
 	if err != nil {
 		t.Fatal(err)
