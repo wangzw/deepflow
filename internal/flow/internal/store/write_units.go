@@ -13,9 +13,13 @@ import (
 )
 
 // PutTrainUnit inserts u or replaces the train side of u's unit with u. It
-// returns ErrInvalid when u has no Project or Unit.
+// returns ErrInvalid when u has no Project or Unit, when an entry of
+// UnboardBy is empty, or when a handed dependency has no Kind, Waiting or
+// Counterpart.
 func (s *Store) PutTrainUnit(ctx context.Context, tx *gorm.DB, u TrainUnit) error {
-	return s.putValid(ctx, tx, "train unit", need(u, "Project", "Unit"), &trainUnitRow{TrainUnit: u})
+	invalid := firstErr(need(u, "Project", "Unit"), needEntries(u, "UnboardBy"),
+		needEntries(u, "HandedDependencies", "Kind", "Waiting", "Counterpart"))
+	return s.putValid(ctx, tx, "train unit", invalid, &trainUnitRow{TrainUnit: u})
 }
 
 // PutTrainReport inserts r or replaces report r.No of r's project with r. It
@@ -86,6 +90,38 @@ func (s *Store) DeleteUnitRecords(ctx context.Context, tx *gorm.DB, project ids.
 			n += res.RowsAffected
 		}
 		return n > 0, nil
+	})
+}
+
+// DeleteHoldMark deletes the marks of hold in project; deleting none registers
+// no increment of the change sequence. It returns ErrInvalid when project or
+// hold is empty.
+func (s *Store) DeleteHoldMark(ctx context.Context, tx *gorm.DB, project ids.ProjectID, hold string) error {
+	return s.change(ctx, tx, "hold mark deletion", func(tx *gorm.DB) (bool, error) {
+		switch {
+		case project == "":
+			return false, fmt.Errorf("%w: project is empty", ErrInvalid)
+		case hold == "":
+			return false, fmt.Errorf("%w: hold is empty", ErrInvalid)
+		}
+		res := tx.Where("project_id = ? AND hold_id = ?", project, hold).Delete(&holdMarkRow{})
+		return res.RowsAffected > 0, res.Error
+	})
+}
+
+// DeleteBranchFault deletes the fault of target branch branch in project;
+// deleting none registers no increment of the change sequence. It returns
+// ErrInvalid when project or branch is empty.
+func (s *Store) DeleteBranchFault(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) error {
+	return s.change(ctx, tx, "branch fault deletion", func(tx *gorm.DB) (bool, error) {
+		switch {
+		case project == "":
+			return false, fmt.Errorf("%w: project is empty", ErrInvalid)
+		case branch == "":
+			return false, fmt.Errorf("%w: branch is empty", ErrInvalid)
+		}
+		res := tx.Where("project_id = ? AND target_branch = ?", project, branch).Delete(&branchFaultRow{})
+		return res.RowsAffected > 0, res.Error
 	})
 }
 

@@ -22,8 +22,11 @@ func TestTrainUnitAndReports(t *testing.T) {
 	s := newSeqStore(t, tn.db)
 	unit := TrainUnit{
 		Project: projectA, Unit: "unit-c", Approval: "approval-a", HandedAt: at(1), HandedPriority: "high", HandedUrgent: true,
-		HandedDependencies: []HandedDependency{{Unit: "unit-b", Until: "landed"}, {Unit: "unit-a", Until: "approved"}},
-		WorktreeOwner:      "engine", UpdatedAt: at(1),
+		HandedDependencies: []DependencyRef{
+			{Kind: "dependency", Waiting: "unit-c", Counterpart: "unit-b", Until: "landed", Blocks: "board"},
+			{Kind: "dependency", Waiting: "unit-c", Counterpart: "unit-a", Until: "approved", Blocks: "board"},
+		},
+		WorktreeOwner: "engine", UpdatedAt: at(1),
 	}
 	changed := unit
 	changed.HandedPriority, changed.HandedUrgent, changed.HandedDependencies = "normal", false, nil
@@ -59,6 +62,56 @@ func TestTrainUnitAndReports(t *testing.T) {
 		}
 	}
 	checkSeq(t, "after five puts", s, 5)
+}
+
+// TestTrainUnitRequestersAndDependencies checks that PutTrainUnit stores every
+// party that asked for the unboarding and every part of each handed
+// dependency, and that a replacement without them reads back none.
+func TestTrainUnitRequestersAndDependencies(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	unit := TrainUnit{
+		Project: projectA, Unit: "unit-c", HandedAt: at(1), Unboard: "asked", UnboardFor: "cancel",
+		UnboardBy: []string{"user", "architect"},
+		HandedDependencies: []DependencyRef{
+			{Kind: "dependency", Waiting: "unit-c", Counterpart: "unit-b", Until: "landed", Blocks: "board"},
+			{Kind: "wait", Waiting: "unit-c", Counterpart: "unit-a", Until: "approved", Blocks: "start"},
+		},
+		UpdatedAt: at(1),
+	}
+	cleared := unit
+	cleared.Unboard, cleared.UnboardFor, cleared.UnboardBy, cleared.HandedDependencies = "", "", nil, nil
+	for _, want := range []TrainUnit{unit, cleared} {
+		if err := putIn(tn.first, s, s.PutTrainUnit, want); err != nil {
+			t.Fatalf("PutTrainUnit: %v", err)
+		}
+		got, err := s.TrainUnits(tn.first, nil, UnitFilter{Units: []ids.ItemID{"unit-c"}})
+		if err != nil || !sameRecord(got, []TrainUnit{want}) {
+			t.Fatalf("TrainUnits: %+v, %v; want %+v", got, err, want)
+		}
+	}
+}
+
+// TestTrainReportReasonAndRelated checks that PutTrainReport stores train's
+// reason for a report and whether the report was found related to the unit.
+func TestTrainReportReasonAndRelated(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	report := TrainReport{
+		Project: projectA, Unit: "unit-c", No: 7, Kind: "board question", Reason: "rebase-conflict", Step: "received",
+		ReceivedAt: at(1),
+	}
+	related := report
+	related.Step, related.Related = "handed", true
+	for _, want := range []TrainReport{report, related} {
+		if err := putIn(tn.first, s, s.PutTrainReport, want); err != nil {
+			t.Fatalf("PutTrainReport %s: %v", want.Step, err)
+		}
+		got, err := s.TrainReports(tn.first, nil, UnitFilter{Units: []ids.ItemID{"unit-c"}})
+		if err != nil || !sameRecord(got, []TrainReport{want}) {
+			t.Fatalf("TrainReports: %+v, %v; want %+v", got, err, want)
+		}
+	}
 }
 
 // TestWorktreePut checks that PutWorktree inserts a unit's worktree and
@@ -185,6 +238,49 @@ func TestDeleteUnitRecords(t *testing.T) {
 	}
 }
 
+// TestDeleteHoldMarkAndBranchFault checks that DeleteHoldMark and
+// DeleteBranchFault delete the named mark or fault of the context's tenant
+// and nothing else, and that deleting nothing leaves the change sequence
+// alone.
+func TestDeleteHoldMarkAndBranchFault(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	err := s.Transact(tn.first, func(ctx context.Context, tx *gorm.DB) error {
+		return firstErr(
+			s.PutHoldMark(ctx, tx, HoldMark{Project: projectA, Unit: "unit-a", Hold: "hold-b"}),
+			s.PutHoldMark(ctx, tx, HoldMark{Project: projectA, Unit: "unit-a", Hold: "hold-a"}),
+			s.PutBranchFault(ctx, tx, BranchFault{Project: projectA, TargetBranch: "main", OpenedAt: at(1), UpdatedAt: at(1)}),
+			s.PutBranchFault(ctx, tx, BranchFault{Project: projectA, TargetBranch: "release", OpenedAt: at(1), UpdatedAt: at(1)}),
+		)
+	})
+	if err != nil {
+		t.Fatalf("writing the marks and faults: %v", err)
+	}
+	for i, c := range []struct {
+		ctx context.Context
+		del func(ctx context.Context, tx *gorm.DB) error
+	}{
+		{tn.first, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteHoldMark(ctx, tx, projectA, "hold-b") }},
+		{tn.first, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteBranchFault(ctx, tx, projectA, "main") }},
+		{tn.first, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteHoldMark(ctx, tx, projectA, "hold-b") }},
+		{tn.first, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteHoldMark(ctx, tx, projectB, "hold-a") }},
+		{tn.first, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteBranchFault(ctx, tx, projectB, "release") }},
+		{tn.second, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteHoldMark(ctx, tx, projectA, "hold-a") }},
+		{tn.second, func(ctx context.Context, tx *gorm.DB) error { return s.DeleteBranchFault(ctx, tx, projectA, "release") }},
+	} {
+		if err := s.Transact(c.ctx, c.del); err != nil {
+			t.Fatalf("deletion %d: %v", i, err)
+		}
+	}
+	checkSeq(t, "after the writes, two deletions and five that deleted nothing", s, 3)
+	if got, err := s.HoldMarks(tn.first, nil, HoldMarkFilter{}); err != nil || len(got) != 1 || got[0].Hold != "hold-a" {
+		t.Errorf("HoldMarks: %+v, %v; want hold-a only", got, err)
+	}
+	if got, err := s.BranchFaults(tn.first, nil, nil); err != nil || len(got) != 1 || got[0].TargetBranch != "release" {
+		t.Errorf("BranchFaults: %+v, %v; want the fault of release only", got, err)
+	}
+}
+
 // unitIDs returns the unit of each of recs, records that have a Unit field,
 // and err.
 func unitIDs[Rec any](recs []Rec, err error) ([]ids.ItemID, error) {
@@ -192,8 +288,9 @@ func unitIDs[Rec any](recs []Rec, err error) ([]ids.ItemID, error) {
 }
 
 // TestUnitSideWritesValidate checks that every unit-side write refuses a
-// record without a required field or with a JSON field that is not JSON,
-// naming the field and writing nothing.
+// record without a required field, with an empty list entry or with a JSON
+// field that is not JSON, and every deletion an empty argument, naming the
+// field or argument and writing nothing.
 func TestUnitSideWritesValidate(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
@@ -201,6 +298,7 @@ func TestUnitSideWritesValidate(t *testing.T) {
 	entry := DispatchEntry{Project: projectA, No: 1, Kind: "compare", CreatedAt: at(1)}
 	fault := BranchFault{Project: projectA, TargetBranch: "main", OpenedAt: at(1), UpdatedAt: at(1)}
 	unit := TrainUnit{Project: projectA, Unit: "unit-a", HandedAt: at(1), UpdatedAt: at(1)}
+	dep := DependencyRef{Kind: "dependency", Waiting: "unit-a", Counterpart: "unit-b", Until: "landed", Blocks: "board"}
 	report := TrainReport{Project: projectA, Unit: "unit-a", No: 1, ReceivedAt: at(1)}
 	wt := Worktree{Project: projectA, Unit: "unit-a", UpdatedAt: at(1)}
 	rec := UnitRecord{Project: projectA, Unit: "unit-a", UpdatedAt: at(1)}
@@ -215,6 +313,17 @@ func TestUnitSideWritesValidate(t *testing.T) {
 			return s.DeleteUnitRecords(ctx, tx, project, unit)
 		}}
 	}
+	withUnit := func(field string, change func(u *TrainUnit)) invalidCase {
+		u := unit
+		change(&u)
+		return invalidCase{field: field, write: func(ctx context.Context, tx *gorm.DB) error { return s.PutTrainUnit(ctx, tx, u) }}
+	}
+	withDependency := func(part string, change func(d *DependencyRef)) invalidCase {
+		d := dep
+		change(&d)
+		return withUnit("TrainUnit.HandedDependencies has an entry without "+part,
+			func(u *TrainUnit) { u.HandedDependencies = []DependencyRef{dep, d} })
+	}
 	cases := slices.Concat(
 		missing(withoutRecord(s.AddPlanBatch), batch, "Project"),
 		notJSON(withoutRecord(s.AddPlanBatch), batch, "Reasons"),
@@ -226,6 +335,14 @@ func TestUnitSideWritesValidate(t *testing.T) {
 			{"InapplicableAnswer.Answer", func(ctx context.Context, tx *gorm.DB) error { return s.PutTrainReport(ctx, tx, badAnswer) }},
 			deleteUnit("", "unit-a", "project is empty"),
 			deleteUnit(projectA, "", "unit is empty"),
+			withUnit("TrainUnit.UnboardBy", func(u *TrainUnit) { u.UnboardBy = []string{"user", ""} }),
+			withDependency("Kind", func(d *DependencyRef) { d.Kind = "" }),
+			withDependency("Waiting", func(d *DependencyRef) { d.Waiting = "" }),
+			withDependency("Counterpart", func(d *DependencyRef) { d.Counterpart = "" }),
+			{"project is empty", func(ctx context.Context, tx *gorm.DB) error { return s.DeleteHoldMark(ctx, tx, "", "hold-a") }},
+			{"hold is empty", func(ctx context.Context, tx *gorm.DB) error { return s.DeleteHoldMark(ctx, tx, projectA, "") }},
+			{"project is empty", func(ctx context.Context, tx *gorm.DB) error { return s.DeleteBranchFault(ctx, tx, "", "main") }},
+			{"branch is empty", func(ctx context.Context, tx *gorm.DB) error { return s.DeleteBranchFault(ctx, tx, projectA, "") }},
 		},
 		missing(withoutRecord(s.AddDispatchEntry), entry, "Project"),
 		missing(s.PutDispatchEntry, entry, "Project"),

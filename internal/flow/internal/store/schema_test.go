@@ -135,8 +135,8 @@ func tableForeignKeys(t *testing.T, handle *gorm.DB, table string) []foreignSpec
 	return out
 }
 
-// TestMigrationSchema checks that the migration applies on a fresh database and
-// creates flow's 25 tables, each with tenant_id and project_id, its primary
+// TestMigrationSchema checks that the migrations apply on a fresh database and
+// create flow's 25 tables, each with tenant_id and project_id, its primary
 // key, unique, partial unique and plain indexes and foreign key, every primary
 // key and unique index led by tenant_id, and that each row model maps onto
 // exactly its table's columns and primary key.

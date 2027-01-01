@@ -97,7 +97,8 @@ type Report struct {
 	Follows    ids.ReportID `gorm:"column:follows_id"`
 	Content    string
 	KnownItems json.RawMessage `gorm:"serializer:flowjson"`
-	Basis      ids.DecisionID  `gorm:"column:basis_id"`
+	// Basis holds the decisions the report rests on.
+	Basis []ids.DecisionID `gorm:"serializer:flowjson"`
 	// Progress is the engine's working state of the report.
 	Progress   string
 	Conclusion json.RawMessage `gorm:"serializer:flowjson"`
@@ -372,24 +373,21 @@ type TrainUnit struct {
 	Approval ids.ApprovalID `gorm:"column:approval_id"`
 	HandedAt time.Time
 	// HandedPriority, HandedUrgent and HandedDependencies are what the last
-	// hand-over or update sent, so a change is seen.
+	// hand-over or update sent, so a change is seen; each dependency is the
+	// ledger's, in all its parts.
 	HandedPriority     string
 	HandedUrgent       bool
-	HandedDependencies []HandedDependency `gorm:"serializer:flowjson"`
+	HandedDependencies []DependencyRef `gorm:"serializer:flowjson"`
 	Hold               string
 	Unboard            string
 	UnboardFor         string
-	UnboardBy          string
-	Rework             bool
-	ReworkReport       int64
-	WorktreeOwner      string
-	UpdatedAt          time.Time `gorm:"autoUpdateTime:false"`
-}
-
-// HandedDependency is a board dependency sent with a unit.
-type HandedDependency struct {
-	Unit  ids.ItemID `json:"unit"`
-	Until string     `json:"until"`
+	// UnboardBy is the requester text of each party that asked for the
+	// unboarding.
+	UnboardBy     []string `gorm:"serializer:flowjson"`
+	Rework        bool
+	ReworkReport  int64
+	WorktreeOwner string
+	UpdatedAt     time.Time `gorm:"autoUpdateTime:false"`
 }
 
 // TrainReport is a report of the merge train about a unit; No is train's
@@ -399,9 +397,14 @@ type TrainReport struct {
 	Unit    ids.ItemID    `gorm:"column:unit_id"`
 	No      int64         `gorm:"primaryKey"`
 	Kind    string
+	// Reason is the reason train gave for the report.
+	Reason  string
 	Segment string
 	// Step is how far the engine has handled the report.
-	Step         string
+	Step string
+	// Related says the architect judged the report related to the unit and
+	// handed it to the engineer.
+	Related      bool
 	Payload      json.RawMessage `gorm:"serializer:flowjson"`
 	Answer       json.RawMessage `gorm:"serializer:flowjson"`
 	AnsweredAt   *time.Time

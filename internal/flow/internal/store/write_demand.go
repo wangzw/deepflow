@@ -123,11 +123,11 @@ func (s *Store) DeleteDirective(ctx context.Context, tx *gorm.DB, project ids.Pr
 }
 
 // PutReport inserts r or replaces the report with r's ID. It returns
-// ErrInvalid when r has no ID, Project, FromProject or Progress, or when
-// KnownItems, Conclusion or UserAnswer is not JSON.
+// ErrInvalid when r has no ID, Project, FromProject or Progress, when an entry
+// of Basis is empty, or when KnownItems, Conclusion or UserAnswer is not JSON.
 func (s *Store) PutReport(ctx context.Context, tx *gorm.DB, r Report) error {
 	return s.write(ctx, tx, "report", func(tx *gorm.DB) error {
-		if err := need(r, "ID", "Project", "FromProject", "Progress"); err != nil {
+		if err := firstErr(need(r, "ID", "Project", "FromProject", "Progress"), needEntries(r, "Basis")); err != nil {
 			return err
 		}
 		if err := needJSON(r, "KnownItems", "Conclusion", "UserAnswer"); err != nil {
@@ -243,6 +243,26 @@ func need(rec any, names ...string) error {
 	for _, name := range names {
 		if v.FieldByName(name).IsZero() {
 			return fmt.Errorf("%w: %s.%s is empty", ErrInvalid, v.Type().Name(), name)
+		}
+	}
+	return nil
+}
+
+// needEntries returns ErrInvalid naming field, a list field of rec, a record,
+// when an entry of the list holds its zero value or, for a struct entry, one
+// of the named fields of the entry does.
+func needEntries(rec any, field string, names ...string) error {
+	v := reflect.ValueOf(rec)
+	entries := v.FieldByName(field)
+	for i := range entries.Len() {
+		entry := entries.Index(i)
+		if entry.IsZero() {
+			return fmt.Errorf("%w: %s.%s has an empty entry", ErrInvalid, v.Type().Name(), field)
+		}
+		for _, name := range names {
+			if entry.FieldByName(name).IsZero() {
+				return fmt.Errorf("%w: %s.%s has an entry without %s", ErrInvalid, v.Type().Name(), field, name)
+			}
 		}
 	}
 	return nil

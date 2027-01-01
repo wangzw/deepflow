@@ -1,0 +1,123 @@
+package store
+
+import (
+	"io/fs"
+	"net/url"
+	"slices"
+	"testing"
+	"testing/fstest"
+
+	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/db"
+	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
+	"github.com/vislake/speed/pkg/tenant/catalog"
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow/internal/store/storetest"
+	"github.com/wangzw/deepflow/internal/flow/migrations"
+)
+
+// openBefore returns a handle on a fresh database opened as storetest.Open
+// opens one, with only those of flow's migrations applied whose names sort
+// before file.
+func openBefore(t *testing.T, file string) *gorm.DB {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations.FS, "sqlite")
+	if err != nil {
+		t.Fatalf("reading flow's migrations: %v", err)
+	}
+	earlier := fstest.MapFS{}
+	for _, e := range entries {
+		if e.Name() >= file {
+			continue
+		}
+		body, err := fs.ReadFile(migrations.FS, "sqlite/"+e.Name())
+		if err != nil {
+			t.Fatalf("reading migration %s: %v", e.Name(), err)
+		}
+		earlier["sqlite/"+e.Name()] = &fstest.MapFile{Data: body}
+	}
+	tables := core.Module{Name: "flow-tables", Resources: []any{db.Migrations{FS: earlier}}}
+	return sqlitetest.OpenWith(t, sqlitetest.Options{
+		Query:            url.Values{"_pragma": {"foreign_keys(1)"}},
+		DeclarationsOnly: true,
+		Log:              t,
+	}, catalog.Module(), tables).DB()
+}
+
+// flowColumns returns every column of flow's tables with its type, NOT NULL,
+// default and place in the primary key, in table and column order.
+func flowColumns(t *testing.T, handle *gorm.DB) []string {
+	t.Helper()
+	var out []string
+	query(t, handle, &out, `SELECT m.name || '.' || p.name || ' ' || p.type || ' ' || p."notnull" || ' ' ||
+		ifnull(p.dflt_value, 'NULL') || ' ' || p.pk
+		FROM sqlite_master m, pragma_table_info(m.name) p
+		WHERE m.type = 'table' AND m.name LIKE 'flow\_%' ESCAPE '\' ORDER BY m.name, p.cid`)
+	return out
+}
+
+// TestMigration0003ConvertsRows checks that migration 0003 turns the basis of
+// a report and the requester of a train unit's unboarding, written in the
+// earlier shape, into a list of that value, and an empty one into none; that
+// train reports read back without a reason and unrelated; and that the
+// converted tables have the columns of a fresh database.
+func TestMigration0003ConvertsRows(t *testing.T) {
+	const file = "0003_report_and_train_record_shapes.sql"
+	handle := openBefore(t, file)
+	inserts := []struct {
+		sql  string
+		args []any
+	}{
+		{
+			`INSERT INTO flow_reports (tenant_id, id, basis_id, received_at, updated_at)
+			VALUES ('tenant-one', 'rep-b', 'dec-a', ?, ?), ('tenant-one', 'rep-a', '', ?, ?)`,
+			[]any{at(1), at(1), at(2), at(2)},
+		},
+		{
+			`INSERT INTO flow_train_units (tenant_id, unit_id, unboard_by, handed_at, updated_at)
+			VALUES ('tenant-one', 'unit-b', 'user', ?, ?), ('tenant-one', 'unit-a', '', ?, ?)`,
+			[]any{at(1), at(1), at(2), at(2)},
+		},
+		{
+			`INSERT INTO flow_train_reports (tenant_id, no, unit_id, kind, received_at)
+			VALUES ('tenant-one', 1, 'unit-b', 'conflict', ?)`,
+			[]any{at(1)},
+		},
+	}
+	for _, in := range inserts {
+		if err := handle.Exec(in.sql, in.args...).Error; err != nil {
+			t.Fatalf("%s: %v", in.sql, err)
+		}
+	}
+	body, err := fs.ReadFile(migrations.FS, "sqlite/"+file)
+	if err != nil {
+		t.Fatalf("reading migration %s: %v", file, err)
+	}
+	if err := handle.Exec(string(body)).Error; err != nil {
+		t.Fatalf("migration %s: %v", file, err)
+	}
+
+	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))
+	var reports []reportRow
+	if err := h.Order("id").Find(&reports).Error; err != nil || len(reports) != 2 ||
+		reports[0].Basis != nil || !slices.Equal(reports[1].Basis, []ids.DecisionID{"dec-a"}) {
+		t.Errorf("reports: %+v, %v; want no basis for rep-a and [dec-a] for rep-b", reports, err)
+	}
+	var units []trainUnitRow
+	if err := h.Order("unit_id").Find(&units).Error; err != nil || len(units) != 2 ||
+		units[0].UnboardBy != nil || !slices.Equal(units[1].UnboardBy, []string{"user"}) {
+		t.Errorf("train units: %+v, %v; want no requester for unit-a and [user] for unit-b", units, err)
+	}
+	var trainReports []trainReportRow
+	if err := h.Find(&trainReports).Error; err != nil || len(trainReports) != 1 ||
+		trainReports[0].Kind != "conflict" || trainReports[0].Reason != "" || trainReports[0].Related {
+		t.Errorf("train reports: %+v, %v; want report 1 without a reason and unrelated", trainReports, err)
+	}
+
+	if got, want := flowColumns(t, handle), flowColumns(t, storetest.Open(t)); !slices.Equal(got, want) {
+		t.Errorf("columns after converting:\n%q\nwant those of a fresh database:\n%q", got, want)
+	}
+}

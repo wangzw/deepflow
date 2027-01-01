@@ -231,6 +231,30 @@ func TestReportAndPolicyPut(t *testing.T) {
 	checkSeq(t, "after four puts", s, 4)
 }
 
+// TestReportBasisList checks that PutReport stores every decision a report
+// rests on, and that a report resting on none reads back none.
+func TestReportBasisList(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	var want []Report
+	for i, c := range []struct {
+		id    ids.ReportID
+		basis []ids.DecisionID
+	}{{"rep-d", []ids.DecisionID{"dec-b", "dec-a"}}, {"rep-c", []ids.DecisionID{"dec-c"}}, {"rep-b", []ids.DecisionID{}}, {"rep-a", nil}} {
+		r := Report{
+			ID: c.id, Project: projectA, FromProject: projectB, Basis: c.basis, Progress: "received",
+			ReceivedAt: at(i), UpdatedAt: at(i),
+		}
+		if err := putIn(tn.first, s, s.PutReport, r); err != nil {
+			t.Fatalf("PutReport %s: %v", r.ID, err)
+		}
+		want = append(want, nilLists(r))
+	}
+	if got, err := s.Reports(tn.first, nil, ReportFilter{}); err != nil || !sameRecord(got, want) {
+		t.Errorf("Reports: %+v, %v; want %+v", got, err, want)
+	}
+}
+
 // TestPausePeriods checks that a project has at most one open pause, that
 // ending needs an open pause, and that the periods accumulate.
 func TestPausePeriods(t *testing.T) {

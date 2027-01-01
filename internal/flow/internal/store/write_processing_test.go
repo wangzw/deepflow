@@ -250,8 +250,9 @@ func TestPruneKeepsNewestControlResult(t *testing.T) {
 
 // TestDemandProcessingWritesValidate checks that every write of requirements,
 // grants, directives, reports, policies, dispatch stops, inputs, stalls and
-// control results refuses a record without a required field or with a JSON
-// field that is not JSON, naming the field and writing nothing.
+// control results refuses a record without a required field, with an empty
+// list entry or with a JSON field that is not JSON, naming the field and
+// writing nothing.
 func TestDemandProcessingWritesValidate(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
@@ -269,6 +270,11 @@ func TestDemandProcessingWritesValidate(t *testing.T) {
 		missing(withoutAdded(s.AddDirective), directive, "Project", "Words"),
 		missing(s.PutReport, report, "ID", "Project", "FromProject", "Progress"),
 		notJSON(s.PutReport, report, "KnownItems", "Conclusion", "UserAnswer"),
+		[]invalidCase{{"Report.Basis", func(ctx context.Context, tx *gorm.DB) error {
+			r := report
+			r.Basis = []ids.DecisionID{"dec-a", ""}
+			return s.PutReport(ctx, tx, r)
+		}}},
 		notJSON(s.PutPolicy, Policy{Project: projectA, UpdatedAt: at(1)}, "Document"),
 		missing(withoutRecord(s.StartDispatchStop), stop, "Project", "Reason"),
 		missing(s.PutDispatchStop, stop, "Project", "Reason"),

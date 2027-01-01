@@ -132,10 +132,13 @@ func TestRowsRoundTrip(t *testing.T) {
 		Directive{Project: project, No: 2, Words: "words", Control: "add", AddedAt: tm(1), DeletedAt: tp(2), DeleteControl: "delete"})
 	checkEmbedded[Report, reportRow](t, h,
 		Report{ID: ids.New[ids.ReportID]()},
-		Report{ID: ids.New[ids.ReportID](), KnownItems: raw(""), Conclusion: raw(""), UserAnswer: raw("")},
+		Report{
+			ID: ids.New[ids.ReportID](), KnownItems: raw(""), Basis: []ids.DecisionID{}, Conclusion: raw(""), UserAnswer: raw(""),
+		},
 		Report{
 			ID: ids.New[ids.ReportID](), Project: project, FromProject: ids.New[ids.ProjectID](), FromTask: unit,
-			Follows: ids.New[ids.ReportID](), Content: "content", KnownItems: raw(`["a"]`), Basis: ids.New[ids.DecisionID](),
+			Follows: ids.New[ids.ReportID](), Content: "content", KnownItems: raw(`["a"]`),
+			Basis:    []ids.DecisionID{ids.New[ids.DecisionID](), ids.New[ids.DecisionID]()},
 			Progress: "accepting", Conclusion: doc, UserAnswer: raw(`"yes"`), Completions: 2, ReceivedAt: tm(1),
 			UpdatedAt: tm(2), WithdrawnAt: tp(3),
 		})
@@ -243,18 +246,21 @@ func TestRowsRoundTrip(t *testing.T) {
 		})
 	checkEmbedded[TrainUnit, trainUnitRow](t, h,
 		TrainUnit{Unit: ids.New[ids.ItemID]()},
-		TrainUnit{Unit: ids.New[ids.ItemID](), HandedDependencies: []HandedDependency{}},
+		TrainUnit{Unit: ids.New[ids.ItemID](), HandedDependencies: []DependencyRef{}, UnboardBy: []string{}},
 		TrainUnit{
 			Project: project, Unit: unit, Approval: ids.New[ids.ApprovalID](), HandedAt: tm(1), HandedPriority: "high",
-			HandedUrgent: true, HandedDependencies: []HandedDependency{{Unit: items[0], Until: "landed"}},
-			Hold: "asked", Unboard: "yielded", UnboardFor: "rework", UnboardBy: "engine", Rework: true,
+			HandedUrgent: true, HandedDependencies: []DependencyRef{
+				{Kind: "dependency", Waiting: unit, Counterpart: items[0], Until: "landed", Blocks: "board"},
+			},
+			Hold: "asked", Unboard: "yielded", UnboardFor: "cancel", UnboardBy: []string{"user", "architect"}, Rework: true,
 			ReworkReport: 4, WorktreeOwner: "train", UpdatedAt: tm(2),
 		})
 	checkEmbedded[TrainReport, trainReportRow](t, h,
 		TrainReport{Project: project, Unit: unit, No: 1},
 		TrainReport{Project: project, Unit: unit, No: 2, Payload: raw(""), Answer: raw(""), Inapplicable: []InapplicableAnswer{}},
 		TrainReport{
-			Project: project, Unit: unit, No: 3, Kind: "conflict", Segment: "seg-1", Step: "answered", Payload: doc,
+			Project: project, Unit: unit, No: 3, Kind: "conflict", Reason: "rebase-conflict", Segment: "seg-1",
+			Step: "answered", Related: true, Payload: doc,
 			Answer: raw(`{"retry":true}`), AnsweredAt: tp(2), Inapplicable: []InapplicableAnswer{
 				{At: tm(1), Reason: "stale"}, {At: tm(2), Reason: "late", Answer: raw(`{"retry":false}`)},
 			},
