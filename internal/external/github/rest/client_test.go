@@ -430,6 +430,38 @@ func TestRequestTimeLimit(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestReplyAfterTimeLimit checks that a reply handed back after the request's
+// time limit fired counts as no reply.
+func TestReplyAfterTimeLimit(t *testing.T) {
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	// net/http hands back a reply that races the end of the request's context.
+	for _, hc := range []*http.Client{f.client.reads, f.client.writes} {
+		inner := hc.Transport
+		hc.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := inner.RoundTrip(r)
+			f.clock.Advance(requestTimeout)
+			<-r.Context().Done()
+			return resp, err
+		})
+	}
+	ctx := context.Background()
+	status, _, err := f.client.Get(ctx, "/late", nil, false)
+	if status != 0 || !errors.Is(err, external.ErrUnreachable) || errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Get = %d, %v; want ErrUnreachable", status, err)
+	}
+	status, _, err = f.client.Send(ctx, http.MethodPost, "/late", map[string]string{"a": "b"})
+	if status != 0 || !errors.Is(err, external.ErrUnknown) || errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Send = %d, %v; want ErrUnknown", status, err)
+	}
+	if n := len(f.gate.Reports()); n != 0 {
+		t.Errorf("%d reports of replies after the time limit", n)
+	}
+}
+
 func TestWriteNotSentIsUnreachable(t *testing.T) {
 	// Without AllowLoopback egress refuses to connect to the test server.
 	f := newFixture(t, ok, func(o *Options) { o.AllowLoopback = false })

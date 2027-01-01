@@ -188,6 +188,10 @@ func (c *Client) do(ctx context.Context, r request) (int, http.Header, []byte, e
 	if resp != nil {
 		defer func() { _ = resp.Body.Close() }()
 	}
+	// net/http hands back a reply that races the end of rctx; it counts as none.
+	if err == nil && rctx.Err() != nil {
+		err = fmt.Errorf("rest: %s %s: %w", r.method, r.path, context.Cause(rctx))
+	}
 	if err != nil {
 		if resp != nil && errors.Is(err, egress.ErrRedirectRefused) {
 			c.gate.Report(c.forgeURL, replyOf(c.clock, resp.StatusCode, resp.Header, ""))
