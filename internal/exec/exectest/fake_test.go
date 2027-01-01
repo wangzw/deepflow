@@ -489,7 +489,7 @@ func TestFakeStdinCloseCancel(t *testing.T) {
 	f.SetBackendUnreachable(false)
 	mustNoErr(t, cmds.CloseStdin(ctx, keep.ID))
 
-	q :=startReq(sb, "queued")
+	q := startReq(sb, "queued")
 	q.MainClone = "/clone"
 	q.KeepStdin = true
 	head := startReq(sb, "head")
