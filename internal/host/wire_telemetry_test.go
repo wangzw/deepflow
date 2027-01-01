@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"reflect"
@@ -329,7 +330,7 @@ func TestTelemetryStartOrder(t *testing.T) {
 		}
 	}
 
-	if err := serve(ctx, cfg, asmBackend(t), entries); err != nil {
+	if err := serve(ctx, cfg, asmBackend(t), entries, io.Discard); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 	var got marked
