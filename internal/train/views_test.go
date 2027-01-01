@@ -217,9 +217,12 @@ func TestViewEnumsMatchDesign(t *testing.T) {
 		string(ActionStartCheck), string(ActionReadConclusion), string(ActionRetryCheck),
 		string(ActionCancelCheck), string(ActionCloseCheckRequest), string(ActionReadTip),
 		string(ActionReadTipConclusion), string(ActionCheckContains), string(ActionReadCapacity),
-		string(ActionFastForward), string(ActionDeleteBranch),
+		string(ActionFastForward), string(ActionDeleteBranch), string(ActionHoldRef),
+		string(ActionDropRefs), string(ActionSweepRefs), string(ActionCheckLanded),
+		string(ActionRetryTipCheck),
 	}, "fetch", "replay", "basic-check", "push", "restore", "resume-sandbox",
 		"check-credentials", "start-check", "read-conclusion", "retry-check",
 		"cancel-check", "close-check-request", "read-tip", "read-tip-conclusion",
-		"check-contains", "read-capacity", "fast-forward", "delete-branch")
+		"check-contains", "read-capacity", "fast-forward", "delete-branch",
+		"hold-ref", "drop-refs", "sweep-refs", "check-landed", "retry-tip-check")
 }

@@ -86,6 +86,30 @@ func TestFailingDelegates(t *testing.T) {
 	if got := r.Calls("PutParams"); got != 1 {
 		t.Errorf("Calls(PutParams) = %d, want 1", got)
 	}
+
+	err = r.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+		a := store.ActionRecord{Project: "p", Key: "k", Kind: train.ActionPush, CreatedAt: at, FinishedAt: at}
+		if _, _, addErr := r.AddAction(ctx, tx, a); addErr != nil {
+			return addErr
+		}
+		renewed, renewErr := r.RenewAction(ctx, tx, a, false)
+		if renewErr != nil || renewed.Seq != 2 || !renewed.FinishedAt.IsZero() {
+			t.Errorf("RenewAction = %+v, %v; want the delegated renewal", renewed, renewErr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Transact: %v", err)
+	}
+	landed, err := r.LandedEntries(ctx, nil, store.LandedFilter{Project: "p", Target: "main", BeforeUpdate: 1, Min: 1})
+	if err != nil || len(landed) != 0 {
+		t.Errorf("LandedEntries = %+v, %v; want the delegated empty page", landed, err)
+	}
+	for _, method := range []string{"RenewAction", "LandedEntries"} {
+		if got := r.Calls(method); got != 1 {
+			t.Errorf("Calls(%s) = %d, want 1", method, got)
+		}
+	}
 }
 
 func TestFailingUnknownMethod(t *testing.T) {

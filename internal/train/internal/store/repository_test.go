@@ -50,6 +50,10 @@ var writeCalls = map[string]func(ctx context.Context, r WriteRepository) error{
 		_, err := r.UpdateAction(ctx, nil, ActionRecord{Project: "p", Key: "k"})
 		return err
 	},
+	"RenewAction": func(ctx context.Context, r WriteRepository) error {
+		_, err := r.RenewAction(ctx, nil, ActionRecord{Project: "p", Key: "k"}, false)
+		return err
+	},
 	"PruneActions": func(ctx context.Context, r WriteRepository) error {
 		_, err := r.PruneActions(ctx, nil, "p", time.Unix(1, 0))
 		return err
@@ -73,7 +77,7 @@ var writeCalls = map[string]func(ctx context.Context, r WriteRepository) error{
 var (
 	readNames = []string{
 		"Project", "Projects", "Targets", "Entries", "Segments", "Reports", "Events", "Actions", "Periods",
-		"BaseCheck",
+		"BaseCheck", "LandedEntries",
 	}
 	otherNames = []string{"Transact", "ChangeSeq", "WaitChange"}
 )

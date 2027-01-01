@@ -11,7 +11,7 @@ func TestPortErrorsDistinct(t *testing.T) {
 	retryAt := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	sentinels := []error{
 		ErrTokenInvalid, ErrRateLimited, ErrUnreachable, ErrUnknownResult, ErrNotFound, ErrRejected, ErrMismatch,
-		ErrBackendUnreachable, ErrNoCapacity, ErrSandboxSuspended, ErrMountRejected, ErrCommandNotFound,
+		ErrNotApplied, ErrBackendUnreachable, ErrNoCapacity, ErrSandboxSuspended, ErrMountRejected, ErrCommandNotFound,
 	}
 	for i, a := range sentinels {
 		for j, b := range sentinels {

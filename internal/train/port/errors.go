@@ -15,6 +15,10 @@ var (
 	ErrNotFound      = errors.New("port: not found")
 	ErrRejected      = errors.New("port: platform rejected the request")
 	ErrMismatch      = errors.New("port: platform state does not match")
+	// ErrNotApplied means a retry of checks was resubmitted under a key whose
+	// earlier send is known not to have taken effect; it was not sent again
+	// and the retry needs a new key.
+	ErrNotApplied = errors.New("port: retry not applied")
 )
 
 // Errors an Exec adapter produces.

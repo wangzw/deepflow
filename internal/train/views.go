@@ -359,6 +359,18 @@ const (
 	ActionReadCapacity      ActionKind = "read-capacity"
 	ActionFastForward       ActionKind = "fast-forward"
 	ActionDeleteBranch      ActionKind = "delete-branch"
+	// ActionHoldRef keeps the commits of a fixed segment in the main clone.
+	ActionHoldRef ActionKind = "hold-ref"
+	// ActionDropRefs deletes the refs of an ended segment or boarding entry.
+	ActionDropRefs ActionKind = "drop-refs"
+	// ActionSweepRefs deletes the project's refs that no segment, build or
+	// boarding entry needs any more.
+	ActionSweepRefs ActionKind = "sweep-refs"
+	// ActionCheckLanded checks one page of landed boarding entries against the
+	// target branch's tip.
+	ActionCheckLanded ActionKind = "check-landed"
+	// ActionRetryTipCheck reruns the failed checks of the target branch's tip.
+	ActionRetryTipCheck ActionKind = "retry-tip-check"
 )
 
 // ActionStage says which part of the train's work an action kind belongs to.

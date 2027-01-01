@@ -17,6 +17,7 @@ type External struct {
 	SegmentConclusionFunc func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef) (port.Conclusion, error)
 	TipConclusionFunc     func(ctx context.Context, project ids.ProjectID, target string, tip train.Commit) (port.Conclusion, error)
 	RetryCheckFunc        func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
+	RetryTipCheckFunc     func(ctx context.Context, project ids.ProjectID, target string, tip train.Commit, key ids.IdempotencyKey) error
 	CancelCheckFunc       func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
 	CloseCheckRequestFunc func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
 	CheckCapacityFunc     func(ctx context.Context, project ids.ProjectID) (port.Capacity, error)
@@ -76,6 +77,15 @@ func (e *External) RetryCheck(ctx context.Context, project ids.ProjectID, ref tr
 		return notScripted("RetryCheck")
 	}
 	return e.RetryCheckFunc(ctx, project, ref, key)
+}
+
+// RetryTipCheck implements port.External.
+func (e *External) RetryTipCheck(ctx context.Context, project ids.ProjectID, target string, tip train.Commit, key ids.IdempotencyKey) error {
+	e.rec.record("RetryTipCheck", project, target, tip, key)
+	if e.RetryTipCheckFunc == nil {
+		return notScripted("RetryTipCheck")
+	}
+	return e.RetryTipCheckFunc(ctx, project, target, tip, key)
 }
 
 // CancelCheck implements port.External.
