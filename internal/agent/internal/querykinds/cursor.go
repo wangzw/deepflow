@@ -25,9 +25,12 @@ func encodeCursor(kind string, key ...string) string {
 }
 
 // decodeCursor returns the key of a cursor that encodeCursor made for kind
-// with parts key values. Any other text, including the empty one, wraps
-// querykind.ErrInvalidFilter.
+// with parts key values. The empty cursor means no position, the first
+// page, and returns a nil key. Any other text wraps querykind.ErrInvalidFilter.
 func decodeCursor(kind, cursor string, parts int) ([]string, error) {
+	if cursor == "" {
+		return nil, nil
+	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil || len(raw) <= cursorSumLen {
 		return nil, invalidCursor()

@@ -25,6 +25,15 @@ func TestCursorRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCursorEmptyIsNoPosition(t *testing.T) {
+	for _, parts := range []int{0, 1, 2} {
+		key, err := decodeCursor("agent.run", "", parts)
+		if err != nil || key != nil {
+			t.Errorf("parts %d: got %q, %v; want no position and no error", parts, key, err)
+		}
+	}
+}
+
 func TestCursorRejected(t *testing.T) {
 	good := encodeCursor("agent.run", "t", "id")
 	altered := []byte(good)
@@ -35,7 +44,6 @@ func TestCursorRejected(t *testing.T) {
 		kind   string
 		parts  int
 	}{
-		"empty":       {"", "agent.run", 2},
 		"not base64":  {"!!not base64!!", "agent.run", 2},
 		"checksum":    {base64.RawURLEncoding.EncodeToString([]byte("short")), "agent.run", 2},
 		"truncated":   {good[:len(good)-4], "agent.run", 2},

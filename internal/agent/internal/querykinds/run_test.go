@@ -263,3 +263,34 @@ func TestRunRecordOmitsToken(t *testing.T) {
 		t.Errorf("summary holds the token digest: %s %v", raw, err)
 	}
 }
+
+func TestRunKindEmptyCursorIsFirstPage(t *testing.T) {
+	f := newFixture(t)
+	k := runKind{}
+	s := newSession(agent.KindEngineer, "p1", "i1", t0)
+	f.put(t, f.ctxA, s)
+	for i := 0; i < 3; i++ {
+		f.put(t, f.ctxA, newRun(s.ID, t0.Add(time.Duration(i)*time.Hour)))
+	}
+	f.read(t, f.ctxA, func(tx *gorm.DB) {
+		first, err := k.List(f.ctxA, tx, querykind.ListRequest{Limit: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		empty, err := k.List(f.ctxA, tx, querykind.ListRequest{Limit: 2, Cursor: ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(empty.Items) != 2 || empty.Total != 3 || empty.Next == "" || !slices.Equal(itemIDs(empty), itemIDs(first)) {
+			t.Errorf("empty cursor: %d items, total %d, next %q; want the first page %v", len(empty.Items), empty.Total, empty.Next, itemIDs(first))
+		}
+	})
+}
+
+func itemIDs(p querykind.Page) []string {
+	var out []string
+	for _, it := range p.Items {
+		out = append(out, it.ID)
+	}
+	return out
+}

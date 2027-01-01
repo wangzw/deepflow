@@ -230,12 +230,9 @@ func (l listing[R]) page(req querykind.ListRequest) ([]R, int, string, error) {
 	if req.Limit <= 0 {
 		return nil, 0, "", fmt.Errorf("%w: limit %d is not positive", querykind.ErrInvalidFilter, req.Limit)
 	}
-	var key []string
-	var err error
-	if req.Cursor != "" {
-		if key, err = decodeCursor(l.kind, req.Cursor, l.parts); err != nil {
-			return nil, 0, "", err
-		}
+	key, err := decodeCursor(l.kind, req.Cursor, l.parts)
+	if err != nil {
+		return nil, 0, "", err
 	}
 	counted, err := l.build()
 	if err != nil {
