@@ -40,6 +40,10 @@ func (k ObjectKind) String() string { return string(k) }
 // Values returns every object kind in declaration order.
 func (ObjectKind) Values() []ObjectKind { return slices.Clone(objectKinds) }
 
+// serviceLevel reports whether an action on an object of kind k belongs to
+// the service-level line, so that it has no project.
+func (k ObjectKind) serviceLevel() bool { return k == ObjectSession || k == ObjectService }
+
 // ParseObjectKind accepts exactly the texts of the constants; any other text
 // is ErrInvalid.
 func ParseObjectKind(s string) (ObjectKind, error) {
@@ -295,7 +299,7 @@ func (a Action) Validate() error {
 		if _, err := ids.Parse[ids.ProjectID](string(a.Project)); err != nil {
 			return invalid("project: %v", err)
 		}
-	case a.Object.Kind != ObjectSession && a.Object.Kind != ObjectService:
+	case !a.Object.Kind.serviceLevel():
 		return invalid("project missing for action %s", a.Kind)
 	}
 	if _, err := ids.ParseKey(string(a.Key)); err != nil {

@@ -812,3 +812,41 @@ func TestInputValidate(t *testing.T) {
 		})
 	}
 }
+
+// TestActionResultProjectByLevel checks that the result of a service-level
+// action is an input of the service-level line, which has no project, and that
+// the result of a project-level action must name its project.
+func TestActionResultProjectByLevel(t *testing.T) {
+	result := func(a core.ActionRef, project ids.ProjectID) core.Input {
+		p := core.ActionResultInput{Action: a, Outcome: core.ActionOutcome{Status: core.StatusDone}, Try: 1}
+		return core.Input{Kind: core.InputActionResult, Identity: p.Identity(), Project: project, At: inputAt, Payload: p}
+	}
+	session := core.ActionRef{
+		Kind: core.ActionStopRun, Key: "stop-run:session-1",
+		Object: core.ObjectRef{Kind: core.ObjectSession, ID: testSession},
+	}
+	unit := core.ActionRef{
+		Kind: core.ActionStartEngineer, Key: "start-engineer:unit-1",
+		Object: core.ObjectRef{Kind: core.ObjectUnit, ID: testUnit},
+	}
+
+	t.Run("service-level action without project", func(t *testing.T) {
+		in := result(session, "")
+		if err := in.Validate(); err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
+		if in.Project != "" {
+			t.Errorf("project %q, want the service-level line's empty project", in.Project)
+		}
+	})
+	t.Run("project-level action without project", func(t *testing.T) {
+		if err := result(unit, "").Validate(); !errors.Is(err, core.ErrInvalid) {
+			t.Fatalf("Validate = %v, want ErrInvalid", err)
+		}
+	})
+	t.Run("project-level action with project", func(t *testing.T) {
+		if err := result(unit, testProject).Validate(); err != nil {
+			t.Fatalf("Validate: %v", err)
+		}
+	})
+}

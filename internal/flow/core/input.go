@@ -352,9 +352,10 @@ type Input struct {
 	// Payload.Identity() (design-flow "输入的清单", first paragraph).
 	Identity string
 	// Project is the project whose processing line handles the input. It is
-	// empty only for an input the service-level line handles for an
-	// assistant session: a situation, the end of an assistant run, the
-	// discard of a conversation, and the interrupt or termination of a run.
+	// empty only for an input the service-level line handles: a situation, the
+	// end of an assistant run, the discard of a conversation, the interrupt or
+	// termination of a run, and the result of an action on a session or the
+	// service.
 	Project ids.ProjectID
 	// At is when the input arose.
 	At time.Time
@@ -364,7 +365,7 @@ type Input struct {
 
 // Validate returns ErrInvalid, naming the field, when Kind is not valid;
 // when Payload is nil, belongs to another source or fails its own checks;
-// when Project is not canonical identifier text, or is empty for a kind the
+// when Project is not canonical identifier text, or is empty for an input the
 // service-level line does not handle; when At is zero; or when Identity is
 // not Payload.Identity().
 func (in Input) Validate() error {
@@ -382,7 +383,7 @@ func (in Input) Validate() error {
 		if err := validID("project", in.Project); err != nil {
 			return err
 		}
-	case !inputPropsByKind[in.Kind].serviceLevel:
+	case !in.serviceLevel():
 		return invalid("project missing for input %s", in.Kind)
 	}
 	if in.At.IsZero() {
@@ -395,6 +396,17 @@ func (in Input) Validate() error {
 		return invalid("identity %q for input %s, want %q", in.Identity, in.Kind, want)
 	}
 	return nil
+}
+
+// serviceLevel reports whether the service-level line handles the input: its
+// kind is one of that line's, or it is the result of an action the line
+// carries out (Action.Validate).
+func (in Input) serviceLevel() bool {
+	if inputPropsByKind[in.Kind].serviceLevel {
+		return true
+	}
+	p, ok := in.Payload.(ActionResultInput)
+	return ok && in.Kind == InputActionResult && p.Action.Object.Kind.serviceLevel()
 }
 
 func validID[T ids.ID](field string, v T) error {
