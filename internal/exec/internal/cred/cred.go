@@ -17,10 +17,13 @@ type Service struct {
 	creds      credential.Credentials
 	uses       credential.Uses
 	skipPrefix string
+	locks      nameLocks
 
 	mu       sync.RWMutex
 	declared map[string]declaration
 }
+
+var _ exec.Credentials = (*Service)(nil)
 
 // Option adjusts a Service.
 type Option func(*Service)
