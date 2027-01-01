@@ -21,20 +21,9 @@ func deepScenarios() []namedScenario {
 	return []namedScenario{
 		{"pause-hold", scenario{units: two, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 3499}},
 		{"landing-refused-two-units", scenario{units: two, budget: budget{budgetLandingRefused: 1}, ceiling: 3393}},
-		{"breakage-two-units", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4322}},
 		{"rollback-tip-push", scenario{units: two, budget: budget{budgetRollback: 1, budgetTipPush: 1}, ceiling: 8750}},
-		{"content-on-base-rollback", scenario{
+		{"content-on-base-rollback-two-units", scenario{
 			units: two, budget: budget{budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 122_452,
-		}},
-		{"content-on-base-rollback-one-unit", scenario{
-			units:  []scenarioUnit{regularUnit("a")},
-			budget: budget{budgetCheckFailure: 1, budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 2880,
-		}},
-		{"external", scenario{units: two, budget: budget{budgetTipPush: 1, budgetUnknownLanding: 1}, ceiling: 1461}},
-		{"rollback", scenario{units: two, budget: budget{budgetRollback: 1}, ceiling: 763}},
-		{"urgent", scenario{
-			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
-			budget: budget{budgetBreakage: 1}, ceiling: 3228,
 		}},
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),
@@ -119,48 +108,10 @@ func recordOrder(s State, in Input, now time.Time) Decision {
 	return Apply(s, in, now)
 }
 
-// urgentBesideRegular leaves on the train the regular segments an urgent segment's boarding voids.
-func urgentBesideRegular(s State, now time.Time) Decision {
-	return unvoid(s, Round(s, now), VoidDisplacedByUrgent, func(g *Segment) bool { return !g.Urgent })
-}
-
-// urgentAnywhere turns the regular segment of an urgent entry on the train into an urgent segment in place during a
-// breakage wherever it is, not only at the head: the round runs with such an entry behind the head not urgent, and
-// its segment is marked urgent after it.
-func urgentAnywhere(s State, now time.Time) Decision {
-	if !s.Branch.Broken || s.Paused {
-		return Round(s, now)
-	}
-	t := s.Clone()
-	var behind []SegmentID
-	for n, i := range t.trainOrder() {
-		g := &t.Segments[i]
-		if e := t.entryBySequence(g.Entry); n > 0 && !g.Urgent && e != nil && e.Urgent && !e.Held &&
-			e.Status != EntryAwaitingAnswer && g.Landing == "" {
-			e.Urgent = false
-			behind = append(behind, g.ID)
-		}
-	}
-	d := Round(t, now)
-	for _, id := range behind {
-		g := segmentByID(&d.State, id)
-		d.State.entryBySequence(g.Entry).Urgent = true
-		g.Urgent = onTrain(g.Status)
-	}
-	return d
-}
-
 // TestExplorerFindsDeepSeededFaults runs findSeededFaults on the faults of the scheduled tier.
 func TestExplorerFindsDeepSeededFaults(t *testing.T) {
 	a := regularUnit("a")
 	findSeededFaults(t, []seededFault{
-		{"an urgent boarding that leaves a regular segment on the train", 1, scenario{
-			units: []scenarioUnit{a, urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1}, round: urgentBesideRegular,
-		}},
-		{"two urgent segments on the train", 6, scenario{
-			units:  []scenarioUnit{urgentUnit("a", PriorityRegular), urgentUnit("b", PriorityRegular)},
-			budget: budget{budgetBreakage: 1}, round: urgentAnywhere,
-		}},
 		{"a rollback walk in recorded landing order that stops at any tip still present", 15, scenario{
 			units:  []scenarioUnit{a, priorityUnit("b")},
 			budget: budget{budgetBranchDeleted: 1, budgetTipPush: 1, budgetRollback: 1}, apply: recordOrder, ceiling: 237_529,

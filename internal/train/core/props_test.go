@@ -1613,6 +1613,37 @@ func unvoid(s State, d Decision, reason VoidReason, keep func(*Segment) bool) De
 	return d
 }
 
+// urgentBesideRegular leaves on the train the regular segments an urgent segment's boarding voids.
+func urgentBesideRegular(s State, now time.Time) Decision {
+	return unvoid(s, Round(s, now), VoidDisplacedByUrgent, func(g *Segment) bool { return !g.Urgent })
+}
+
+// urgentAnywhere turns the regular segment of an urgent entry on the train into an urgent segment in place during a
+// breakage wherever it is, not only at the head: the round runs with such an entry behind the head not urgent, and
+// its segment is marked urgent after it.
+func urgentAnywhere(s State, now time.Time) Decision {
+	if !s.Branch.Broken || s.Paused {
+		return Round(s, now)
+	}
+	t := s.Clone()
+	var behind []SegmentID
+	for n, i := range t.trainOrder() {
+		g := &t.Segments[i]
+		if e := t.entryBySequence(g.Entry); n > 0 && !g.Urgent && e != nil && e.Urgent && !e.Held &&
+			e.Status != EntryAwaitingAnswer && g.Landing == "" {
+			e.Urgent = false
+			behind = append(behind, g.ID)
+		}
+	}
+	d := Round(t, now)
+	for _, id := range behind {
+		g := segmentByID(&d.State, id)
+		d.State.entryBySequence(g.Entry).Urgent = true
+		g.Urgent = onTrain(g.Status)
+	}
+	return d
+}
+
 // buildBesideAlighted starts a build while an alighted entry's script step still runs.
 func buildBesideAlighted(s State, now time.Time) Decision {
 	for i := range s.Entries {
@@ -1892,5 +1923,12 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 			round: reportAgain,
 		}},
 		{"a retry loop past the limit", 12, scenario{units: []scenarioUnit{a}, budget: budget{budgetInfrastructure: 1}, apply: retryAgain}},
+		{"an urgent boarding that leaves a regular segment on the train", 1, scenario{
+			units: []scenarioUnit{a, urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1}, round: urgentBesideRegular,
+		}},
+		{"two urgent segments on the train", 6, scenario{
+			units:  []scenarioUnit{urgentUnit("a", PriorityRegular), urgentUnit("b", PriorityRegular)},
+			budget: budget{budgetBreakage: 1}, round: urgentAnywhere,
+		}},
 	})
 }
