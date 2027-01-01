@@ -28,6 +28,8 @@ const (
 	PeriodProjectPaused
 	// PeriodHold is a time in which an item was on hold. Its scope is one item.
 	PeriodHold
+	// PeriodPlatformTokenInvalid is a time in which the platform's token was invalid. Its scope is one project.
+	PeriodPlatformTokenInvalid
 )
 
 var periodKindNames = [...]string{
@@ -39,6 +41,7 @@ var periodKindNames = [...]string{
 	PeriodDispatchStopped:           "dispatch-stopped",
 	PeriodProjectPaused:             "project-paused",
 	PeriodHold:                      "hold",
+	PeriodPlatformTokenInvalid:      "platform-token-invalid",
 }
 
 // String returns the stable text of the kind.
