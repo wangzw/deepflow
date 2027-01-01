@@ -436,11 +436,12 @@ func TestReadOutputFollow(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting := make(chan error, 1)
+	waits := r.followWaits()
 	go func() {
 		_, nerr := next(t, closing)
 		waiting <- nerr
 	}()
-	time.Sleep(20 * time.Millisecond)
+	await(t, "Next of the reader waits", waits)
 	_ = closing.Close()
 	if werr := <-waiting; !errors.Is(werr, errReaderClosed) {
 		t.Fatalf("Next during Close of the reader: %v", werr)
@@ -453,11 +454,12 @@ func TestReadOutputFollow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waits = r.followWaits()
 	go func() {
 		_, err := next(t, open2)
 		waiting <- err
 	}()
-	time.Sleep(20 * time.Millisecond)
+	await(t, "Next of the reader waits", waits)
 	if err := r.svc.Close(); err != nil {
 		t.Fatal(err)
 	}

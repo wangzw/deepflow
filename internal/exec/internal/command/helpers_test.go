@@ -450,6 +450,29 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// await waits for a signal on ch, failing the test after the time eventually allows.
+func await(t *testing.T, what string, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting until %s", what)
+	}
+}
+
+// followWaits makes every following Next of the service signal the returned channel as it starts to
+// wait. Call it before the Next it is for starts.
+func (r *rig) followWaits() <-chan struct{} {
+	ch := make(chan struct{}, 1)
+	r.svc.followWait = func() {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	return ch
+}
+
 func wantNotStarted(t *testing.T, err error, reason exec.NotStartedReason) *exec.NotStartedError {
 	t.Helper()
 	var ns *exec.NotStartedError

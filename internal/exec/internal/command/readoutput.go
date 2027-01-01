@@ -140,6 +140,9 @@ func (r *outputReader) Next(ctx context.Context) (exec.OutputItem, error) {
 			return exec.OutputItem{}, err
 		}
 		if r.rd != nil {
+			if r.follow {
+				r.s.followWaits()
+			}
 			it, err := r.rd.Next(work)
 			if err == nil {
 				return r.advance(it), nil
@@ -171,6 +174,7 @@ func (r *outputReader) Next(ctx context.Context) (exec.OutputItem, error) {
 			return exec.OutputItem{}, err
 		}
 		if rec.State != exec.CommandFinished {
+			r.s.followWaits()
 			t := time.NewTimer(r.s.retryWait)
 			select {
 			case <-wake:
@@ -187,6 +191,12 @@ func (r *outputReader) Next(ctx context.Context) (exec.OutputItem, error) {
 		if err := r.open(); err != nil {
 			return exec.OutputItem{}, err
 		}
+	}
+}
+
+func (s *Service) followWaits() {
+	if s.followWait != nil {
+		s.followWait()
 	}
 }
 

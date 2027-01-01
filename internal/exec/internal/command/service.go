@@ -66,6 +66,9 @@ type Service struct {
 
 	// openWriter opens a stream's writer; tests replace it to make writes fail.
 	openWriter func(output.Key) (streamWriter, error)
+	// followWait, when set, is called as a following Next of an output reader starts to wait for more
+	// of its stream or for a change; tests set it to know that the wait has begun.
+	followWait func()
 
 	life     context.Context
 	stop     context.CancelFunc
@@ -286,6 +289,9 @@ type lockKey struct {
 type keyLocks struct {
 	mu sync.Mutex
 	m  map[lockKey]*keyLock
+	// waiting, when set, is called as a call starts to wait for a key another call holds; tests set
+	// it to know that the wait has begun.
+	waiting func()
 }
 
 type keyLock struct {
@@ -309,12 +315,21 @@ func (l *keyLocks) lock(ctx context.Context, k lockKey) (func(), error) {
 	}
 	kl.refs++
 	l.mu.Unlock()
+	unlock := func() {
+		<-kl.held
+		l.release(k, kl)
+	}
 	select {
 	case kl.held <- struct{}{}:
-		return func() {
-			<-kl.held
-			l.release(k, kl)
-		}, nil
+		return unlock, nil
+	default:
+	}
+	if l.waiting != nil {
+		l.waiting()
+	}
+	select {
+	case kl.held <- struct{}{}:
+		return unlock, nil
 	case <-ctx.Done():
 		l.release(k, kl)
 		return nil, ctx.Err()

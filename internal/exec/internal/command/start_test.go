@@ -299,6 +299,8 @@ func TestStartSerialisesOneKey(t *testing.T) {
 	const n = 8
 	results := make([]exec.StartResult, n)
 	errs := make([]error, n)
+	waits := make(chan struct{}, n)
+	r.svc.keys.waiting = func() { waits <- struct{}{} }
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
@@ -308,7 +310,9 @@ func TestStartSerialisesOneKey(t *testing.T) {
 		}()
 	}
 	eventually(t, "a start request is made", func() bool { return len(r.sb.runs()) > 0 })
-	time.Sleep(20 * time.Millisecond)
+	for range n - 1 {
+		await(t, "the other calls wait for the key", waits)
+	}
 	close(gate)
 	wg.Wait()
 	for i := range n {
