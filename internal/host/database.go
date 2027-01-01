@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vislake/speed/pkg/db"
 	"github.com/vislake/speed/pkg/db/sqlite"
 )
 
@@ -26,6 +27,7 @@ type DatabaseSetup struct {
 	file    string
 	locator string
 	key     string
+	guard   migrationGuard
 }
 
 // PrepareDatabase prepares the database <dataDir>/deepflow.db and its
@@ -86,13 +88,19 @@ func (s *DatabaseSetup) DBSection() map[string]any {
 	}}
 }
 
-// Explain returns err with the reason host knows for it. For an error matching
-// sqlite.ErrDatabaseInUse, the result says another deepflow service process
-// uses the data directory and wraps err. Any other error, and nil, is returned
-// unchanged.
+// Explain returns err with the reason host knows for it, wrapping err. For an
+// error matching sqlite.ErrDatabaseInUse, the result says another deepflow
+// service process uses the data directory. For an error matching
+// db.ErrMigrationFailed after the step of Resources returned nil, it says the
+// migrations applied before the failed one stay applied and names the
+// pre-upgrade snapshot, or says none exists on a first start. Any other error,
+// an error the step itself returned, and nil are returned unchanged.
 func (s *DatabaseSetup) Explain(err error) error {
-	if errors.Is(err, sqlite.ErrDatabaseInUse) {
+	switch {
+	case errors.Is(err, sqlite.ErrDatabaseInUse):
 		return fmt.Errorf("host: another deepflow service process is using the data directory %s: %w", s.dataDir, err)
+	case errors.Is(err, db.ErrMigrationFailed):
+		return s.guard.explain(err)
 	}
 	return err
 }
