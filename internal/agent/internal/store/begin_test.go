@@ -162,6 +162,12 @@ func TestBeginRunNewAndExisting(t *testing.T) {
 		t.Errorf("RunState %+v", state)
 	}
 
+	if err = f.store.RecordCommand(f.ctxA, in.Run, "", "backend unreachable"); !errors.Is(err, agent.ErrInvalidRequest) {
+		t.Errorf("RecordCommand without a command: err = %v, want ErrInvalidRequest", err)
+	}
+	if r := f.runRow(t, f.ctxA, in.Run); r.CommandID != "" || r.UnknownReason != "" {
+		t.Errorf("RecordCommand without a command stored %q, %q", r.CommandID, r.UnknownReason)
+	}
 	if err = f.store.RecordCommand(f.ctxA, in.Run, "cmd-1", "backend unreachable"); err != nil {
 		t.Fatal(err)
 	}

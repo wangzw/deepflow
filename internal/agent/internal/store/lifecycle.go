@@ -12,10 +12,13 @@ import (
 )
 
 // RecordCommand records the command started for the run and the reason whether
-// it started is unknown. The same identifier again changes nothing; another
-// one, once the run has a command, gives an error wrapping
+// it started is unknown. The same identifier again changes nothing; an empty
+// one, or another one once the run has a command, gives an error wrapping
 // agent.ErrInvalidRequest. Error: agent.ErrUnknownRun.
 func (s *Store) RecordCommand(ctx context.Context, run ids.RunID, cmd ids.CommandID, unknownReason string) error {
+	if cmd == "" {
+		return fmt.Errorf("%w: run %s: no command identifier", agent.ErrInvalidRequest, run)
+	}
 	return s.write(ctx, func(_ context.Context, tx *gorm.DB) error {
 		r, err := runByID(tx, run)
 		if err != nil {

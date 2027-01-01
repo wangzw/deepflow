@@ -41,8 +41,10 @@ type Store interface {
 	// agent.ErrKeyConflict.
 	BeginRun(ctx context.Context, in BeginRun) (BegunRun, error)
 
-	// RecordCommand records the command started for the run, or the reason
-	// whether it started is unknown.
+	// RecordCommand records the command started for the run and the reason
+	// whether it started is unknown. Errors: agent.ErrUnknownRun,
+	// agent.ErrInvalidRequest (an empty cmd, or another cmd once the run has
+	// one).
 	RecordCommand(ctx context.Context, run ids.RunID, cmd ids.CommandID, unknownReason string) error
 
 	// RecordNotStarted records the outcome not_started, releases the key and
