@@ -16,7 +16,7 @@ GO_BUILD_FLAGS := -p=$(GATE_JOBS)
 GO_TEST_FLAGS := -p=$(GATE_JOBS) -parallel=$(GATE_JOBS)
 
 .PHONY: help fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check \
-        actionlint shellcheck test ci-unit-tests ci-scheduled tools-test
+        actionlint shellcheck test ci-unit-tests ci-unit-shard ci-scheduled tools-test
 
 help: ## List the entry points
 	@awk 'BEGIN{FS=":.*## "} /^[a-z0-9][a-z0-9-]*:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -24,7 +24,7 @@ help: ## List the entry points
 # Every recipe line of these targets runs through tools/with-tmpdir.sh, so Go commands write
 # temporary files under .workflow/tmp/ of the checkout and not under TMPDIR.
 GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check \
-                    test ci-unit-tests ci-scheduled
+                    test ci-unit-tests ci-unit-shard ci-scheduled
 $(GO_SHELL_TARGETS): SHELL := tools/with-tmpdir.sh
 
 fmt: ## Rewrite Go files in place with the configured formatters
@@ -147,6 +147,15 @@ endif
 
 ci-unit-tests: ## Run every Go test that has no build tag, with the race detector
 	@$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 ./...
+
+# ci-unit-shard runs what ci-unit-tests runs for the packages tools/unit-shard.sh assigns to
+# shard SHARD of OF, after checking that every package is in exactly one shard.
+ci-unit-shard: ## Run one shard of ci-unit-tests: SHARD=<1..OF> OF=<shards> [DRY_RUN=1 only lists its packages]
+	@all=$$(go list ./...) || exit 1; \
+	printf '%s\n' "$$all" | tools/unit-shard.sh check '$(OF)' || exit 1; \
+	pkgs=$$(printf '%s\n' "$$all" | tools/unit-shard.sh list '$(SHARD)' '$(OF)') || exit 1; \
+	if [ -n '$(DRY_RUN)' ]; then printf '%s\n' "$$pkgs"; exit 0; fi; \
+	$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 $$pkgs
 
 # ci-scheduled runs the tests of the packages that have a _test.go file whose //go:build line names the tag.
 ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck>

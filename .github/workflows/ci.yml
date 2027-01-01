@@ -101,10 +101,15 @@ jobs:
           path: ${{ runner.temp }}/golangci-lint
           key: golangci-lint-${{ runner.os }}-${{ github.sha }}
 
-  unit-tests:
-    name: unit-tests
+  # The packages are split by tools/unit-shard.sh; the shard count is the length of the matrix.
+  unit-shard:
+    name: unit-shard-${{ matrix.shard }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,21 +140,31 @@ jobs:
           restore-keys: |
             go-mod-${{ runner.os }}-
 
+      # The key keeps the prefix go-build-unit-tests-<os>-: scheduled.yml restores it.
       - name: Restore the Go build cache
         id: build-cache-restore
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-cache.outputs.buildcache }}
-          key: go-build-unit-tests-${{ runner.os }}-${{ github.sha }}
+          key: go-build-unit-tests-${{ runner.os }}-shard-${{ matrix.shard }}-of-${{ strategy.job-total }}-${{ github.sha }}
           restore-keys: |
+            go-build-unit-tests-${{ runner.os }}-shard-${{ matrix.shard }}-of-${{ strategy.job-total }}-
             go-build-unit-tests-${{ runner.os }}-
 
-      - name: Run the unit tests
-        run: make -k ci-unit-tests tools-test
+      - name: Run the unit tests of the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: make ci-unit-shard SHARD="${SHARD}" OF="${SHARDS}"
 
+      - name: Run the tests of the repository scripts
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: make tools-test
+
+      # One shard saves the module cache, so the shards do not race for the same key.
       - name: Save the Go module cache
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.mod-cache-restore.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.mod-cache-restore.outputs.cache-hit != 'true' && matrix.shard == 1
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-cache.outputs.modcache }}
@@ -160,4 +175,22 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-cache.outputs.buildcache }}
-          key: go-build-unit-tests-${{ runner.os }}-${{ github.sha }}
+          key: go-build-unit-tests-${{ runner.os }}-shard-${{ matrix.shard }}-of-${{ strategy.job-total }}-${{ github.sha }}
+
+  # The required check. always() keeps it from being skipped, which would count as passing,
+  # when a shard fails or is cancelled.
+  unit-tests:
+    name: unit-tests
+    needs: unit-shard
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Require every shard to succeed
+        env:
+          SHARDS_RESULT: ${{ needs.unit-shard.result }}
+        run: |
+          if [ "${SHARDS_RESULT}" != success ]; then
+            echo "unit-tests: the unit-shard jobs ended with '${SHARDS_RESULT}', not success" >&2
+            exit 1
+          fi
