@@ -35,7 +35,10 @@ type Store interface {
 	// message, command line, allowed kinds, credential names, token digest and
 	// first-input message, and sets the session running. Errors:
 	// agent.ErrSessionRunning, agent.ErrSessionEnded, agent.ErrUnknownSession,
-	// agent.ErrKeyConflict.
+	// *agent.KeyConflictError (matching agent.ErrKeyConflict) for a held key of
+	// another operation or session and for a resume with a start key; the
+	// plain agent.ErrKeyConflict for a session identifier already taken or a
+	// key registered by a concurrent call.
 	BeginRun(ctx context.Context, in BeginRun) (BegunRun, error)
 
 	// RecordCommand records the command started for the run and the reason

@@ -95,6 +95,12 @@ type keyEntry struct {
 	started agent.Started
 }
 
+// conflict is the error for a call with key that e holds for another session
+// or operation.
+func (e keyEntry) conflict(key ids.IdempotencyKey) error {
+	return &agent.KeyConflictError{Key: key, Session: e.started.Session, Run: e.started.Run}
+}
+
 type startScript struct {
 	notStarted *agent.NotStartedError
 	unknown    string
@@ -238,7 +244,7 @@ func (f *Fake) start(method string, req agent.StartRequest, assistantOnly bool) 
 	}
 	if e, ok := f.keys[req.Key]; ok {
 		if e.op != opStart {
-			return agent.Started{}, fmt.Errorf("%w: key %q is recorded for another operation", agent.ErrKeyConflict, req.Key)
+			return agent.Started{}, e.conflict(req.Key)
 		}
 		return e.started, nil
 	}
@@ -270,7 +276,7 @@ func (f *Fake) resume(method string, req agent.ResumeRequest, assistantOnly bool
 	}
 	if e, ok := f.keys[req.Key]; ok {
 		if e.op != opResume || e.session != req.Session {
-			return agent.Started{}, fmt.Errorf("%w: key %q is recorded for another session or operation", agent.ErrKeyConflict, req.Key)
+			return agent.Started{}, e.conflict(req.Key)
 		}
 		return e.started, nil
 	}

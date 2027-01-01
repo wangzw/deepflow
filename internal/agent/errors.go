@@ -68,6 +68,32 @@ func (e *NotStartedError) Is(target error) bool {
 	return target == ErrNotStarted
 }
 
+// KeyConflictError reports that the idempotency key is recorded for another
+// session or operation. Session and Run name what holds the key; Run is empty
+// when no run holds it, as for a start key whose run did not start.
+type KeyConflictError struct {
+	Key     ids.IdempotencyKey
+	Session ids.SessionID
+	Run     ids.RunID
+}
+
+func (e *KeyConflictError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v: key %q is held", ErrKeyConflict, e.Key)
+	if e.Session != "" {
+		fmt.Fprintf(&b, " on session %s", e.Session)
+	}
+	if e.Run != "" {
+		fmt.Fprintf(&b, " by run %s", e.Run)
+	}
+	return b.String()
+}
+
+// Is reports whether target is ErrKeyConflict.
+func (e *KeyConflictError) Is(target error) bool {
+	return target == ErrKeyConflict
+}
+
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidRequest, fmt.Sprintf(format, args...))
 }

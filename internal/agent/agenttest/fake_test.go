@@ -286,6 +286,32 @@ func TestFakeStartIdempotentAndNotStarted(t *testing.T) {
 	}
 }
 
+func TestFakeKeyConflictNamesHolder(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	project := ids.New[ids.ProjectID]()
+	st := mustStart(t, f, engineerStart("s", project))
+	if err := f.FinishRun(st.Run, agent.Outcome{Kind: agent.OutcomeValidResult}, nil); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := f.Resume(ctx, agent.ResumeRequest{Key: "r", Session: st.Session, Message: "m", AllowedKinds: []string{"x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkHolder := func(name string, err error, want agent.KeyConflictError) {
+		t.Helper()
+		var kce *agent.KeyConflictError
+		if !errors.As(err, &kce) || *kce != want || !errors.Is(err, agent.ErrKeyConflict) {
+			t.Errorf("%s: err = %v, want %+v", name, err, want)
+		}
+	}
+	_, err = f.Resume(ctx, agent.ResumeRequest{Key: "s", Session: st.Session, Message: "m", AllowedKinds: []string{"x"}})
+	checkHolder("resume with the start's key", err, agent.KeyConflictError{Key: "s", Session: st.Session, Run: st.Run})
+	_, err = f.Start(ctx, engineerStart("r", project))
+	checkHolder("start with the resume's key", err, agent.KeyConflictError{Key: "r", Session: st.Session, Run: rs.Run})
+}
+
 func TestFakeAssistantView(t *testing.T) {
 	ctx := context.Background()
 	f := New()

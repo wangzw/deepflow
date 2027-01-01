@@ -9,20 +9,20 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
-	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // BeginRun is port.Store's method. A held key returns its run when the call is
 // the same operation: a start whose key created the run's session, or a resume
-// of that session with another key; any other call with a held key, a resume
-// with a key that created a session and a start naming an existing session
-// give agent.ErrKeyConflict. A start whose key a not-started run released
-// registers on the session that key created, whatever in.Session says.
-// in.EndedArchitect is kept only for an ended architect, whose end time is
-// cleared while it runs; an ended architect without it gives an error wrapping
-// agent.ErrSessionEnded and agent.ErrInvalidRequest. in.TokenDigest is written
-// with the run row. When in.FirstInput is set, the first-input message is
-// registered with empty text.
+// of that session with another key; any other call with a held key gives
+// *agent.KeyConflictError with the run's session and id, a resume with a key
+// that created a session gives it with that session and no run, and a start
+// naming an existing session gives agent.ErrKeyConflict. A start whose key a
+// not-started run released registers on the session that key created,
+// whatever in.Session says. in.EndedArchitect is kept only for an ended
+// architect, whose end time is cleared while it runs; an ended architect
+// without it gives an error wrapping agent.ErrSessionEnded and
+// agent.ErrInvalidRequest. in.TokenDigest is written with the run row. When
+// in.FirstInput is set, the first-input message is registered with empty text.
 func (s *Store) BeginRun(ctx context.Context, in port.BeginRun) (port.BegunRun, error) {
 	var out port.BegunRun
 	err := s.write(ctx, func(_ context.Context, tx *gorm.DB) error {
@@ -63,7 +63,7 @@ func (s *Store) beginRun(tx *gorm.DB, in port.BeginRun) (port.BegunRun, error) {
 			return port.BegunRun{}, err
 		}
 	case len(created) > 0:
-		return port.BegunRun{}, keyConflict(in.Key)
+		return port.BegunRun{}, &agent.KeyConflictError{Key: in.Key, Session: created[0].ID}
 	default:
 		var err error
 		if session, err = sessionByID(tx, in.Session); err != nil {
@@ -107,7 +107,7 @@ func existingRun(tx *gorm.DB, in port.BeginRun, run RunRow) (port.BegunRun, erro
 	}
 	startKey := session.StartKey == in.Key
 	if startKey != (in.New != nil) || (!startKey && run.SessionID != in.Session) {
-		return port.BegunRun{}, keyConflict(in.Key)
+		return port.BegunRun{}, &agent.KeyConflictError{Key: in.Key, Session: run.SessionID, Run: run.ID}
 	}
 	return port.BegunRun{
 		Session: run.SessionID, Run: run.ID, Existing: true,
@@ -152,8 +152,4 @@ func runnable(session SessionRow, mode agent.EndedArchitectMode) error {
 			agent.ErrSessionEnded, agent.ErrInvalidRequest, session.ID)
 	}
 	return nil
-}
-
-func keyConflict(key ids.IdempotencyKey) error {
-	return fmt.Errorf("%w: key %q is recorded for another session or operation", agent.ErrKeyConflict, key)
 }

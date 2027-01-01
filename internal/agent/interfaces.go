@@ -17,14 +17,14 @@ import (
 // retries with the same key or message identifier.
 type AssistantSessions interface {
 	// Start creates a session and its first run. The same key returns the same
-	// Started. Errors: ErrInvalidRequest, ErrKeyConflict, ErrKindNotAllowed,
-	// *NotStartedError.
+	// Started. Errors: ErrInvalidRequest, *KeyConflictError (matching
+	// ErrKeyConflict), ErrKindNotAllowed, *NotStartedError.
 	Start(ctx context.Context, req StartRequest) (Started, error)
 
 	// Resume starts a new run on an idle session. The same key returns the
 	// same Started. Errors: ErrInvalidRequest, ErrUnknownSession,
-	// ErrSessionRunning, ErrSessionEnded, ErrKeyConflict, ErrKindNotAllowed,
-	// *NotStartedError.
+	// ErrSessionRunning, ErrSessionEnded, *KeyConflictError (matching
+	// ErrKeyConflict), ErrKindNotAllowed, *NotStartedError.
 	Resume(ctx context.Context, req ResumeRequest) (Started, error)
 
 	// Send registers and writes a message and returns without waiting for the
@@ -41,14 +41,15 @@ type AssistantSessions interface {
 // retries with the same key or message identifier.
 type Sessions interface {
 	// Start creates a session and its first run. The same key returns the same
-	// Started. Errors: ErrInvalidRequest, ErrKeyConflict, *NotStartedError.
+	// Started. Errors: ErrInvalidRequest, *KeyConflictError (matching
+	// ErrKeyConflict), *NotStartedError.
 	Start(ctx context.Context, req StartRequest) (Started, error)
 
 	// Resume starts a new run on an idle session, or on an ended architect
 	// session, in which case req.EndedArchitect says how. The same key returns
 	// the same Started. Errors: ErrInvalidRequest, ErrUnknownSession,
 	// ErrSessionRunning, ErrSessionEnded (an ended session of another kind),
-	// ErrKeyConflict, *NotStartedError.
+	// *KeyConflictError (matching ErrKeyConflict), *NotStartedError.
 	Resume(ctx context.Context, req ResumeRequest) (Started, error)
 
 	// Send registers and writes a message and returns without waiting for the

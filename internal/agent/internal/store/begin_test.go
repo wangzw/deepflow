@@ -344,6 +344,60 @@ func TestBeginRunKeyConflict(t *testing.T) {
 	}
 }
 
+// TestBeginRunKeyConflictNamesHolder checks that a key conflict the store
+// decides names the key and the session and run that hold it.
+func TestBeginRunKeyConflictNamesHolder(t *testing.T) {
+	f := newWriteFixture(t)
+	start := startInput(newKey(), agent.KindEngineer, engineerOwner())
+	f.begin(t, f.ctxA, start)
+	f.finish(t, f.ctxA, start.Run, start.Session)
+	resume := resumeInput(newKey(), start.Session)
+	f.begin(t, f.ctxA, resume)
+	f.finish(t, f.ctxA, resume.Run, start.Session)
+	other := startInput(newKey(), agent.KindEngineer, engineerOwner())
+	f.begin(t, f.ctxA, other)
+	f.finish(t, f.ctxA, other.Run, other.Session)
+	released := startInput(newKey(), agent.KindEngineer, engineerOwner())
+	f.begin(t, f.ctxA, released)
+	if err := f.store.RecordNotStarted(f.ctxA, released.Run, agent.NotStartedNoCapacity, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		name string
+		in   port.BeginRun
+		want agent.KeyConflictError
+	}{
+		{
+			"start key resuming its session", resumeInput(start.Key, start.Session),
+			agent.KeyConflictError{Key: start.Key, Session: start.Session, Run: start.Run},
+		},
+		{
+			"resume key on another session", resumeInput(resume.Key, other.Session),
+			agent.KeyConflictError{Key: resume.Key, Session: start.Session, Run: resume.Run},
+		},
+		{
+			"resume key starting", startInput(resume.Key, agent.KindEngineer, engineerOwner()),
+			agent.KeyConflictError{Key: resume.Key, Session: start.Session, Run: resume.Run},
+		},
+		{
+			"released start key resuming", resumeInput(released.Key, other.Session),
+			agent.KeyConflictError{Key: released.Key, Session: released.Session},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := f.store.BeginRun(f.ctxA, c.in)
+			var kce *agent.KeyConflictError
+			if !errors.As(err, &kce) || *kce != c.want {
+				t.Fatalf("err = %v, want %+v", err, c.want)
+			}
+			if !errors.Is(err, agent.ErrKeyConflict) {
+				t.Errorf("errors.Is(%v, ErrKeyConflict) is false", err)
+			}
+		})
+	}
+}
+
 // TestBeginRunSessionStates checks which session states a resume accepts and
 // the error for each it refuses.
 func TestBeginRunSessionStates(t *testing.T) {
