@@ -28,7 +28,8 @@ func (changeKind) Descriptor() querykind.Descriptor {
 		Name:   changeKindName,
 		Module: ledger.ModuleName,
 		Description: "Changes of the ledger in commit order. An ascending read counts its total " +
-			"over at most 5000 changes from the position read from.",
+			"within its read window: the matches among at most 5000 changes from the position read " +
+			"from, so the total shrinks as the cursor moves.",
 		Fields: []querykind.Field{
 			{Name: "number", Type: querykind.FieldInteger, Description: "change number, global and increasing"},
 			{Name: "project", Type: querykind.FieldID, Description: "project the change is recorded under"},
