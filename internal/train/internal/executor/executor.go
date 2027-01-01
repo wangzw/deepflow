@@ -76,6 +76,9 @@ type Executor struct {
 	cancel  context.CancelFunc
 	runners map[runnerKey]*runner
 	tries   sync.WaitGroup
+
+	// startedAt is when Start was called; Grants uses no reading of the check capacity begun before it.
+	startedAt time.Time
 }
 
 type runnerKey struct {
@@ -154,7 +157,7 @@ func (e *Executor) Start(ctx context.Context, line Line) error {
 		e.mu.Unlock()
 		return errors.New("executor: Start after Start or Stop")
 	}
-	e.started, e.line = true, line
+	e.started, e.line, e.startedAt = true, line, e.clock.Now()
 	e.base, e.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	e.mu.Unlock()
 	tenants, err := e.tenants.List(ctx)
