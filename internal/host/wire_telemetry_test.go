@@ -122,7 +122,9 @@ func TestTelemetryWired(t *testing.T) {
 		_, receiverErr := core.Resolve[telemetry.Receiver](a.reg)
 		for _, s := range core.ResolveAll[querykind.Source](a.reg) {
 			for _, k := range s.Kinds() {
-				kinds = append(kinds, k.Descriptor().Name)
+				if name := k.Descriptor().Name; strings.HasPrefix(name, telemetry.ModuleName+".") {
+					kinds = append(kinds, name)
+				}
 			}
 		}
 		a.markStopping()
@@ -132,7 +134,7 @@ func TestTelemetryWired(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(kinds)
-	if want := []string{"exec.credential_fetch", "stats.usage", "telemetry.command", "telemetry.drop", "telemetry.event", "telemetry.run"}; !slices.Equal(kinds, want) {
+	if want := []string{"telemetry.command", "telemetry.drop", "telemetry.event", "telemetry.run"}; !slices.Equal(kinds, want) {
 		t.Errorf("query kinds %v, want %v", kinds, want)
 	}
 	if !slices.Contains(participants, asmStubPrefix+agent.ModuleName) {

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	externalassembly "github.com/wangzw/deepflow/internal/external/assembly"
 )
 
 // makefileList returns the entries of the one-line assignment name := ... in
@@ -32,9 +34,14 @@ func TestRequiredProgramsInRelease(t *testing.T) {
 	bundled := makefileList(t, makefile, "DIST_BUNDLED")
 	files := makefileList(t, makefile, "DIST_FILES")
 
-	for _, name := range requiredPrograms {
+	for _, name := range requiredProgramPaths() {
 		if !slices.Contains(goPrograms, name) && !slices.Contains(bundled, name) {
 			t.Errorf("host requires %s, which is in neither DIST_PROGRAMS nor DIST_BUNDLED", name)
+		}
+	}
+	for _, cli := range externalassembly.ForgeCLINames() {
+		if name := "bin/" + cli; !slices.Contains(bundled, name) {
+			t.Errorf("a forge's command-line wrapper %s is not in DIST_BUNDLED", name)
 		}
 	}
 	for _, name := range requiredDataFiles {

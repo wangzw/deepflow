@@ -11,6 +11,7 @@ import (
 	"github.com/vislake/speed/pkg/sandbox/docker"
 
 	"github.com/wangzw/deepflow/internal/exec"
+	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
 )
@@ -39,6 +40,7 @@ var wiring = []wiringEntry{
 	{module: stats.ModuleName, build: wireStats},
 	{module: telemetry.ModuleName, build: wireTelemetry},
 	{module: exec.ModuleName, build: wireExec},
+	{module: external.ModuleName, build: wireExternal},
 }
 
 // wire returns the modules the entries build for in, each made to require the

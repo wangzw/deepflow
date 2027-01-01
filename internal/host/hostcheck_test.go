@@ -71,7 +71,7 @@ func prepareHost(t *testing.T) preparedHost {
 	for _, dir := range []string{"projects", "claude", "credentials", "data", "release/bin", "release/etc"} {
 		mkdir(t, p.path(filepath.FromSlash(dir)))
 	}
-	for _, name := range requiredPrograms {
+	for _, name := range requiredProgramPaths() {
 		touch(t, p.path("release", filepath.FromSlash(name)), 0o755)
 	}
 	touch(t, p.path("release", "etc", "ca-certificates.crt"), 0o644)
@@ -296,10 +296,17 @@ func TestHostChecks(t *testing.T) {
 			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("release", "bin")) },
 			want: func(p preparedHost) []want {
 				var w []want
-				for _, name := range requiredPrograms {
+				for _, name := range requiredProgramPaths() {
 					w = append(w, want{keyProgramDir, p.path("release"), name + " (it does not exist)"})
 				}
 				return w
+			},
+		},
+		{
+			name:    "platform CLI wrapper missing",
+			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("release", "bin", "gh")) },
+			want: func(p preparedHost) []want {
+				return []want{{keyProgramDir, p.path("release"), requireProgramsIn + "bin/gh (it does not exist)"}}
 			},
 		},
 		{
@@ -348,7 +355,7 @@ func TestHostChecks(t *testing.T) {
 			},
 			want: func(p preparedHost) []want {
 				var w []want
-				for _, name := range requiredPrograms {
+				for _, name := range requiredProgramPaths() {
 					w = append(w, want{keyProgramDir, p.path("release"), name + " (it does not exist)"})
 				}
 				return append(w, want{keyProgramDir, p.path("release"), "etc/ca-certificates.crt (it does not exist)"})
@@ -419,7 +426,7 @@ func TestHostChecks(t *testing.T) {
 		})
 	}
 
-	for _, name := range requiredPrograms {
+	for _, name := range requiredProgramPaths() {
 		base := filepath.Base(name)
 		t.Run("program "+base+" missing", func(t *testing.T) {
 			p := prepareHost(t)

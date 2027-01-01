@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	externalassembly "github.com/wangzw/deepflow/internal/external/assembly"
 )
 
 // requiredPrograms are the paths, relative to the program directory, of the
@@ -20,6 +22,16 @@ var requiredPrograms = []string{
 	"bin/deepflow-otel-headers",
 	"bin/git",
 	"bin/ssh",
+}
+
+// requiredProgramPaths returns requiredPrograms followed by the wrapper of each
+// forge's command-line tool.
+func requiredProgramPaths() []string {
+	paths := slices.Clone(requiredPrograms)
+	for _, cli := range externalassembly.ForgeCLINames() {
+		paths = append(paths, "bin/"+cli)
+	}
+	return paths
 }
 
 // requiredDataFiles are the paths, relative to the program directory, of the
@@ -206,7 +218,7 @@ func (h *hostChecker) programDir(dir string) {
 		h.fail(keyProgramDir, dir, requireProgramDir, reason)
 		return
 	}
-	for _, name := range requiredPrograms {
+	for _, name := range requiredProgramPaths() {
 		requirement := requireProgramsIn + name
 		path := filepath.Join(dir, filepath.FromSlash(name))
 		if _, reason := statReason(path, false); reason != "" {
