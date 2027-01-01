@@ -40,8 +40,6 @@ type logTextException struct {
 
 // logTextExceptions are the functions whose log calls still carry error text.
 var logTextExceptions = []logTextException{
-	{site: "internal/exec/internal/lifecycle/create.go:(*Service).forget", unit: "#40"},
-	{site: "internal/exec/internal/lifecycle/signer.go:(*Service).startSigner", unit: "#40"},
 	{site: "internal/external/internal/observe/observer.go:(*Observer).discover", unit: "#30"},
 }
 
