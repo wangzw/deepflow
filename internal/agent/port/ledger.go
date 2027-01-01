@@ -25,9 +25,9 @@ type Ledger interface {
 	// refuses the text.
 	RecordDecision(ctx context.Context, tx *gorm.DB, d DecisionInput) (ids.DecisionID, bool, error)
 
-	// DecisionRun returns the run that recorded a decision; it returns
+	// Decision returns how a decision was recorded; it returns
 	// ErrUnknownDecision when there is none.
-	DecisionRun(ctx context.Context, tx *gorm.DB, id ids.DecisionID) (ids.RunID, error)
+	Decision(ctx context.Context, tx *gorm.DB, id ids.DecisionID) (DecisionRecord, error)
 
 	// CorrectDecision corrects a decision. It returns *TextFormatError when
 	// ledger refuses the text.
@@ -116,6 +116,16 @@ type DecisionInput struct {
 	Run         ids.RunID
 	SessionRuns []ids.RunID
 	DecisionContent
+}
+
+// DecisionRecord is how a decision was recorded.
+type DecisionRecord struct {
+	// Run is the run that recorded the decision.
+	Run ids.RunID
+	// RegisteredByTool is true when a session recorded the decision through
+	// agent's decision tool, that is through RecordDecision, and false for
+	// any other decision, such as one in a run's result.
+	RegisteredByTool bool
 }
 
 // DecisionCorrection corrects a recorded decision.

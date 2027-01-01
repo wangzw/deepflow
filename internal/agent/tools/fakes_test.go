@@ -111,19 +111,19 @@ func (s *fakeStore) RecordQuestion(ctx context.Context, q port.QuestionInput) (a
 	return rec, false, nil
 }
 
-// fakeLedger answers Item from items and DecisionRun from decisionRuns, keeps
+// fakeLedger answers Item from items and Decision from decisionRecords, keeps
 // what its writes record, and records every call with the tenant of its
 // context and every tx it is given. A recorded decision is a duplicate when
 // one with the same project, item and content was recorded by a run in
 // SessionRuns; a work item report when one with the same item and event was
 // recorded.
 type fakeLedger struct {
-	items        map[ids.ItemID]port.ItemInfo
-	decisionRuns map[ids.DecisionID]ids.RunID
-	decisions    map[ids.DecisionID]port.DecisionInput
-	recorded     []port.DecisionInput
-	corrections  []port.DecisionCorrection
-	reports      []port.WorkItemReport
+	items           map[ids.ItemID]port.ItemInfo
+	decisionRecords map[ids.DecisionID]port.DecisionRecord
+	decisions       map[ids.DecisionID]port.DecisionInput
+	recorded        []port.DecisionInput
+	corrections     []port.DecisionCorrection
+	reports         []port.WorkItemReport
 	// write, when set, runs first in every write with its tx; an error it
 	// returns is the write's.
 	write   func(tx *gorm.DB) error
@@ -177,7 +177,7 @@ func (l *fakeLedger) RecordDecision(ctx context.Context, tx *gorm.DB, d port.Dec
 	}
 	for id, old := range l.decisions {
 		same := old.Project == d.Project && old.Item == d.Item && reflect.DeepEqual(old.DecisionContent, d.DecisionContent)
-		if same && slices.Contains(d.SessionRuns, l.decisionRuns[id]) {
+		if same && slices.Contains(d.SessionRuns, l.decisionRecords[id].Run) {
 			return id, true, nil
 		}
 	}
@@ -185,22 +185,22 @@ func (l *fakeLedger) RecordDecision(ctx context.Context, tx *gorm.DB, d port.Dec
 	if l.decisions == nil {
 		l.decisions = map[ids.DecisionID]port.DecisionInput{}
 	}
-	if l.decisionRuns == nil {
-		l.decisionRuns = map[ids.DecisionID]ids.RunID{}
+	if l.decisionRecords == nil {
+		l.decisionRecords = map[ids.DecisionID]port.DecisionRecord{}
 	}
 	l.decisions[id] = d
-	l.decisionRuns[id] = d.Run
+	l.decisionRecords[id] = port.DecisionRecord{Run: d.Run, RegisteredByTool: true}
 	l.recorded = append(l.recorded, d)
 	return id, false, nil
 }
 
-func (l *fakeLedger) DecisionRun(ctx context.Context, tx *gorm.DB, id ids.DecisionID) (ids.RunID, error) {
-	l.note(ctx, tx, "DecisionRun")
-	run, ok := l.decisionRuns[id]
+func (l *fakeLedger) Decision(ctx context.Context, tx *gorm.DB, id ids.DecisionID) (port.DecisionRecord, error) {
+	l.note(ctx, tx, "Decision")
+	rec, ok := l.decisionRecords[id]
 	if !ok {
-		return "", port.ErrUnknownDecision
+		return port.DecisionRecord{}, port.ErrUnknownDecision
 	}
-	return run, nil
+	return rec, nil
 }
 
 func (l *fakeLedger) CorrectDecision(ctx context.Context, tx *gorm.DB, c port.DecisionCorrection) error {

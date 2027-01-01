@@ -36,14 +36,15 @@ func correctDecisionOperation() speedhttp.Operation[correctDecisionIn, correctDe
 	return newOperation[correctDecisionIn, correctDecisionOut](
 		IDCorrectDecision,
 		"Correct a decision your session recorded",
-		"Correct a decision your session recorded, in this run or an earlier one. The new "+
+		"Correct a decision your session recorded with "+IDRecordDecision+", in this run or an earlier one. The new "+
 			"question, options, choice, rationale, revert and basis replace the old ones, which the ledger keeps, and "+
 			"reason says why; the item and the rejected issues cannot be corrected. A 403 means the decision was "+
-			"recorded by another session; a 404 that it does not exist; a 422 names what is invalid, including every "+
-			"problem the ledger finds in the text.",
+			"recorded by another session or not with "+IDRecordDecision+"; a 404 that it does not exist; a 422 names "+
+			"what is invalid, including every problem the ledger finds in the text.",
 		"The decision, its corrected content and the reason.",
 		speedhttp.ProblemResponseOf(http.StatusForbidden,
-			"The caller's session kind may not call this tool, or another session recorded the decision.", problemKindNotAllowed),
+			"The caller's session kind may not call this tool, or the caller's session did not record the decision with "+
+				IDRecordDecision+".", problemKindNotAllowed),
 		notFoundProblem("The decision does not exist."),
 	)
 }
@@ -64,15 +65,18 @@ func correctDecision(d Deps) func(context.Context, agent.Caller, correctDecision
 			return correctDecisionOut{}, err
 		}
 		err := db.Transact(ctx, d.DB, func(ctx context.Context, tx *gorm.DB) error {
-			run, err := d.Ledger.DecisionRun(ctx, tx, in.Decision)
+			rec, err := d.Ledger.Decision(ctx, tx, in.Decision)
 			if err != nil {
 				return err
+			}
+			if !rec.RegisteredByTool {
+				return fmt.Errorf("%w: decision %s was not recorded with %s", errNotOwnDecision, in.Decision, IDRecordDecision)
 			}
 			session, err := d.Store.Session(ctx, tx, c.Session)
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(session.Runs, run) {
+			if !slices.Contains(session.Runs, rec.Run) {
 				return fmt.Errorf("%w: decision %s was recorded by another session", errNotOwnDecision, in.Decision)
 			}
 			return d.Ledger.CorrectDecision(ctx, tx, port.DecisionCorrection{

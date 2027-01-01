@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/agent/port"
 	"github.com/wangzw/deepflow/internal/agent/runtoken"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
@@ -205,7 +206,7 @@ func TestLedgerToolsRollBack(t *testing.T) {
 				t.Fatal(err)
 			}
 			decision := ids.New[ids.DecisionID]()
-			r.ledger.decisionRuns = map[ids.DecisionID]ids.RunID{decision: c.Run}
+			r.ledger.decisionRecords = map[ids.DecisionID]port.DecisionRecord{decision: {Run: c.Run, RegisteredByTool: true}}
 			body := map[string]map[string]any{
 				IDRecordDecision:  decisionBody(nil),
 				IDCorrectDecision: correctionBody(decision, nil),
