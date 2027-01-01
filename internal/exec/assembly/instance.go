@@ -94,6 +94,12 @@ func newModule(o exec.Options, reg *core.Registry) (*module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("exec: opening the output directory: %w", err)
 	}
+	built := false
+	defer func() {
+		if !built {
+			_ = out.Close()
+		}
+	}()
 
 	clk := clock.Of(reg)
 	h := database.DB()
@@ -131,6 +137,7 @@ func newModule(o exec.Options, reg *core.Registry) (*module, error) {
 		return nil, fmt.Errorf("exec: %w", err)
 	}
 	m.Commands, m.Files, m.Credentials = m.commands, paths, m.creds
+	built = true
 	return m, nil
 }
 
