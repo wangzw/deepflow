@@ -34,8 +34,10 @@ type Config struct {
 
 // Service manages sandboxes in the sandbox module and in exec's records.
 type Service struct {
-	cfg   Config
-	turns turnTable
+	cfg Config
+	// programSource is the name of the mount source whose root is cfg.ProgramDir.
+	programSource string
+	turns         turnTable
 }
 
 // New returns a Service, or an error naming every problem of c.
@@ -59,25 +61,26 @@ func New(c Config) (*Service, error) {
 	if c.GID == 0 {
 		errs = append(errs, errors.New("lifecycle config: GID is 0"))
 	}
-	if !programSource(c.ProgramDir, c.MountSources) {
+	program, ok := programSource(c.ProgramDir, c.MountSources)
+	if !ok {
 		errs = append(errs, fmt.Errorf("lifecycle config: ProgramDir %q is not the root of a non-project mount source", c.ProgramDir))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Service{cfg: c, turns: turnTable{m: map[ids.SandboxID]*turn{}}}, nil
+	return &Service{cfg: c, programSource: program, turns: turnTable{m: map[ids.SandboxID]*turn{}}}, nil
 }
 
-func programSource(dir string, sources []exec.MountSource) bool {
+func programSource(dir string, sources []exec.MountSource) (string, bool) {
 	if dir == "" {
-		return false
+		return "", false
 	}
 	for _, s := range sources {
 		if !s.Projects && s.Root == dir {
-			return true
+			return s.Name, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func (s *Service) now() time.Time { return clock.NowUTC(s.cfg.Clock) }
