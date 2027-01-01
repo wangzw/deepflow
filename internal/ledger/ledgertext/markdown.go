@@ -31,7 +31,8 @@ func trimEOL(line []byte) []byte {
 	return bytes.TrimRight(line, "\r\n")
 }
 
-// lineOf returns the 1-based line of n in source; line ends are LF, CRLF or a lone CR.
+// lineOf returns the 1-based line of n in source, whose line ends are LF or
+// CRLF: a lone CR must already be LF, as loneCRToLF makes it.
 func lineOf(source []byte, n ast.Node) int {
 	pos := 0
 	for m := n; m != nil; m = m.Parent() {
@@ -41,7 +42,7 @@ func lineOf(source []byte, n ast.Node) int {
 		}
 	}
 	head := source[:min(pos, len(source))]
-	return 1 + bytes.Count(head, []byte("\n")) + bytes.Count(head, []byte("\r")) - bytes.Count(head, []byte("\r\n"))
+	return 1 + bytes.Count(head, []byte("\n"))
 }
 
 func linesLength(lines *text.Segments, source []byte) int {
