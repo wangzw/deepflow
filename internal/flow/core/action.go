@@ -379,6 +379,11 @@ type ActionOutcome struct {
 	// Cause is the shared marker of design-reconcile "停滞的清单" that the
 	// failure falls under, empty when it has none.
 	Cause string
+	// Uncounted says a StatusFailed execution does not count toward the retry
+	// limit, as a step lost before it ever confirmed its start, which is
+	// redone under a new execution key (design-flow "错误与失败语义"); false
+	// for every other status.
+	Uncounted bool
 }
 
 // Handler executes the actions of one kind.
@@ -391,10 +396,13 @@ type Handler interface {
 	// session and records StatusNotExecuted when it returns false; a handler
 	// of another kind returns true. It is pure; an error is a defect.
 	Recheck(s *Snapshot, a Action) (bool, error)
-	// Execute carries out a once; ctx carries the tenant. An action failure
-	// is reported in the outcome's Status; a returned error is a defect of the
-	// handler.
-	Execute(ctx context.Context, a Action) (ActionOutcome, error)
+	// Execute carries out a once under execKey, the key of this execution:
+	// it is unchanged when the executor executes a again after a crash, and
+	// replaced once a failure of a is recorded (design-flow "错误与失败语义"),
+	// so the handler's steps resume after a crash and run afresh after a
+	// failure. ctx carries the tenant. An action failure is reported in the
+	// outcome's Status; a returned error is a defect of the handler.
+	Execute(ctx context.Context, a Action, execKey string) (ActionOutcome, error)
 }
 
 // Handlers maps each action kind to its handler. The zero value is empty and

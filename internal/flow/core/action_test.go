@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -246,7 +247,7 @@ func (h fakeHandler) Kind() core.ActionKind { return h.kind }
 
 func (fakeHandler) Recheck(*core.Snapshot, core.Action) (bool, error) { return true, nil }
 
-func (fakeHandler) Execute(context.Context, core.Action) (core.ActionOutcome, error) {
+func (fakeHandler) Execute(context.Context, core.Action, string) (core.ActionOutcome, error) {
 	return core.ActionOutcome{Status: core.StatusDone}, nil
 }
 
@@ -293,5 +294,41 @@ func TestHandlersRegistry(t *testing.T) {
 	}
 	if got := hs.Missing(); len(got) != 0 {
 		t.Fatalf("full registry: Missing %v", got)
+	}
+}
+
+// TestHandlerExecutionKeyAndUncounted checks that Execute receives the key of
+// the execution after the action, and that only a failed execution's outcome
+// can say it does not count toward the retry limit.
+func TestHandlerExecutionKeyAndUncounted(t *testing.T) {
+	execute, _ := reflect.TypeFor[core.Handler]().MethodByName("Execute")
+	if ft := execute.Type; ft.NumIn() != 3 || ft.In(1) != reflect.TypeFor[core.Action]() || ft.In(2).Kind() != reflect.String {
+		t.Errorf("Execute takes %v, want the context, the action and the execution key", ft)
+	}
+
+	action := validInputs()["action"]
+	for _, c := range []struct {
+		status core.ActionStatus
+		ok     bool
+	}{
+		{core.StatusFailed, true},
+		{core.StatusDone, false},
+		{core.StatusRetryLimit, false},
+		{core.StatusNoSandboxPlace, false},
+		{core.StatusStartUnknown, false},
+	} {
+		t.Run(string(c.status), func(t *testing.T) {
+			in := action
+			p := in.Payload.(core.ActionResultInput)
+			p.Outcome = core.ActionOutcome{Status: c.status, Detail: "lost before it started", Uncounted: true}
+			in.Payload = p
+			err := in.Validate()
+			switch {
+			case c.ok && err != nil:
+				t.Fatalf("uncounted %s outcome: Validate: %v", c.status, err)
+			case !c.ok && !errors.Is(err, core.ErrInvalid):
+				t.Fatalf("uncounted %s outcome: err %v, want ErrInvalid", c.status, err)
+			}
+		})
 	}
 }

@@ -281,6 +281,9 @@ func (p ActionResultInput) validate(InputKind) error {
 	if !p.Outcome.Status.Valid() {
 		return invalid("action status %q", p.Outcome.Status)
 	}
+	if p.Outcome.Uncounted && p.Outcome.Status != StatusFailed {
+		return invalid("uncounted outcome of status %s", p.Outcome.Status)
+	}
 	if len(p.Outcome.Data) > 0 && !json.Valid(p.Outcome.Data) {
 		return invalid("data of action %s is not JSON", a.Kind)
 	}
