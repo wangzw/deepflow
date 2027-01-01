@@ -19,21 +19,22 @@ var (
 	// missing, is not a string or names no registered kind.
 	ErrUnknownKind = errors.New("unknown result kind")
 	// ErrMalformed is matched by the error of Decode when the document is not
-	// a JSON object, a member has the wrong JSON type, a member is unknown,
-	// data follows the document or a local identifier repeats. The message
-	// names the JSON pointer of the offending member when it is known.
+	// a JSON object, a member has the wrong JSON type or is null, a member is
+	// unknown, an integer is outside ±(2^53-1), data follows the document or a
+	// local identifier repeats. The message names the JSON pointer of the
+	// offending member when it is known.
 	ErrMalformed = errors.New("malformed result")
 )
 
 // Decode decodes a result document into the Go type of the kind its kind
 // member names, then checks that the kind's local identifiers do not repeat.
 // Member names match exactly; unknown members, members of the wrong JSON type
-// and data after the document are errors, as is an integer member outside
-// ±(2^53-1). Decode does not check required members, value sets or forms:
-// callers decode documents that passed the kind's schema. An integer member
-// written with a zero fraction or an exponent, which the schema counts as an
-// integer, decodes to its value. The error wraps ErrUnknownKind or
-// ErrMalformed. Safe for concurrent use.
+// and data after the document are errors, as is a null member or an integer
+// member outside ±(2^53-1). Decode does not check required members, value
+// sets or forms: callers decode documents that passed the kind's schema. An
+// integer member written with a zero fraction or an exponent, which the schema
+// counts as an integer, decodes to its value. The error wraps ErrUnknownKind
+// or ErrMalformed. Safe for concurrent use.
 func Decode(data []byte) (Result, error) {
 	return global.decode(data)
 }
@@ -100,7 +101,7 @@ func canonicalValue(v any, t reflect.Type, ptr string) (any, error) {
 		t = t.Elem()
 	}
 	if v == nil {
-		return nil, nil
+		return nil, fmt.Errorf("%w: %s: null is not a value", ErrMalformed, displayPointer(ptr))
 	}
 	if t == timeType {
 		s, ok := v.(string)

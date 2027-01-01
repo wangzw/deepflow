@@ -207,6 +207,8 @@ func TestDecode(t *testing.T) {
 		{"an integer below the safe range", `{"kind": "sample.rules", "count": -9007199254740992}`, "/count"},
 		{"an integer above the safe range with a zero fraction", `{"kind": "sample.rules", "count": 9007199254740992.0}`, "/count"},
 		{"an integer above the safe range with an exponent", `{"kind": "sample.rules", "count": 9007200000000000e0}`, "/count"},
+		{"a null required member", `{"kind": "sample.rules", "title": null}`, "/title"},
+		{"a null optional member", `{"kind": "sample.rules", "right": null}`, "/right"},
 		{"a time that does not exist", `{"kind": "sample.rules", "at": "2027-02-30T00:00:00Z"}`, "/at"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
