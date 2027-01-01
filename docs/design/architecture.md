@@ -277,8 +277,8 @@ agent 的运行和脚本步骤全部在沙箱里执行，没有不经沙箱直�
 | `agent` | 提问和答复 | `flow` | 新的提问和答复按次序读取，跨项目的都记在被问一方的项目名下；`flow` 决定投递给谁、何时投递 |
 | `agent` | 向运行送消息 | `flow`、`intake` | 把用户的话送进一个运行中的会话，返回是否送达；`intake` 只能送给助理会话 |
 | `agent` | 停下、中断和终止 | `flow` | 让一个运行停下；中断和终止只在用户决定时调用，见[停下来和撤销](#停下来和撤销) |
-| `agent` | 会话 | `flow`、`reconcile`、`intake` | 会话的种类、所属、状态、沙箱的标识和它的全部运行 |
-| `agent` | 运行的记录 | `telemetry`、`reconcile`、`dashboard`、`stats`、`intake` | 运行属于哪个会话和哪一层、起止时刻、结局、是不是由用户终止、最近一次有输出的时刻、发出停下消息的时刻；token 的用量和折算的费用，写明有没有合计，用量是合计还是补记。`dashboard` 只用来看有没有会话在运行；`intake` 另可读命令的原始输出 |
+| `agent` | 会话 | `flow`、`reconcile`、`intake`、`dashboard` | 会话的种类、所属、状态、沙箱的标识和它的全部运行；`dashboard` 只取种类和所属 |
+| `agent` | 运行的记录 | `telemetry`、`reconcile`、`dashboard`、`stats`、`intake` | 运行属于哪个会话和哪一层、起止时刻、结局、是不是由用户终止、最近一次有输出的时刻、发出停下消息的时刻；token 的用量和折算的费用，写明有没有合计，用量是合计还是补记。`dashboard` 只用来看有没有会话在运行和运行属于哪个会话；`intake` 另可读命令的原始输出 |
 | `agent` | 补全运行的记录 | `telemetry` | 遥测缺少命令记录时，取从会话记录里摘出的命令，带工具调用的标识和执行的时刻；运行没有 token 合计时，写回由遥测事件加总的用量和折算的费用，注明来源是加总和是否可能偏小，写回使用调用方的事务 |
 | `agent` | 助理会话正在输出的内容 | `intake` | 助理会话的一次运行到此刻输出的文字和工具调用，只用来显示 |
 | `agent` | 给会话的工具 | architect 和 engineer 的运行，经 MCP，由 `host` 挂在服务的地址上 | 提问、登记和更正决策、报告工作项，见[运行能用的工具](#运行能用的工具) |
@@ -813,7 +813,7 @@ flowchart LR
 | 模块 | 状态 |
 |---|---|
 | [host](modules/design-host.md) | 部分实现 |
-| [dashboard](modules/design-dashboard.md) | 未实现 |
+| [dashboard](modules/design-dashboard.md) | 部分实现 |
 | [intake](modules/design-intake.md) | 部分实现 |
 | [stats](modules/design-stats.md) | 部分实现 |
 | [reconcile](modules/design-reconcile.md) | 部分实现 |
