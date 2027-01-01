@@ -38,7 +38,8 @@ type Snapshot struct {
 	// (train TargetBranches).
 	Branches map[string]port.TargetBranchState
 	// Sessions holds the sessions of the objects the decision reads, by
-	// identifier (agent Runs, grouped by session; 停滞记录 for InvalidRuns).
+	// identifier (agent Runs, grouped by session; InvalidRuns counted from
+	// them by CountInvalidRuns).
 	Sessions map[ids.SessionID]*SessionView
 	// Runs holds the runs of those sessions, by identifier (agent Runs).
 	Runs map[ids.RunID]*RunView
@@ -56,8 +57,9 @@ type SessionView struct {
 	// Latest is the newest run of the session that confirmed its start,
 	// running or ended; empty when there is none (agent Runs).
 	Latest ids.RunID
-	// InvalidRuns is the number of the session's latest runs in a row that
-	// returned no valid result, counted by CountInvalidRuns (agent Runs).
+	// InvalidRuns is the number of the session's latest runs in a row
+	// without a valid result, counted from its runs by CountInvalidRuns
+	// (agent Runs).
 	InvalidRuns int
 }
 
