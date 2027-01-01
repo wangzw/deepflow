@@ -4,6 +4,7 @@ package host
 
 import (
 	"context"
+	"io"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -74,7 +75,7 @@ func TestServeWithDocker(t *testing.T) {
 	watch := newServeWatch()
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(context.Background(), cfg, backend, serveEntries(newAsmVerifier(), watch.entry()))
+		done <- serve(context.Background(), cfg, backend, serveEntries(newAsmVerifier(), watch.entry()), io.Discard)
 	}()
 	var open serveOpened
 	select {

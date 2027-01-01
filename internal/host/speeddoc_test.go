@@ -21,7 +21,8 @@ import (
 
 // asmDocConfig returns a validated-looking Config whose directories and
 // program files live under a new temporary directory, with both listeners on
-// loopback addresses.
+// loopback addresses and the database's slow-statement threshold above what a
+// statement takes on a busy machine.
 func asmDocConfig(t *testing.T) Config {
 	t.Helper()
 	root := t.TempDir()
@@ -97,7 +98,8 @@ func asmDocConfig(t *testing.T) Config {
 			QueueLimit:        10000,
 			RequestSizeLimit:  2000000,
 		},
-		Log: LogConfig{Level: "debug", MaxSizeMB: 7, MaxFiles: 3},
+		Database: DatabaseConfig{SlowStatementThreshold: 5 * time.Second},
+		Log:      LogConfig{Level: "debug", MaxSizeMB: 7, MaxFiles: 3},
 	}
 }
 

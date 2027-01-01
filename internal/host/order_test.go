@@ -12,7 +12,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/vislake/speed/pkg/audit"
 	"github.com/vislake/speed/pkg/audit/journal"
@@ -38,8 +37,8 @@ const (
 // orderForward lists the stages whose callbacks run in dependency order.
 var orderForward = []string{"New", "Migrate", "Init", "Start", "Serve"}
 
-// orderTrace records "<stage> <module>" as each stage callback of the
-// modules it wraps begins.
+// orderTrace records "<phase> <module>" as each callback of the modules it
+// wraps begins.
 type orderTrace struct {
 	mu     sync.Mutex
 	events []string
@@ -54,8 +53,14 @@ func (tr *orderTrace) add(event string) {
 // at returns the position of the module's callback of stage, or -1.
 func (tr *orderTrace) at(stage, module string) int { return slices.Index(tr.events, stage+" "+module) }
 
-// wrap returns m with each of its stage callbacks recorded as it begins.
+// wrap returns m with each of its callbacks recorded as it begins.
 func (tr *orderTrace) wrap(m core.Module) core.Module {
+	if f := m.Prepare; f != nil {
+		m.Prepare = func(ctx context.Context, reg *core.Registry) (core.Enablement, error) {
+			tr.add("Prepare " + m.Name)
+			return f(ctx, reg)
+		}
+	}
 	if f := m.New; f != nil {
 		m.New = func(ctx context.Context, reg *core.Registry) (any, error) {
 			tr.add("New " + m.Name)
@@ -176,13 +181,12 @@ func orderBusinessEntries() []wiringEntry {
 	return entries
 }
 
-// orderRun runs the assembly of entries with the stub backend as serve does,
-// in a registry whose modules record their callbacks, until the listeners are
-// open, then stops it, and fails the test, with the trace, where the order of
-// the callbacks breaks a rule of the start.
-func orderRun(t *testing.T, entries []wiringEntry) {
+// orderStart runs the assembly of cfg and entries with the stub backend as
+// serve does, in a registry whose modules record their callbacks, until the
+// listeners are open, then stops it; stderr takes what the assembly writes
+// there.
+func orderStart(t *testing.T, cfg Config, entries []wiringEntry, stderr io.Writer) (*assembly, *orderTrace) {
 	t.Helper()
-	cfg := asmConfig(t)
 	a, err := newAssembly(t.Context(), cfg, asmBackend(t), entries, io.Discard)
 	if err != nil {
 		t.Fatalf("building the assembly: %v", err)
@@ -211,9 +215,19 @@ func orderRun(t *testing.T, entries []wiringEntry) {
 		case <-ctx.Done():
 		}
 	}()
+	a.stderr = stderr
 	if err := a.drive(ctx, core.StageServe, a.whileServing); err != nil {
 		t.Fatalf("driving the assembly: %v", err)
 	}
+	return a, tr
+}
+
+// orderRun runs the assembly of entries as orderStart does and fails the test,
+// with the trace, where the order of the callbacks breaks a rule of the start.
+func orderRun(t *testing.T, entries []wiringEntry) {
+	t.Helper()
+	cfg := asmConfig(t)
+	a, tr := orderStart(t, cfg, entries, io.Discard)
 	asmHealthy(t, cfg)
 
 	var broken []string
@@ -346,16 +360,6 @@ func orderServe(t *testing.T, cfg Config) []string {
 	return state
 }
 
-// orderConfig is asmConfig with the database's slow-statement threshold set
-// above what a statement takes on a busy machine; any other warning in the
-// service log still fails the test.
-func orderConfig(t *testing.T) Config {
-	t.Helper()
-	cfg := asmConfig(t)
-	cfg.Database.SlowStatementThreshold = 5 * time.Second
-	return cfg
-}
-
 // TestRestartAfterEachStage kills a service child with SIGKILL after each
 // stage of its start, then runs it again until SIGTERM: the state equals that
 // of a start never interrupted, with one start row per start that reached the
@@ -370,7 +374,7 @@ func TestRestartAfterEachStage(t *testing.T) {
 			err = json.Unmarshal(raw, &plan)
 		}
 		if err == nil {
-			err = serve(context.Background(), plan.Config, asmBackend(t), serveEntries(newAsmVerifier(), orderBlocker(stage)))
+			err = serve(context.Background(), plan.Config, asmBackend(t), serveEntries(newAsmVerifier(), orderBlocker(stage)), os.Stderr)
 		}
 		fmt.Fprintf(os.Stderr, "the child ended before it was killed: %v\n", err)
 		os.Exit(exitFailure)
@@ -378,14 +382,14 @@ func TestRestartAfterEachStage(t *testing.T) {
 	serveChildMain(t)
 	start, stop := string(LifecycleStart), string(LifecycleStop)
 
-	uninterrupted := orderConfig(t)
+	uninterrupted := asmConfig(t)
 	want := orderServe(t, uninterrupted)
 	if got := asmKinds(t, uninterrupted); !slices.Equal(got, []string{start, stop}) {
 		t.Fatalf("lifecycle rows of a start never interrupted %v", got)
 	}
 	for _, stage := range orderForward {
 		t.Run(stage, func(t *testing.T) {
-			cfg := orderConfig(t)
+			cfg := asmConfig(t)
 			t.Setenv(orderStageEnv, stage)
 			child := serveChildStart(t, serveChildPlan{Config: cfg})
 			child.expect(t, orderBlocked)

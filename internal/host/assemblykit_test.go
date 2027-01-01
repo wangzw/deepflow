@@ -261,13 +261,20 @@ func asmLogProblems(t *testing.T, cfg Config) []string {
 // message msg, in the order they were written.
 func asmHostRecords(t *testing.T, cfg Config, msg string) []map[string]any {
 	t.Helper()
+	return asmRecords(t, string(dbReadFile(t, ServiceLogFile(cfg.Paths.DataDir))), msg)
+}
+
+// asmRecords returns the records of text, one JSON object a line, that host
+// wrote with message msg.
+func asmRecords(t *testing.T, text, msg string) []map[string]any {
+	t.Helper()
 	var out []map[string]any
-	for line := range strings.Lines(string(dbReadFile(t, ServiceLogFile(cfg.Paths.DataDir)))) {
+	for line := range strings.Lines(text) {
 		decoder := json.NewDecoder(strings.NewReader(line))
 		decoder.UseNumber()
 		var record map[string]any
 		if err := decoder.Decode(&record); err != nil {
-			t.Fatalf("a service log line is not JSON: %v", err)
+			t.Fatalf("a log line is not JSON: %v: %q", err, line)
 		}
 		if record["module"] == ModuleName && record["msg"] == msg {
 			out = append(out, record)

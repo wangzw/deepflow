@@ -24,13 +24,14 @@ const msgListenersOpen = "the listeners are open"
 
 // runService runs the service for a validated configuration with speed's
 // Docker sandbox backend and the production wiring list, until a stop signal.
-// It writes nothing to stdout or stderr; a failure is returned.
-func runService(ctx context.Context, cfg Config, _, _ io.Writer) error {
+// It writes nothing to stdout and to stderr only the phase records the service
+// log cannot take; a failure is returned.
+func runService(ctx context.Context, cfg Config, _, stderr io.Writer) error {
 	backend, err := dockerBackend()
 	if err != nil {
 		return err
 	}
-	return serve(ctx, cfg, backend, wiring)
+	return serve(ctx, cfg, backend, wiring, stderr)
 }
 
 // serve runs the service of cfg with backend as the sandbox backend and the
@@ -38,8 +39,8 @@ func runService(ctx context.Context, cfg Config, _, _ io.Writer) error {
 // signal gets the operating system's default handling. It returns nil after a
 // normal stop, also when the only failure is listeners whose requests outlived
 // the drain timeout, and after a stop signal that arrived before the listeners
-// opened.
-func serve(ctx context.Context, cfg Config, backend core.Module, entries []wiringEntry) error {
+// opened. The phase records the service log cannot take go to stderr.
+func serve(ctx context.Context, cfg Config, backend core.Module, entries []wiringEntry, stderr io.Writer) error {
 	ctx, stop := hostrun.SignalContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := checkListenAddress(cfg.Network); err != nil {
@@ -55,6 +56,7 @@ func serve(ctx context.Context, cfg Config, backend core.Module, entries []wirin
 		return err
 	}
 	a.boot.signalled = ctx.Done()
+	a.stderr = stderr
 	served := false
 	err = a.drive(ctx, core.StageServe, func(ctx context.Context, reg *core.Registry) error {
 		served = true

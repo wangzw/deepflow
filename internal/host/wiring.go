@@ -80,6 +80,8 @@ type assembly struct {
 	boot         *bootstrap
 	// listenersOpen is wireInput.listenersOpen; the drive's action closes it.
 	listenersOpen chan struct{}
+	// stderr takes the phase records the service log cannot.
+	stderr io.Writer
 }
 
 // newAssembly builds the inner registry for cfg from speed's modules with
@@ -89,7 +91,7 @@ type assembly struct {
 // generated document; what the load reports about sensitive items goes to
 // diag.
 func newAssembly(ctx context.Context, cfg Config, backend core.Module, entries []wiringEntry, diag io.Writer) (*assembly, error) {
-	a := &assembly{boot: &bootstrap{cfg: cfg}, listenersOpen: make(chan struct{})}
+	a := &assembly{boot: &bootstrap{cfg: cfg}, listenersOpen: make(chan struct{}), stderr: io.Discard}
 	reserved := []string{ModuleName}
 	for _, m := range speedModules(nil, backend) {
 		reserved = append(reserved, m.Name)
@@ -126,9 +128,15 @@ func newAssembly(ctx context.Context, cfg Config, backend core.Module, entries [
 	return a, nil
 }
 
-// drive drives every module of the assembly to depth and runs action there.
+// drive drives every module of the assembly to depth and runs action there,
+// logging each module callback that ends; the records the service log could
+// not take go to a.stderr once the drive returns.
 func (a *assembly) drive(ctx context.Context, depth core.Stage, action func(context.Context, *core.Registry) error) error {
-	return a.reg.Drive(ctx, core.Drive{Depth: depth, Participants: a.participants, Action: action})
+	phases := &phaseLog{reg: a.reg}
+	a.reg.ObservePhases(phases.observe)
+	err := a.reg.Drive(ctx, core.Drive{Depth: depth, Participants: a.participants, Action: action})
+	phases.flush(a.stderr)
+	return err
 }
 
 // markStopping sets the stop marker, so the bootstrap records a normal stop.

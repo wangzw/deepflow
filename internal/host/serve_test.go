@@ -170,7 +170,7 @@ func serveStart(t *testing.T, cfg Config, v *asmVerifier, extra ...wiringEntry) 
 	r := &serveRun{watch: newServeWatch(), cancel: cancel, done: make(chan error, 1)}
 	entries := serveEntries(v, append([]wiringEntry{r.watch.entry()}, extra...)...)
 	backend := asmBackend(t)
-	go func() { r.done <- serve(ctx, cfg, backend, entries) }()
+	go func() { r.done <- serve(ctx, cfg, backend, entries, io.Discard) }()
 	t.Cleanup(func() { r.stop(t) })
 	return r
 }
@@ -399,7 +399,7 @@ func TestServeSignalsListenersOpen(t *testing.T) {
 func TestServeRefusesListenAddressNotOnHost(t *testing.T) {
 	cfg := asmConfig(t)
 	cfg.Network.ListenAddress = netip.MustParseAddrPort("192.0.2.1:7400")
-	err := serve(t.Context(), cfg, asmBackend(t), serveEntries(newAsmVerifier()))
+	err := serve(t.Context(), cfg, asmBackend(t), serveEntries(newAsmVerifier()), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "192.0.2.1:7400") || !strings.Contains(err.Error(), cfg.Network.SandboxNetwork) {
 		t.Fatalf("serve: %v, want an error naming 192.0.2.1:7400 and the sandbox network %s", err, cfg.Network.SandboxNetwork)
 	}
