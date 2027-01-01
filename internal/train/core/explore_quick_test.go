@@ -114,6 +114,7 @@ func quickScenarios() []namedScenario {
 		{"urgent-one-unit", scenario{
 			units: []scenarioUnit{urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 290,
 		}},
+		{"landing-refused", scenario{units: two, budget: budget{budgetLandingRefused: 1}, ceiling: 3348}},
 	}
 }
 
@@ -144,6 +145,7 @@ const (
 	coverFastForwardSucceeded
 	coverFastForwardUnknown
 	coverFastForwardTipMoved
+	coverFastForwardProtected
 	coverTipReadDone
 	coverLandedPageChecked
 	coverReplayConflict
@@ -158,6 +160,7 @@ const (
 	coverReportInChange
 	coverReportUnclear
 	coverReportTargetMissing
+	coverReportLandingRefused
 	coverVoidCascaded
 	coverVoidAnswer
 	coverVoidDeadline
@@ -221,16 +224,16 @@ var coverageNames = [coverVariants]string{
 	coverReplayDone: "ReplayDone", coverBasicCheckDone: "BasicCheckDone", coverPushDone: "PushDone",
 	coverCheckStartDone: "CheckStartDone", coverCheckConcluded: "CheckConcluded",
 	coverFastForwardSucceeded: "FastForwardDone succeeded", coverFastForwardUnknown: "FastForwardDone unknown",
-	coverFastForwardTipMoved: "FastForwardDone tip_moved",
-	coverTipReadDone:         "TipReadDone", coverLandedPageChecked: "LandedPageChecked",
+	coverFastForwardTipMoved: "FastForwardDone tip_moved", coverFastForwardProtected: "FastForwardDone protected",
+	coverTipReadDone: "TipReadDone", coverLandedPageChecked: "LandedPageChecked",
 	coverReplayConflict: "ReplayConflict", coverCheckFailed: "CheckFailed",
 	coverBoarded: "Boarded", coverLanded: "Landed", coverLandedContentGone: "LandedContentGone",
 	coverTargetBroken: "TargetBroken new", coverTargetBrokenContinued: "TargetBroken continued",
 	coverTargetRecovered: "TargetRecovered",
 	coverReportConflict:  "report replay_conflict",
 	coverReportInChange:  "report check_failed_in_change", coverReportUnclear: "report check_failed_unclear",
-	coverReportTargetMissing: "report target_missing",
-	coverVoidCascaded:        "Voided cascaded", coverVoidAnswer: "Voided answer", coverVoidDeadline: "Voided deadline",
+	coverReportTargetMissing: "report target_missing", coverReportLandingRefused: "report landing_refused",
+	coverVoidCascaded: "Voided cascaded", coverVoidAnswer: "Voided answer", coverVoidDeadline: "Voided deadline",
 	coverVoidAlight: "Voided alight", coverVoidYielded: "Voided yielded_to_priority", coverYieldHold: "Yielded hold",
 	coverYieldAlight: "Yielded alight", coverUpdate: "Update", coverSubmitLanded: "Submit of a landed unit",
 	coverStepFailedRemote: "StepFailed fetch or push", coverStepFailedLocal: "StepFailed replay or basic check",
@@ -273,6 +276,7 @@ var reportCoverage = map[ReportReason]int{
 	ReasonContentOnBase: coverReportContentOnBase, ReasonStepsKeepFailing: coverReportStepsFailing,
 	ReasonRetriesExhausted: coverReportRetriesExhausted, ReasonCheckNotRetryable: coverReportNotRetryable,
 	ReasonCheckRequestClosed: coverReportRequestClosed, ReasonTargetMissing: coverReportTargetMissing,
+	ReasonLandingRefused: coverReportLandingRefused,
 }
 
 var blockCoverage = map[BlockCause][2]int{
@@ -384,6 +388,8 @@ func coverage(s step) coverSet {
 			in = coverFastForwardUnknown
 		case FastForwardTipMoved:
 			in = coverFastForwardTipMoved
+		case FastForwardProtected:
+			in = coverFastForwardProtected
 		default:
 			in = coverFastForwardSucceeded
 		}

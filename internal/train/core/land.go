@@ -50,6 +50,24 @@ func (d *decider) fastForwardDone(in FastForwardDone) {
 		if d.state.Branch.TipRead == "" {
 			d.observe()
 		}
+	case FastForwardProtected:
+		d.landingRefused(g)
+	}
+}
+
+// landingRefused clears the landing intent of g, which protection rules refused. A waived g is voided with the
+// segments behind it and the branch accepts no more waives; otherwise g stays passed and its entry is reported.
+func (d *decider) landingRefused(g *Segment) {
+	g.Landing, g.LandingUnknown = "", false
+	if g.Waiver != nil {
+		d.state.Branch.WaiveRefused = true
+		d.voidFrom(g, VoidWaivedLandingRefused, NextRequeue)
+		return
+	}
+	if e := d.state.entryBySequence(g.Entry); e != nil {
+		d.issueReport(e, ReasonLandingRefused, Evidence{
+			Base: g.Base, Basis: "protection rules refused the landing of a segment that was not waived; a waive is not accepted",
+		})
 	}
 }
 

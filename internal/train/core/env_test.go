@@ -90,6 +90,8 @@ const (
 	budgetBreakage
 	// budgetTipInfra limits the failures of the recorded tip's checks in the infrastructure alone.
 	budgetTipInfra
+	// budgetLandingRefused limits the fast-forwards the protection rules refuse.
+	budgetLandingRefused
 	budgetClasses
 	noBudget budgetClass = -1
 )
@@ -691,6 +693,7 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		success(FastForwardDone{Key: a.Key(), Outcome: FastForwardSucceeded}, moved)
 		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, moved)
 		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, nil)
+		failure(budgetLandingRefused, FastForwardDone{Key: a.Key(), Outcome: FastForwardProtected}, nil)
 	case ReadTip:
 		in := observed(w, a)
 		sc.observation(w, i, a, kindSuccess, noBudget, in, emit)

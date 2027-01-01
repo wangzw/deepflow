@@ -147,11 +147,13 @@ type CheckConcluded struct {
 // FastForwardOutcome is the outcome of a FastForward action this package handles.
 type FastForwardOutcome string
 
-// Fast-forward outcomes. FastForwardTipMoved is a refusal because the target branch is no longer at From.
+// Fast-forward outcomes. FastForwardTipMoved is a refusal because the target branch is no longer at From;
+// FastForwardProtected is a refusal by the target branch's protection rules.
 const (
 	FastForwardSucceeded FastForwardOutcome = "succeeded"
 	FastForwardUnknown   FastForwardOutcome = "unknown"
 	FastForwardTipMoved  FastForwardOutcome = "tip_moved"
+	FastForwardProtected FastForwardOutcome = "protected"
 )
 
 // FastForwardDone is the result of a FastForward action.
