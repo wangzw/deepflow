@@ -284,8 +284,13 @@ type SegmentFact struct {
 	// CheckStartedAt is nil until the check starts.
 	CheckStartedAt *time.Time
 	// BuildDurations are the durations of the project's past segment builds,
-	// from which the usual duration is taken.
+	// from which the usual duration is taken. A project's history is carried on
+	// one of its segments only.
 	BuildDurations []time.Duration
+	// CheckDurations are the durations of the project's past segment checks,
+	// from which the usual duration of a check is taken. A project's history is
+	// carried on one of its segments only.
+	CheckDurations []time.Duration
 }
 
 // BlockedActionFact is an action of the train that is blocked.

@@ -98,11 +98,12 @@ type Elapsed interface {
 	SilentSince(last time.Time, ex Exclusion) time.Time
 }
 
-// LimitSpec is one time limit: the longer of Fixed and Multiple times the
-// usual duration plus Floor. A zero Fixed or a zero Multiple leaves that part
-// out; which fields are set, and what the usual duration is, is decided by
-// the implementation that resolves the limits. The usual duration is not a
-// field: the Snapshot carries the history.
+// LimitSpec is one time limit, in one of two forms. Fixed form: Fixed is
+// positive, Multiple and Floor are zero, and the limit is Fixed. Multiple
+// form: Multiple is positive and finite, Floor is positive, Fixed is zero,
+// and the limit is the longer of Multiple times the usual duration and Floor;
+// with too little history to tell the usual duration it is Floor. The usual
+// duration is not a field: the Snapshot carries the history.
 type LimitSpec struct {
 	Fixed    time.Duration
 	Multiple float64
