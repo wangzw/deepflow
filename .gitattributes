@@ -1,0 +1,7 @@
+# Attribute conventions:
+# - Generated files are marked `linguist-generated`.
+# - Test code whose file name and directory do not follow common test naming
+#   is marked `devflow-test`; the entry lands together with the file.
+
+# OpenAPI fragments that modules generate with speed's generator.
+**/openapi/*.json linguist-generated
