@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -200,6 +201,82 @@ func eventFixtures(t *testing.T) []string {
 	return paths
 }
 
+var (
+	usageDays       = []int{1, 7, 30}
+	usageCategories = []UsageCategory{CategoryImplementation, CategoryReview, CategoryArchitect, CategoryCoordination}
+	usageParts      = []UsagePart{PartTasks, PartJudgement, PartAssistant}
+)
+
+// checkRules fails for a decoded fixture value that breaks a rule of the
+// contract the Go types cannot express.
+func checkRules(t *testing.T, path string, values []any) {
+	t.Helper()
+	for _, v := range values {
+		switch v := v.(type) {
+		case *UsageBlock:
+			checkUsage(t, path, v)
+		case *SnapshotEvent:
+			if v.Conversation != nil {
+				checkOpenConversation(t, path, *v.Conversation)
+			}
+		}
+	}
+}
+
+func checkUsage(t *testing.T, path string, u *UsageBlock) {
+	t.Helper()
+	days := []int{}
+	for _, r := range u.Ranges {
+		days = append(days, r.Days)
+		where := fmt.Sprintf("%s: usage range of %d days", path, r.Days)
+		if (r.Service == nil) == (r.Project == nil) {
+			t.Errorf("%s: service set %v, project set %v, want exactly one", where, r.Service != nil, r.Project != nil)
+		}
+		checkCategories(t, where+" summary", r.Summary.Categories)
+		for _, d := range r.Summary.PerDay {
+			checkCategories(t, fmt.Sprintf("%s day %s", where, d.Date), d.Categories)
+		}
+		if r.Project == nil {
+			continue
+		}
+		parts := []UsagePart{}
+		for _, p := range r.Project.Parts {
+			parts = append(parts, p.Part)
+			checkCategories(t, fmt.Sprintf("%s part %s", where, p.Part), p.Categories)
+		}
+		if !slices.Equal(parts, usageParts) {
+			t.Errorf("%s: parts %v, want %v", where, parts, usageParts)
+		}
+	}
+	if !slices.Equal(days, usageDays) {
+		t.Errorf("%s: usage ranges of %v days, want %v", path, days, usageDays)
+	}
+}
+
+func checkCategories(t *testing.T, where string, cs []CategoryUsage) {
+	t.Helper()
+	got := []UsageCategory{}
+	for _, c := range cs {
+		got = append(got, c.Category)
+	}
+	if !slices.Equal(got, usageCategories) {
+		t.Errorf("%s: categories %v, want %v", where, got, usageCategories)
+	}
+}
+
+func checkOpenConversation(t *testing.T, path string, o OpenConversation) {
+	t.Helper()
+	if want := len(o.Entries) > 0 && o.Entries[0].No > 1; o.Earlier != want {
+		t.Errorf("%s: conversation %s has earlier %v with %d entries, want %v", path, o.ID, o.Earlier, len(o.Entries), want)
+	}
+	if o.Gone && (len(o.Entries) > 0 || o.Live != nil) {
+		t.Errorf("%s: gone conversation %s has %d entries and live %v, want none", path, o.ID, len(o.Entries), o.Live)
+	}
+}
+
+// TestEventFixturesMatchTypes checks that every event fixture decodes strictly
+// into its types, re-encodes to the same JSON and keeps the rules of the
+// contract on usage ranges and the open conversation.
 func TestEventFixturesMatchTypes(t *testing.T) {
 	paths := eventFixtures(t)
 	for _, b := range baseEventFixtures {
@@ -208,7 +285,7 @@ func TestEventFixturesMatchTypes(t *testing.T) {
 		}
 	}
 	for _, p := range paths {
-		decodeEventFixture(t, p)
+		checkRules(t, p, decodeEventFixture(t, p))
 	}
 }
 

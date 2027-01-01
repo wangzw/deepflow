@@ -1528,7 +1528,7 @@
           "answer": {"session": "sess-7", "item": "13", "answers": 4, "question": "Which export format should the button use?"}
         }
       ],
-      "earlier": true,
+      "earlier": false,
       "live": {"run": "run-104", "from": 0, "text": "Unit 12 is paused; "}
     }
   }

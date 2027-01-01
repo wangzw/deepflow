@@ -94,8 +94,9 @@ type ProjectUsageLine struct {
 }
 
 // ProjectUsage is the usage of one project by part, with the tasks and units
-// that ended in the range. AveragePerEndedUnit is null when no unit ended;
-// Tasks are ordered by usage, largest first.
+// that ended in the range. Parts always holds all three parts in the order of
+// the constants. AveragePerEndedUnit is null when no unit ended; Tasks are
+// ordered by usage, largest first.
 type ProjectUsage struct {
 	Parts               []PartUsage   `json:"parts"`
 	TasksEnded          int           `json:"tasks_ended"`
