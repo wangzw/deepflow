@@ -98,8 +98,8 @@ build-check-result: ## Build the static result-check program: [GOARCH=<arch>] [C
 tidy-check: ## Fail when go mod tidy would change go.mod or go.sum
 	@go mod tidy -diff
 
-deps-check: ## Check the module dependency order (reads the import graph, runs no behaviour test)
-	@$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -run '^(TestModuleDependencies|TestModuleDependencyViolations)$$' ./internal/archtest
+deps-check: ## Check the module dependency order and the transaction rule (reads the import graph and type-checks, runs no behaviour test)
+	@$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -run '^(TestModuleDependencies|TestModuleDependencyViolations|TestNoDirectTransactions|TestNoDirectTransactionsFixture)$$' ./internal/archtest
 
 actionlint: ## Lint every workflow with actionlint and shellcheck
 	@if [ -z "$(strip $(WORKFLOWS))" ]; then \
