@@ -165,6 +165,15 @@ func TestActionKindProperties(t *testing.T) {
 		}
 	})
 
+	t.Run("fetching", func(t *testing.T) {
+		// design-flow "脚本步骤": both run flow-fetch; design-reconcile
+		// "运行和动作" puts script steps under the sandbox, not the platform.
+		fetch, update := core.ActionFetchTargetBranch.Props(), core.ActionUpdateRemoteRefs.Props()
+		if fetch != update || fetch.NeedsPlatform {
+			t.Errorf("fetch-target-branch %+v, update-remote-refs %+v; want equal, without the platform", fetch, update)
+		}
+	})
+
 	t.Run("texts", func(t *testing.T) {
 		checkTexts(t, kinds, core.ParseActionKind)
 		checkTexts(t, core.ActionStatus("").Values(), core.ParseActionStatus)

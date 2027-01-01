@@ -197,7 +197,7 @@ var actionTable = []struct {
 	{ActionSetTrainParams, ActionProps{Object: ObjectProject}},
 	{ActionDeliverToProject, ActionProps{Object: ObjectReport}},
 	{ActionUpdateRemoteRefs, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
-	{ActionFetchTargetBranch, ActionProps{NeedsPlatform: true, NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
+	{ActionFetchTargetBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
 	{ActionComputeChangeSize, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCheckWorkBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCleanUpBranchAndWorktree, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
