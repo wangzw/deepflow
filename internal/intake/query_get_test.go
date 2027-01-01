@@ -123,9 +123,10 @@ func TestQueryGetNotFoundAndOversize(t *testing.T) {
 
 	fake.err = nil
 	fake.record = querykind.Record{"id": "i1", "body": "x", "extra": strings.Repeat("y", 40<<10)}
-	status, typ, detail := queryProblem(t, queryPost(ctx, tl, map[string]any{"kind": "ledger.items", "id": "i1"}))
-	if status != http.StatusBadGateway || typ != "intake.module-failed" || !strings.Contains(detail, "ledger") {
-		t.Fatalf("oversize gave %d %q %q", status, typ, detail)
+	rec := queryPost(ctx, tl, map[string]any{"kind": "ledger.items", "id": "i1"})
+	a := queryGetDecode(t, rec.Code, rec.Body.Bytes())
+	if _, ok := a.Record["extra"]; ok || len(a.Truncated) != 1 || !a.Truncated[0].Omitted || a.Truncated[0].Field != "extra" {
+		t.Fatalf("oversize record %v, truncated %+v: want the big value left out and listed", a.Record, a.Truncated)
 	}
 
 	status, typ, _ = queryProblem(t, queryPost(ctx, tl, map[string]any{"kind": "nope.nope", "id": "i1"}))

@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	speedhttp "github.com/vislake/speed/pkg/http"
@@ -11,6 +12,10 @@ import (
 type queryKindsOut struct {
 	// Kinds is sorted by name.
 	Kinds []queryKindOut `json:"kinds"`
+	// Truncated reports that the last kinds were left out to keep the answer
+	// within queryMaxReply; Omitted names them when the names fit.
+	Truncated bool     `json:"truncated,omitempty"`
+	Omitted   []string `json:"omitted,omitempty"`
 }
 
 // queryKindOut describes one kind to a session.
@@ -51,7 +56,8 @@ func queryKindsOperation() speedhttp.Operation[struct{}, queryKindsOut] {
 		speedhttp.ExportTool(speedhttp.Tool{
 			Servers: []string{mcpServer},
 			Description: "List every kind of record the query tools can reach: its name, the module that keeps it, " +
-				"the fields of a full record and the filters query_list accepts. Call it before query_list and query_get.",
+				"the fields of a full record and the filters query_list accepts. Call it before query_list and query_get. " +
+				"When the answer would exceed 32 KiB the last kinds are left out: truncated is true and omitted names them.",
 			ReadOnly:   new(true),
 			Idempotent: new(true),
 		}),
@@ -86,6 +92,31 @@ func queryKindsHandler(r *queryKindRegistry) func(context.Context, Caller, struc
 			}
 			out.Kinds = append(out.Kinds, k)
 		}
-		return out, nil
+		return queryBoundKinds(out)
+	}
+}
+
+// queryBoundKinds leaves kinds out from the end of out.Kinds until the
+// encoded answer fits queryMaxReply, and marks the answer truncated. The names
+// of the kinds left out are listed while they fit.
+func queryBoundKinds(out queryKindsOut) (queryKindsOut, error) {
+	for withNames := true; ; {
+		size, err := queryEncodedLen(out)
+		if err != nil {
+			return queryKindsOut{}, err
+		}
+		switch {
+		case size <= queryMaxReply:
+			return out, nil
+		case len(out.Kinds) > 0:
+			last := out.Kinds[len(out.Kinds)-1]
+			out.Kinds = out.Kinds[:len(out.Kinds)-1]
+			out.Truncated = true
+			out.Omitted = append([]string{last.Name}, out.Omitted...)
+		case withNames:
+			withNames, out.Omitted = false, nil
+		default:
+			return queryKindsOut{}, fmt.Errorf("the marker of the kinds answer has %d bytes, limit %d", size, queryMaxReply)
+		}
 	}
 }

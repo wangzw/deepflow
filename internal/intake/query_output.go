@@ -15,9 +15,14 @@ import (
 	"github.com/wangzw/deepflow/internal/base/querykind"
 )
 
-// queryMaxOutput bounds the data of one query_output answer in bytes, so that
-// an answer stays well below the output limit of the MCP client.
-const queryMaxOutput = 32 << 10
+const (
+	// queryMaxOutput is the most bytes of data one query_output answer asks a
+	// port for. The answer itself is bounded by queryMaxReply once encoded,
+	// where quotes, newlines and control characters take two to six bytes.
+	queryMaxOutput = 32 << 10
+	// queryMaxGaps bounds the gaps of one query_output answer.
+	queryMaxGaps = 100
+)
 
 // QueryStream names one output stream of a command or a run.
 type QueryStream string
@@ -103,7 +108,9 @@ type queryOutputOut struct {
 	NextPosition string `json:"next_position,omitempty"`
 	// LogGap reports that records before Text were rolled away.
 	LogGap bool `json:"log_gap,omitempty"`
-	// Truncated reports that a record in Text was cut.
+	// Truncated reports that the answer stops before the end of what the port
+	// gave, because of the reply limit or of queryMaxGaps, or that a log
+	// record in Text was cut. Next and NextPosition tell where to continue.
 	Truncated bool `json:"truncated,omitempty"`
 }
 
@@ -118,7 +125,7 @@ func queryOutputOperation() speedhttp.Operation[queryOutputIn, queryOutputOut] {
 	return speedhttp.NewOperation[queryOutputIn, queryOutputOut](
 		"query_output", http.MethodPost, "/api/tools/intake/query/output",
 		"Read saved output",
-		"Returns up to 32 KiB of the saved output of a command, of a run, or of the service log.",
+		"Returns up to 32 KiB of the saved output of a command, of a run, or of the service log; the encoded answer is at most 32 KiB.",
 		&speedhttp.RequestBody{MediaType: "application/json", Description: "The target and where to start.", Required: true},
 		queryFailures(speedhttp.Response{
 			Status: http.StatusOK, Description: "A piece of the output.",
@@ -127,7 +134,7 @@ func queryOutputOperation() speedhttp.Operation[queryOutputIn, queryOutputOut] {
 		speedhttp.ExportTool(speedhttp.Tool{
 			Servers: []string{mcpServer},
 			Description: "Read the saved output of a command (command), of one run of a session (run), or of the service log (log: true), " +
-				"at most 32 KiB per call. Pass the next of the answer as from (next_position as position for the log) to read on; " +
+				"at most 32 KiB per call counted as encoded, so text full of quotes, newlines or control characters comes in smaller pieces; truncated true tells that the answer stopped early. Pass the next of the answer as from (next_position as position for the log) to read on; " +
 				"ended tells that no more output will come.",
 			ReadOnly:   new(true),
 			Idempotent: new(true),
@@ -205,27 +212,58 @@ func queryPortFailure(module, target string, err error) error {
 	return queryModuleFailure(querykind.Descriptor{Module: module}, err)
 }
 
-// queryOutputAnswer bounds a chunk to queryMaxOutput bytes of data.
+// queryOutputAnswer bounds a chunk to an encoded answer of at most
+// queryMaxReply bytes: it keeps a budget of raw bytes and lowers it until the
+// encoding fits.
 func queryOutputAnswer(from int64, chunk QueryOutputChunk, err error, module, target string) (queryOutputOut, error) {
 	if err != nil {
 		return queryOutputOut{}, queryPortFailure(module, target, err)
 	}
+	return queryFitOutput(module, func(budget int) queryOutputOut { return queryBuildOutput(from, chunk, budget) })
+}
+
+// queryFitOutput builds the answer with a budget of raw bytes, and with
+// smaller ones while the encoded answer exceeds queryMaxReply.
+func queryFitOutput(module string, build func(budget int) queryOutputOut) (queryOutputOut, error) {
+	for budget := queryMaxOutput; ; {
+		out := build(budget)
+		size, err := queryEncodedLen(out)
+		if err != nil {
+			return queryOutputOut{}, queryModuleFailure(querykind.Descriptor{Module: module}, err)
+		}
+		if size <= queryMaxReply {
+			return out, nil
+		}
+		if budget == 0 {
+			return queryOutputOut{}, queryModuleFailure(querykind.Descriptor{Module: module}, fmt.Errorf("the answer has %d bytes without any data, limit %d", size, queryMaxReply))
+		}
+		budget = budget * queryMaxReply / size
+	}
+}
+
+// queryBuildOutput is the answer for chunk with at most budget bytes of data.
+func queryBuildOutput(from int64, chunk QueryOutputChunk, budget int) queryOutputOut {
 	out := queryOutputOut{From: from, Next: chunk.Next, Gaps: []queryGapOut{}, Ended: chunk.Ended}
 	var buf []byte
 	lastEnd, lastLen := int64(-1), 0
 	for _, it := range chunk.Items {
 		if it.Gap != nil {
+			if len(out.Gaps) >= queryMaxGaps {
+				out.Next, out.Ended, out.Truncated = it.Gap.From, false, true
+				lastEnd, lastLen = -1, 0
+				break
+			}
 			out.Gaps = append(out.Gaps, queryGapOut{From: it.Gap.From, To: it.Gap.To})
 			continue
 		}
-		room := queryMaxOutput - len(buf)
+		room := budget - len(buf)
 		data := it.Data
 		if len(data) > room {
 			data = data[:room]
 			data = data[:len(data)-queryIncompleteTail(data)]
 			buf = append(buf, data...)
 			out.Next = it.Offset + int64(len(data))
-			out.Ended = false
+			out.Ended, out.Truncated = false, true
 			lastEnd, lastLen = -1, 0
 			break
 		}
@@ -239,7 +277,7 @@ func queryOutputAnswer(from int64, chunk QueryOutputChunk, err error, module, ta
 		}
 	}
 	out.Text = strings.ToValidUTF8(string(buf), "\uFFFD")
-	return out, nil
+	return out
 }
 
 // queryIncompleteTail returns how many bytes at the end of b begin a UTF-8
@@ -256,7 +294,8 @@ func queryIncompleteTail(b []byte) int {
 	return 0
 }
 
-// queryReadLog answers a log read with at most queryMaxOutput bytes of records.
+// queryReadLog answers a log read with an encoded answer of at most
+// queryMaxReply bytes.
 func queryReadLog(ctx context.Context, log ServiceLog, in queryOutputIn) (queryOutputOut, error) {
 	req := QueryLogRequest{From: in.Position, Limit: queryMaxOutput, Module: in.Module, Contains: in.Contains}
 	var err error
@@ -270,7 +309,12 @@ func queryReadLog(ctx context.Context, log ServiceLog, in queryOutputIn) (queryO
 	if err != nil {
 		return queryOutputOut{}, queryPortFailure("host", "the service log", err)
 	}
-	out := queryOutputOut{Gaps: []queryGapOut{}, Position: in.Position, NextPosition: page.Next}
+	return queryFitOutput("host", func(budget int) queryOutputOut { return queryBuildLog(in.Position, page, budget) })
+}
+
+// queryBuildLog is the answer for page with at most budget bytes of records.
+func queryBuildLog(position string, page QueryLogPage, budget int) queryOutputOut {
+	out := queryOutputOut{Gaps: []queryGapOut{}, Position: position, NextPosition: page.Next}
 	var buf []byte
 	consumed := true
 	for i, it := range page.Items {
@@ -278,16 +322,16 @@ func queryReadLog(ctx context.Context, log ServiceLog, in queryOutputIn) (queryO
 			out.LogGap = true
 			continue
 		}
-		room := queryMaxOutput - len(buf)
+		room := budget - len(buf)
 		if len(it.Record)+1 > room {
+			out.Truncated = true
 			if len(buf) > 0 {
 				out.NextPosition, consumed = it.Position, false
 				break
 			}
-			rec := it.Record[:min(len(it.Record), room-1)]
+			rec := it.Record[:max(0, min(len(it.Record), room-1))]
 			buf = append(buf, rec[:len(rec)-queryIncompleteTail(rec)]...)
 			buf = append(buf, '\n')
-			out.Truncated = true
 			consumed = false
 			if i+1 < len(page.Items) {
 				out.NextPosition = page.Items[i+1].Position
@@ -300,7 +344,7 @@ func queryReadLog(ctx context.Context, log ServiceLog, in queryOutputIn) (queryO
 	}
 	out.Ended = page.AtEnd && consumed
 	out.Text = strings.ToValidUTF8(string(buf), "\uFFFD")
-	return out, nil
+	return out
 }
 
 // queryParseTime reads an optional RFC 3339 time.

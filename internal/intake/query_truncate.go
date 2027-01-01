@@ -1,7 +1,9 @@
 package intake
 
 import (
+	"encoding/json"
 	"fmt"
+	"sort"
 	"unicode/utf8"
 
 	"github.com/wangzw/deepflow/internal/base/querykind"
@@ -11,12 +13,21 @@ const (
 	// queryMaxText bounds one text field in one answer. Eight KiB is a few
 	// screens of text, so several cut fields still fit in one answer.
 	queryMaxText = 8 << 10
-	// queryMaxRecord bounds an encoded record after its text fields are cut.
-	// A record larger than this holds more than cut text fields can explain,
-	// which is the module's fault, and stays well below the output limit of
-	// the MCP client.
-	queryMaxRecord = 32 << 10
+	// queryMaxReply bounds the JSON encoding of the answer of every query
+	// tool, so that an answer stays well below the output limit of the MCP
+	// client. An answer that would be larger is cut and marked truncated.
+	queryMaxReply = 32 << 10
+	// queryMinCutText is the size below which a text field is left out of an
+	// answer whole instead of being cut again.
+	queryMinCutText = 1 << 10
 )
+
+// queryEncodedLen returns the length of the JSON encoding of v, which is what
+// the reply limit counts.
+func queryEncodedLen(v any) (int, error) {
+	raw, err := json.Marshal(v)
+	return len(raw), err
+}
 
 // queryTruncated tells that a text field was cut: its size in bytes and the
 // offset to continue from.
@@ -24,6 +35,10 @@ type queryTruncated struct {
 	Field string `json:"field"`
 	Size  int    `json:"size"`
 	Next  int    `json:"next"`
+	// Omitted reports that the value is not in the record at all because the
+	// reply limit left no room for it. A text field is read with field and
+	// from=next; another value is not readable.
+	Omitted bool `json:"omitted,omitempty"`
 }
 
 // queryCutBytes returns the end of the longest prefix of s from offset from
@@ -88,4 +103,68 @@ func queryContinueField(d querykind.Descriptor, r querykind.Record, name string,
 		cut = append(cut, queryTruncated{Field: name, Size: len(s), Next: end})
 	}
 	return querykind.Record{name: s[from:end]}, cut, nil
+}
+
+// queryBoundGet cuts out until its encoding fits queryMaxReply: it takes the
+// largest value of the record and halves it when it is text of more than
+// queryMinCutText bytes, or leaves it out whole otherwise. from and total give,
+// for each text field, the offset the record's value starts at and the size of
+// the whole value. It fails only for an answer that cannot fit although no
+// value is left.
+func queryBoundGet(out *queryGetOut, from, total map[string]int) error {
+	for {
+		size, err := queryEncodedLen(out)
+		if err != nil {
+			return err
+		}
+		if size <= queryMaxReply {
+			return nil
+		}
+		names := make([]string, 0, len(out.Record))
+		sizes := map[string]int{}
+		for k, v := range out.Record {
+			n, err := queryEncodedLen(v)
+			if err != nil {
+				return err
+			}
+			names = append(names, k)
+			sizes[k] = n + len(k)
+		}
+		if len(names) == 0 {
+			return fmt.Errorf("answer has %d bytes without any value, limit %d", size, queryMaxReply)
+		}
+		sort.Slice(names, func(i, j int) bool {
+			if sizes[names[i]] != sizes[names[j]] {
+				return sizes[names[i]] > sizes[names[j]]
+			}
+			return names[i] < names[j]
+		})
+		name := names[0]
+		entry := queryTruncated{Field: name, Size: sizes[name] - len(name)}
+		s, isString := out.Record[name].(string)
+		if t, isText := total[name]; isText {
+			entry.Size, entry.Next = t, from[name]
+			if isString && len(s) > queryMinCutText {
+				end := queryCutBytes(s, 0, len(s)/2)
+				out.Record[name] = s[:end]
+				entry.Next = from[name] + end
+				out.Truncated = queryUpsertTruncated(out.Truncated, entry)
+				continue
+			}
+		}
+		entry.Omitted = true
+		delete(out.Record, name)
+		out.Truncated = queryUpsertTruncated(out.Truncated, entry)
+	}
+}
+
+// queryUpsertTruncated replaces the entry of e's field in list, or appends e.
+func queryUpsertTruncated(list []queryTruncated, e queryTruncated) []queryTruncated {
+	for i := range list {
+		if list[i].Field == e.Field {
+			list[i] = e
+			return list
+		}
+	}
+	return append(list, e)
 }

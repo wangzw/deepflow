@@ -90,12 +90,19 @@ type queryOverviewIn struct {
 
 // queryOverviewOut is the answer of query_overview.
 type queryOverviewOut struct {
-	Project   string              `json:"project"`
-	States    []queryStateOut     `json:"states"`
-	Pending   queryPendingListOut `json:"pending"`
-	Anomalies queryAnomalyListOut `json:"anomalies"`
-	Waiting   queryWaitingListOut `json:"waiting"`
-	Dispatch  []queryDispatchOut  `json:"dispatch"`
+	Project string          `json:"project"`
+	States  []queryStateOut `json:"states"`
+	// StatesTruncated and DispatchTruncated report that entries of the two
+	// lists without a total were left out.
+	StatesTruncated   bool                `json:"states_truncated,omitempty"`
+	Pending           queryPendingListOut `json:"pending"`
+	Anomalies         queryAnomalyListOut `json:"anomalies"`
+	Waiting           queryWaitingListOut `json:"waiting"`
+	Dispatch          []queryDispatchOut  `json:"dispatch"`
+	DispatchTruncated bool                `json:"dispatch_truncated,omitempty"`
+	// Truncated reports that lists were cut to keep the answer within
+	// queryMaxReply; each cut list carries its own marker.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type queryStateOut struct {
@@ -107,6 +114,8 @@ type queryStateOut struct {
 type queryPendingListOut struct {
 	Items []queryPendingOut `json:"items"`
 	Total int               `json:"total"`
+	// Truncated reports that Items holds fewer entries than Total.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type queryPendingOut struct {
@@ -120,6 +129,8 @@ type queryPendingOut struct {
 type queryAnomalyListOut struct {
 	Items []queryAnomalyOut `json:"items"`
 	Total int               `json:"total"`
+	// Truncated reports that Items holds fewer entries than Total.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type queryAnomalyOut struct {
@@ -133,6 +144,8 @@ type queryAnomalyOut struct {
 type queryWaitingListOut struct {
 	Items []queryWaitingOut `json:"items"`
 	Total int               `json:"total"`
+	// Truncated reports that Items holds fewer entries than Total.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type queryWaitingOut struct {
@@ -168,7 +181,8 @@ func queryOverviewOperation() speedhttp.Operation[queryOverviewIn, queryOverview
 			Servers: []string{mcpServer},
 			Description: "Overview of one project, or of every project when project is empty: item counts by state, " +
 				"pending items without an answer, current anomalies, the waiting units and what each waits for, " +
-				"and whether dispatch is stopped. Each list holds at most 100 entries and gives the total.",
+				"and whether dispatch is stopped. Each list holds at most 100 entries, titles and summaries at most 200 characters, and the " +
+				"answer at most 32 KiB; a list that lost entries carries truncated true, and the answer does too when the size cut it.",
 			ReadOnly:   new(true),
 			Idempotent: new(true),
 		}),
@@ -225,33 +239,86 @@ func queryOverviewHandler(db *gorm.DB, ledger QueryLedgerOverview, reconcile Que
 		if err != nil {
 			return queryOverviewOut{}, err
 		}
-		out := queryOverviewOut{
-			Project: in.Project,
-			States:  queryMapAll(states, func(s QueryStateCount) queryStateOut { return queryStateOut(s) }),
-			Dispatch: queryMapAll(dispatch, func(d QueryDispatch) queryDispatchOut {
-				return queryDispatchOut{Project: string(d.Project), Stopped: d.Stopped, Reasons: append([]string{}, d.Reasons...), Since: d.Since.UTC()}
-			}),
-		}
-		pending, out.Pending.Total = queryCapList(pending, pendingTotal)
+		out := queryOverviewOut{Project: in.Project}
+		states, out.StatesTruncated = queryCapList(states, len(states))
+		out.States = queryMapAll(states, func(s QueryStateCount) queryStateOut { return queryStateOut(s) })
+		dispatch, out.DispatchTruncated = queryCapList(dispatch, len(dispatch))
+		out.Dispatch = queryMapAll(dispatch, func(d QueryDispatch) queryDispatchOut {
+			return queryDispatchOut{Project: string(d.Project), Stopped: d.Stopped, Reasons: append([]string{}, d.Reasons...), Since: d.Since.UTC()}
+		})
+		pending, out.Pending.Total, out.Pending.Truncated = queryCapTotal(pending, pendingTotal)
 		out.Pending.Items = queryMapAll(pending, func(p QueryPending) queryPendingOut {
-			return queryPendingOut{ID: p.ID, Title: p.Title, Project: string(p.Project), Item: string(p.Item), RaisedAt: p.RaisedAt.UTC()}
+			return queryPendingOut{ID: p.ID, Title: queryCut(p.Title, queryMaxTitle), Project: string(p.Project), Item: string(p.Item), RaisedAt: p.RaisedAt.UTC()}
 		})
-		anomalies, out.Anomalies.Total = queryCapList(anomalies, anomalyTotal)
+		anomalies, out.Anomalies.Total, out.Anomalies.Truncated = queryCapTotal(anomalies, anomalyTotal)
 		out.Anomalies.Items = queryMapAll(anomalies, func(a QueryAnomaly) queryAnomalyOut {
-			return queryAnomalyOut{Key: a.Key, Summary: a.Summary, Since: a.Since.UTC(), StopsDispatch: a.StopsDispatch, Affected: append([]string{}, a.Affected...)}
+			return queryAnomalyOut{Key: a.Key, Summary: queryCut(a.Summary, queryMaxTitle), Since: a.Since.UTC(), StopsDispatch: a.StopsDispatch, Affected: append([]string{}, a.Affected...)}
 		})
-		waiting, out.Waiting.Total = queryCapList(waiting, waitTotal)
+		waiting, out.Waiting.Total, out.Waiting.Truncated = queryCapTotal(waiting, waitTotal)
 		out.Waiting.Items = queryMapAll(waiting, func(w QueryWaitingUnit) queryWaitingOut {
 			return queryWaitingOut{Unit: string(w.Unit), Project: string(w.Project), Waits: append([]string{}, w.Waits...)}
 		})
+		if err := queryBoundOverview(&out); err != nil {
+			return queryOverviewOut{}, queryModuleFailure(querykind.Descriptor{Module: "intake"}, err)
+		}
 		return out, nil
 	}
 }
 
-// queryCapList keeps at most queryMaxOverviewList items; the total it returns
-// is never below the number of items the port gave.
-func queryCapList[T any](items []T, total int) ([]T, int) {
-	return items[:min(len(items), queryMaxOverviewList)], max(total, len(items))
+// queryCapList keeps at most queryMaxOverviewList items and reports whether
+// it left some out.
+func queryCapList[T any](items []T, total int) ([]T, bool) {
+	return items[:min(len(items), queryMaxOverviewList)], len(items) > queryMaxOverviewList || total > len(items)
+}
+
+// queryCapTotal is queryCapList for a list that has a total: the total it
+// returns is never below the number of items the port gave.
+func queryCapTotal[T any](items []T, total int) ([]T, int, bool) {
+	kept, cut := queryCapList(items, total)
+	return kept, max(total, len(items)), cut
+}
+
+// queryBoundOverview takes entries off the end of the longest list, ten
+// percent at a time, until the encoded answer fits queryMaxReply. It marks
+// each list it shortens and the answer.
+func queryBoundOverview(out *queryOverviewOut) error {
+	lists := []struct {
+		length func() int
+		drop   func(n int)
+	}{
+		{func() int { return len(out.States) }, func(n int) { out.States, out.StatesTruncated = out.States[:len(out.States)-n], true }},
+		{func() int { return len(out.Dispatch) }, func(n int) { out.Dispatch, out.DispatchTruncated = out.Dispatch[:len(out.Dispatch)-n], true }},
+		{func() int { return len(out.Pending.Items) }, func(n int) {
+			out.Pending.Items, out.Pending.Truncated = out.Pending.Items[:len(out.Pending.Items)-n], true
+		}},
+		{func() int { return len(out.Anomalies.Items) }, func(n int) {
+			out.Anomalies.Items, out.Anomalies.Truncated = out.Anomalies.Items[:len(out.Anomalies.Items)-n], true
+		}},
+		{func() int { return len(out.Waiting.Items) }, func(n int) {
+			out.Waiting.Items, out.Waiting.Truncated = out.Waiting.Items[:len(out.Waiting.Items)-n], true
+		}},
+	}
+	for {
+		size, err := queryEncodedLen(out)
+		if err != nil {
+			return err
+		}
+		if size <= queryMaxReply {
+			return nil
+		}
+		longest := &lists[0]
+		for i := range lists {
+			if lists[i].length() > longest.length() {
+				longest = &lists[i]
+			}
+		}
+		n := longest.length()
+		if n == 0 {
+			return fmt.Errorf("the overview has %d bytes without any list entry, limit %d", size, queryMaxReply)
+		}
+		longest.drop(max(1, n/10))
+		out.Truncated = true
+	}
 }
 
 // queryMapAll applies f to every element of in; the result is never nil.

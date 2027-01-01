@@ -60,6 +60,21 @@ type QueryProjectFiles interface {
 	ReadFile(ctx context.Context, project ids.ProjectID, file string) ([]byte, error)
 }
 
+// queryFilesRefusal is the error of a directory the port refused or does not
+// have. Its text is fixed, because it reaches the caller as the detail of a
+// 422 and the port's error may hold host paths; the port's error stays in the
+// chain for the tool-call log.
+type queryFilesRefusal struct {
+	dir   string
+	cause error
+}
+
+func (e queryFilesRefusal) Error() string {
+	return fmt.Sprintf("%s: dir %q is not a directory of the project that can be read", querykind.ErrInvalidFilter, e.dir)
+}
+
+func (e queryFilesRefusal) Unwrap() []error { return []error{querykind.ErrInvalidFilter, e.cause} }
+
 type queryFilesKind struct {
 	files QueryProjectFiles
 }
@@ -116,7 +131,7 @@ func (k queryFilesKind) List(ctx context.Context, _ *gorm.DB, req querykind.List
 	entries, err := k.files.ListDir(ctx, project, dir)
 	switch {
 	case errors.Is(err, ErrQueryPathRefused), errors.Is(err, ErrQueryFileNotFound):
-		return querykind.Page{}, fmt.Errorf("%w: dir %q: %w", querykind.ErrInvalidFilter, dir, err)
+		return querykind.Page{}, queryFilesRefusal{dir: dir, cause: err}
 	case err != nil:
 		return querykind.Page{}, fmt.Errorf("intake: list project directory: %w", err)
 	}

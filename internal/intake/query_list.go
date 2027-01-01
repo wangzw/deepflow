@@ -38,6 +38,9 @@ type queryListOut struct {
 	Total int `json:"total"`
 	// Next is the cursor of the next page, empty on the last.
 	Next string `json:"next"`
+	// Truncated reports that entries were left out to keep the answer within
+	// queryMaxReply; Next then starts at the first of them.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // queryItemOut is the short form of one record.
@@ -101,18 +104,16 @@ func queryListHandler(db *gorm.DB, r *queryKindRegistry) func(context.Context, C
 		if err = querykind.CheckFilter(desc, in.Filter); err != nil {
 			return queryListOut{}, queryInvalidFilter(err)
 		}
-		var page querykind.Page
+		var out queryListOut
 		err = queryRead(ctx, db, desc, func(tx *gorm.DB) error {
 			var listErr error
-			page, listErr = kind.List(ctx, tx, querykind.ListRequest{Filter: in.Filter, Cursor: in.Cursor, Limit: limit})
+			out, listErr = queryListBounded(limit, func(n int) (querykind.Page, error) {
+				return kind.List(ctx, tx, querykind.ListRequest{Filter: in.Filter, Cursor: in.Cursor, Limit: n})
+			})
 			return listErr
 		})
 		if err != nil {
 			return queryListOut{}, queryModuleFailure(desc, err)
-		}
-		out := queryListOut{Items: make([]queryItemOut, 0, len(page.Items)), Total: page.Total, Next: page.Next}
-		for _, s := range page.Items {
-			out.Items = append(out.Items, queryItemOut{ID: s.ID, Title: queryCut(s.Title, queryMaxTitle), Status: s.Status, Time: s.Time.UTC()})
 		}
 		return out, nil
 	}
@@ -126,4 +127,54 @@ func queryCut(s string, n int) string {
 		return s
 	}
 	return string(rs[:n-1]) + "…"
+}
+
+// queryListOutOf is the answer for page, with titles cut.
+func queryListOutOf(page querykind.Page) queryListOut {
+	out := queryListOut{Items: make([]queryItemOut, 0, len(page.Items)), Total: page.Total, Next: page.Next}
+	for _, s := range page.Items {
+		out.Items = append(out.Items, queryItemOut{ID: s.ID, Title: queryCut(s.Title, queryMaxTitle), Status: s.Status, Time: s.Time.UTC()})
+	}
+	return out
+}
+
+// queryListBounded reads a page of limit entries through list and returns it
+// as an answer of at most queryMaxReply bytes. When the page is too large it
+// asks list again for fewer entries, so that Next is the cursor of the first
+// entry left out, and marks the answer truncated.
+func queryListBounded(limit int, list func(limit int) (querykind.Page, error)) (queryListOut, error) {
+	page, err := list(limit)
+	if err != nil {
+		return queryListOut{}, err
+	}
+	truncated := false
+	for {
+		out := queryListOutOf(page)
+		out.Truncated = truncated
+		size, err := queryEncodedLen(out)
+		if err != nil {
+			return queryListOut{}, err
+		}
+		if size <= queryMaxReply {
+			return out, nil
+		}
+		// Count the entries that fit, then ask for exactly those.
+		out.Truncated, truncated = true, true
+		fit := 0
+		out.Items = out.Items[:0]
+		for _, it := range queryListOutOf(page).Items {
+			out.Items = append(out.Items, it)
+			if n, _ := queryEncodedLen(out); n > queryMaxReply {
+				break
+			}
+			fit++
+		}
+		fit = min(fit, len(page.Items)-1)
+		if fit < 1 {
+			return queryListOut{}, fmt.Errorf("a page of %d entries does not fit in %d bytes even with one entry", len(page.Items), queryMaxReply)
+		}
+		if page, err = list(fit); err != nil {
+			return queryListOut{}, err
+		}
+	}
 }

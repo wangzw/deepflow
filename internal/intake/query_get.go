@@ -2,7 +2,6 @@ package intake
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -34,7 +33,7 @@ func queryGetOperation() speedhttp.Operation[queryGetIn, queryGetOut] {
 	return speedhttp.NewOperation[queryGetIn, queryGetOut](
 		"query_get", http.MethodPost, "/api/tools/intake/query/get",
 		"Read one record of a kind",
-		"Returns the whole record; long text fields are cut and listed in truncated.",
+		"Returns the whole record; long text fields are cut and listed in truncated, and an answer over 32 KiB is cut further.",
 		&speedhttp.RequestBody{MediaType: "application/json", Description: "The kind, the id and, to read on from a cut, the field and offset.", Required: true},
 		queryFailures(speedhttp.Response{
 			Status: http.StatusOK, Description: "The record.",
@@ -43,7 +42,8 @@ func queryGetOperation() speedhttp.Operation[queryGetIn, queryGetOut] {
 		speedhttp.ExportTool(speedhttp.Tool{
 			Servers: []string{mcpServer},
 			Description: "Read one whole record of a kind by id. A text field longer than 8 KiB is cut; truncated lists " +
-				"each cut field with its size and next, and a second call with field and from=next returns the rest.",
+				"each cut field with its size and next, and a second call with field and from=next returns the rest. An answer " +
+				"over 32 KiB is cut further: a large value that is not text is left out and listed in truncated with omitted true.",
 			ReadOnly:   new(true),
 			Idempotent: new(true),
 		}),
@@ -83,6 +83,7 @@ func queryGetHandler(db *gorm.DB, r *queryKindRegistry) func(context.Context, Ca
 			return queryGetOut{}, queryModuleFailure(desc, err)
 		}
 		var out queryGetOut
+		from, total := map[string]int{}, map[string]int{}
 		if in.Field != "" {
 			out.Record, out.Truncated, err = queryContinueField(desc, rec, in.Field, in.From)
 			if err != nil {
@@ -91,12 +92,16 @@ func queryGetHandler(db *gorm.DB, r *queryKindRegistry) func(context.Context, Ca
 		} else {
 			out.Record, out.Truncated = queryTruncateRecord(desc, rec)
 		}
-		raw, err := json.Marshal(out.Record)
-		if err != nil {
-			return queryGetOut{}, queryModuleFailure(desc, fmt.Errorf("record %q cannot be encoded: %w", in.ID, err))
+		for _, f := range desc.Fields {
+			if full, ok := rec[f.Name].(string); ok && f.Type == querykind.FieldText {
+				total[f.Name] = len(full)
+				if f.Name == in.Field {
+					from[f.Name] = in.From
+				}
+			}
 		}
-		if len(raw) > queryMaxRecord {
-			return queryGetOut{}, queryModuleFailure(desc, fmt.Errorf("record %q is %d bytes after truncation, limit %d", in.ID, len(raw), queryMaxRecord))
+		if err = queryBoundGet(&out, from, total); err != nil {
+			return queryGetOut{}, queryModuleFailure(desc, fmt.Errorf("record %q: %w", in.ID, err))
 		}
 		return out, nil
 	}
