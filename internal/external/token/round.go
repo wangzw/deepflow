@@ -6,6 +6,9 @@ import (
 	"io"
 	"log/slog"
 
+	"github.com/vislake/speed/pkg/credential"
+
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/external"
 )
 
@@ -34,7 +37,7 @@ func (k *Keeper) BeginRound(ctx context.Context, forgeURL string) error {
 	case !fetched, err != nil && ctx.Err() != nil:
 		return err
 	case err != nil:
-		k.logger().WarnContext(ctx, "updating the forge token credential failed", "forge", forgeURL, "error", err)
+		k.logger().WarnContext(ctx, "updating the forge token credential failed", "forge", forgeURL, "class", credentialClass(err))
 		if invalid, failure, _ := k.gate.tokenState(forgeURL); invalid {
 			return &external.TokenError{Failure: failure, Text: "the token credential was not updated in this round"}
 		}
@@ -51,7 +54,7 @@ func (k *Keeper) roundCredential(ctx context.Context, fs *forgeSource, forgeURL 
 		var te *external.TokenError
 		if errors.As(err, &te) {
 			if derr := k.disableCredential(ctx, forgeURL); derr != nil {
-				k.logger().WarnContext(ctx, "disabling the forge token credential failed", "forge", forgeURL, "error", derr)
+				k.logger().WarnContext(ctx, "disabling the forge token credential failed", "forge", forgeURL, "class", credentialClass(derr))
 			}
 			k.gate.markInvalid(forgeURL, te.Failure)
 		}
@@ -65,4 +68,14 @@ func (k *Keeper) logger() *slog.Logger {
 		return k.opts.Logger
 	}
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// credentialClass names the class of a credential step's failure for the log.
+func credentialClass(err error) string {
+	return errclass.Of(err,
+		errclass.Named{Err: credential.ErrNotFound, Name: "not-found"},
+		errclass.Named{Err: credential.ErrUnavailable, Name: "unavailable"},
+		errclass.Named{Err: credential.ErrIDTaken, Name: "id-taken"},
+		errclass.Named{Err: credential.ErrNameTaken, Name: "name-taken"},
+	)
 }

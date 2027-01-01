@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -150,7 +151,7 @@ func TestBeginRoundCredentialFailure(t *testing.T) {
 		t.Fatalf("valid forge, failed credential update: %v", err)
 	}
 	logs := r.logs.String()
-	if carries, leaks := strings.Contains(logs, "create failed"), strings.Contains(logs, "tok-1"); !carries || leaks {
+	if carries, leaks := strings.Contains(logs, "class=failed"), strings.Contains(logs, "create failed") || strings.Contains(logs, "tok-1"); !carries || leaks {
 		t.Fatalf("log carries the failure: %v, carries the token: %v", carries, leaks)
 	}
 
@@ -358,4 +359,34 @@ func TestWalkthroughTokenRows(t *testing.T) {
 		t.Fatalf("gate mode %q after the accepted probe", r.mode())
 	}
 	changes("restored", 4, external.ChangeTokenRestored)
+}
+
+// TestBeginRoundLogsClassNotErrorText checks that the failures a round logs
+// carry their class and none of the text of the error behind them.
+func TestBeginRoundLogsClassNotErrorText(t *testing.T) {
+	const leak = "/srv/deepflow/secret/path"
+	t.Run("update", func(t *testing.T) {
+		r := newRoundRig(t, "tok-1")
+		r.creds.failNext("Create", fmt.Errorf("open %s: %w", leak, credential.ErrUnavailable))
+		if err := r.k.BeginRound(r.ctx, roundForge); err != nil {
+			t.Fatalf("valid forge, failed credential update: %v", err)
+		}
+		wantClassNotText(t, r.logs.String(), "unavailable", leak)
+	})
+	t.Run("disable", func(t *testing.T) {
+		r := newRoundRig(t, "tok-1", noLogin())
+		if err := r.k.UpdateCredential(r.ctx, roundForge); err != nil {
+			t.Fatal(err)
+		}
+		r.creds.failNext("Disable", errors.New("disk error at "+leak))
+		wantRoundTokenError(t, "logout", r.k.BeginRound(r.ctx, roundForge), external.TokenUnobtainable)
+		wantClassNotText(t, r.logs.String(), "failed", leak)
+	})
+}
+
+func wantClassNotText(t *testing.T, logs, class, leak string) {
+	t.Helper()
+	if !strings.Contains(logs, "class="+class) || strings.Contains(logs, leak) {
+		t.Fatalf("want class=%s and no %q in the log:\n%s", class, leak, logs)
+	}
 }
