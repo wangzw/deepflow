@@ -202,6 +202,8 @@ func touched(w FlowWrite) ([]ObjectRef, bool) {
 		return unit(w.Unit), false
 	case TimerWrite:
 		return []ObjectRef{w.Object}, false
+	case ActionWrite:
+		return []ObjectRef{w.Action.Object}, false
 	case StallWrite:
 		objs := append([]ObjectRef{w.Object}, w.Affected...)
 		return objs, !slices.ContainsFunc(objs, func(o ObjectRef) bool { return o.Kind == ObjectUnit || o.Kind == ObjectTask })
