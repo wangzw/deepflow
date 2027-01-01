@@ -15,6 +15,7 @@ import (
 	"github.com/vislake/speed/pkg/credential/delivery"
 
 	"github.com/wangzw/deepflow/internal/exec"
+	"github.com/wangzw/deepflow/internal/exec/cliwrap"
 	"github.com/wangzw/deepflow/internal/exec/internal/port"
 )
 
@@ -154,6 +155,13 @@ func buildPlan(in planInputs) (builtPlan, error) {
 		b.platforms = append(b.platforms, kept)
 	}
 
+	wrapper, wrapperLeftOut := wrapperConfig(b.platforms)
+	b.leftOut = append(b.leftOut, wrapperLeftOut...)
+	wrapperText, err := wrapperConfigText(wrapper)
+	if err != nil {
+		return builtPlan{}, err
+	}
+
 	var items []delivery.Item
 	if len(routes) > 0 {
 		items = append(items, delivery.Item{Helper: &delivery.HelperTarget{
@@ -172,6 +180,7 @@ func buildPlan(in planInputs) (builtPlan, error) {
 	}
 	items = append(items,
 		delivery.Item{File: &delivery.FileTarget{Path: knownHostsPath}, Value: literal(string(in.knownHosts))},
+		delivery.Item{File: &delivery.FileTarget{Path: cliwrap.ConfigPath}, Value: wrapperText},
 		delivery.Item{Env: envGitConfigPrefix + "COUNT", Value: "2"},
 		delivery.Item{Env: envGitConfigPrefix + "KEY_0", Value: "credential.helper"},
 		delivery.Item{Env: envGitConfigPrefix + "VALUE_0", Value: ""},

@@ -99,6 +99,25 @@ func routeHosts(p delivery.Plan) []string {
 	return hosts
 }
 
+const wrapperConfigFile = scratch + "cli-wrapper.json"
+
+func emptyWrapperItem() delivery.Item {
+	return delivery.Item{File: &delivery.FileTarget{Path: wrapperConfigFile}, Value: `{"tools":{}}`}
+}
+
+// withoutWrapperItem returns the JSON of p's items except the wrapper
+// configuration file.
+func withoutWrapperItem(t *testing.T, p delivery.Plan) string {
+	t.Helper()
+	var items []delivery.Item
+	for _, it := range p.Items {
+		if it.File == nil || it.File.Path != wrapperConfigFile {
+			items = append(items, it)
+		}
+	}
+	return jsonOf(t, items)
+}
+
 func gitEnvItems() []delivery.Item {
 	return []delivery.Item{
 		{Env: "GIT_CONFIG_COUNT", Value: "2"},
@@ -144,6 +163,9 @@ func TestPlanLayout(t *testing.T) {
 				Routes: []delivery.Route{{Slots: map[string]string{"key": "${signing-cred-sign.key}"}}},
 			}},
 			{File: &delivery.FileTarget{Path: scratch + "known_hosts"}, Value: "github.com ssh-ed25519 AAAAC3Nza\n"},
+			{File: &delivery.FileTarget{Path: wrapperConfigFile}, Value: `{"tools":{"gh":[` +
+				`{"variable":"GH_ENTERPRISE_TOKEN","helper":"` + scratch + `token/ghe.example:8443/helper"},` +
+				`{"variable":"GH_TOKEN","helper":"` + scratch + `token/github.com/helper"}]}}`},
 		}, gitEnvItems(), []delivery.Item{
 			{Env: "SSH_AUTH_SOCK", Value: "${socket(" + scratch + "ssh-sign)}"},
 			{Env: "API_KEY", Value: "${named-API_KEY.value}"},
@@ -284,7 +306,7 @@ func TestPlanLeavesOutPlatforms(t *testing.T) {
 			p := withWrapper
 			p.CLI, p.TokenEnv = c.cli, c.env
 			b := mustBuild(t, planInputs{platforms: []port.Platform{good, p}, signing: "cred-sign"})
-			if got, want := jsonOf(t, b.plan), jsonOf(t, full.plan); got != want {
+			if got, want := withoutWrapperItem(t, b.plan), withoutWrapperItem(t, full.plan); got != want {
 				t.Errorf("plan = %s\nwant the git route and plain helper kept: %s", got, want)
 			}
 			if helperAt(b.plan, scratch+"token/ghe.example/helper") == nil || !slices.Contains(routeHosts(b.plan), "ghe.example") {
@@ -308,7 +330,7 @@ func TestPlanLeavesOutPlatforms(t *testing.T) {
 		if len(b.leftOut) != 2 || len(b.platforms) != 0 {
 			t.Errorf("left out = %+v, kept = %+v; want both left out", b.leftOut, b.platforms)
 		}
-		wantItems(t, b.plan.Items, slices.Concat([]delivery.Item{{File: &delivery.FileTarget{Path: scratch + "known_hosts"}}}, gitEnvItems()))
+		wantItems(t, b.plan.Items, slices.Concat([]delivery.Item{{File: &delivery.FileTarget{Path: scratch + "known_hosts"}}, emptyWrapperItem()}, gitEnvItems()))
 	})
 
 	t.Run("signing credential id outside the set", func(t *testing.T) {
@@ -401,7 +423,7 @@ func TestPlanWithoutSigning(t *testing.T) {
 	t.Run("nothing else", func(t *testing.T) {
 		b := mustBuild(t, planInputs{})
 		check(t, b)
-		wantItems(t, b.plan.Items, slices.Concat([]delivery.Item{{File: &delivery.FileTarget{Path: scratch + "known_hosts"}}}, gitEnvItems()))
+		wantItems(t, b.plan.Items, slices.Concat([]delivery.Item{{File: &delivery.FileTarget{Path: scratch + "known_hosts"}}, emptyWrapperItem()}, gitEnvItems()))
 	})
 }
 
