@@ -319,6 +319,68 @@ func TestSessionStartedRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSessionStartedWithheld(t *testing.T) {
+	s := core.SessionStarted{
+		Session: ids.New[ids.SessionID](), Run: ids.New[ids.RunID](), Purpose: core.PurposeEngineerCollate,
+		Withheld: []string{"DEPLOY_KEY", "NPM_TOKEN"},
+	}
+	raw, err := core.EncodeSessionStarted(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := core.DecodeSessionStarted(core.ActionOutcome{Status: core.StatusDone, Data: raw})
+	if err != nil || !reflect.DeepEqual(got, s) {
+		t.Fatalf("round trip gave %+v, %v, want %+v", got, err, s)
+	}
+	for name, edit := range map[string]func(*core.SessionStarted){
+		"review purpose":    func(s *core.SessionStarted) { s.Purpose = core.PurposeReview },
+		"architect purpose": func(s *core.SessionStarted) { s.Purpose = core.PurposeArchitectWork },
+		"empty name":        func(s *core.SessionStarted) { s.Withheld = []string{"A", ""} },
+		"repeated name":     func(s *core.SessionStarted) { s.Withheld = []string{"A", "B", "A"} },
+	} {
+		bad := s
+		edit(&bad)
+		if _, err := core.EncodeSessionStarted(bad); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: encode = %v, want ErrInvalid", name, err)
+		}
+		data, err := json.Marshal(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := core.DecodeSessionStarted(core.ActionOutcome{Status: core.StatusDone, Data: data}); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%s: decode = %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
+func TestCredentialsMissingRoundTrip(t *testing.T) {
+	names := []string{"DEPLOY_KEY", "NPM_TOKEN"}
+	raw, err := core.EncodeCredentialsMissing(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := core.DecodeCredentialsMissing(core.ActionOutcome{Status: core.StatusCredentialsMissing, Data: raw})
+	if err != nil || !slices.Equal(got.Names, names) {
+		t.Fatalf("round trip gave %+v, %v, want %v", got, err, names)
+	}
+	for name, bad := range map[string][]string{"none": nil, "empty name": {"A", ""}, "repeated name": {"A", "A"}} {
+		if _, err := core.EncodeCredentialsMissing(bad); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("encode %s = %v, want ErrInvalid", name, err)
+		}
+	}
+	for name, o := range map[string]core.ActionOutcome{
+		"another status": {Status: core.StatusFailed, Data: raw},
+		"no data":        {Status: core.StatusCredentialsMissing},
+		"not an object":  {Status: core.StatusCredentialsMissing, Data: json.RawMessage(`3`)},
+		"no name":        {Status: core.StatusCredentialsMissing, Data: json.RawMessage(`{"Names":[]}`)},
+		"empty name":     {Status: core.StatusCredentialsMissing, Data: json.RawMessage(`{"Names":[""]}`)},
+	} {
+		if _, err := core.DecodeCredentialsMissing(o); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("decode %s = %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
 func TestAllowedKinds(t *testing.T) {
 	names := func(ks ...kinds.Name) []kinds.Name { return ks }
 	for _, tc := range []struct {

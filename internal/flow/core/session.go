@@ -414,10 +414,73 @@ type SessionStarted struct {
 	CheckoutCommit port.Commit
 	// Fetched says the handler fetched the target branch.
 	Fetched bool
+	// Withheld are the names of the credentials the current plan names that
+	// no grant in force carried, so the engineer's run did not get them;
+	// names, never values, set only for a purpose whose role is engineer.
+	Withheld []string
+}
+
+// CredentialsMissing is the data of a start that did not happen because
+// credentials could not be obtained: their names, never their values.
+type CredentialsMissing struct {
+	Names []string
+}
+
+// EncodeCredentialsMissing returns the data of a credentials-missing start
+// naming names, or ErrInvalid when there is no name, or a name is empty or
+// repeated.
+func EncodeCredentialsMissing(names []string) (json.RawMessage, error) {
+	if len(names) == 0 {
+		return nil, invalid("no missing credential named")
+	}
+	if err := validNames("missing credential", names); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(CredentialsMissing{Names: names})
+	if err != nil {
+		return nil, invalid("encode credentials missing: %v", err)
+	}
+	return raw, nil
+}
+
+// DecodeCredentialsMissing returns the names in the Data of o, or ErrInvalid
+// when o's status is not StatusCredentialsMissing, or its Data does not
+// decode or names no credential, an empty one or one twice.
+func DecodeCredentialsMissing(o ActionOutcome) (CredentialsMissing, error) {
+	if o.Status != StatusCredentialsMissing {
+		return CredentialsMissing{}, invalid("status %s has no missing credentials", o.Status)
+	}
+	var c CredentialsMissing
+	if err := json.Unmarshal(o.Data, &c); err != nil {
+		return CredentialsMissing{}, invalid("credentials missing data: %v", err)
+	}
+	if len(c.Names) == 0 {
+		return CredentialsMissing{}, invalid("no missing credential named")
+	}
+	if err := validNames("missing credential", c.Names); err != nil {
+		return CredentialsMissing{}, err
+	}
+	return c, nil
+}
+
+// validNames returns ErrInvalid when a name of what is empty or repeated; the
+// error gives positions, not names.
+func validNames(what string, names []string) error {
+	for j, n := range names {
+		switch {
+		case n == "":
+			return invalid("%s %d has no name", what, j)
+		case slices.Contains(names[:j], n):
+			return invalid("%s %d repeats an earlier name", what, j)
+		}
+	}
+	return nil
 }
 
 // EncodeSessionStarted returns the data of a done start for s, or ErrInvalid
-// when s names no session or run or its purpose is not valid.
+// when s names no session or run, its purpose is not valid, or Withheld is
+// set for a purpose whose role is not engineer or holds an empty or repeated
+// name.
 func EncodeSessionStarted(s SessionStarted) (json.RawMessage, error) {
 	if err := s.validate(); err != nil {
 		return nil, err
@@ -458,5 +521,8 @@ func (s SessionStarted) validate() error {
 			return invalid("carried %d: %v", j, err)
 		}
 	}
-	return nil
+	if len(s.Withheld) > 0 && s.Purpose.Role() != port.SessionKindEngineer {
+		return invalid("withheld credentials for a %s session", s.Purpose.Role())
+	}
+	return validNames("withheld credential", s.Withheld)
 }
