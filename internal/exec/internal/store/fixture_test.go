@@ -21,13 +21,15 @@ import (
 )
 
 // openDB returns a handle on a fresh database with exec's tables, speed's
-// tenant plugin installed and foreign keys on.
+// tenant plugin installed and foreign keys on. The database's log records,
+// among them one for each statement SQLite refuses, go to t's log.
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	tables := core.Module{Name: "exec-tables", Resources: []any{db.Migrations{FS: migrations.FS}}}
 	return sqlitetest.OpenWith(t, sqlitetest.Options{
 		Query:            url.Values{"_pragma": {"foreign_keys(1)"}},
 		DeclarationsOnly: true,
+		Log:              t,
 	}, catalog.Module(), tables).DB()
 }
 
