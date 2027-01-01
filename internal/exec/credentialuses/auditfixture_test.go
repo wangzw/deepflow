@@ -166,10 +166,12 @@ func (r tokenRow) entry() audit.Entry {
 }
 
 // signatureRow is the row speed's credential manager writes for an SSH signature requested by a
-// holder; holderKind empty means a sandbox. An empty hostKey is left out of the detail, as speed
-// does.
+// holder; holderKind empty means a sandbox. With byObject the row names the holder as its object, as
+// speed writes it now; without, it has no object, as an older speed wrote it. An empty hostKey is
+// left out of the detail, as speed does.
 type signatureRow struct {
 	holderKind, backend, outcome, result, id, key, hostKey string
+	byObject                                               bool
 }
 
 func (r signatureRow) entry() audit.Entry {
@@ -187,5 +189,9 @@ func (r signatureRow) entry() audit.Entry {
 	if r.hostKey != "" {
 		detail["host_key_fingerprint"] = r.hostKey
 	}
-	return audit.Entry{Action: "credential.manager.signature.made", Outcome: r.outcome, Detail: detail}
+	e := audit.Entry{Action: "credential.manager.signature.made", Outcome: r.outcome, Detail: detail}
+	if r.byObject {
+		e.Object = kind + ":" + r.backend
+	}
+	return e
 }

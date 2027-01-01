@@ -776,7 +776,7 @@ sequenceDiagram
 | 启动和看护签名的助手程序 | 已实现 | `internal/exec/internal/lifecycle`：建立和恢复之后启动，挂起之前取消并等它结束，不在运行时重新启动；`internal/exec/internal/command`：启动调用方的命令之前看它在不在 |
 | 核对凭证、同步凭证目录和启动之前取值 | 已实现 | `internal/exec/internal/cred` |
 | 汇总自设的变量和检查凭证的名字 | 已实现 | `internal/exec/internal/cred` |
-| 取用凭证的记录 | 已实现 | `internal/exec/credentialuses`：按沙箱读出审计里的取用和签名，按指纹反查主机名；`internal/exec/kinds` 的 `exec.credential_fetch`：查 `exec` 自己记的取用记录 |
+| 取用凭证的记录 | 已实现 | `internal/exec/credentialuses`：按沙箱读出审计里的取用和签名，签名和助手程序的应答在同一次查询里按对象读，对象为空的旧记录另按明细读，按指纹反查主机名；`internal/exec/kinds` 的 `exec.credential_fetch`：查 `exec` 自己记的取用记录 |
 | 读写文件 | 已实现 | `internal/exec/internal/files`、`internal/exec/internal/hostfs` |
 | 服务启动时的核对 | 已实现 | `internal/exec/internal/startup`：排队的记为丢失，其余没有结束的按登记的先后接上或重发；`internal/exec/assembly`：在依赖 `exec` 的模块启动之前做完 |
 | 模块的装配和接入 host | 已实现 | `internal/exec/assembly`：模块的几份描述、对 `external` 的适配器、启动时声明自设的变量；`internal/host/wire_exec.go`：接入 host |
