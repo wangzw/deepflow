@@ -6,11 +6,14 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/internal/store"
 )
@@ -18,25 +21,50 @@ import (
 // call is one query method of *Queries with fixed arguments for projA.
 type call struct {
 	name string
-	run  func(ctx context.Context, tx *gorm.DB) (any, error)
+	// states is set for the queries that read the core states through
+	// the snapshots, which must be given the transaction of the records.
+	states bool
+	run    func(ctx context.Context, tx *gorm.DB) (any, error)
 }
+
+const (
+	viewedEntry   = 11
+	viewedSegment = 11
+)
 
 func (f *fixture) calls() []call {
 	filter := train.Filter{Project: projA}
 	return []call{
-		{"Params", func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.Params(ctx, tx, projA) }},
-		{"BuildDurations", func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.BuildDurations(ctx, tx, filter) }},
-		{"CheckDurations", func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.CheckDurations(ctx, tx, filter) }},
-		{"UnavailablePeriods", func(ctx context.Context, tx *gorm.DB) (any, error) {
+		{"Params", false, func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.Params(ctx, tx, projA) }},
+		{"BuildDurations", false, func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.BuildDurations(ctx, tx, filter) }},
+		{"CheckDurations", false, func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.CheckDurations(ctx, tx, filter) }},
+		{"UnavailablePeriods", false, func(ctx context.Context, tx *gorm.DB) (any, error) {
 			return f.queries.UnavailablePeriods(ctx, tx, filter)
 		}},
-		{"BlockedActions", func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.BlockedActions(ctx, tx, projA) }},
+		{"BlockedActions", false, func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.BlockedActions(ctx, tx, projA) }},
+		{"TrainView", true, func(ctx context.Context, tx *gorm.DB) (any, error) { return f.queries.TrainView(ctx, tx, projA) }},
+		{"Entry", true, func(ctx context.Context, tx *gorm.DB) (any, error) {
+			return f.queries.Entry(ctx, tx, projA, unitOf(viewedEntry))
+		}},
+		{"SegmentHistory", true, func(ctx context.Context, tx *gorm.DB) (any, error) {
+			return f.queries.SegmentHistory(ctx, tx, projA, unitOf(viewedEntry))
+		}},
+		{"RecentEntries", true, func(ctx context.Context, tx *gorm.DB) (any, error) {
+			return f.queries.RecentEntries(ctx, tx, projA, time.Time{})
+		}},
+		{"EntriesByID", true, func(ctx context.Context, tx *gorm.DB) (any, error) {
+			return f.queries.EntriesByID(ctx, tx, projA, []train.EntryID{store.EntryIDOf(viewedEntry), store.EntryIDOf(12)})
+		}},
+		{"Segments", true, func(ctx context.Context, tx *gorm.DB) (any, error) {
+			return f.queries.Segments(ctx, tx, projA, []train.SegmentID{store.SegmentIDOf(viewedSegment)})
+		}},
 	}
 }
 
 // seedAll stores in the first tenant what makes every query return
 // something: a passed segment with one check, a blocked action, a closed
-// period and stored params.
+// period and stored params, and the records and states of two unfinished
+// entries on main, one of them on the train.
 func (f *fixture) seedAll() {
 	f.t.Helper()
 	passed := train.SegmentPassed
@@ -52,6 +80,15 @@ func (f *fixture) seedAll() {
 		},
 		store.PeriodRecord{Project: projA, Target: "main", Reason: train.UnavailableBroken, StartedAt: minutes(5), EndedAt: minutes(6)},
 	)
+	f.seed(f.first, scenario{
+		project: projA,
+		targets: []store.TargetRecord{target(projA, "main")},
+		entries: []store.EntryRecord{
+			state(projA, viewedEntry, train.EntryOnTrain),
+			queued(projA, 12),
+		},
+		segments: []store.SegmentRecord{onTrain(projA, viewedSegment, viewedEntry, 1, train.SegmentChecking, 3)},
+	})
 	err := f.store.Transact(f.first, func(ctx context.Context, tx *gorm.DB) error {
 		return f.store.PutParams(ctx, tx, projA, stored)
 	})
@@ -74,6 +111,17 @@ func (f *fixture) rowCounts(ctx context.Context) map[string]int64 {
 	return counts
 }
 
+// checkSnapshotTx checks that the query read the states once since the
+// snapshots had before calls, in tx, or in a transaction the store opened
+// when tx is nil.
+func (f *fixture) checkSnapshotTx(name string, before int, tx *gorm.DB) {
+	f.t.Helper()
+	txs := f.snaps.txs[before:]
+	if len(txs) != 1 || txs[0] == nil || (tx != nil && txs[0] != tx) {
+		f.t.Errorf("%s gave the snapshots %v; want one call in the query's transaction", name, txs)
+	}
+}
+
 var errRollBack = errors.New("roll back")
 
 // TestQueriesInCallerTx checks that every query gives the same answer with
@@ -88,17 +136,25 @@ func TestQueriesInCallerTx(t *testing.T) {
 
 	want := map[string]any{}
 	for _, c := range f.calls() {
+		before := len(f.snaps.txs)
 		got, err := c.run(f.first, nil)
 		if err != nil {
 			t.Fatalf("%s without a transaction: %v", c.name, err)
+		}
+		if c.states {
+			f.checkSnapshotTx(c.name, before, nil)
 		}
 		want[c.name] = got
 	}
 	txErr := dbtx.ReadOnly(f.first, f.db, nil, func(tx *gorm.DB) error {
 		for _, c := range f.calls() {
+			before := len(f.snaps.txs)
 			got, err := c.run(f.first, tx)
 			if err != nil {
 				t.Errorf("%s in a read-only transaction: %v", c.name, err)
+			}
+			if c.states {
+				f.checkSnapshotTx(c.name, before, tx)
 			}
 			checkEqual(t, c.name+" in a read-only transaction", got, want[c.name])
 		}
@@ -109,9 +165,13 @@ func TestQueriesInCallerTx(t *testing.T) {
 	}
 	txErr = f.store.Transact(f.first, func(ctx context.Context, tx *gorm.DB) error {
 		for _, c := range f.calls() {
+			before := len(f.snaps.txs)
 			got, err := c.run(ctx, tx)
 			if err != nil {
 				t.Errorf("%s in a write transaction: %v", c.name, err)
+			}
+			if c.states {
+				f.checkSnapshotTx(c.name, before, tx)
 			}
 			checkEqual(t, c.name+" in a write transaction", got, want[c.name])
 		}
@@ -171,6 +231,12 @@ func TestQueriesNeedTenant(t *testing.T) {
 			t.Errorf("%s without a tenant: err = %v, want tenant.ErrNoTenantInContext", c.name, err)
 		}
 		got, err := c.run(f.second, nil)
+		if c.name == "Entry" {
+			if !errors.Is(err, train.ErrUnitNotSubmitted) {
+				t.Errorf("Entry in the second tenant: err = %v, want train.ErrUnitNotSubmitted", err)
+			}
+			continue
+		}
 		if err != nil {
 			t.Errorf("%s in the second tenant: %v", c.name, err)
 			continue
@@ -212,6 +278,30 @@ func isEmptyResult(got, want any) bool {
 		return len(g) == 0
 	case []train.BlockedAction:
 		return len(g) == 0
+	case train.TrainView:
+		return len(g.Branches) == 0
+	case []train.EntryView:
+		return len(g) == 0
+	case []train.SegmentView:
+		return len(g) == 0
 	}
 	return false
+}
+
+// readerStub completes *Queries with the two methods of train.Reader it does
+// not implement.
+type readerStub struct {
+	*Queries
+	changeseq.Waiter
+}
+
+func (readerStub) ReadEvents(context.Context, *gorm.DB, ids.ProjectID, int64, int) ([]train.Event, error) {
+	return nil, nil
+}
+
+// TestQueriesCoverReader checks that the queries with stubs of ReadEvents
+// and the change sequence satisfy train.Reader.
+func TestQueriesCoverReader(t *testing.T) {
+	f := newFixture(t)
+	var _ train.Reader = readerStub{Queries: f.queries, Waiter: f.seq}
 }
