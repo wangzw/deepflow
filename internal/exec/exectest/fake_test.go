@@ -478,9 +478,18 @@ func TestFakeStdinCloseCancel(t *testing.T) {
 		t.Fatalf("outcome = %s", out)
 	}
 	wantIs(t, err, exec.ErrNotRunning)
+
+	// An ended command is not running whether or not the backend answers.
+	f.SetBackendUnreachable(true)
+	out, err = cmds.WriteStdin(ctx, keep.ID, []byte("x"))
+	if out != exec.NotWritten {
+		t.Fatalf("outcome = %s", out)
+	}
+	wantIs(t, err, exec.ErrNotRunning)
+	f.SetBackendUnreachable(false)
 	mustNoErr(t, cmds.CloseStdin(ctx, keep.ID))
 
-	q := startReq(sb, "queued")
+	q :=startReq(sb, "queued")
 	q.MainClone = "/clone"
 	q.KeepStdin = true
 	head := startReq(sb, "head")

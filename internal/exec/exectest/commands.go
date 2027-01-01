@@ -277,10 +277,10 @@ func (v commandsView) WriteStdin(_ context.Context, id ids.CommandID, data []byt
 	switch {
 	case c == nil:
 		return exec.NotWritten, fmt.Errorf("%w: %s", exec.ErrNoSuchCommand, id)
-	case f.unreachable:
-		return exec.NotWritten, exec.ErrBackendUnavailable
 	case c.info.State != exec.CommandRunning:
 		return exec.NotWritten, fmt.Errorf("%w: %s is %s", exec.ErrNotRunning, id, c.info.State)
+	case f.unreachable:
+		return exec.NotWritten, exec.ErrBackendUnavailable
 	case !c.req.KeepStdin || c.stdinClosed:
 		return exec.NotWritten, fmt.Errorf("%w: %s", exec.ErrStdinClosed, id)
 	}
