@@ -93,7 +93,7 @@ func TestJudgeUnexplained(t *testing.T) {
 		},
 		{
 			"ended entry",
-			[]reconciletest.SnapshotOption{reconciletest.WithTrainEntry(reconcile.TrainEntryFact{Object: e2, Since: onReadAt(3), Ended: true})},
+			[]reconciletest.SnapshotOption{reconciletest.WithTrainEntry(reconcile.TrainEntryFact{Object: e2, Since: onReadAt(3), State: reconcile.EntryLanded})},
 			both,
 		},
 		{

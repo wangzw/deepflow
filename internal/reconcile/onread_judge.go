@@ -48,7 +48,7 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 		}
 	}
 	for _, e := range s.Train.Entries {
-		if !e.Ended && unexplained(e.Object) {
+		if !e.State.Ended() && unexplained(e.Object) {
 			key, err := EntryUnexplainedKey(e.Object.ID)
 			add(fmt.Sprintf("train entry %q", e.Object.ID), key, err, Affected{Object: e.Object, Since: e.Since})
 		}
