@@ -41,6 +41,28 @@ var (
 const DefaultRetryAfter = defaultRetryAfter
 
 const (
+	AssistantChangesSource = assistantChangesSource
+	DispatchReadBatch      = readBatch
+	DispatchReadBackoff    = readMinBackoff
+)
+
+// DispatchRead applies the changes of agent's assistant stream after the
+// position of the tenant of ctx, as one read of d's reader does.
+func DispatchRead(ctx context.Context, d *Dispatcher) error {
+	id, _ := tenant.FromContext(ctx)
+	return d.readTenant(ctx, id)
+}
+
+// DispatchReaderIdle reports whether d's reader neither reads nor has a read
+// pending or due.
+func DispatchReaderIdle(d *Dispatcher) bool {
+	d.mu.Lock()
+	l := d.reader.loop
+	d.mu.Unlock()
+	return l == nil || l.Quiescent()
+}
+
+const (
 	AcceptDeliver          = acceptDeliver
 	AcceptResume           = acceptResume
 	NoteFirstStart         = noteFirstStart

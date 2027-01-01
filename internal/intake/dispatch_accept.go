@@ -59,6 +59,8 @@ type assistantDispatcher struct {
 	tenants map[ids.ConversationID]map[tenant.ID]struct{}
 	// lines is the state of the per-conversation processing.
 	lines dispatchLines
+	// reader reads agent's assistant stream.
+	reader dispatchReader
 }
 
 // accept implements dispatcher. It moves the conversation's active_at for

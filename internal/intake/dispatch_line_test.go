@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/clock/clocktest"
 	"github.com/vislake/speed/pkg/tenant"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -85,11 +86,12 @@ func (r *dispatchRig) settle(t *testing.T) {
 // call number want.
 func (r *dispatchRig) retryLater(t *testing.T, want int) {
 	t.Helper()
-	dispatchWait(t, "a retry timer", func() bool { return intake.DispatchIdle(r.d) && r.clock.Waiters() == 1 })
+	due := r.clock.Now().Add(intake.DefaultRetryAfter)
+	dispatchWait(t, "a retry timer", func() bool { return intake.DispatchIdle(r.d) && dispatchTimersDue(r.clock, due) == 1 })
 	before := len(r.agent.Calls())
 	r.clock.Advance(intake.DefaultRetryAfter - time.Second)
-	if n := r.clock.Waiters(); n != 1 {
-		t.Fatalf("armed timers before the interval = %d, want 1", n)
+	if n := dispatchTimersDue(r.clock, due); n != 1 {
+		t.Fatalf("retries armed before the interval = %d, want 1", n)
 	}
 	if n := len(r.agent.Calls()); n != before {
 		t.Fatalf("agent calls before the interval = %d, want %d", n, before)
@@ -97,6 +99,23 @@ func (r *dispatchRig) retryLater(t *testing.T, want int) {
 	r.clock.Advance(time.Second)
 	dispatchWait(t, fmt.Sprintf("agent call %d", want), func() bool { return len(r.agent.Calls()) >= want })
 	r.settle(t)
+}
+
+// retryArmed reports whether no line is busy and one timer is due after the
+// retry interval from now.
+func (r *dispatchRig) retryArmed() bool {
+	return intake.DispatchIdle(r.d) && dispatchTimersDue(r.clock, r.clock.Now().Add(intake.DefaultRetryAfter)) == 1
+}
+
+// dispatchTimersDue counts the timers of c due at at.
+func dispatchTimersDue(c *clocktest.Manual, at time.Time) int {
+	n := 0
+	for _, d := range c.Deadlines() {
+		if d.Equal(at) {
+			n++
+		}
+	}
+	return n
 }
 
 func dispatchWait(t *testing.T, what string, cond func() bool) {
@@ -261,7 +280,7 @@ func TestDispatchResendsWithSameKeyAfterRestart(t *testing.T) {
 	key := dispatchKeyOf(t, conv, 1)
 	r.agent.LoseAnswers = map[ids.IdempotencyKey]int{key: 1}
 	intake.DispatchWake(r.d, conv)
-	dispatchWait(t, "a retry timer", func() bool { return intake.DispatchIdle(r.d) && r.clock.Waiters() == 1 })
+	dispatchWait(t, "a retry timer", r.retryArmed)
 	if row := dispatchOpenRun(t, ctx, r.h, conv); row.DispatchedAt == nil || row.RunID != "" {
 		t.Fatalf("row = %+v, want marked and not recorded", row.RunRow)
 	}
@@ -611,7 +630,7 @@ func TestDispatchBumpsAfterCommit(t *testing.T) {
 		dispatchKeyOf(t, other, 1): {Err: &intake.AgentNotStartedError{Reason: intake.NotStartedImageUnusable}},
 	}
 	intake.DispatchWake(r.d, other)
-	dispatchWait(t, "a retry timer", func() bool { return intake.DispatchIdle(r.d) && r.clock.Waiters() == 1 })
+	dispatchWait(t, "a retry timer", r.retryArmed)
 	if n := len(probe.Seen()); n != 3 {
 		t.Errorf("bumps = %d, want 3: the failed write rolled back bumps nothing", n)
 	}
