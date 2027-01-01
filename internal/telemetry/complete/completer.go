@@ -112,20 +112,26 @@ func New(c Config) (*Completer, error) {
 // pending and are logged through log.FromContext(ctx) only while ctx is live:
 // once ctx has ended the call returns without logging.
 func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
+	c.completeEnded(ctx, runs)
+}
+
+// completeEnded is CompleteEnded; it returns the runs agent reports ended and
+// started, whether or not their completion succeeded.
+func (c *Completer) completeEnded(ctx context.Context, runs []ids.RunID) []ids.RunID {
 	logger := log.FromContext(ctx)
 	id, ok := tenant.FromContext(ctx)
 	if !ok {
 		logger.Error("telemetry completion needs a tenant in the context")
-		return
+		return nil
 	}
 	runs = distinct(runs)
 	if len(runs) == 0 {
-		return
+		return nil
 	}
 	infos, err := c.cfg.Runs.Infos(ctx, runs)
 	if err != nil {
 		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read agent's run records", "error", errorClass(err))
-		return
+		return nil
 	}
 	var ended []telemetry.RunInfo
 	var endedRuns []ids.RunID
@@ -137,19 +143,19 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 		}
 	}
 	if len(ended) == 0 {
-		return
+		return nil
 	}
 	stored, err := readRuns(ctx, c.cfg.DB, endedRuns, store.RunDetails)
 	if err != nil {
 		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read the runs' states", "error", errorClass(err))
-		return
+		return endedRuns
 	}
 	for _, info := range ended {
 		if stored[info.Run].State.Final() {
 			continue
 		}
 		if ctx.Err() != nil {
-			return
+			return endedRuns
 		}
 		err = c.flights.do(ctx, flightKey{tenant: id, run: info.Run}, func() error { return c.complete(ctx, info) })
 		if err != nil {
@@ -157,11 +163,13 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 				"run", info.Run, "error", errorClass(err))
 		}
 	}
+	return endedRuns
 }
 
 // complete completes one ended run. Any error leaves the run as it was. A run
 // found final, before the transaction or in it, is left alone: the
-// transaction then rolls back and the call succeeds.
+// transaction then rolls back and the call succeeds. A run telemetry has no
+// record of is possibly incomplete, as every event of it may have been lost.
 func (c *Completer) complete(ctx context.Context, info telemetry.RunInfo) error {
 	run := info.Run
 	if err := c.cfg.Flusher.Flush(ctx, run); err != nil {
@@ -171,13 +179,13 @@ func (c *Completer) complete(ctx context.Context, info telemetry.RunInfo) error 
 	if err != nil {
 		return err
 	}
-	d := stored[run]
+	d, recorded := stored[run]
 	if d.State.Final() {
 		return nil
 	}
 	state := telemetry.StateIntact
 	var cmds []telemetry.Command
-	if d.PossiblyIncomplete || !info.HasTotal || info.Lost || info.TerminatedByUser {
+	if !recorded || d.PossiblyIncomplete || !info.HasTotal || info.Lost || info.TerminatedByUser {
 		if state, cmds, err = c.readTranscript(ctx, run); err != nil {
 			return err
 		}
