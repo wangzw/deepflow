@@ -1,0 +1,235 @@
+package records_test
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/port"
+	"github.com/wangzw/deepflow/internal/flow/port/porttest"
+)
+
+func triager(id ids.RunID, session ids.SessionID, p ids.ProjectID, report ids.ReportID) port.RunInfo {
+	return port.RunInfo{ID: id, Session: session, Kind: port.SessionKindTriager, Owner: port.Owner{Project: p, Report: report}, StartedAt: at(10)}
+}
+
+func taskInfo(id ids.ItemID, status port.Status) port.ItemInfo {
+	return port.ItemInfo{ID: id, Kind: port.ItemKindTask, Project: project, Task: id, Status: status}
+}
+
+func constraint(kind port.ConstraintKind, waiting, counterpart ids.ItemID, of port.ItemKind) port.DependencyValue {
+	return port.DependencyValue{Dependency: port.Dependency{Kind: kind, Waiting: waiting, Counterpart: counterpart}, CounterpartKind: of}
+}
+
+// TestLoadReports checks that a load holds each report of its scope as the
+// writer stores it, with the tasks registered for it among the project's
+// open items and the tasks the load holds, the run of its triage session in
+// the project and its unfinished advancing action, and no other report.
+func TestLoadReports(t *testing.T) {
+	r := open(t)
+	accepted := core.ReportView{
+		ID: "report-a", FromProject: otherProject, FromTask: "task-o", Follows: "report-0", Content: "add an option",
+		Known: []ids.ItemID{"unit-k"}, Basis: []ids.DecisionID{"decision-a", "decision-b"},
+		Conclusion: &kinds.TriagerAccept{
+			Envelope: kinds.Envelope{Kind: kinds.KindTriagerAccept}, Scope: "an option", DoneCriteria: "it works",
+			TargetBranch: "main", Grant: "grant-a",
+		},
+		UserAnswer: &flow.AnswerPending{Pending: "pending-a", Choice: "agree"}, Progress: flow.ReportAccepted, Completions: 1,
+	}
+	triaging := core.ReportView{ID: "report-b", FromProject: otherProject, FromTask: "task-o", Content: "fix", Progress: flow.ReportTriaging}
+	other := core.ReportView{ID: "report-c", FromProject: otherProject, FromTask: "task-o", Content: "rename", Progress: flow.ReportTriaging}
+	unread := core.ReportView{ID: "report-d", FromProject: otherProject, FromTask: "task-o", Content: "drop", Progress: flow.ReportTriaging}
+	r.apply(at(1), core.ReportWrite{Record: accepted}, core.ReportWrite{Record: triaging}, core.ReportWrite{Record: other},
+		core.ReportWrite{Record: unread})
+	r.action("start-triage:report-b", core.ActionStartTriage, obj(flow.ObjectReport, "report-b"), 2, false)
+	r.action("stop-run:session-b", core.ActionStopRun, obj(flow.ObjectSession, "session-b"), 12, true)
+	agent := agentRuns(triager("run-a", "session-a", project, "report-a"), triager("run-b", "session-b", project, "report-b"),
+		triager("run-c", "session-c", otherProject, "report-c"))
+	fromReport := func(id ids.ItemID, status port.Status) port.TaskValues {
+		tv := taskValues(id, project)
+		tv.Status, tv.Origin = status, port.Origin{Report: "report-a"}
+		return tv
+	}
+	l := ledgerItems{
+		tasks: map[ids.ItemID]port.TaskValues{
+			"task-r": fromReport("task-r", port.StatusStarted), "task-e": fromReport("task-e", port.StatusCompleted),
+			"task-n": taskValues("task-n", project),
+		},
+		open: []port.ItemInfo{taskInfo("task-r", port.StatusStarted), taskInfo("task-n", port.StatusStarted)},
+	}
+
+	s := r.load(l, agent, core.Scope{Reports: []ids.ReportID{"report-a", "report-b", "report-c"}, Tasks: []ids.ItemID{"task-e"}})
+	accepted.Tasks, accepted.Run = []ids.ItemID{"task-e", "task-r"}, flow.RunRunning
+	triaging.Run, other.Run = flow.RunStopRequested, flow.RunNone
+	triaging.Advancing = &core.ActionRef{
+		Kind: core.ActionStartTriage, Key: "start-triage:report-b", Object: core.ObjectRef{Kind: core.ObjectReport, ID: "report-b"},
+	}
+	sameJSON(t, "reports", s.Reports, map[ids.ReportID]*core.ReportView{"report-a": &accepted, "report-b": &triaging, "report-c": &other})
+	sameJSON(t, "tasks", slices.Sorted(maps.Keys(s.Tasks)), []ids.ItemID{"task-e", "task-r"})
+}
+
+// TestLoadProjectView checks that a load of any scope holds the project's
+// own state as the writer stores it: the pause in force, the stops of
+// dispatch in force, the policy, the unfinished start of a dispatcher
+// session, the dispatcher queue and the plan batches not settled, the current
+// faults and the urgent units that have not ended; and train's target
+// branches.
+func TestLoadProjectView(t *testing.T) {
+	r := open(t)
+	policy := flow.Policy{Engineers: 3, Retention: 24 * time.Hour, BuildCredentials: []string{"npm"}}
+	login := core.DispatchStop{Reason: flow.DispatchStopLoginExpired, Since: at(2)}
+	usage := core.DispatchStop{Reason: flow.DispatchStopUsageLimit, Since: at(3), RetryAt: ptr(at(40))}
+	collate := core.DispatcherEntry{Kind: flow.DispatcherCollation, Batches: []int64{2}, Since: at(4)}
+	investigate := core.DispatcherEntry{Kind: flow.DispatcherFaultInvestigation, Branch: "main", Since: at(4)}
+	members := []flow.BatchUnit{{Unit: "unit-a", Version: 2}, {Unit: "unit-b", Version: 1}}
+	pending := core.Batch{Task: "task-a", Stage: flow.BatchCollating, Members: members, Failed: []ids.ItemID{"unit-b"}, Since: at(4)}
+	passed := core.Batch{Task: "task-a", Stage: flow.BatchPassed, Members: members[:1], Since: at(4)}
+	fault := core.FaultRecord{
+		Step: core.FaultRepairing, Evidence: port.TargetBrokenPayload{Target: "main", FailedCommit: "bad", LandedSince: []ids.ItemID{"unit-l"}},
+		InvestigatedAt: ptr(at(5)), Task: "task-a", RepairUnits: []ids.ItemID{"unit-u"}, Pending: "pending-f", Since: at(4),
+	}
+	urgent := func(unit ids.ItemID, branch string) core.EngineRecordWrite {
+		return core.EngineRecordWrite{Unit: unit, Record: core.EngineRecord{UrgentBranch: branch}}
+	}
+	r.apply(at(1), core.PauseWrite{At: at(1)}, core.PauseWrite{At: at(2), Resumed: true}, core.PauseWrite{At: at(3)},
+		core.PolicyWrite{Policy: policy}, core.DispatchStopWrite{Stop: login}, core.DispatchStopWrite{Stop: usage},
+		core.DispatchStopWrite{Stop: login, End: ptr(at(5))}, core.DispatcherWrite{Entry: collate},
+		core.DispatcherWrite{Entry: investigate}, core.BatchWrite{Batch: pending}, core.BatchWrite{Batch: passed},
+		core.FaultWrite{Branch: "main", Record: fault}, core.FaultWrite{Branch: "release", Record: fault},
+		urgent("unit-u", "main"), urgent("unit-w", "main"), urgent("unit-v", "release"), urgent("unit-n", ""))
+	collate.No, investigate.No, investigate.Session, pending.No, passed.No = 1, 2, "session-d", 1, 2
+	r.apply(at(6), core.DispatcherWrite{Entry: collate, Settled: true}, core.DispatcherWrite{Entry: investigate},
+		core.BatchWrite{Batch: passed, Settled: true}, core.FaultWrite{Branch: "release", Ended: true})
+	r.action("start-dispatcher:a", core.ActionStartDispatcher, obj(flow.ObjectProject, ""), 7, false)
+	r.actionIn(otherProject, "start-dispatcher:b", core.ActionStartDispatcher, obj(flow.ObjectProject, ""), 8, false)
+	l := ledgerItems{units: map[ids.ItemID]port.UnitValues{
+		"unit-u": unitValues("unit-u", "task-a", project, port.StatusStarted),
+		"unit-w": unitValues("unit-w", "task-a", project, port.StatusRegistered),
+		"unit-v": unitValues("unit-v", "task-a", project, port.StatusLanded),
+	}}
+	main := port.TargetBranchState{Target: "main", Exists: true, Tip: "tip", Broken: true, FailedCommit: "bad", BrokenSince: at(4)}
+	release := port.TargetBranchState{Target: "release", Exists: true, Tip: "rel"}
+
+	s := r.loadIn(project, l.port(), agentRuns(), branches(main, release), core.Scope{})
+	sameJSON(t, "project view", s.ProjectView, core.ProjectView{
+		PausedSince: ptr(at(3)), DispatchStops: []core.DispatchStop{usage}, Policy: policy,
+		Advancing:       &core.ActionRef{Kind: core.ActionStartDispatcher, Key: "start-dispatcher:a", Object: core.ObjectRef{Kind: core.ObjectProject}},
+		DispatcherQueue: []core.DispatcherEntry{investigate}, Batches: []core.Batch{pending},
+		Faults: map[string]core.FaultRecord{"main": fault}, Urgent: map[string][]ids.ItemID{"main": {"unit-u", "unit-w"}},
+	})
+	sameJSON(t, "branches", s.Branches, map[string]port.TargetBranchState{"main": main, "release": release})
+	if len(s.Units)+len(s.Tasks)+len(s.Reports) != 0 {
+		t.Errorf("empty scope holds units %v, tasks %v and reports %v, want none", s.Units, s.Tasks, s.Reports)
+	}
+}
+
+// TestLoadWholeProject checks that a whole-project load holds every open unit
+// and task of the project, its ended units whose records remain, and every
+// report the project received.
+func TestLoadWholeProject(t *testing.T) {
+	r := open(t)
+	report := func(id ids.ReportID, progress flow.ReportProgress) core.ReportWrite {
+		return core.ReportWrite{Record: core.ReportView{ID: id, FromProject: otherProject, FromTask: "task-o", Content: "x", Progress: progress}}
+	}
+	r.apply(at(1), core.EngineRecordWrite{Unit: "unit-e", Record: core.EngineRecord{HandedPlanVersion: 1}},
+		core.WorktreeWrite{Unit: "unit-g", Record: core.WorktreeRecord{Needed: true}},
+		core.TrainRecordWrite{Unit: "unit-h", Record: core.TrainRecord{
+			Approval: "approval-h", Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithEngine,
+		}},
+		report("report-a", flow.ReportTriaging), report("report-b", flow.ReportCompleted))
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		return r.w.Write(ctx, tx, otherProject, report("report-x", flow.ReportTriaging), at(1))
+	})
+	if err != nil {
+		t.Fatalf("Write of another project's report: %v", err)
+	}
+	statuses := map[ids.ItemID]port.Status{
+		"unit-a": port.StatusStarted, "unit-e": port.StatusLanded, "unit-f": port.StatusCompleted,
+		"unit-g": port.StatusCancelled, "unit-h": port.StatusLanded,
+	}
+	l := ledgerItems{units: map[ids.ItemID]port.UnitValues{}}
+	var infos []port.ItemInfo
+	for _, id := range slices.Sorted(maps.Keys(statuses)) {
+		l.units[id] = unitValues(id, "task-a", project, statuses[id])
+		infos = append(infos, info(id, "task-a", statuses[id]))
+	}
+	l.tasks = map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, infos...)}
+	l.open = []port.ItemInfo{infos[0], taskInfo("task-a", port.StatusStarted)}
+
+	s := r.load(l, agentRuns(), core.Scope{Whole: true})
+	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)), []ids.ItemID{"unit-a", "unit-e", "unit-g", "unit-h"})
+	sameJSON(t, "tasks", slices.Sorted(maps.Keys(s.Tasks)), []ids.ItemID{"task-a"})
+	sameJSON(t, "reports", slices.Sorted(maps.Keys(s.Reports)), []ids.ReportID{"report-a", "report-b"})
+}
+
+// TestLoadUrgentChain checks that a load follows the dependencies, waits and
+// unreleased holds of each unfinished urgent unit of the project in its
+// scope from one counterpart to the next, in any project, a work item
+// standing for its unit and a task for its units that have not ended, and
+// follows those of other units one step only.
+func TestLoadUrgentChain(t *testing.T) {
+	r := open(t)
+	l := ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{},
+		tasks: map[ids.ItemID]port.TaskValues{
+			"task-a": taskValues("task-a", project),
+			"task-t": taskValues("task-t", otherProject, info("unit-z", "task-t", port.StatusStarted), info("unit-zz", "task-t", port.StatusLanded)),
+		},
+		work: map[ids.ItemID]port.ItemInfo{"work-y": {ID: "work-y", Kind: port.ItemKindWorkItem, Project: otherProject, Parent: "unit-y", Task: "task-y", Unit: "unit-y"}},
+	}
+	add := func(id ids.ItemID, p ids.ProjectID, status port.Status, urgent bool, deps, waits []port.DependencyValue) {
+		v := unitValues(id, "task-a", p, status)
+		v.Urgent, v.Dependencies, v.Waits = urgent, deps, waits
+		l.units[id] = v
+	}
+	on := func(waiting, counterpart ids.ItemID, of port.ItemKind) []port.DependencyValue {
+		return []port.DependencyValue{constraint(port.ConstraintKindDependency, waiting, counterpart, of)}
+	}
+	add("unit-u", project, port.StatusStarted, true, on("unit-u", "unit-x", port.ItemKindUnit), nil)
+	add("unit-x", project, port.StatusStarted, false, nil, []port.DependencyValue{
+		constraint(port.ConstraintKindWait, "unit-x", "work-y", port.ItemKindWorkItem),
+	})
+	add("unit-y", otherProject, port.StatusRegistered, false, on("unit-y", "task-t", port.ItemKindTask), nil)
+	add("unit-z", otherProject, port.StatusStarted, false, on("unit-z", "unit-end", port.ItemKindUnit), nil)
+	add("unit-zz", otherProject, port.StatusLanded, false, nil, nil)
+	add("unit-end", otherProject, port.StatusStarted, false, nil, nil)
+	add("unit-n", project, port.StatusStarted, false, on("unit-n", "unit-m", port.ItemKindUnit), nil)
+	add("unit-m", project, port.StatusStarted, false, on("unit-m", "unit-mm", port.ItemKindUnit), nil)
+	add("unit-mm", project, port.StatusStarted, false, nil, nil)
+	add("unit-v", project, port.StatusLanded, true, on("unit-v", "unit-q", port.ItemKindUnit), nil)
+	add("unit-q", project, port.StatusStarted, false, on("unit-q", "unit-qq", port.ItemKindUnit), nil)
+	add("unit-qq", project, port.StatusStarted, false, nil, nil)
+
+	s := r.load(l, agentRuns(), core.Scope{Units: []ids.ItemID{"unit-u", "unit-n", "unit-v"}})
+	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)), []ids.ItemID{
+		"unit-end", "unit-m", "unit-n", "unit-q", "unit-u", "unit-v", "unit-x", "unit-y", "unit-z",
+	})
+	sameJSON(t, "tasks", slices.Sorted(maps.Keys(s.Tasks)), []ids.ItemID{"task-a", "task-t"})
+}
+
+// TestLoadServiceLevel checks that a load of the service level, whose
+// project is empty, holds the service level's policy and no item, report or
+// target branch, and reads neither the ledger nor agent nor train.
+func TestLoadServiceLevel(t *testing.T) {
+	r := open(t)
+	policy := flow.Policy{Retention: time.Hour}
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		return r.w.Write(ctx, tx, "", core.PolicyWrite{Policy: policy}, at(1))
+	})
+	if err != nil {
+		t.Fatalf("Write of the service level's policy: %v", err)
+	}
+	s := r.loadIn("", &porttest.Ledger{}, &porttest.Agent{}, &porttest.Train{}, core.Scope{Whole: true})
+	sameJSON(t, "policy", s.ProjectView.Policy, policy)
+	if len(s.Units)+len(s.Tasks)+len(s.Reports)+len(s.Branches) != 0 {
+		t.Errorf("service level holds units %v, tasks %v, reports %v and branches %v, want none", s.Units, s.Tasks, s.Reports, s.Branches)
+	}
+}

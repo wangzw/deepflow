@@ -24,15 +24,17 @@ import (
 const otherProject ids.ProjectID = "project-b"
 
 // ledgerItems answers the ledger's reads from the items it holds and fails
-// for any other item.
+// for any other item; open are the project's open items.
 type ledgerItems struct {
 	units map[ids.ItemID]port.UnitValues
 	tasks map[ids.ItemID]port.TaskValues
 	work  map[ids.ItemID]port.ItemInfo
+	open  []port.ItemInfo
 }
 
 func (l ledgerItems) port() *porttest.Ledger {
 	return &porttest.Ledger{
+		OpenItemsFunc: func(context.Context, *gorm.DB, ids.ProjectID) ([]port.ItemInfo, error) { return l.open, nil },
 		UnitsFunc: func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.UnitValues, error) {
 			return lookup(l.units, list)
 		},
@@ -111,11 +113,25 @@ func obj(kind flow.ObjectKind, id string) store.Object {
 	return store.Object{Kind: string(kind), ID: id}
 }
 
+// branches answers TargetBranches with states.
+func branches(states ...port.TargetBranchState) *porttest.Train {
+	return &porttest.Train{TargetBranchesFunc: func(context.Context, *gorm.DB, ids.ProjectID) ([]port.TargetBranchState, error) {
+		return states, nil
+	}}
+}
+
 // action records a in the store, unfinished unless finished is set.
 func (r rig) action(key string, kind core.ActionKind, o store.Object, recorded int, finished bool) {
 	r.t.Helper()
+	r.actionIn(project, key, kind, o, recorded, finished)
+}
+
+// actionIn records an action of p in the store, unfinished unless finished is
+// set.
+func (r rig) actionIn(p ids.ProjectID, key string, kind core.ActionKind, o store.Object, recorded int, finished bool) {
+	r.t.Helper()
 	a := store.Action{
-		Key: ids.IdempotencyKey(key), Project: project, Kind: string(kind), Object: o,
+		Key: ids.IdempotencyKey(key), Project: p, Kind: string(kind), Object: o,
 		Advancing: kind.Props().Advancing, Status: "pending", RecordedAt: at(recorded),
 	}
 	if finished {
@@ -126,30 +142,36 @@ func (r rig) action(key string, kind core.ActionKind, o store.Object, recorded i
 	}
 }
 
-// load reads scope at at(50) with a loader over l and agent, and checks that
-// every port read ran in the load's transaction.
+// load reads scope of the project at at(50) with a loader over l, agent and
+// a train without target branches.
 func (r rig) load(l ledgerItems, agent *porttest.Agent, scope core.Scope) *core.Snapshot {
 	r.t.Helper()
-	ledger := l.port()
-	loader := records.NewLoader(r.s, ledger, agent, clocktest.New(at(0)))
+	return r.loadIn(project, l.port(), agent, branches(), scope)
+}
+
+// loadIn reads scope of p at at(50) with a loader over ledger, agent and
+// train, and checks that every port read ran in the load's transaction.
+func (r rig) loadIn(p ids.ProjectID, ledger *porttest.Ledger, agent *porttest.Agent, train *porttest.Train, scope core.Scope) *core.Snapshot {
+	r.t.Helper()
+	loader := records.NewLoader(r.s, ledger, agent, train, clocktest.New(at(0)))
 	var s *core.Snapshot
 	var txn *gorm.DB
 	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
 		var err error
 		txn = tx
-		s, err = loader.Load(ctx, tx, project, scope, at(50))
+		s, err = loader.Load(ctx, tx, p, scope, at(50))
 		return err
 	})
 	if err != nil {
 		r.t.Fatalf("Load: %v", err)
 	}
-	for _, c := range append(ledger.Calls(), agent.Calls()...) {
+	for _, c := range slices.Concat(ledger.Calls(), agent.Calls(), train.Calls()) {
 		if c.Tx != txn {
 			r.t.Errorf("%s read outside the load's transaction", c.Method)
 		}
 	}
-	if s.Project != project || !s.Now.Equal(at(50)) {
-		r.t.Errorf("snapshot of %q at %v, want %q at %v", s.Project, s.Now, project, at(50))
+	if s.Project != p || !s.Now.Equal(at(50)) {
+		r.t.Errorf("snapshot of %q at %v, want %q at %v", s.Project, s.Now, p, at(50))
 	}
 	return s
 }
@@ -387,7 +409,7 @@ func TestRecheckSnapshot(t *testing.T) {
 		{core.Action{Kind: core.ActionStartArchitect, Project: project, Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Key: "start-architect:task-a"}, "Tasks"},
 	} {
 		ledger, agent := l.port(), agentRuns()
-		loader := records.NewLoader(r.s, ledger, agent, clocktest.New(at(60)))
+		loader := records.NewLoader(r.s, ledger, agent, branches(), clocktest.New(at(60)))
 		var s *core.Snapshot
 		var txn *gorm.DB
 		err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
@@ -409,8 +431,8 @@ func TestRecheckSnapshot(t *testing.T) {
 	}
 }
 
-// TestLoadReadFailure checks that a failing read of the ledger, agent or the
-// store fails the load with that error.
+// TestLoadReadFailure checks that a failing read of the ledger, agent, train
+// or the store fails the load with that error.
 func TestLoadReadFailure(t *testing.T) {
 	boom := errors.New("boom")
 	l := ledgerItems{
@@ -418,26 +440,33 @@ func TestLoadReadFailure(t *testing.T) {
 		tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))},
 	}
 	for _, c := range []struct {
-		name string
-		fail func(*porttest.Ledger, *porttest.Agent)
+		name  string
+		whole bool
+		fail  func(*porttest.Ledger, *porttest.Agent, *porttest.Train)
 	}{
-		{"units", func(lp *porttest.Ledger, _ *porttest.Agent) {
+		{"units", false, func(lp *porttest.Ledger, _ *porttest.Agent, _ *porttest.Train) {
 			lp.UnitsFunc = func(context.Context, *gorm.DB, []ids.ItemID) ([]port.UnitValues, error) { return nil, boom }
 		}},
-		{"tasks", func(lp *porttest.Ledger, _ *porttest.Agent) {
+		{"tasks", false, func(lp *porttest.Ledger, _ *porttest.Agent, _ *porttest.Train) {
 			lp.TasksFunc = func(context.Context, *gorm.DB, []ids.ItemID) ([]port.TaskValues, error) { return nil, boom }
 		}},
-		{"runs", func(_ *porttest.Ledger, ap *porttest.Agent) {
+		{"runs", false, func(_ *porttest.Ledger, ap *porttest.Agent, _ *porttest.Train) {
 			ap.RunsFunc = func(context.Context, *gorm.DB, port.RunQuery) ([]port.RunInfo, error) { return nil, boom }
+		}},
+		{"open items", true, func(lp *porttest.Ledger, _ *porttest.Agent, _ *porttest.Train) {
+			lp.OpenItemsFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.ItemInfo, error) { return nil, boom }
+		}},
+		{"branches", false, func(_ *porttest.Ledger, _ *porttest.Agent, tp *porttest.Train) {
+			tp.TargetBranchesFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.TargetBranchState, error) { return nil, boom }
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := open(t)
-			ledger, agent := l.port(), agentRuns()
-			c.fail(ledger, agent)
-			loader := records.NewLoader(r.s, ledger, agent, clocktest.New(at(0)))
+			ledger, agent, train := l.port(), agentRuns(), branches()
+			c.fail(ledger, agent, train)
+			loader := records.NewLoader(r.s, ledger, agent, train, clocktest.New(at(0)))
 			err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
-				_, err := loader.Load(ctx, tx, project, core.Scope{Units: []ids.ItemID{"unit-a"}}, at(50))
+				_, err := loader.Load(ctx, tx, project, core.Scope{Whole: c.whole, Units: []ids.ItemID{"unit-a"}}, at(50))
 				return err
 			})
 			if !errors.Is(err, boom) {

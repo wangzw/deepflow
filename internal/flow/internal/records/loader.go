@@ -25,35 +25,48 @@ type Loader struct {
 	repo   store.Repository
 	ledger port.LedgerReader
 	agent  port.Agent
+	train  port.Train
 	clock  clock.Clock
 }
 
-// NewLoader returns a Loader over repo and the reads of the ledger and of
-// agent; clk gives the time of the snapshots RecheckSnapshot returns.
-func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent, clk clock.Clock) *Loader {
-	return &Loader{repo: repo, ledger: ledger, agent: agent, clock: clk}
+// NewLoader returns a Loader over repo and the reads of the ledger, agent and
+// train; clk gives the time of the snapshots RecheckSnapshot returns.
+func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent, train port.Train, clk clock.Clock) *Loader {
+	return &Loader{repo: repo, ledger: ledger, agent: agent, train: train, clock: clk}
 }
 
 // Load returns the snapshot of project at now, read in tx, the caller's
-// transaction of the store's Transact. It holds the units and tasks of
-// scope, each with the ledger's values and flow's records, and with them:
+// transaction of the store's Transact. It holds the units, tasks and reports
+// of scope, each with the ledger's values and flow's records; a whole scope
+// stands for every open unit and task of project, its ended units whose
+// close-out is unfinished, that is whose records remain, and every report it
+// received. With them it holds:
 //
 //   - the task of each unit of scope, and the units of each task so held
 //     that have not ended;
 //   - the items that the dependencies, the waits and the unreleased holds of
 //     scope's units and tasks name as counterpart, in any project, a work
 //     item standing for its unit;
+//   - for each unfinished urgent unit of project in scope, the items its
+//     dependencies, waits and unreleased holds lead to, from one counterpart
+//     to the next, a task standing for its units that have not ended
+//     (design-flow "目标分支故障");
+//   - the tasks registered for each report held that are open or held;
 //   - every unit of project whose engineer counts as running (design-flow
 //     "单元从开工到批准"): agent has a run of its engineer that has not
 //     ended, or it has an unfinished action to start its engineer or to
-//     prepare its worktree.
+//     prepare its worktree;
+//   - the project's own state and train's target branches of project,
+//     whatever the scope.
 //
+// For the service level, whose project is empty, it holds the policy alone.
 // It returns the errors of the reads wrapped.
 func (l *Loader) Load(ctx context.Context, tx *gorm.DB, project ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
 	r := &reading{Loader: l, ctx: ctx, tx: tx, s: &core.Snapshot{
 		Project: project, Now: now, Units: map[ids.ItemID]*core.UnitView{}, Tasks: map[ids.ItemID]*core.TaskView{},
+		Reports: map[ids.ReportID]*core.ReportView{}, Branches: map[string]port.TargetBranchState{},
 	}}
-	if err := r.load(scope.Units, scope.Tasks); err != nil {
+	if err := r.load(scope); err != nil {
 		return nil, fmt.Errorf("records: load: %w", err)
 	}
 	return r.s, nil
@@ -93,9 +106,19 @@ type reading struct {
 	objects []store.Object
 }
 
-// load reads the ledger's values of units, tasks and the items Load holds
-// with them, then flow's records and the runs of every item held.
-func (r *reading) load(units, tasks []ids.ItemID) error {
+// load reads the policy and, for a project, the ledger's values of the items
+// and the reports Load holds, then flow's records and the runs of everything
+// held, the project's own state and train's target branches.
+func (r *reading) load(scope core.Scope) error {
+	if err := r.policy(); err != nil || r.s.Project == "" {
+		return err
+	}
+	if scope.Whole {
+		if err := r.whole(&scope); err != nil {
+			return err
+		}
+	}
+	units, tasks := scope.Units, scope.Tasks
 	running, err := r.runningEngineers()
 	if err != nil {
 		return err
@@ -127,6 +150,12 @@ func (r *reading) load(units, tasks []ids.ItemID) error {
 	if err = r.ledgerTasks(moreTasks); err != nil {
 		return err
 	}
+	if err = r.reports(scope); err != nil {
+		return err
+	}
+	if err = r.urgentChain(units); err != nil {
+		return err
+	}
 	r.units, r.tasks = keys(r.s.Units), keys(r.s.Tasks)
 	r.items = append(slices.Clone(r.units), r.tasks...)
 	for _, id := range r.units {
@@ -135,10 +164,11 @@ func (r *reading) load(units, tasks []ids.ItemID) error {
 	for _, id := range r.tasks {
 		r.objects = append(r.objects, object(flow.ObjectTask, id))
 	}
-	if len(r.items) == 0 {
-		return nil
+	reads := []func() error{r.projectView, r.branches, r.advancing, r.runs}
+	if len(r.items) > 0 {
+		reads = append(reads, r.unitRecords, r.trainRecords, r.taskRecords, r.queues, r.deliveries)
 	}
-	for _, read := range []func() error{r.unitRecords, r.trainRecords, r.taskRecords, r.queues, r.deliveries, r.advancing, r.runs} {
+	for _, read := range reads {
 		if err := read(); err != nil {
 			return err
 		}

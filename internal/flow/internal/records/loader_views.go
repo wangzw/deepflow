@@ -217,9 +217,14 @@ func (r *reading) deliveries() error {
 	return nil
 }
 
-// advancing fills the unfinished advancing action of each item held.
+// advancing fills the unfinished advancing action of each item and report
+// held and of the project.
 func (r *reading) advancing() error {
-	actions, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{Objects: r.objects, Unfinished: true})
+	objects := append(slices.Clone(r.objects), store.Object{Kind: string(flow.ObjectProject)})
+	for id := range r.s.Reports {
+		objects = append(objects, store.Object{Kind: string(flow.ObjectReport), ID: string(id)})
+	}
+	actions, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{Objects: objects, Unfinished: true})
 	if err != nil {
 		return err
 	}
@@ -227,29 +232,61 @@ func (r *reading) advancing() error {
 		if !a.Advancing {
 			continue
 		}
-		ref := &core.ActionRef{
+		id, ref := a.Object.ID, &core.ActionRef{
 			Kind: core.ActionKind(a.Kind), Key: a.Key, Object: core.ObjectRef{Kind: core.ObjectKind(a.Object.Kind), ID: a.Object.ID},
 		}
-		if u := r.s.Units[ids.ItemID(a.Object.ID)]; u != nil && ref.Object.Kind == core.ObjectUnit {
-			u.Flow.Advancing = ref
-		} else if t := r.s.Tasks[ids.ItemID(a.Object.ID)]; t != nil && ref.Object.Kind == core.ObjectTask {
-			t.Advancing = ref
+		switch own := a.Project == r.s.Project; ref.Object.Kind {
+		case core.ObjectUnit:
+			if u := r.s.Units[ids.ItemID(id)]; u != nil {
+				u.Flow.Advancing = ref
+			}
+		case core.ObjectTask:
+			if t := r.s.Tasks[ids.ItemID(id)]; t != nil {
+				t.Advancing = ref
+			}
+		case core.ObjectReport:
+			if v := r.s.Reports[ids.ReportID(id)]; v != nil && own {
+				v.Advancing = ref
+			}
+		case core.ObjectProject:
+			if own {
+				r.s.ProjectView.Advancing = ref
+			}
 		}
 	}
 	return nil
 }
 
 // runs sets the run of each item held for which agent has a run of its
-// engineer, review or architect session that has not ended: stop requested
-// when a stop of the run's session was recorded since the run started, and
-// running otherwise.
+// engineer, review or architect session that has not ended, and of each
+// report held for which it has such a run of the project's triage session:
+// stop requested when a stop of the run's session was recorded since the run
+// started, and running otherwise.
 func (r *reading) runs() error {
-	runs, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{
-		Items: r.items, Running: true,
-		Kinds: []port.SessionKind{port.SessionKindEngineer, port.SessionKindReviewer, port.SessionKindArchitect},
-	})
-	if err != nil || len(runs) == 0 {
-		return err
+	var runs []port.RunInfo
+	if len(r.items) > 0 {
+		got, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{
+			Items: r.items, Running: true,
+			Kinds: []port.SessionKind{port.SessionKindEngineer, port.SessionKindReviewer, port.SessionKindArchitect},
+		})
+		if err != nil {
+			return err
+		}
+		runs = got
+	}
+	if len(r.s.Reports) > 0 {
+		got, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{Kinds: []port.SessionKind{port.SessionKindTriager}, Running: true})
+		if err != nil {
+			return err
+		}
+		for _, run := range got {
+			if run.Owner.Project == r.s.Project && r.s.Reports[run.Owner.Report] != nil {
+				runs = append(runs, run)
+			}
+		}
+	}
+	if len(runs) == 0 {
+		return nil
 	}
 	sessions := make([]store.Object, len(runs))
 	for i, run := range runs {
@@ -267,7 +304,9 @@ func (r *reading) runs() error {
 			state = flow.RunStopRequested
 		}
 		var held *flow.RunState
-		if u := r.s.Units[run.Owner.Item]; u != nil {
+		if run.Kind == port.SessionKindTriager {
+			held = &r.s.Reports[run.Owner.Report].Run
+		} else if u := r.s.Units[run.Owner.Item]; u != nil {
 			held = &u.Flow.Run
 		} else if t := r.s.Tasks[run.Owner.Item]; t != nil {
 			held = &t.Run
