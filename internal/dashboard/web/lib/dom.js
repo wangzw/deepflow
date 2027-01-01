@@ -7,6 +7,8 @@ const SERVER_TAGS = new Set([
   "p", "ul", "ol", "li", "blockquote", "pre", "code", "strong", "em", "br", "a",
 ]);
 
+const DROPPED_TAGS = new Set(["script", "style"]);
+
 const LINK_PROTOCOLS = new Set(["http:", "https:"]);
 
 const LINK_REL = "noopener noreferrer";
@@ -114,17 +116,29 @@ function linkTarget(href) {
   return LINK_PROTOCOLS.has(url.protocol) ? url.href : null;
 }
 
+function textOf(source) {
+  let text = "";
+  for (const child of source.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      text += child.data;
+    } else if (child.nodeType === Node.ELEMENT_NODE && !DROPPED_TAGS.has(child.localName)) {
+      text += textOf(child);
+    }
+  }
+  return text;
+}
+
 function copyServerNode(source) {
   if (source.nodeType === Node.TEXT_NODE) {
     return document.createTextNode(source.data);
   }
-  if (source.nodeType !== Node.ELEMENT_NODE) {
+  if (source.nodeType !== Node.ELEMENT_NODE || DROPPED_TAGS.has(source.localName)) {
     return null;
   }
   const tag = source.localName;
   const href = tag === "a" ? linkTarget(source.getAttribute("href")) : null;
   if (source.namespaceURI !== "http://www.w3.org/1999/xhtml" || !SERVER_TAGS.has(tag) || (tag === "a" && href === null)) {
-    return document.createTextNode(source.textContent);
+    return document.createTextNode(textOf(source));
   }
   const copy = document.createElement(tag);
   if (href !== null) {
@@ -144,10 +158,12 @@ function copyServerNode(source) {
  * Appends HTML rendered by the server (members of type `HTML`) to `parent` and
  * returns `parent`. The markup is parsed in a separate document and copied
  * node by node: p, ul, ol, li, blockquote, pre, code, strong, em, br and `a`
- * with an absolute http or https `href` are kept, every other element is
- * replaced by its text, comments are dropped, attributes other than a link's
- * `href` are dropped, and links get `rel="noopener noreferrer"`. It is the
- * only way server HTML enters the page.
+ * with an absolute http or https `href` are kept; script and style elements
+ * are dropped with their content, in any namespace; every other element is
+ * replaced by its text without that of script and style elements; comments
+ * are dropped, attributes other than a link's `href` are dropped, and links
+ * get `rel="noopener noreferrer"`. It is the only way server HTML enters the
+ * page.
  *
  * @param {Element} parent
  * @param {string} html

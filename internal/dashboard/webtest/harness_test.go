@@ -112,6 +112,8 @@ const serverHTML = `<p>Keep <strong>bold</strong>, <em>em</em><br><code>x</code>
 	`<a href="javascript:globalThis.__pwned = 'link'">bad</a>` +
 	`<a href="/relative">relative</a>` +
 	`<script>globalThis.__pwned = "script"</script>` +
+	`<style>p { color: blue }</style>` +
+	`<div>kept <style>em { color: green }</style>words</div>` +
 	`<img src="x" onerror="globalThis.__pwned = 'img'">` +
 	`<div class="x" style="color: red"><span onclick="globalThis.__pwned = 'span'">inner</span></div>` +
 	`<p style="color: red" onmouseover="globalThis.__pwned = 'p'">styled</p>` +
@@ -119,7 +121,8 @@ const serverHTML = `<p>Keep <strong>bold</strong>, <em>em</em><br><code>x</code>
 	`<svg><script>globalThis.__pwned = "svg"</script></svg><!-- comment -->`
 
 // TestBrowserServerHTMLAllowlist checks that insertServerHTML keeps the allowed
-// elements and http and https links and drops everything else.
+// elements and http and https links, drops script and style elements with
+// their content, and replaces every other element by its text.
 func TestBrowserServerHTMLAllowlist(t *testing.T) {
 	p := openHarnessView(t, Options{Fixture: "snapshot-empty.json"}, "sample-view.js")
 	var got struct {
@@ -168,9 +171,14 @@ func TestBrowserServerHTMLAllowlist(t *testing.T) {
 			t.Errorf("link %d = %+v, want href %s with rel noopener noreferrer", i, l, wantHref)
 		}
 	}
-	for _, text := range []string{"bad", "relative", "inner", "styled"} {
+	for _, text := range []string{"bad", "relative", "inner", "styled", "kept words"} {
 		if !strings.Contains(got.Text, text) {
 			t.Errorf("text %q of a dropped element is missing from %q", text, got.Text)
+		}
+	}
+	for _, text := range []string{"__pwned", "color"} {
+		if strings.Contains(got.Text, text) {
+			t.Errorf("text %q of a script or style element is in %q", text, got.Text)
 		}
 	}
 	if got.Pwned != nil {
