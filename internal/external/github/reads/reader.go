@@ -21,10 +21,10 @@ import (
 type Transport interface {
 	// Get reads path, which lies below the API root, starts with "/" and is
 	// already escaped, with query. A conditional read sends the validator
-	// cached for the URL and returns status 304 without an error when nothing
-	// changed. status is the HTTP status whenever a reply arrived and body
-	// the body of a 2xx reply. Failures wrap the sentinels of package
-	// external.
+	// cached for the URL; when nothing changed it returns status 304, the
+	// cached body and a nil error. status is the HTTP status whenever a reply
+	// arrived and body the body of a 2xx reply. Failures wrap the sentinels
+	// of package external.
 	Get(ctx context.Context, path string, query url.Values, conditional bool) (status int, body []byte, err error)
 }
 
