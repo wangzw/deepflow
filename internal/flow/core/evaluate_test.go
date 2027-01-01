@@ -269,9 +269,10 @@ func TestNextStepFirstMatchingRow(t *testing.T) {
 }
 
 // TestNextStepPrecondition checks that the precondition is asked about a
-// step's advancing action and that a refusal keeps only the step's queue
-// writes, that a step with an action needs a registered precondition, and
-// that objects other than units and tasks have no next step.
+// step's advancing action, with the action's own object, and that a refusal
+// keeps only the step's queue writes, that a step with an action needs a
+// registered precondition, and that objects other than units and tasks have
+// no next step.
 func TestNextStepPrecondition(t *testing.T) {
 	const stepRow = "design-flow#单元的下一步|待开工/条件齐备"
 	start := objectAction(core.ActionStartEngineer, unitObject)
@@ -313,6 +314,31 @@ func TestNextStepPrecondition(t *testing.T) {
 			t.Errorf("precondition answering %v: step %+v, want %+v", allow, got, want)
 		}
 	}
+
+	t.Run("action about another object", func(t *testing.T) {
+		const taskRow = "design-flow#任务的判定表|拆解中/调度的队列里有等着的事"
+		dispatch := objectAction(core.ActionStartDispatcher, projectObject)
+		var rules core.Rules
+		var asked []core.ObjectRef
+		mustAdd(t,
+			rules.TaskNext.Add(flow.TaskDecomposing, 1, taskRow, func(*core.Snapshot, core.ObjectRef) (core.Next, bool) {
+				return core.Next{Object: taskObject, Row: taskRow, Action: &dispatch}, true
+			}),
+			rules.SetPrecondition(func(_ *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
+				if k != core.ActionStartDispatcher {
+					t.Errorf("precondition asked about action %s, want %s", k, core.ActionStartDispatcher)
+				}
+				asked = append(asked, object)
+				return true
+			}),
+		)
+		if _, ok, err := rules.NextStep(s, taskObject); err != nil || !ok {
+			t.Fatalf("NextStep of the task: %v, %v", ok, err)
+		}
+		if !slices.Equal(asked, []core.ObjectRef{projectObject}) {
+			t.Errorf("precondition asked about %v, want the action's object %v", asked, projectObject)
+		}
+	})
 
 	_, _, err := newRules(t, nil).NextStep(s, unitObject)
 	wantErr(t, err, core.ErrInvalid, "step with an action and no precondition")
