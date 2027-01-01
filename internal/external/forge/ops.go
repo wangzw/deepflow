@@ -20,7 +20,7 @@ type Writer interface {
 	// the current re-run count. A non-nil sent asks after a send without
 	// result. Per kind:
 	//
-	//   - open-issue waits until 5 s after sent.At, looks the marker up with
+	//   - open-issue waits until 15 s after sent.At, looks the marker up with
 	//     Fresh lists from 5 minutes before, keeps the earliest issue and
 	//     closes the others.
 	//   - start-check finds the request by branch and target, open or

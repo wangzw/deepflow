@@ -49,7 +49,7 @@ type Call struct {
 
 const (
 	defaultPageSize = 30
-	markerWait      = 5 * time.Second
+	markerWait      = 15 * time.Second
 	markerLookback  = 5 * time.Minute
 )
 
@@ -764,7 +764,7 @@ func (f *Forge) Apply(_ context.Context, repo forge.Repo, op forge.Op) (forge.Ou
 }
 
 // Verify implements forge.Writer. For open-issue after a send it waits on the
-// injected clock until 5 s after sent.At.
+// injected clock until 15 s after sent.At.
 func (f *Forge) Verify(ctx context.Context, repo forge.Repo, op forge.Op, sent *forge.Sent) (forge.Verdict, error) {
 	if op.Kind == forge.OpOpenIssue && sent != nil {
 		if err := f.waitUntil(ctx, sent.At.Add(markerWait)); err != nil {

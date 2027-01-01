@@ -277,7 +277,7 @@ func TestFakeForgeApplyThenVerify(t *testing.T) {
 			apply(t, s)
 			s.sent = &forge.Sent{At: sentAt, Reruns: before.Reruns}
 			if s.op.Kind == forge.OpOpenIssue {
-				c.Advance(6 * time.Second)
+				c.Advance(15 * time.Second)
 			}
 			after, err := f.Verify(ctx, repo, s.op, s.sent)
 			if err != nil || !after.Applied {
@@ -340,7 +340,7 @@ func TestFakeForgeApplyThenVerify(t *testing.T) {
 		first, _ := f.Apply(ctx, repo, op)
 		c.Advance(time.Second)
 		second, _ := f.Apply(ctx, repo, op)
-		c.Advance(10 * time.Second)
+		c.Advance(15 * time.Second)
 		v, err := f.Verify(ctx, repo, op, &forge.Sent{At: t0})
 		if err != nil || !v.Applied || v.Outcome.Issue != first.Issue {
 			t.Fatalf("Verify = %+v, %v; want %v", v, err, first.Issue)
@@ -356,7 +356,7 @@ func TestFakeForgeApplyThenVerify(t *testing.T) {
 		}
 	})
 
-	t.Run("open-issue waits on the clock", func(t *testing.T) {
+	t.Run("open-issue waits 15 seconds on the clock", func(t *testing.T) {
 		f, c := prepare()
 		op := forge.Op{Kind: forge.OpOpenIssue, Item: item, Title: "t"}
 		if _, err := f.Apply(ctx, repo, op); err != nil {
@@ -370,12 +370,13 @@ func TestFakeForgeApplyThenVerify(t *testing.T) {
 		for c.Waiters() == 0 {
 			time.Sleep(time.Millisecond)
 		}
+		c.Advance(14 * time.Second)
 		select {
 		case <-done:
-			t.Fatal("Verify returned before the wait ended")
-		default:
+			t.Fatal("Verify does not return while the wait has not ended")
+		case <-time.After(50 * time.Millisecond):
 		}
-		c.Advance(5 * time.Second)
+		c.Advance(time.Second)
 		if v := <-done; !v.Applied {
 			t.Fatalf("verdict = %+v", v)
 		}
