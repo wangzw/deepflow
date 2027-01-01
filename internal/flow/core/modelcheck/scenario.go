@@ -44,7 +44,8 @@ type Scenario struct {
 	Properties []Property
 	// Goal reports whether a world is the end every world must be able to
 	// reach (property 7); nil means every unit and task of the project has
-	// ended and no recorded action is unfinished.
+	// ended, every report is declined, withdrawn or completed, and no
+	// recorded action is unfinished.
 	Goal func(w *World) bool
 	// Rows are design rows, written like core.Plan.Row, each of which some
 	// plan registered or next step applied must name over the explored
@@ -266,19 +267,13 @@ func (r *runner) step(from *World, t Transition[*World, edge]) error {
 	return nil
 }
 
-// ended is the default goal: every unit and task of the project has ended
+// ended is the default goal: no unit, task or report of the project is open
 // and no recorded action is unfinished.
 func ended(w *World) bool {
-	s := w.Snapshot
-	for _, u := range s.Units {
-		if u.Ledger.Project == s.Project && !u.Ledger.Status.Ended() {
-			return false
-		}
-	}
-	for _, t := range s.Tasks {
-		if t.Ledger.Project == s.Project && !t.Ledger.Status.Ended() {
-			return false
-		}
+	if slices.ContainsFunc(w.openObjects(), func(o core.ObjectRef) bool {
+		return o.Kind == core.ObjectUnit || o.Kind == core.ObjectTask || o.Kind == core.ObjectReport
+	}) {
+		return false
 	}
 	return !slices.ContainsFunc(w.Actions, func(r ActionRecord) bool { return r.Phase != PhaseFinished })
 }

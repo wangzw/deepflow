@@ -41,6 +41,11 @@ var toyUnits = []toyUnit{
 }
 
 const (
+	triageSession ids.SessionID = "0190a0b2-0000-7000-8000-0000000000f1"
+	triageRun     ids.RunID     = "0190a0b2-0000-7000-8000-0000000000f2"
+)
+
+const (
 	toyResult core.TableInput = "toy-result"
 	toyRun    core.TableInput = "toy-run"
 	toyLanded core.TableInput = "toy-landed"
@@ -98,6 +103,9 @@ type toyFlow struct {
 	reportRow bool
 	// notice puts a notice naming every unit in the task's mailbox.
 	notice bool
+	// openReport adds a cross-project report in triage whose triage session
+	// has a run that nothing ends.
+	openReport bool
 	// decided replaces core.DecidedSet.
 	decided func(*core.Snapshot, core.Input, []core.ObjectRef, core.Registered, core.Relations) core.Decided
 	// noAgreement switches the agreement check off.
@@ -187,6 +195,9 @@ func (c toyFlow) world(t *testing.T) *modelcheck.World {
 			v.Mailbox = []core.MailboxEntry{{Kind: flow.MailboxApproved, Units: named, Since: t0}}
 		}
 	})
+	if c.openReport {
+		opts = append(opts, coretest.WithReport(report, flow.ReportTriaging))
+	}
 	w, err := modelcheck.NewWorld(coretest.NewSnapshot(project, t0, opts...), &fixtureLedger{})
 	if err != nil {
 		t.Fatalf("new world: %v", err)
@@ -195,6 +206,11 @@ func (c toyFlow) world(t *testing.T) *modelcheck.World {
 	w.Actions = []modelcheck.ActionRecord{{Action: core.Action{
 		Kind: first.Kind, Project: project, Object: first.Object, Key: first.Key,
 	}, Phase: modelcheck.PhaseRecorded}}
+	if c.openReport {
+		s := modelcheck.Session{Role: modelcheck.RoleTriage, Object: core.ObjectRef{Kind: core.ObjectReport, ID: string(report)}}
+		w.Sessions = map[ids.SessionID]modelcheck.Session{triageSession: s}
+		w.Runs = map[modelcheck.Session]ids.RunID{s: triageRun}
+	}
 	return w
 }
 
