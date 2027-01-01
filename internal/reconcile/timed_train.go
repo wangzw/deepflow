@@ -9,13 +9,13 @@ func timedJudgeTrain(s Snapshot, el Elapsed) (TimedResult, error) {
 	var res TimedResult
 	var errs []error
 
-	entries := make(map[string]TrainEntryFact, len(s.Train.Entries))
+	entries := make(map[Object]TrainEntryFact, len(s.Train.Entries))
 	for _, e := range s.Train.Entries {
-		entries[e.Object.ID] = e
+		entries[e.Object] = e
 	}
-	blocked := make(map[string]bool, len(s.Train.Blocked))
+	blocked := make(map[Object]bool, len(s.Train.Blocked))
 	for _, b := range s.Train.Blocked {
-		blocked[b.Entry.ID] = true
+		blocked[b.Entry] = true
 	}
 
 	for _, e := range s.Train.Entries {
@@ -23,7 +23,7 @@ func timedJudgeTrain(s Snapshot, el Elapsed) (TimedResult, error) {
 			errs = append(errs, invalidKey("train entry %q of project %q has an unknown state", e.Object.ID, e.Object.Project))
 			continue
 		}
-		if e.State != EntryBuilding || blocked[e.Object.ID] {
+		if e.State != EntryBuilding || blocked[e.Object] {
 			continue
 		}
 		if err := timedJudgeBuild(&res, s, el, e); err != nil {
@@ -82,7 +82,7 @@ func timedJudgeBuild(res *TimedResult, s Snapshot, el Elapsed, e TrainEntryFact)
 
 // timedJudgeCheck judges the check of segment sg, which is in state checking
 // and so must have started.
-func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[string]TrainEntryFact, sg SegmentFact) error {
+func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[Object]TrainEntryFact, sg SegmentFact) error {
 	project := sg.Object.Project
 	if sg.CheckStartedAt == nil {
 		return invalidKey("merge segment %q of project %q is checking without CheckStartedAt", sg.Object.ID, project)
@@ -99,7 +99,7 @@ func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[strin
 		return err
 	}
 	// A segment whose entry is not in the Snapshot has no unit to hold.
-	ex := timedExclusion(project, "", entries[sg.Entry.ID].Unit,
+	ex := timedExclusion(project, "", entries[sg.Entry].Unit,
 		PeriodPlatformUnreadable, PeriodProjectPaused, PeriodHold)
 	start := *sg.CheckStartedAt
 	timedDueOrCandidate(res, timedAnomaly(key, Affected{
@@ -111,7 +111,7 @@ func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[strin
 // timedJudgeBlocked judges a blocked action of train. Its entry may be
 // missing from the Snapshot (the clean-up of an ended entry); then the
 // exclusions that need the entry do not apply.
-func timedJudgeBlocked(res *TimedResult, s Snapshot, el Elapsed, entries map[string]TrainEntryFact, b BlockedActionFact) error {
+func timedJudgeBlocked(res *TimedResult, s Snapshot, el Elapsed, entries map[Object]TrainEntryFact, b BlockedActionFact) error {
 	project := b.Entry.Project
 	if !b.Step.Valid() {
 		return invalidKey("blocked action %q of train entry %q has an unknown step", b.ID, b.Entry.ID)
@@ -122,7 +122,7 @@ func timedJudgeBlocked(res *TimedResult, s Snapshot, el Elapsed, entries map[str
 	if timedWaitsForUser(b.Cause, project, s.Ledger.Pending) {
 		return nil
 	}
-	e, found := entries[b.Entry.ID]
+	e, found := entries[b.Entry]
 	limit, err := timedLimit(s.Limits, project, timedLimitActionBlocked)
 	if err != nil {
 		return err

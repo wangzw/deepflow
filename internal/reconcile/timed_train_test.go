@@ -212,6 +212,15 @@ func TestJudgeSegment(t *testing.T) {
 		timedTrainWant(t, timedTrainRun(t, s), nil, nil)
 	})
 
+	t.Run("build/a blocked action of an entry of another project does not move the entry", func(t *testing.T) {
+		s := buildSnap(nil)
+		s.Train.Blocked = []BlockedActionFact{{
+			Entry: Object{Project: "q", Kind: ObjectTrainEntry, ID: "e1"}, ID: "a1",
+			Step: BlockedStepOther, FirstFailureAt: timedTrainAt(10, 50),
+		}}
+		timedTrainWant(t, timedTrainRun(t, s), []string{build}, nil)
+	})
+
 	checkCases := []struct {
 		name   string
 		mut    func(*SegmentFact)
@@ -252,6 +261,15 @@ func TestJudgeSegment(t *testing.T) {
 			!strings.Contains(err.Error(), "CheckStartedAt") || len(res.Found) != 0 {
 			t.Errorf("res = %+v, err = %v; want an ErrInvalidCauseKey error naming s1 and CheckStartedAt", res, err)
 		}
+	})
+
+	t.Run("check/the segment's entry is looked up with its project", func(t *testing.T) {
+		s := checkSnap(nil)
+		other := timedTrainEntry("e1")
+		other.Object.Project, other.Unit, other.State = "q", "u9", EntryOnTrain
+		s.Train.Entries = append(s.Train.Entries, other)
+		// The hold of u1, the unit of p's entry e1, is not counted.
+		timedTrainWant(t, timedTrainRun(t, s, timedTrainPeriod(PeriodHold)), nil, nil)
 	})
 
 	t.Run("check/entry missing keeps the hold time", func(t *testing.T) {
@@ -449,6 +467,17 @@ func TestJudgeTrainBlocked(t *testing.T) {
 		if a.LastError != "boom" || a.Object.ID != "e1" || !a.Since.Equal(timedTrainAt(10, 0)) || len(a.Waiting) != 1 {
 			t.Errorf("affected = %+v", a)
 		}
+	})
+
+	t.Run("the action's entry is looked up with its project", func(t *testing.T) {
+		b := base(func(b *BlockedActionFact) { b.Step = BlockedStepBuild })
+		s := snap(b, func(s *Snapshot) {
+			other := timedTrainEntry("e1")
+			other.Object.Project, other.Urgent, other.State = "q", true, EntryOnTrain
+			s.Train.Entries = append(s.Train.Entries, other)
+		})
+		// p's entry e1 is not urgent, so the branch fault is not counted.
+		timedTrainWant(t, timedTrainRun(t, s, timedTrainPeriod(PeriodTargetBranchFault)), nil, nil)
 	})
 
 	t.Run("an empty action id is an error", func(t *testing.T) {
