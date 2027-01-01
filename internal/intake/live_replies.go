@@ -143,7 +143,7 @@ func (s *liveService) follow(ctx context.Context, key liveKey, r *liveRun) {
 		default:
 			s.log.Warn("live reply: could not read the run's output; retrying",
 				"tenant", string(key.tenant), "conversation", string(key.conv), "run", string(r.run),
-				"error", err)
+				"class", errClass(err))
 			if !s.pause(ctx) {
 				return
 			}

@@ -329,7 +329,7 @@ func TestGuardLogsEveryCall(t *testing.T) {
 	project := ids.New[ids.ProjectID]()
 	assistant := guardCaller(intake.SessionKindAssistant, open, project)
 	engineer := guardCaller("engineer", "", project)
-	handlerErr := errors.New("handler failed")
+	handlerErr := errors.New("open /srv/deepflow/secret/path: handler failed")
 
 	cases := []struct {
 		name     string
@@ -382,7 +382,7 @@ func TestGuardLogsEveryCall(t *testing.T) {
 				want["tenant_id"] = string(c.tenant)
 			}
 			if callErr != nil {
-				want["error"] = callErr.Error()
+				want["class"] = guardWantClass(callErr)
 			}
 			if c.withCall {
 				sc := c.src.caller
@@ -395,6 +395,24 @@ func TestGuardLogsEveryCall(t *testing.T) {
 			if !maps.Equal(r.Attrs, want) {
 				t.Fatalf("attributes %v, want %v", r.Attrs, want)
 			}
+			for k, v := range r.Attrs {
+				if strings.Contains(v, "/srv/deepflow/secret/path") {
+					t.Fatalf("attribute %s = %q carries the error text", k, v)
+				}
+			}
 		})
 	}
+}
+
+// guardWantClass is the class the record of a call that ended in err carries.
+func guardWantClass(err error) string {
+	switch {
+	case errors.Is(err, intake.ErrNoCaller):
+		return "no-caller"
+	case errors.Is(err, intake.ErrNotAssistant):
+		return "not-assistant"
+	case errors.Is(err, intake.ErrConversationDiscarded):
+		return "conversation-discarded"
+	}
+	return "failed"
 }

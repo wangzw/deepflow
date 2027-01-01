@@ -42,7 +42,7 @@ func guardLog(ctx context.Context, c *Caller, toolID string, err error, admitted
 	}
 	attrs = append(attrs, slog.String("result", result))
 	if err != nil {
-		attrs = append(attrs, slog.String("error", err.Error()))
+		attrs = append(attrs, slog.String("class", errClass(err)))
 	}
 	log.FromContext(ctx).LogAttrs(ctx, level, guardLogMessage, attrs...)
 }

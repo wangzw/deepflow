@@ -200,7 +200,7 @@ func controlLogFailure(ctx context.Context, id tenant.ID, err error) {
 	if ctx.Err() != nil {
 		return
 	}
-	attrs := []slog.Attr{slog.String("error", err.Error())}
+	attrs := []slog.Attr{slog.String("class", errClass(err))}
 	if id != "" {
 		attrs = append(attrs, slog.String("tenant", string(id)))
 	}

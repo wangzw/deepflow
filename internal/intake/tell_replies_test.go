@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -92,11 +91,11 @@ func tellPosition(t *testing.T, ctx context.Context, h *gorm.DB, source string) 
 	return pos
 }
 
-// tellLogged takes the records of logs as "<message>: <reason or error>".
+// tellLogged takes the records of logs as "<message>: <reason or class>".
 func tellLogged(logs *guardLogStore) []string {
 	var out []string
 	for _, r := range logs.take() {
-		out = append(out, r.Msg+": "+r.Attrs["reason"]+r.Attrs["error"])
+		out = append(out, r.Msg+": "+r.Attrs["reason"]+r.Attrs["class"]+r.Attrs["error"])
 	}
 	return out
 }
@@ -491,7 +490,7 @@ func TestReplyReaderResumesFromPosition(t *testing.T) {
 	second := tellAsked(t, e.ctx, e.h, conv, "k-2", "second", intake.TellDelivered, false)
 	e.flow.QueueReply(intake.TellReply{ID: "reply-1", Key: tellScoped(ids.New[ids.ConversationID](), "k-1"), Text: "lost"})
 	e.flow.QueueReply(intake.TellReply{ID: "reply-2", Key: tellScoped(conv, "k-1"), Text: "one"})
-	errInjected := errors.New("injected failure before commit")
+	errInjected := errors.New("open /srv/deepflow/secret/path: injected failure before commit")
 	var reads atomic.Int32
 	e.flow.OnResults = func() error {
 		if reads.Add(1) <= 2 {
@@ -522,8 +521,8 @@ func TestReplyReaderResumesFromPosition(t *testing.T) {
 	}
 	skip := intake.TellSkipMessage + ": no such conversation"
 	if logged := tellLogged(e.logs); len(logged) != 3 || logged[0] != skip || logged[2] != skip ||
-		!strings.HasPrefix(logged[1], intake.TellPassFailedMessage) || !strings.Contains(logged[1], errInjected.Error()) {
-		t.Errorf("logged %q, want a skip, the failed pass, a skip", logged)
+		logged[1] != intake.TellPassFailedMessage+": failed" {
+		t.Errorf("logged %q, want a skip, the failed pass with class failed and no error text, a skip", logged)
 	}
 
 	e.flow.QueueReply(intake.TellReply{ID: "reply-3", Key: tellScoped(conv, "k-2"), Text: "two"})

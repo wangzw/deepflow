@@ -1,6 +1,10 @@
 package intake
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/wangzw/deepflow/internal/base/errclass"
+)
 
 var (
 	// ErrConversationNotFound is returned when the tenant has no such
@@ -20,3 +24,14 @@ var (
 	// the message names the field.
 	ErrInvalidRequest = errors.New("intake: invalid request")
 )
+
+// errClass names err's class for a log record: the name of the intake
+// sentinel it matches, else "failed". It never returns any text of err.
+func errClass(err error) string {
+	return errclass.Of(err,
+		errclass.Named{Err: ErrNoCaller, Name: "no-caller"},
+		errclass.Named{Err: ErrNotAssistant, Name: "not-assistant"},
+		errclass.Named{Err: ErrConversationDiscarded, Name: "conversation-discarded"},
+		errclass.Named{Err: ErrInvalidRequest, Name: "invalid-request"},
+	)
+}

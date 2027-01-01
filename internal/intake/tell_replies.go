@@ -144,7 +144,7 @@ func (r *tellReplyReader) run(ctx context.Context) {
 		case errors.As(err, &registering):
 			tellRegistering.wait(ctx, registering.key)
 		case err != nil:
-			log.FromContext(ctx).WarnContext(ctx, tellPassFailedMessage, "error", err.Error())
+			log.FromContext(ctx).WarnContext(ctx, tellPassFailedMessage, "class", errClass(err))
 			r.sleep(ctx)
 		case !full:
 			if _, err := r.d.Flow.WaitChange(ctx, seen); err != nil && ctx.Err() == nil {

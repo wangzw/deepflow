@@ -113,15 +113,20 @@ func (l *controlResultsLog) Write(p []byte) (int, error) {
 	return l.buf.Write(p)
 }
 
-func (l *controlResultsLog) wantFailure(t *testing.T, parts ...string) {
+// wantFailure checks that the log holds a failure record with the class
+// "failed" and parts, and none of text, the failure's text.
+func (l *controlResultsLog) wantFailure(t *testing.T, text string, parts ...string) {
 	t.Helper()
 	l.mu.Lock()
 	out := l.buf.String()
 	l.mu.Unlock()
-	for _, p := range append([]string{intake.ControlResultsLogMessage}, parts...) {
+	for _, p := range append([]string{intake.ControlResultsLogMessage, "class=failed"}, parts...) {
 		if !strings.Contains(out, p) {
 			t.Fatalf("log %q lacks %q", out, p)
 		}
+	}
+	if strings.Contains(out, text) {
+		t.Fatalf("log %q carries the error text %q", out, text)
 	}
 }
 
@@ -254,10 +259,10 @@ func TestControlResultReaderResumesFromPosition(t *testing.T) {
 	controlWantBumps(t, seq, 0)
 
 	intake.AddControlResults(rig.feed, tenantA, controlResult(conv, "k3", intake.ControlApplied, ""))
-	intake.FailControlFeed(rig.feed, errors.New("flow unavailable"))
+	intake.FailControlFeed(rig.feed, errors.New("open /srv/deepflow/secret/path: flow unavailable"))
 	logCtx, logs := controlResultsLogged()
 	controlCatchUp(t, logCtx, restarted, false)
-	logs.wantFailure(t, "flow unavailable", string(tenantA))
+	logs.wantFailure(t, "/srv/deepflow/secret/path", string(tenantA))
 	controlWantSettled(t, storedRow(t, ctx, rig.h, conv, third), intake.ControlPending, "")
 	controlWantPosition(t, ctx, rig.h, "2")
 	controlWantBumps(t, seq, 0)

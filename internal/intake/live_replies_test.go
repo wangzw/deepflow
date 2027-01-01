@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -25,12 +26,15 @@ type liveRig struct {
 	fake  *liveFake
 	bumps *liveBumps
 	clock *clocktest.Manual
+	logs  *guardLogStore
 	svc   *intake.LiveService
 }
 
 func newLiveRig(t *testing.T) *liveRig {
 	t.Helper()
-	rig := &liveRig{db: openIntakeDB(t), fake: newLiveFake(), bumps: &liveBumps{}, clock: clocktest.New(born)}
+	rig := &liveRig{
+		db: openIntakeDB(t), fake: newLiveFake(), bumps: &liveBumps{}, clock: clocktest.New(born), logs: &guardLogStore{},
+	}
 	rig.svc = rig.start(t)
 	return rig
 }
@@ -41,6 +45,7 @@ func (rig *liveRig) start(t *testing.T) *intake.LiveService {
 	t.Helper()
 	svc, err := intake.LiveNew(intake.LiveConfig{
 		DB: rig.db, Agent: rig.fake, Seq: rig.bumps, Clock: rig.clock, RetryAfter: liveRetry,
+		Log: slog.New(guardRecorder{store: rig.logs}),
 	})
 	if err != nil {
 		t.Fatalf("new live replies: %v", err)
@@ -372,7 +377,7 @@ func TestLiveRetriesAfterFailure(t *testing.T) {
 	rig.waitBumps(t, 1)
 	rig.waitCalls(t, run, 2)
 
-	rig.fake.failNext(run, errors.New("agent unavailable"))
+	rig.fake.failNext(run, errors.New("open /srv/deepflow/secret/path: agent unavailable"))
 	liveWait(t, "the retry timer", func() bool { return rig.clock.Waiters() == 1 })
 	rig.clock.Advance(liveRetry - time.Millisecond)
 	if got := len(rig.fake.callsOf(run)); got != 2 || rig.clock.Waiters() != 1 {
@@ -382,6 +387,19 @@ func TestLiveRetriesAfterFailure(t *testing.T) {
 	rig.waitCalls(t, run, 3)
 	if calls := rig.fake.callsOf(run); calls[2].From != calls[1].From {
 		t.Errorf("retry asked from %d, want %d", calls[2].From, calls[1].From)
+	}
+	var warned int
+	for _, r := range rig.logs.take() {
+		if r.Level != slog.LevelWarn {
+			continue
+		}
+		warned++
+		if r.Attrs["class"] != "failed" || strings.Contains(fmt.Sprint(r.Attrs), "/srv/deepflow/secret/path") {
+			t.Errorf("warning %q has attributes %v, want class failed and no error text", r.Msg, r.Attrs)
+		}
+	}
+	if warned != 1 {
+		t.Errorf("%d warnings, want 1", warned)
 	}
 
 	rig.fake.add(run, liveTextItem("c"))
