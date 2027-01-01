@@ -40,7 +40,7 @@ var speedRules = []struct {
 	allowed []string
 }{
 	{"sandbox", []string{"exec", "host"}},
-	{"credential", []string{"exec", "external", "host"}},
+	{"credential", []string{"agent", "exec", "external", "host"}},
 	{"audit", []string{"exec", "host"}},
 }
 
@@ -338,7 +338,7 @@ func TestModuleDependencyViolations(t *testing.T) {
 		{
 			name: "flow imports speed credential",
 			pkgs: []listedPackage{pkg("internal/flow", speed("credential"))},
-			want: []string{mod("flow") + " imports " + speed("credential") + ": speed credential packages may be imported only by exec, external, host"},
+			want: []string{mod("flow") + " imports " + speed("credential") + ": speed credential packages may be imported only by agent, exec, external, host"},
 		},
 		{
 			name: "ledger imports speed audit",
@@ -357,7 +357,7 @@ func TestModuleDependencyViolations(t *testing.T) {
 		},
 		{
 			name: "speed path matched on whole segments",
-			pkgs: []listedPackage{pkg("internal/agent", speed("sandboxes"), speed("credentialed/x"), speed("tenant/tenanttests"))},
+			pkgs: []listedPackage{pkg("internal/flow", speed("sandboxes"), speed("credentialed/x"), speed("tenant/tenanttests"))},
 		},
 		{
 			name: "host imports every module",
@@ -378,6 +378,10 @@ func TestModuleDependencyViolations(t *testing.T) {
 		{
 			name: "external imports speed credential",
 			pkgs: []listedPackage{pkg("internal/external", speed("credential/helper"))},
+		},
+		{
+			name: "agent imports speed credential",
+			pkgs: []listedPackage{pkg("internal/agent", speed("credential"))},
 		},
 		{
 			name: "test files import speed tenanttest",
