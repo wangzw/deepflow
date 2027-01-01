@@ -244,6 +244,33 @@ func TestWriterNothingChanged(t *testing.T) {
 	}
 }
 
+// fixedRunner answers every Run with applied.
+type fixedRunner struct{ applied model.Applied }
+
+func (r *fixedRunner) Run(context.Context, *gorm.DB, model.Mutation) (model.Applied, error) {
+	return r.applied, nil
+}
+
+// TestWriterAppliedFollowsChanges checks that Applied is decided by the
+// changes appended, not by the items changed.
+func TestWriterAppliedFollowsChanges(t *testing.T) {
+	r := &fixedRunner{applied: model.Applied{Changed: changedItems}}
+	w, err := New(Config{Runner: r, Derivation: &fakeDerivation{}, Cycles: &fakeCycles{}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	in := ledger.HoldReleaseInput{Hold: holdLive, By: ledger.By{Registrant: testEngine, Reason: "settled"}}
+	got, err := w.ReleaseHold(context.Background(), nil, in)
+	if err != nil || got.Applied {
+		t.Fatalf("no change appended: Outcome = %#v, error %v, want Applied false", got, err)
+	}
+	r.applied.Changes = []ledger.Change{{}}
+	got, err = w.ReleaseHold(context.Background(), nil, in)
+	if want := (ledger.Outcome{Applied: true, Changed: changedItems}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("change appended: Outcome = %#v, error %v, want %#v", got, err, want)
+	}
+}
+
 // repointCurrent returns the plan version submission-5 points at.
 func repointCurrent(t *testing.T) int {
 	t.Helper()
