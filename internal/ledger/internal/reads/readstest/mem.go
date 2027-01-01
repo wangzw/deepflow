@@ -20,9 +20,9 @@ import (
 
 // Mem is an in-memory reads.Loader and model.Lookup over one Book.
 //
-// Load takes Scope.Items, Decisions, Pendings and OpenGraph and fails on any
-// other field of a Scope. For each item named in Items, or on which a named
-// decision or pending item is, it returns the item's record, its events in
+// Load takes Scope.Items, Events, Decisions, Pendings and OpenGraph and fails
+// on any other field of a Scope. For each item named in Items, or on which a
+// named event, decision or pending item is, it returns the item's record, its events in
 // Seq order with CauseDeleted filled, its plan versions in order of version,
 // its submissions, the constraints it waits from, removed ones included, and
 // its holds, released ones included; it returns the named decisions and
@@ -66,11 +66,16 @@ func (m *Mem) Load(ctx context.Context, tx *gorm.DB, s model.Scope) (*model.Book
 	if err := check(ctx, tx); err != nil {
 		return nil, err
 	}
-	if s.Closure || len(s.Events)+len(s.Holds)+len(s.Submissions)+len(s.Projects)+len(s.SessionRuns) > 0 {
-		return nil, fmt.Errorf("readstest: Mem loads only Items, Decisions, Pendings and OpenGraph, not %+v", s)
+	if s.Closure || len(s.Holds)+len(s.Submissions)+len(s.Projects)+len(s.SessionRuns) > 0 {
+		return nil, fmt.Errorf("readstest: Mem loads only Items, Events, Decisions, Pendings and OpenGraph, not %+v", s)
 	}
 	out := emptyBook()
 	named := slices.Clone(s.Items)
+	for _, id := range s.Events {
+		if e, ok := m.events[id]; ok {
+			named = append(named, e.Item)
+		}
+	}
 	for _, id := range s.Decisions {
 		if d, ok := m.book.Decisions[id]; ok {
 			out.Decisions[id] = d

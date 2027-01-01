@@ -3,9 +3,11 @@ package reads_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/vislake/speed/pkg/db"
 	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
@@ -337,6 +339,89 @@ func TestEventsUnknown(t *testing.T) {
 	if len(rec.scopes) != 0 {
 		t.Errorf("Events loaded %d scopes before failing, want none", len(rec.scopes))
 	}
+}
+
+// eventTxRecorder is a Mem that records the handle of every Load.
+type eventTxRecorder struct {
+	*Mem
+	txs []*gorm.DB
+}
+
+func (m *eventTxRecorder) Load(ctx context.Context, tx *gorm.DB, s model.Scope) (*model.Book, error) {
+	m.txs = append(m.txs, tx)
+	return m.Mem.Load(ctx, tx, s)
+}
+
+// TestReaderEvent checks that Event returns the event as Events gives it,
+// deleted events included, by loading only that event, and refuses an unknown
+// identifier, a missing tenant and runs in the caller's transaction.
+func TestReaderEvent(t *testing.T) {
+	fixture := Fixture()
+	var live, deleted ledger.EventRecord
+	for _, e := range fixture.Events[UnitLanded] {
+		if e.Deleted != nil {
+			deleted = e
+		} else {
+			live = e
+		}
+	}
+	if deleted.ID == "" || live.ID == "" {
+		t.Fatalf("Fixture lacks a live and a deleted event on %s", UnitLanded)
+	}
+
+	t.Run("found and deleted", func(t *testing.T) {
+		r, rec := newRecordReader(t, Fixture())
+		for _, want := range []ledger.EventRecord{live, deleted} {
+			got, err := r.Event(tenantContext(t), nil, want.ID)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Event(%s) = %+v, %v, want %+v", want.ID, got, err, want)
+			}
+		}
+		if len(rec.scopes) != 2 || !reflect.DeepEqual(rec.scopes[0], model.Scope{Events: []ids.EventID{live.ID}}) {
+			t.Errorf("Event loaded %+v, want one scope naming the event each time", rec.scopes)
+		}
+	})
+	t.Run("unknown", func(t *testing.T) {
+		r, _ := newRecordReader(t, Fixture())
+		const unknown ids.EventID = "00000000-0000-7000-8000-05ffffffffff"
+		got, err := r.Event(tenantContext(t), nil, unknown)
+		var nf *ledger.NotFoundError
+		if !errors.As(err, &nf) || *nf != (ledger.NotFoundError{Kind: ledger.RecordKindEvent, ID: string(unknown)}) {
+			t.Errorf("Event(unknown) error = %v, want *NotFoundError of kind event for %s", err, unknown)
+		}
+		if !reflect.DeepEqual(got, ledger.EventRecord{}) {
+			t.Errorf("Event(unknown) = %+v, want the zero record", got)
+		}
+	})
+	t.Run("no tenant", func(t *testing.T) {
+		r, rec := newRecordReader(t, Fixture())
+		_, err := r.Event(context.Background(), nil, live.ID)
+		if !errors.Is(err, tenant.ErrNoTenantInContext) || len(rec.scopes) != 0 {
+			t.Errorf("Event without a tenant = %v with %d loads, want ErrNoTenantInContext and none", err, len(rec.scopes))
+		}
+	})
+	t.Run("caller's transaction", func(t *testing.T) {
+		handle := sqlitetest.Open(t).DB()
+		rec := &eventTxRecorder{Mem: NewMem(Fixture())}
+		r, err := reads.New(reads.Config{DB: handle, Store: rec, Lookup: rec})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		ctx := tenantContext(t)
+		err = db.Transact(ctx, handle, func(ctx context.Context, tx *gorm.DB) error {
+			got, eventErr := r.Event(ctx, tx, live.ID)
+			if eventErr != nil || got.ID != live.ID {
+				t.Errorf("Event = %+v, %v", got, eventErr)
+			}
+			if len(rec.txs) != 1 || rec.txs[0].Statement.ConnPool != tx.Statement.ConnPool {
+				t.Error("Event did not load in the caller's transaction")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Transact: %v", err)
+		}
+	})
 }
 
 // TestRecordQueriesRequireTenant checks that all three queries fail without a

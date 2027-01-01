@@ -2,6 +2,7 @@ package readstest
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -17,15 +18,17 @@ type RecordQueries interface {
 	Decisions(ctx context.Context, tx *gorm.DB, f ledger.DecisionFilter) (ledger.DecisionPage, error)
 	Pendings(ctx context.Context, tx *gorm.DB, f ledger.PendingFilter) (ledger.PendingPage, error)
 	Events(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]ledger.EventRecord, error)
+	Event(ctx context.Context, tx *gorm.DB, id ids.EventID) (ledger.EventRecord, error)
 }
 
-// CheckRecords asserts the answers of Decisions, Pendings and Events over
+// CheckRecords asserts the answers of Decisions, Pendings, Events and Event over
 // Fixture. ctx carries the tenant and q reads a ledger that holds Fixture.
 func CheckRecords(t *testing.T, ctx context.Context, q RecordQueries) {
 	t.Helper()
 	checkDecisions(t, ctx, q)
 	checkPendings(t, ctx, q)
 	checkEvents(t, ctx, q)
+	checkEvent(t, ctx, q)
 }
 
 func checkDecisions(t *testing.T, ctx context.Context, q RecordQueries) {
@@ -161,5 +164,35 @@ func checkEvents(t *testing.T, ctx context.Context, q RecordQueries) {
 	}
 	if _, err := q.Events(ctx, nil, []ids.ItemID{UnitLanded, UnknownItem}); !isNotFound(err, UnknownItem) {
 		t.Errorf("Events(unknown) error = %v, want *NotFoundError for %s", err, UnknownItem)
+	}
+}
+
+func checkEvent(t *testing.T, ctx context.Context, q RecordQueries) {
+	t.Helper()
+	fixture := Fixture()
+	var deleted ids.EventID
+	for item := range fixture.Events {
+		all, err := q.Events(ctx, nil, []ids.ItemID{item})
+		if err != nil {
+			t.Fatalf("Events(%s): %v", item, err)
+		}
+		for _, want := range all {
+			got, err := q.Event(ctx, nil, want.ID)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Event(%s) = %+v, %v, want the event as Events gives it: %+v", want.ID, got, err, want)
+			}
+			if want.Deleted != nil {
+				deleted = want.ID
+			}
+		}
+	}
+	if deleted == "" {
+		t.Error("Fixture has no deleted event to read by identifier")
+	}
+	const unknown ids.EventID = "00000000-0000-7000-8000-05ffffffffff"
+	got, err := q.Event(ctx, nil, unknown)
+	var nf *ledger.NotFoundError
+	if !errors.As(err, &nf) || nf.Kind != ledger.RecordKindEvent || nf.ID != string(unknown) || !reflect.DeepEqual(got, ledger.EventRecord{}) {
+		t.Errorf("Event(unknown) = %+v, %v, want *NotFoundError of kind event for %s", got, err, unknown)
 	}
 }

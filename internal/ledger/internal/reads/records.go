@@ -127,3 +127,35 @@ func (r *Reader) Events(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([
 	}
 	return out, nil
 }
+
+// Event returns the event with the given identifier as Events gives it:
+// deleted events and corrections included, CauseDeleted filled. An identifier
+// that names no event fails with *ledger.NotFoundError of kind
+// ledger.RecordKindEvent.
+func (r *Reader) Event(ctx context.Context, tx *gorm.DB, id ids.EventID) (ledger.EventRecord, error) {
+	if err := requireTenant(ctx); err != nil {
+		return ledger.EventRecord{}, err
+	}
+	var out ledger.EventRecord
+	found := false
+	err := r.read(ctx, tx, func(tx *gorm.DB) error {
+		b, err := r.store.Load(ctx, tx, model.Scope{Events: []ids.EventID{id}})
+		if err != nil {
+			return err
+		}
+		for _, group := range b.Events {
+			if i := slices.IndexFunc(group, func(e ledger.EventRecord) bool { return e.ID == id }); i >= 0 {
+				out, found = group[i], true
+				return nil
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ledger.EventRecord{}, err
+	}
+	if !found {
+		return ledger.EventRecord{}, &ledger.NotFoundError{Kind: ledger.RecordKindEvent, ID: string(id)}
+	}
+	return out, nil
+}

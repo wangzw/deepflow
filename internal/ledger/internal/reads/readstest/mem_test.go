@@ -148,7 +148,6 @@ func TestMemLoadFollowsScope(t *testing.T) {
 		ctx := memContext(t)
 		for name, s := range map[string]model.Scope{
 			"closure":      {Closure: true},
-			"events":       {Events: []ids.EventID{"e"}},
 			"holds":        {Holds: []ids.HoldID{HoldOpen}},
 			"submissions":  {Submissions: []ids.SubmissionID{SubmissionReturned}},
 			"projects":     {Projects: []ids.ProjectID{ProjectA}},
@@ -165,6 +164,39 @@ func TestMemLoadFollowsScope(t *testing.T) {
 			t.Error("Load without a transaction succeeded")
 		}
 	})
+}
+
+// TestMemLoadNamedEvents checks that Load takes Scope.Events and returns, for
+// each event named, the records of its item as for Scope.Items, deleted events
+// included, and nothing for an identifier that names nothing.
+func TestMemLoadNamedEvents(t *testing.T) {
+	m := NewMem(Fixture())
+	fixture := Fixture()
+	var deleted ledger.EventRecord
+	for _, e := range fixture.Events[UnitLanded] {
+		if e.Deleted != nil {
+			deleted = e
+		}
+	}
+	if deleted.ID == "" {
+		t.Fatalf("Fixture has no deleted event on %s", UnitLanded)
+	}
+	live := fixture.Events[UnitReturned][0]
+
+	b := load(t, m, model.Scope{Events: []ids.EventID{deleted.ID}})
+	want(t, "items", keys(b.Items), []ids.ItemID{UnitLanded})
+	wantDeep(t, "events of the deleted event's item", b.Events[UnitLanded], loadEvents(t, m, UnitLanded))
+
+	b = load(t, m, model.Scope{Events: []ids.EventID{live.ID, deleted.ID}})
+	want(t, "items", keys(b.Items), slices.Sorted(slices.Values([]ids.ItemID{UnitLanded, UnitReturned})))
+
+	b = load(t, m, model.Scope{Events: []ids.EventID{"00000000-0000-7000-8000-05ffffffffff"}})
+	if len(b.Items) != 0 || len(b.Events) != 0 {
+		t.Errorf("Load of an unknown event returned items %v and events %v, want none", keys(b.Items), keys(b.Events))
+	}
+
+	b = load(t, m, model.Scope{Events: []ids.EventID{live.ID}, Items: []ids.ItemID{UnitLanded}})
+	want(t, "items", keys(b.Items), slices.Sorted(slices.Values([]ids.ItemID{UnitLanded, UnitReturned})))
 }
 
 func loadEvents(t *testing.T, m *Mem, id ids.ItemID) []ledger.EventRecord {

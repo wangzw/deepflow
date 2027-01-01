@@ -74,6 +74,11 @@ type Reader interface {
 	// order given and by Seq within an item, deleted events included.
 	Events(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]EventRecord, error)
 
+	// Event returns the event with the given identifier as Events gives it,
+	// deleted events included, or *NotFoundError with Kind RecordKindEvent
+	// when there is none.
+	Event(ctx context.Context, tx *gorm.DB, id ids.EventID) (EventRecord, error)
+
 	// CheckCycle reports whether adding what p proposes would close a cycle
 	// among the open items of the tenant's projects. It writes nothing. A
 	// malformed p fails with an error wrapping ErrInvalidQuery.

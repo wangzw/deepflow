@@ -41,6 +41,15 @@ func TestFakeScripted(t *testing.T) {
 		return map[ids.ItemID][]ids.ItemID{"a": {"b"}}, nil
 	}
 
+	var gotEvent ids.EventID
+	f.EventFunc = func(_ context.Context, gotTx *gorm.DB, id ids.EventID) (ledger.EventRecord, error) {
+		if gotTx != tx {
+			t.Errorf("Event received tx %p, want %p", gotTx, tx)
+		}
+		gotEvent = id
+		return ledger.EventRecord{ID: id, Item: "u1", Seq: 3}, nil
+	}
+
 	in := ledger.EventInput{Item: "u1", Payload: ledger.Started{}}
 	res, err := f.RecordEvent(ctx, tx, in)
 	if err != nil || res.Event != "e1" || !res.Duplicate {
@@ -56,6 +65,13 @@ func TestFakeScripted(t *testing.T) {
 	if !reflect.DeepEqual(gotItems, []ids.ItemID{"a"}) {
 		t.Fatalf("Waiters received %v", gotItems)
 	}
+	rec, err := f.Event(ctx, tx, "e9")
+	if err != nil || rec.ID != "e9" || rec.Item != "u1" || rec.Seq != 3 || gotEvent != "e9" {
+		t.Fatalf("Event = %+v, %v (field saw %q)", rec, err, gotEvent)
+	}
+	if calls := f.Calls(); calls[len(calls)-1].Method != "Event" || !reflect.DeepEqual(calls[len(calls)-1].Args, []any{ids.EventID("e9")}) {
+		t.Fatalf("Event call not recorded: %+v", calls)
+	}
 }
 
 func TestFakeUnscripted(t *testing.T) {
@@ -70,6 +86,10 @@ func TestFakeUnscripted(t *testing.T) {
 	items, err := f.Items(ctx, nil, nil)
 	if !errors.Is(err, ErrNotScripted) || items != nil {
 		t.Fatalf("Items = %v, %v", items, err)
+	}
+	ev, err := f.Event(ctx, nil, "e1")
+	if !errors.Is(err, ErrNotScripted) || !reflect.DeepEqual(ev, ledger.EventRecord{}) {
+		t.Fatalf("Event = %+v, %v", ev, err)
 	}
 	if n := f.ChangeSeq(); n != 0 {
 		t.Fatalf("ChangeSeq = %d, want 0", n)
@@ -125,6 +145,23 @@ func TestFakeRequiresTenant(t *testing.T) {
 	}
 	if calls := f.Calls(); len(calls) != 1 || calls[0].Method != "ReleaseHold" {
 		t.Fatalf("the call was not recorded first: %+v", calls)
+	}
+}
+
+func TestFakeEventRequiresTenant(t *testing.T) {
+	t.Parallel()
+	var f Fake
+	called := false
+	f.EventFunc = func(context.Context, *gorm.DB, ids.EventID) (ledger.EventRecord, error) {
+		called = true
+		return ledger.EventRecord{}, nil
+	}
+	_, err := f.Event(context.Background(), nil, "e1")
+	if !errors.Is(err, tenant.ErrNoTenantInContext) || called {
+		t.Fatalf("Event without a tenant = %v (field ran: %v)", err, called)
+	}
+	if calls := f.Calls(); len(calls) != 1 || calls[0].Method != "Event" {
+		t.Fatalf("the Event call was not recorded first: %+v", calls)
 	}
 }
 

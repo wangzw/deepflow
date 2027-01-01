@@ -73,6 +73,7 @@ type Fake struct {
 	DecisionsFunc     func(ctx context.Context, tx *gorm.DB, in ledger.DecisionFilter) (ledger.DecisionPage, error)
 	PendingsFunc      func(ctx context.Context, tx *gorm.DB, in ledger.PendingFilter) (ledger.PendingPage, error)
 	EventsFunc        func(ctx context.Context, tx *gorm.DB, in []ids.ItemID) ([]ledger.EventRecord, error)
+	EventFunc         func(ctx context.Context, tx *gorm.DB, in ids.EventID) (ledger.EventRecord, error)
 	CheckCycleFunc    func(ctx context.Context, tx *gorm.DB, in ledger.CycleProposal) (ledger.CycleResult, error)
 	ChangesFunc       func(ctx context.Context, tx *gorm.DB, in ledger.ChangeQuery) (ledger.ChangePage, error)
 	ChangeFunc        func(ctx context.Context, tx *gorm.DB, in int64) (ledger.Change, error)
@@ -296,6 +297,11 @@ func (f *Fake) Pendings(ctx context.Context, tx *gorm.DB, in ledger.PendingFilte
 // Events runs EventsFunc.
 func (f *Fake) Events(ctx context.Context, tx *gorm.DB, in []ids.ItemID) ([]ledger.EventRecord, error) {
 	return invoke(f, ctx, "Events", tx, f.EventsFunc, in)
+}
+
+// Event runs EventFunc.
+func (f *Fake) Event(ctx context.Context, tx *gorm.DB, in ids.EventID) (ledger.EventRecord, error) {
+	return invoke(f, ctx, "Event", tx, f.EventFunc, in)
 }
 
 // CheckCycle runs CheckCycleFunc.

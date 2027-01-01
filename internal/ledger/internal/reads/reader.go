@@ -74,6 +74,7 @@ type Queries interface {
 	Decisions(ctx context.Context, tx *gorm.DB, f ledger.DecisionFilter) (ledger.DecisionPage, error)
 	Pendings(ctx context.Context, tx *gorm.DB, f ledger.PendingFilter) (ledger.PendingPage, error)
 	Events(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]ledger.EventRecord, error)
+	Event(ctx context.Context, tx *gorm.DB, id ids.EventID) (ledger.EventRecord, error)
 	CheckCycle(ctx context.Context, tx *gorm.DB, p ledger.CycleProposal) (ledger.CycleResult, error)
 }
 
