@@ -49,6 +49,7 @@ var stepChecks = []stepCheck{
 	{4, checkHeldNotAdvanced},
 	{8, checkLandingNotVoided},
 	{10, checkReplies},
+	{11, checkNoOvertaking},
 }
 
 func (sc *scenario) invariant(w world) error {
@@ -131,17 +132,17 @@ func (sc *scenario) marks(w world) uint64 {
 	return m
 }
 
-// property12 fails when rounds, environment results and time advances alone form a cycle through two or more
-// configurations.
+// property12 fails when rounds, environment results, pending reads included, and time advances alone form a cycle
+// through two or more configurations.
 func property12(g *exploration[world, step]) error {
-	return g.cycle(kindsOf(kindSuccess, kindFailure, kindRound, kindTime), "property 12")
+	return g.cycle(kindsOf(kindSuccess, kindFailure, kindPending, kindRound, kindTime), "property 12")
 }
 
 // property13 fails when a configuration cannot reach one where every boarding entry has landed or alighted, with
 // every transition except submitting a unit no entry depends on, hold, and alight of an entry that is not held.
 func property13(g *exploration[world, step]) error {
 	return g.cannotReach(-1, markSettled, kindsOf(kindSubmitDependency, kindRelease, kindAlightHeld, kindAnswer,
-		kindSuccess, kindFailure, kindRound, kindTime), "property 13")
+		kindSuccess, kindFailure, kindPending, kindRound, kindTime), "property 13")
 }
 
 // property14 fails when a priority entry that is not held, not awaiting an answer and has its dependencies landed
@@ -295,7 +296,8 @@ func checkOneBuild(_ *scenario, w *world) error {
 	return nil
 }
 
-// checkOneOpenReport checks property 7: no boarding entry has two unanswered reports.
+// checkOneOpenReport checks property 7: no boarding entry has two unanswered reports, in the state or among the
+// reports the caller has read and not answered.
 func checkOneOpenReport(_ *scenario, w *world) error {
 	s := &w.State
 	for i := range s.Entries {
@@ -307,6 +309,15 @@ func checkOneOpenReport(_ *scenario, w *world) error {
 		}
 		if open > 1 {
 			return fmt.Errorf("entry %d has %d unanswered reports", s.Entries[i].Sequence, open)
+		}
+		read := 0
+		for _, n := range w.Open {
+			if r := s.reportByNumber(n); r != nil && r.Entry == s.Entries[i].Sequence {
+				read++
+			}
+		}
+		if read > 1 {
+			return fmt.Errorf("the caller has read %d unanswered reports of entry %d", read, s.Entries[i].Sequence)
 		}
 	}
 	return nil
@@ -358,8 +369,8 @@ func checkTipMoves(_ *scenario, from *world, t *transition[world, step]) error {
 	return fmt.Errorf("the recorded tip moved from %s to %s without a landing of the train from it", old, now)
 }
 
-// checkLandsPassedHead checks property 2: a segment lands only from the head of the train, passed or waived, and a
-// boarding entry ends as landed only with the landing of its own segment.
+// checkLandsPassedHead checks property 2: a segment lands only from the head of the train, passed or waived, with
+// its waiver in the landed event, and a boarding entry ends as landed only with the landing of its own segment.
 func checkLandsPassedHead(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	head := s.headSegment()
@@ -376,6 +387,8 @@ func checkLandsPassedHead(_ *scenario, from *world, t *transition[world, step]) 
 			return fmt.Errorf("segment %d landed while %s", g.ID, g.Status)
 		case g != head:
 			return fmt.Errorf("segment %d landed behind segment %d", g.ID, head.ID)
+		case (l.Waiver == nil) != (g.Waiver == nil) || l.Waiver != nil && *l.Waiver != *g.Waiver:
+			return fmt.Errorf("segment %d landed with waiver %+v, its waiver is %+v", g.ID, l.Waiver, g.Waiver)
 		}
 	}
 	for i := range t.to.State.Entries {
@@ -423,9 +436,10 @@ func checkLandsAfterDependencies(_ *scenario, from *world, t *transition[world, 
 }
 
 // checkHeldNotAdvanced checks property 4 for hold: while an entry is held, a transition other than its release or
-// alight starts no script step on its location other than a restore, no check and no landing for its segments, and
-// voids its segments only as a cascade, to let a priority entry go first, or on an update of it that leaves its
-// dependencies unmet: that void comes from the update, not from the hold.
+// alight starts no script step on its location other than a restore, starts or retries no check and starts no
+// landing for its segments, and voids its segments only as a cascade, to let a priority entry go first, on an
+// update of it that leaves its dependencies unmet, or because their check request was closed outside the train:
+// the void on an update comes from the update, not from the hold.
 func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	for i := range s.Entries {
@@ -438,6 +452,10 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 			case StartCheck:
 				if g := segmentOn(s, func(g *Segment) bool { return g.Branch == a.Branch }); g != nil && g.Entry == e.Sequence {
 					return fmt.Errorf("a check started for segment %d of held %s", g.ID, e.Unit)
+				}
+			case RetryCheck:
+				if g := segmentOn(s, func(g *Segment) bool { return g.CheckRequest == a.CheckRequest }); g != nil && g.Entry == e.Sequence {
+					return fmt.Errorf("a check retried for segment %d of held %s", g.ID, e.Unit)
 				}
 			case FastForward:
 				g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To })
@@ -455,7 +473,7 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 		for _, ev := range t.label.events {
 			v, ok := ev.(Voided)
 			if !ok || v.Unit != e.Unit || v.Reason == VoidCascaded || v.Reason == VoidYieldedToPriority ||
-				v.Reason == VoidDependencyUnmet && updated && up.Unit == e.Unit {
+				v.Reason == VoidCheckRequestClosed || v.Reason == VoidDependencyUnmet && updated && up.Unit == e.Unit {
 				continue
 			}
 			return fmt.Errorf("segment %d of held %s voided, reason %s", v.Segment, e.Unit, v.Reason)
@@ -488,12 +506,83 @@ func checkLandingNotVoided(_ *scenario, from *world, t *transition[world, step])
 	return nil
 }
 
+// checkNoOvertaking checks property 11: a decision starts or retries no check of a segment behind one it leaves
+// waiting for capacity, in the order claimOrder recomputes from the state before. A claim left waiting still claims
+// in the state after; claims the earlier steps of a round add are not compared.
+func checkNoOvertaking(_ *scenario, from *world, t *transition[world, step]) error {
+	s := &from.State
+	var started []SegmentID
+	for _, a := range t.label.actions {
+		var g *Segment
+		switch a := a.(type) {
+		case StartCheck:
+			g = segmentOn(s, func(g *Segment) bool { return g.Branch == a.Branch })
+		case RetryCheck:
+			g = segmentOn(s, func(g *Segment) bool { return g.CheckRequest == a.CheckRequest })
+		}
+		if g != nil {
+			started = append(started, g.ID)
+		}
+	}
+	if len(started) == 0 {
+		return nil
+	}
+	var waiting *Segment
+	for _, g := range claimOrder(s) {
+		switch {
+		case slices.Contains(started, g.ID):
+			if waiting != nil {
+				return fmt.Errorf("segment %d started its check ahead of segment %d, left waiting for capacity", g.ID, waiting.ID)
+			}
+		case waiting == nil && claims(&t.to.State, segmentByID(&t.to.State, g.ID)):
+			waiting = g
+		}
+	}
+	return nil
+}
+
+// claimOrder returns the segments of s that may start or retry a check, in the order capacity is given to them.
+func claimOrder(s *State) []*Segment {
+	var order []*Segment
+	for i := range s.Segments {
+		if g := &s.Segments[i]; claims(s, g) {
+			order = append(order, g)
+		}
+	}
+	rank := func(g *Segment) (urgent, priority int, seq SequenceNumber) {
+		e := s.entryBySequence(g.Entry)
+		if !g.Urgent {
+			urgent = 1
+		}
+		if e.Priority != PriorityHigh {
+			priority = 1
+		}
+		return urgent, priority, e.Sequence
+	}
+	slices.SortStableFunc(order, func(a, b *Segment) int {
+		ua, pa, sa := rank(a)
+		ub, pb, sb := rank(b)
+		return cmp.Or(cmp.Compare(ua, ub), cmp.Compare(pa, pb), cmp.Compare(sa, sb))
+	})
+	return order
+}
+
+// claims tells whether segment g of s may start or retry its check now.
+func claims(s *State, g *Segment) bool {
+	if g == nil || g.Status != SegmentAwaitingCheck && (g.Status != SegmentFailed || !g.RetryDue) {
+		return false
+	}
+	e := s.entryBySequence(g.Entry)
+	return e != nil && !e.Held && !s.Paused && (!s.Branch.Broken || g.Urgent)
+}
+
 func isOperation(in Input) bool {
 	switch in.(type) {
-	case Submit, Update, Hold, Release, Alight, FixAnswer, RebuildAnswer:
+	case Submit, Update, Hold, Release, Alight:
 		return true
 	}
-	return false
+	_, _, answer := answerOf(in)
+	return answer
 }
 
 // repliesUnchanged tells whether the reply to in says when it changed nothing.
@@ -571,8 +660,8 @@ func (sc *scenario) sameState(a, b *State, flights []Action) bool {
 // outcome exactly when the entry met has ended (for a submit, landed), "unit never submitted" exactly when it was
 // not, "landing in progress" exactly when the entry's segment has a landing intent (for an update, one that changes
 // the dependencies), "build location not yet yielded" exactly when the caller has not read the yield that a release
-// or a submit after an alight waits for, the sequence number of the entry a submit meets or creates, and an update's
-// values on the entry once it is accepted.
+// or a submit after an alight waits for, the sequence number of the entry a submit meets or creates, an update's
+// values on the entry once it is accepted, and for an answer what answerReply checks.
 func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 	s, r := &from.State, t.label.reply
 	switch in := t.label.input.(type) {
@@ -616,10 +705,10 @@ func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 				return fmt.Errorf("alight of %s, landing in progress: %t, %s", in.Unit, landing, replyText(r))
 			}
 		}
-	case FixAnswer:
-		return answerReply(s, in.Report, in, r)
-	case RebuildAnswer:
-		return answerReply(s, in.Report, in, r)
+	default:
+		if n, a, ok := answerOf(in); ok {
+			return answerReply(s, n, a, in, r)
+		}
 	}
 	return nil
 }
@@ -667,16 +756,46 @@ func unitReply(s *State, u UnitRef, in Input, r *Reply, allowed ...error) error 
 	return checkOutcome(in, e, r)
 }
 
-func answerReply(s *State, n ReportNumber, in Input, r *Reply) error {
+// answerReply checks the reply to answer a to report n: a mismatch for a report the state does not hold and for a
+// different answer to an answered report; not applicable, for a reason refusals gives, exactly when it gives one;
+// a rebuild exactly when an accepted retry, waive or wait for ahead meets an entry with no segment on the train.
+func answerReply(s *State, n ReportNumber, a Answer, in Input, r *Reply) error {
 	if err := checkRejection(in, r, ErrReportMismatch, ErrAnswerNotApplicable); err != nil {
 		return err
 	}
+	rep := s.reportByNumber(n)
 	var e *BoardingEntry
-	if rep := s.reportByNumber(n); rep != nil {
+	if rep != nil {
 		e = s.entryBySequence(rep.Entry)
 	}
-	if e == nil && !errors.Is(r.Err, ErrReportMismatch) {
-		return fmt.Errorf("%T to unknown report %d %s", in, n, replyText(r))
+	switch {
+	case e == nil:
+		if !errors.Is(r.Err, ErrReportMismatch) {
+			return fmt.Errorf("%T to unknown report %d %s", in, n, replyText(r))
+		}
+		return nil
+	case ended(e):
+	case rep.Answer != nil:
+		if same := sameAnswerGiven(*rep.Answer, a); same != (r.Err == nil) || !same && !errors.Is(r.Err, ErrReportMismatch) {
+			return fmt.Errorf("%T to report %d answered %s, the same answer: %t, %s", in, n, rep.Answer.Kind, same, replyText(r))
+		}
+	default:
+		refused, err := refusals(s, rep, e, a)
+		if err != nil {
+			return err
+		}
+		var na NotApplicableError
+		switch {
+		case len(refused) == 0 && r.Err != nil:
+			return fmt.Errorf("%T to report %d (%s) %s, which no rule refuses", in, n, rep.Reason, replyText(r))
+		case len(refused) > 0 && (!errors.Is(r.Err, ErrAnswerNotApplicable) || !errors.As(r.Err, &na) || !slices.Contains(refused, na.Reason)):
+			return fmt.Errorf("%T to report %d (%s) %s, not as not applicable for %v", in, n, rep.Reason, replyText(r), refused)
+		}
+		rebuild := (a.Kind == AnswerRetry || a.Kind == AnswerWaive || a.Kind == AnswerWaitForAhead) &&
+			segmentOn(s, func(g *Segment) bool { return g.Entry == e.Sequence }) == nil
+		if r.Err == nil && r.AsRebuild != rebuild {
+			return fmt.Errorf("%T to report %d replied as a rebuild: %t, the segment is off the train: %t", in, n, r.AsRebuild, rebuild)
+		}
 	}
 	return checkOutcome(in, e, r)
 }
@@ -741,6 +860,53 @@ func dependencySet(ds []Dependency) []Dependency {
 	set := slices.Clone(ds)
 	slices.SortFunc(set, func(a, b Dependency) int { return cmp.Or(cmp.Compare(a.Unit, b.Unit), cmp.Compare(a.Step, b.Step)) })
 	return slices.Compact(set)
+}
+
+// sameAnswerGiven tells whether answer a, given to a report already answered with recorded, is the same answer:
+// the same kind, fix and waiver.
+func sameAnswerGiven(recorded, a Answer) bool {
+	switch {
+	case recorded.Kind != a.Kind || (recorded.Fix == nil) != (a.Fix == nil) || (recorded.Waiver == nil) != (a.Waiver == nil):
+		return false
+	case a.Fix != nil && (recorded.Fix.Base != a.Fix.Base || recorded.Fix.Tip != a.Fix.Tip || !slices.Equal(recorded.Fix.Fixes, a.Fix.Fixes)):
+		return false
+	}
+	return a.Waiver == nil || recorded.Waiver.Reason == a.Waiver.Reason && recorded.Waiver.By == a.Waiver.By
+}
+
+// refusals returns the reasons "答复的规则" gives for unanswered report rep of unfinished entry e not to accept
+// answer a; none when it accepts it. It fails for a report reason no rule names.
+func refusals(s *State, rep *TrainReport, e *BoardingEntry, a Answer) ([]NotApplicableReason, error) {
+	var refused []NotApplicableReason
+	if e.Status != EntryAwaitingAnswer || e.Report != rep.Number {
+		refused = append(refused, NotAcceptedForReason)
+	}
+	if a.Kind == AnswerWaive && (a.Waiver.Reason == "" || a.Waiver.By == "") {
+		refused = append(refused, WaiveIncomplete)
+	}
+	switch rep.Reason {
+	case ReasonCheckFailedInChange, ReasonCheckFailedUnclear, ReasonCheckNotRetryable, ReasonRetriesExhausted:
+		switch {
+		case a.Kind == AnswerLandAsLanded:
+			refused = append(refused, NotAcceptedForReason)
+		case (a.Kind == AnswerRetry || a.Kind == AnswerWaitForAhead) && !rep.Evidence.Retryable:
+			refused = append(refused, NotRetryable)
+		case a.Kind == AnswerWaive && (!rep.Evidence.Waivable || s.Branch.WaiveRefused):
+			refused = append(refused, WaiveRefused)
+		}
+	case ReasonLandingRefused:
+		if a.Kind == AnswerWaive || a.Kind == AnswerLandAsLanded {
+			refused = append(refused, NotAcceptedForReason)
+		}
+	case ReasonReplayConflict, ReasonBasicCheckFailed, ReasonContentOnBase, ReasonStepsKeepFailing,
+		ReasonCheckRequestClosed, ReasonTargetMissing:
+		if a.Kind != AnswerFix && a.Kind != AnswerRebuild && (a.Kind != AnswerLandAsLanded || rep.Reason != ReasonContentOnBase) {
+			refused = append(refused, NotAcceptedForReason)
+		}
+	default:
+		return nil, fmt.Errorf("report %d has reason %s, which no answer rule names", rep.Number, rep.Reason)
+	}
+	return refused, nil
 }
 
 // propsFixture is a valid configuration: unit a on the train with passed segment 1 on T0, unit b building on its
@@ -852,6 +1018,10 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 			{"two unanswered reports", 7, func(w *world) {
 				w.State.Reports = []TrainReport{{Number: 1, Entry: 1}, {Number: 2, Entry: 1}}
 			}},
+			{"two reports read and unanswered", 7, func(w *world) {
+				w.State.Reports = []TrainReport{{Number: 1, Entry: 1, Answer: &Answer{Kind: AnswerRebuild}}, {Number: 2, Entry: 1}}
+				w.Open = []ReportNumber{1, 2}
+			}},
 			{"step on the caller's location", 9, func(w *world) { w.Views[1].TrainOwns = false }},
 			{"a restore beside a script step", 6, func(w *world) {
 				w.Flights = append(w.Flights, Restore{keyed: keyed{"restore/1/1"}, Location: location("a")})
@@ -906,6 +1076,35 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 		Unit: "b", Approval: "ap-b", Priority: PriorityRegular, Commits: CommitRange{From: "T0", To: "b"}, Location: location("b"),
 	}
 	dependOnB := []Dependency{{Unit: "b", Step: DependencyBoarded}}
+	waived := changed(valid, func(w *world) { w.State.Segments[0].Waiver = &Waiver{Reason: "flaky", By: "run-1", Report: 1} })
+	heldRetry := changed(heldA, func(w *world) { w.State.Segments[0].Status, w.State.Segments[0].RetryDue = SegmentFailed, true })
+	retryAction := []Action{RetryCheck{keyed: keyed{"retry/1/1"}, CheckRequest: "req/train/1"}}
+	twoClaims := changed(valid, func(w *world) {
+		w.State.Segments[0].Status, w.State.Segments[0].RetryDue = SegmentFailed, true
+		b := &w.State.Entries[1]
+		b.Priority, b.Status, b.Build = PriorityHigh, EntryOnTrain, nil
+		w.State.Segments = append(w.State.Segments, Segment{
+			ID: 2, Entry: 2, Position: 2, Base: "T0+a", Tip: "T0+a+b", Branch: "train/2", Status: SegmentAwaitingCheck,
+		})
+		w.Flights = nil
+		w.State.Capacity = CapacityGrant{Provided: true, Grant: 1}
+	})
+	overtaking := *sc
+	overtaking.round = overtake
+	rounded := func(s *scenario, from world) transition[world, step] {
+		d := s.roundIn(from.State, from.Now)
+		return at(kindRound, nil, nil, d.Events, d.Actions, s.absorb(from, nil, d, -1, nil))
+	}
+	awaiting := changed(valid, func(w *world) {
+		w.State.Segments[0].Status = SegmentFailed
+		w.State.Entries[0].Status, w.State.Entries[0].Report = EntryAwaitingAnswer, 1
+		w.State.Reports = []TrainReport{{
+			Number: 1, Entry: 1, Reason: ReasonCheckFailedUnclear, Evidence: Evidence{Base: "T0", Retryable: true, Waivable: true},
+		}}
+		w.State.NextReport = 2
+		w.Open, w.Views[0].TrainOwns = []ReportNumber{1}, false
+	})
+	voidedAwaiting := changed(awaiting, func(w *world) { w.State.Segments[0].Status = SegmentVoided })
 	t.Run("transition properties", func(t *testing.T) {
 		for _, c := range []struct {
 			name     string
@@ -980,6 +1179,23 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				Update{Unit: "a", Priority: PriorityRegular, Dependencies: dependOnB})},
 			{"update of priority rejected during a landing", 10, sc, landingA, at(kindUpdate,
 				Update{Unit: "a", Priority: PriorityHigh}, &Reply{Err: ErrLandingInProgress}, nil, nil, landingA)},
+			{"waived segment lands with its waiver", 0, sc, waived, at(kindSuccess, ffDone, nil, []Event{
+				Landed{Unit: "a", Approval: "ap-a", Segment: 1, Base: "T0", Tip: "T0+a", Waiver: &Waiver{Reason: "flaky", By: "run-1", Report: 1}},
+			}, nil, landedA)},
+			{"waived segment lands without its waiver", 2, sc, waived, at(kindSuccess, ffDone, nil, landing, nil, landedA)},
+			{"check retried for a held entry", 4, sc, heldRetry, at(kindRound, nil, nil, nil, retryAction, heldRetry)},
+			{"waive accepted", 0, sc, awaiting, applied(sc, awaiting, kindAnswer, WaiveAnswer{Report: 1, Reason: "flaky", By: "run-1"})},
+			{"waive without a reason accepted", 10, sc, awaiting, at(kindAnswer, WaiveAnswer{Report: 1}, &Reply{}, nil, nil, awaiting)},
+			{"retry refused as not retryable", 10, sc, awaiting, at(kindAnswer, RetryAnswer{Report: 1},
+				&Reply{Err: NotApplicableError{Reason: NotRetryable}}, nil, nil, awaiting)},
+			{
+				"retry after a void carried out as a rebuild", 0, sc, voidedAwaiting,
+				applied(sc, voidedAwaiting, kindAnswer, RetryAnswer{Report: 1}),
+			},
+			{"retry after a void not said to be a rebuild", 10, sc, voidedAwaiting, at(kindAnswer, RetryAnswer{Report: 1},
+				&Reply{}, nil, nil, awaiting)},
+			{"checks start in the order of the claims", 0, sc, twoClaims, rounded(sc, twoClaims)},
+			{"check started ahead of a waiting claim", 11, &overtaking, twoClaims, rounded(&overtaking, twoClaims)},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				err := c.s.stepProperty(c.from, c.t)
@@ -1236,6 +1452,51 @@ func updateWithoutVoid(s State, in Input, now time.Time) Decision {
 	return Decision{State: t, Reply: &Reply{}}
 }
 
+// overtake starts the last claim first: it runs the round with the segment of the last claim urgent.
+func overtake(s State, now time.Time) Decision {
+	claims := CapacityClaims(s)
+	if len(claims) < 2 {
+		return Round(s, now)
+	}
+	t := s.Clone()
+	last := claims[len(claims)-1].Segment
+	t.segmentByID(last).Urgent = true
+	d := Round(t, now)
+	d.State.segmentByID(last).Urgent = false
+	return d
+}
+
+// reportAgain gives a boarding entry that awaits an answer a second report when the failure deadline voids its
+// segment.
+func reportAgain(s State, now time.Time) Decision {
+	d := Round(s, now)
+	for _, ev := range d.Events {
+		if v, ok := ev.(Voided); ok && v.Reason == VoidDeadline {
+			x := &decider{state: d.State, now: now, events: d.Events, actions: d.Actions}
+			e := x.state.latestEntry(v.Unit)
+			x.issueReport(e, ReasonCheckFailedUnclear, Evidence{Basis: "voided by the deadline"})
+			return x.decision()
+		}
+	}
+	return d
+}
+
+// retryAgain leaves a segment failed with its retry due again once the retry is done, the retry not counted.
+func retryAgain(s State, in Input, now time.Time) Decision {
+	d := Apply(s, in, now)
+	r, ok := in.(CheckRetried)
+	if !ok {
+		return d
+	}
+	for i := range s.Segments {
+		if old := &s.Segments[i]; old.CheckKey == r.Key && old.Status == SegmentFailed {
+			g := d.State.segmentByID(old.ID)
+			g.Status, g.RetryDue, g.Retries = SegmentFailed, true, old.Retries-1
+		}
+	}
+	return d
+}
+
 // flipFlop flips a field no rule reads in every round.
 func flipFlop(s State, now time.Time) Decision {
 	d := Round(s, now)
@@ -1283,6 +1544,15 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 			units:  []scenarioUnit{a, regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
 			budget: budget{budgetUpdate: 2}, apply: updateWithoutVoid,
 		}},
+		{"a check started ahead of a waiting claim", 11, scenario{
+			units:    []scenarioUnit{a, priorityUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
+			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, round: overtake,
+		}},
+		{"a second report to an entry awaiting an answer", 7, scenario{
+			units: []scenarioUnit{a}, budget: budget{budgetCheckFailure: 1},
+			round: reportAgain,
+		}},
+		{"a retry loop past the limit", 12, scenario{units: []scenarioUnit{a}, budget: budget{budgetInfrastructure: 1}, apply: retryAgain}},
 	} {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()

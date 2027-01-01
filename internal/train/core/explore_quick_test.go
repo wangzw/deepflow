@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -36,12 +37,22 @@ func quickParamsWith(change func(*TrainParams)) TrainParams {
 	return p
 }
 
-// quickScenarios are the gate's scenarios; together they produce every variant of coverageNames. Each ceiling is
-// at most 1.2 times the states the scenario reached when its bounds were chosen.
+// quickScenarios are the gate's scenarios, the largest first; together they produce every variant of
+// coverageNames. Each ceiling is at most 1.2 times the states the scenario reached when its bounds were chosen.
 func quickScenarios() []namedScenario {
 	two := []scenarioUnit{regularUnit("a"), regularUnit("b")}
 	credentials := quickParamsWith(func(p *TrainParams) { p.BuildCredentials = []string{"token"} })
+	noRetry := quickParams()
+	noRetry.MaxCheckRetries = 0
 	return []namedScenario{
+		{"retry-answers", scenario{
+			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
+			params: noRetry, allAnswers: true, budget: budget{budgetInfrastructure: 1}, ceiling: 10_140,
+		}},
+		{"capacity", scenario{
+			units:    []scenarioUnit{regularUnit("a"), priorityUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
+			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, ceiling: 2456,
+		}},
 		{"basic", scenario{units: two, ceiling: 272}},
 		{"dependency", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
@@ -79,6 +90,7 @@ func quickScenarios() []namedScenario {
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1, budgetMountRefused: 1},
 			ceiling: 7510,
 		}},
+		{"pending-poll", scenario{units: two, budget: budget{budgetPending: 2}, ceiling: 757}},
 	}
 }
 
@@ -146,6 +158,25 @@ const (
 	coverReportStepsFailing
 	coverBoardedBasicCheckFailure
 	coverYieldNotRestored
+	coverRetryAnswer
+	coverWaiveAnswer
+	coverWaitForAheadAnswer
+	coverCheckRetried
+	coverCheckPending
+	coverCheckCancelled
+	coverCheckTimeout
+	coverCheckNotStarted
+	coverCheckNotRetryable
+	coverCheckRequestClosed
+	coverReportRetriesExhausted
+	coverReportNotRetryable
+	coverReportRequestClosed
+	coverVoidRequestClosed
+	coverLandedWaived
+	coverRejectedForReason
+	coverRejectedNotRetryable
+	coverRejectedWaiveIncomplete
+	coverAsRebuild
 	coverVariants
 )
 
@@ -171,22 +202,44 @@ var coverageNames = [coverVariants]string{
 	coverVoidDependency: "Voided dependency_unmet", coverReportBasicCheck: "report basic_check_failed",
 	coverReportContentOnBase: "report content_on_base", coverReportStepsFailing: "report steps_keep_failing",
 	coverBoardedBasicCheckFailure: "Boarded with a basic check failure", coverYieldNotRestored: "Yielded not restored",
+	coverRetryAnswer: "RetryAnswer", coverWaiveAnswer: "WaiveAnswer",
+	coverWaitForAheadAnswer: "WaitForAheadAnswer", coverCheckRetried: "CheckRetried",
+	coverCheckPending: "CheckConcluded pending", coverCheckCancelled: "CheckFailed cancelled",
+	coverCheckTimeout: "CheckFailed timeout", coverCheckNotStarted: "CheckFailed not_started",
+	coverCheckNotRetryable: "CheckFailed not retryable", coverCheckRequestClosed: "CheckFailed request closed",
+	coverReportRetriesExhausted: "report retries_exhausted", coverReportNotRetryable: "report check_not_retryable",
+	coverReportRequestClosed: "report check_request_closed", coverVoidRequestClosed: "Voided check_request_closed",
+	coverLandedWaived: "Landed waived", coverRejectedForReason: "rejected not_accepted_for_reason",
+	coverRejectedNotRetryable: "rejected not_retryable", coverRejectedWaiveIncomplete: "rejected waive_incomplete",
+	coverAsRebuild: "reply as rebuild",
 }
 
 var voidCoverage = map[VoidReason]int{
 	VoidCascaded: coverVoidCascaded, VoidAnswer: coverVoidAnswer, VoidDeadline: coverVoidDeadline,
 	VoidAlight: coverVoidAlight, VoidYieldedToPriority: coverVoidYielded, VoidDependencyUnmet: coverVoidDependency,
+	VoidCheckRequestClosed: coverVoidRequestClosed,
 }
 
 var reportCoverage = map[ReportReason]int{
 	ReasonReplayConflict: coverReportConflict, ReasonCheckFailedInChange: coverReportInChange,
 	ReasonCheckFailedUnclear: coverReportUnclear, ReasonBasicCheckFailed: coverReportBasicCheck,
 	ReasonContentOnBase: coverReportContentOnBase, ReasonStepsKeepFailing: coverReportStepsFailing,
+	ReasonRetriesExhausted: coverReportRetriesExhausted, ReasonCheckNotRetryable: coverReportNotRetryable,
+	ReasonCheckRequestClosed: coverReportRequestClosed,
 }
 
 var blockCoverage = map[BlockCause][2]int{
 	BlockMountRefused:       {coverBlockedMount, coverUnusableMount},
 	BlockCredentialsMissing: {coverBlockedCredentials, coverUnusableCredentials},
+}
+
+var failureCoverage = map[FailureClass]int{
+	FailureCancelled: coverCheckCancelled, FailureTimeout: coverCheckTimeout, FailureNotStarted: coverCheckNotStarted,
+}
+
+var rejectionCoverage = map[NotApplicableReason]int{
+	NotAcceptedForReason: coverRejectedForReason, NotRetryable: coverRejectedNotRetryable,
+	WaiveIncomplete: coverRejectedWaiveIncomplete,
 }
 
 // coverage returns the variants transition s produces, one bit each.
@@ -239,6 +292,14 @@ func coverage(s step) uint64 {
 		in = coverFixAnswer
 	case RebuildAnswer:
 		in = coverRebuildAnswer
+	case RetryAnswer:
+		in = coverRetryAnswer
+	case WaiveAnswer:
+		in = coverWaiveAnswer
+	case WaitForAheadAnswer:
+		in = coverWaitForAheadAnswer
+	case CheckRetried:
+		in = coverCheckRetried
 	case FetchDone:
 		in = coverFetchDone
 	case ReplayDone:
@@ -254,6 +315,9 @@ func coverage(s step) uint64 {
 		in = coverCheckStartDone
 	case CheckConcluded:
 		in = coverCheckConcluded
+		if x.Conclusion == ConclusionPending {
+			in = coverCheckPending
+		}
 	case FastForwardDone:
 		in = coverFastForwardSucceeded
 		if x.Outcome == FastForwardUnknown {
@@ -265,9 +329,28 @@ func coverage(s step) uint64 {
 		in = coverReplayConflict
 	case CheckFailed:
 		in = coverCheckFailed
+		if x.RequestClosed {
+			m |= 1 << coverCheckRequestClosed
+		}
+		for _, f := range x.Failures {
+			if f.Retryable {
+				m |= coverBit(failureCoverage, f.Class)
+			} else {
+				m |= 1 << coverCheckNotRetryable
+			}
+		}
 	}
 	if in >= 0 {
 		m |= 1 << in
+	}
+	if r := s.reply; r != nil {
+		var na NotApplicableError
+		if errors.As(r.Err, &na) {
+			m |= coverBit(rejectionCoverage, na.Reason)
+		}
+		if r.AsRebuild {
+			m |= 1 << coverAsRebuild
+		}
 	}
 	for _, ev := range s.events {
 		switch ev := ev.(type) {
@@ -278,6 +361,9 @@ func coverage(s step) uint64 {
 			}
 		case Landed:
 			m |= 1 << coverLanded
+			if ev.Waiver != nil {
+				m |= 1 << coverLandedWaived
+			}
 		case AuthorNeeded:
 			m |= coverBit(reportCoverage, ev.Reason)
 		case JudgementNeeded:
