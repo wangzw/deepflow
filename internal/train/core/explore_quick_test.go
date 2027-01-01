@@ -113,7 +113,7 @@ func quickScenarios() []namedScenario {
 		{"breakage", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4394}},
 		{"urgent", scenario{
 			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
-			budget: budget{budgetBreakage: 1}, ceiling: 3238,
+			budget: budget{budgetBreakage: 1}, ceiling: 3243,
 		}},
 		{"urgent-one-unit", scenario{
 			units: []scenarioUnit{urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 290,

@@ -24,12 +24,15 @@ func (d *decider) fetchDone(in FetchDone) {
 	if br := &d.state.Branch; e.Build.CompareFetchedTip && e.Status != EntryAlighted {
 		if in.Tip != br.RecordedTip {
 			br.FetchedTip, br.FetchedAgainst = in.Tip, br.RecordedTip
+		} else {
+			br.FetchedTip, br.FetchedAgainst = "", ""
+		}
+		if in.Tip != br.RecordedTip || e.Build.Base != br.RecordedTip {
 			e.Build.StepKey = ""
 			d.requeueBuild(e)
 			d.stepEnded(e)
 			return
 		}
-		br.FetchedTip, br.FetchedAgainst = "", ""
 	}
 	d.stepDone(in.Key, func(b *Build) { b.CompareFetchedTip = false })
 }

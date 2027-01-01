@@ -30,7 +30,7 @@ func deepScenarios() []namedScenario {
 		}, budget: budget{budgetHold: 1}, ceiling: 19_874}},
 		{"urgent-hold", scenario{
 			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
-			budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 26_227,
+			budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 26_246,
 		}},
 		{"three-priority-hold", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b"), priorityUnit("c")},

@@ -458,3 +458,38 @@ func TestFetchedTipMismatch(t *testing.T) {
 		}
 	})
 }
+
+// TestRecordedTipChangedBeforeFetch checks the first build on a new target branch when the observation records the
+// branch's tip before the build's fetch returns: the fetch finds the recorded tip, but the build's base is the empty
+// tip recorded when it started, so the entry queues without a replay and builds again on the recorded tip.
+func TestRecordedTipChangedBeforeFetch(t *testing.T) {
+	s := baseState()
+	s.Branch.RecordedTip, s.Branch.TipRead = "", ""
+	h := newHarness(t, s)
+	h.apply(submit("U"))
+	d := h.round()
+	find[ReadTip](t, d)
+	fetch := find[Fetch](t, d)
+	if e := h.entry(1); e.Status != EntryBuilding || e.Build.Base != "" {
+		t.Fatalf("U %+v", e)
+	}
+	h.apply(readResult(h, "T0", nil))
+	if b := h.state.Branch; b.RecordedTip != "T0" {
+		t.Fatalf("branch %+v", b)
+	}
+	d = h.apply(FetchDone{Key: fetch.Key(), Tip: "T0"})
+	if e := h.entry(1); e.Status != EntryQueued || e.Build != nil || len(find0[Replay](d)) != 0 {
+		t.Fatalf("U %+v, decision %+v", e, d)
+	}
+	if b := h.state.Branch; b.FetchedTip != "" || b.FetchedAgainst != "" {
+		t.Fatalf("branch %+v", b)
+	}
+	fetch = find[Fetch](t, h.round())
+	if e := h.entry(1); e.Status != EntryBuilding || e.Build.Base != "T0" {
+		t.Fatalf("U %+v", e)
+	}
+	h.fetched(fetch.Key())
+	if replay := find[Replay](t, h.round()); replay.Base != "T0" {
+		t.Fatalf("replay %+v", replay)
+	}
+}

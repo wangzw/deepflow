@@ -355,9 +355,9 @@ type Build struct {
 	Segment SegmentID
 	// Base is the base of the build.
 	Base CommitRef
-	// CompareFetchedTip tells that the tip the fetch finds is to be compared with the recorded tip: Base is the
-	// recorded tip, taken for an urgent build or while no segment was on the train, and no fetch of the build has
-	// succeeded yet.
+	// CompareFetchedTip tells that the tip the fetch finds and Base are to be compared with the recorded tip: Base
+	// was the recorded tip when the build started, taken for an urgent build or while no segment was on the train,
+	// and no fetch of the build has succeeded yet.
 	CompareFetchedTip bool
 	// Step is the step reached; empty before the first. It is StepBaseCheck once the basic check failed on Tip.
 	Step BuildStep
