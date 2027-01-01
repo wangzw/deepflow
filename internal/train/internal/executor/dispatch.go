@@ -263,14 +263,11 @@ func errorClass(err error) string {
 // project's record of r's key is finished or has another Seq.
 func (e *Executor) retry(r store.ActionRecord, o outcome, now time.Time) func(ctx context.Context, tx *gorm.DB) error {
 	return func(ctx context.Context, tx *gorm.DB) error {
-		got, err := e.repo.Actions(ctx, tx, store.ActionFilter{Projects: []ids.ProjectID{r.Project}, Keys: []ids.IdempotencyKey{r.Key}})
+		stored, err := e.current(ctx, tx, r)
 		if err != nil {
 			return err
 		}
-		if len(got) == 0 || got[0].Seq != r.Seq || !got[0].FinishedAt.IsZero() {
-			return fmt.Errorf("%w: %s action %q of project %s at Seq %d", errStale, r.Kind, r.Key, r.Project, r.Seq)
-		}
-		_, err = e.repo.UpdateAction(ctx, tx, o.tried(got[0], now))
+		_, err = e.repo.UpdateAction(ctx, tx, o.tried(stored, now))
 		return err
 	}
 }

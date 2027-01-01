@@ -133,18 +133,28 @@ func (e *Executor) put(ctx context.Context, tx *gorm.DB, r store.ActionRecord, p
 // function returns errStale, changing nothing, when the project's record of r's key is finished or has another Seq.
 func (e *Executor) finish(r store.ActionRecord, o outcome, now time.Time) func(ctx context.Context, tx *gorm.DB) error {
 	return func(ctx context.Context, tx *gorm.DB) error {
-		got, err := e.repo.Actions(ctx, tx, store.ActionFilter{Projects: []ids.ProjectID{r.Project}, Keys: []ids.IdempotencyKey{r.Key}})
+		stored, err := e.current(ctx, tx, r)
 		if err != nil {
 			return err
 		}
-		if len(got) == 0 || got[0].Seq != r.Seq || !got[0].FinishedAt.IsZero() {
-			return fmt.Errorf("%w: %s action %q of project %s at Seq %d", errStale, r.Kind, r.Key, r.Project, r.Seq)
-		}
-		done := o.tried(got[0], now)
+		done := o.tried(stored, now)
 		done.FinishedAt = now
 		_, err = e.repo.UpdateAction(ctx, tx, done)
 		return err
 	}
+}
+
+// current returns the project's record of r's key as tx reads it, or errStale when that record is finished or has
+// another Seq than r.
+func (e *Executor) current(ctx context.Context, tx *gorm.DB, r store.ActionRecord) (store.ActionRecord, error) {
+	got, err := e.repo.Actions(ctx, tx, store.ActionFilter{Projects: []ids.ProjectID{r.Project}, Keys: []ids.IdempotencyKey{r.Key}})
+	if err != nil {
+		return store.ActionRecord{}, err
+	}
+	if len(got) == 0 || got[0].Seq != r.Seq || !got[0].FinishedAt.IsZero() {
+		return store.ActionRecord{}, fmt.Errorf("%w: %s action %q of project %s at Seq %d", errStale, r.Kind, r.Key, r.Project, r.Seq)
+	}
+	return got[0], nil
 }
 
 // refActions returns the ref actions the change from before, nil when the target had no state, to after calls
