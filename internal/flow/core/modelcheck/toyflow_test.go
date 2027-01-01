@@ -74,8 +74,8 @@ type toyShape struct {
 }
 
 // toyCeilings are the ceilings of the toy flows, at most 1.2 times the worlds
-// measured: 116 for one unit, 16 for one unit's short flow, 115 for two
-// units' short flow.
+// measured: 116 for one unit with a restart, 16 for one unit's short flow
+// and 115 for two units' short flow, both without.
 var toyCeilings = map[toyShape]int{{1, false}: 139, {1, true}: 19, {2, true}: 138}
 
 // toyFlow is the toy flow of n units. With short, a unit ends when its
