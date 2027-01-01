@@ -307,9 +307,6 @@ func TestUrgentOrderAndSkips(t *testing.T) {
 	})
 }
 
-// TestUrgentInPlaceAndRebuild covers an urgent entry whose regular segment is on the train during a breakage: at the
-// head it becomes urgent in place; elsewhere it is voided with rebuild_as_urgent with the segments behind it; a
-// landing intent, an answer awaited, a hold and a pause leave it alone until they end.
 // TestUrgentHeadLandsInSameRound follows the shortest trace of the quick tier in which a round turned the passed head
 // segment of an urgent entry into an urgent segment during a breakage and left it able to land: the same round
 // records its landing intent.
@@ -341,6 +338,9 @@ func TestUrgentHeadLandsInSameRound(t *testing.T) {
 	}
 }
 
+// TestUrgentInPlaceAndRebuild covers an urgent entry whose regular segment is on the train during a breakage: at the
+// head it becomes urgent in place; elsewhere it is voided with rebuild_as_urgent with the segments behind it; a
+// landing intent, an answer awaited, a hold and a pause leave it alone until they end.
 func TestUrgentInPlaceAndRebuild(t *testing.T) {
 	t.Run("at the head it becomes an urgent segment in place and lands during the breakage", func(t *testing.T) {
 		h := newHarness(t, baseState())
