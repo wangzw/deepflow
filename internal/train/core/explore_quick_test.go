@@ -101,6 +101,7 @@ func quickScenarios() []namedScenario {
 			units:  []scenarioUnit{regularUnit("a")},
 			budget: budget{budgetRollback: 1, budgetTargetDeleted: 1, budgetTipPush: 1}, ceiling: 2264,
 		}},
+		{"breakage", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4286}},
 	}
 }
 
@@ -138,6 +139,9 @@ const (
 	coverBoarded
 	coverLanded
 	coverLandedContentGone
+	coverTargetBroken
+	coverTargetBrokenContinued
+	coverTargetRecovered
 	coverReportConflict
 	coverReportInChange
 	coverReportUnclear
@@ -207,8 +211,10 @@ var coverageNames = [coverVariants]string{
 	coverTipReadDone:         "TipReadDone", coverLandedPageChecked: "LandedPageChecked",
 	coverReplayConflict: "ReplayConflict", coverCheckFailed: "CheckFailed",
 	coverBoarded: "Boarded", coverLanded: "Landed", coverLandedContentGone: "LandedContentGone",
-	coverReportConflict: "report replay_conflict",
-	coverReportInChange: "report check_failed_in_change", coverReportUnclear: "report check_failed_unclear",
+	coverTargetBroken: "TargetBroken new", coverTargetBrokenContinued: "TargetBroken continued",
+	coverTargetRecovered: "TargetRecovered",
+	coverReportConflict:  "report replay_conflict",
+	coverReportInChange:  "report check_failed_in_change", coverReportUnclear: "report check_failed_unclear",
 	coverReportTargetMissing: "report target_missing",
 	coverVoidCascaded:        "Voided cascaded", coverVoidAnswer: "Voided answer", coverVoidDeadline: "Voided deadline",
 	coverVoidAlight: "Voided alight", coverVoidYielded: "Voided yielded_to_priority", coverYieldHold: "Yielded hold",
@@ -410,6 +416,14 @@ func coverage(s step) coverSet {
 			}
 		case LandedContentGone:
 			m.add(coverLandedContentGone)
+		case TargetBroken:
+			if ev.Continued {
+				m.add(coverTargetBrokenContinued)
+			} else {
+				m.add(coverTargetBroken)
+			}
+		case TargetRecovered:
+			m.add(coverTargetRecovered)
 		case AuthorNeeded:
 			coverBit(&m, reportCoverage, ev.Reason)
 		case JudgementNeeded:

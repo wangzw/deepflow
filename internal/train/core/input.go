@@ -171,6 +171,11 @@ type TipReadDone struct {
 	Commits []CommitOnBranch
 	// Branches are the segment branches found missing or at another tip than the one the observation expected.
 	Branches []BranchTip
+	// TipPassed tells that the checks of the commit the observation read them for passed.
+	TipPassed bool
+	// TipFailures are the failed items of those checks when they failed; empty when they passed or have no conclusion
+	// yet.
+	TipFailures []CheckFailure
 }
 
 // CommitOnBranch tells whether a commit is on the target branch.

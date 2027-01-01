@@ -20,7 +20,8 @@ func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 	})
 }
 
-// advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build.
+// advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build. While
+// the target branch is broken, the build in progress, held or not, queues again once its step has ended.
 func (d *decider) advanceBuilding() {
 	d.forgetRemovedCredentials()
 	for i := range d.state.Entries {
@@ -32,11 +33,15 @@ func (d *decider) advanceBuilding() {
 		if e.Status != EntryBuilding {
 			return
 		}
-		if !e.Held {
+		switch {
+		case d.state.Branch.Broken:
+			if e.Build.StepKey != "" {
+				return
+			}
+		case !e.Held:
 			d.advanceBuild(e)
 			return
-		}
-		if !d.yieldsSlot(e) {
+		case !d.yieldsSlot(e):
 			return
 		}
 		d.requeueBuild(e)

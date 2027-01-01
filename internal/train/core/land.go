@@ -60,8 +60,9 @@ func (d *decider) fastForwardAgain(g *Segment) {
 }
 
 // land records that segment g entered the target branch: g and its boarding entry land, the recorded tip moves to
-// g's tip, the entry carries the update of the recorded tip, its build in progress is dropped, and the check
-// request and branches are cleaned up. Every landing goes through it.
+// g's tip, the entry carries the update of the recorded tip, the unit counts as landed since the last passing
+// commit, its build in progress is dropped, and the check request and branches are cleaned up. Every landing goes
+// through it.
 func (d *decider) land(g *Segment) {
 	d.setSegmentStatus(g, SegmentLanded)
 	g.Landing, g.LandingUnknown = "", false
@@ -73,6 +74,7 @@ func (d *decider) land(g *Segment) {
 	}
 	if e := d.state.entryBySequence(g.Entry); e != nil {
 		e.Status, e.Since, e.LandedAt = EntryLanded, d.now, d.state.Branch.Updates
+		d.countLanded(e.Unit)
 		ev.Unit, ev.Approval = e.Unit, e.Approval
 		if b := e.Build; b != nil {
 			e.Build = nil

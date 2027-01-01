@@ -7,14 +7,15 @@ import (
 )
 
 // recordTip records tip as the recorded tip. The first recording of a decision makes one update; the observation in
-// flight read the branch before, so its result no longer counts.
+// flight read the branch before, so its result no longer counts. No conclusion has been read for the new tip, and
+// its checks have not been retried.
 func (d *decider) recordTip(tip CommitRef) {
 	b := &d.state.Branch
 	if !d.updated {
 		b.Updates++
 		d.updated = true
 	}
-	b.RecordedTip, b.TipRead = tip, ""
+	b.RecordedTip, b.TipRead, b.TipFailedChecks, b.TipRetries = tip, "", nil, 0
 }
 
 func (w *RollbackWalk) key() ActionKey { return ActionKey(fmt.Sprintf("page/%d/%d", w.Start, w.Below)) }

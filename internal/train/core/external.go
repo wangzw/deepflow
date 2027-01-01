@@ -6,7 +6,7 @@ import "slices"
 // before the recorded tip moved carries an older key, so it no longer counts.
 func observeKey(tip CommitRef) ActionKey { return ActionKey("tip/" + string(tip)) }
 
-// observe issues one observation of the target branch; it serves steps 1 and 2 of a round.
+// observe issues one observation of the target branch; it serves steps 1, 2 and 4 of a round.
 func (d *decider) observe() {
 	r := d.state.observation()
 	d.state.Branch.TipRead = r.Key()
@@ -15,7 +15,7 @@ func (d *decider) observe() {
 
 // observation is the observation of the target branch that s asks for.
 func (s *State) observation() ReadTip {
-	r := ReadTip{keyed: keyed{observeKey(s.Branch.RecordedTip)}, Target: s.Branch.Name}
+	r := ReadTip{keyed: keyed{observeKey(s.Branch.RecordedTip)}, Target: s.Branch.Name, ChecksOf: s.Branch.RecordedTip}
 	for _, i := range s.trainOrder() {
 		g := &s.Segments[i]
 		r.Candidates = appendNew(r.Candidates, g.Tip)
@@ -57,16 +57,18 @@ func (s *State) voidedOn(seq SequenceNumber, on map[CommitRef]bool) *Segment {
 	return nil
 }
 
-// tipReadDone handles an observation of the target branch in the order of steps 1 and 2 of a round: a missing or
-// reappearing branch, the landing in progress, an external change, then the segment branches. A result of another
-// observation changes nothing. A result that misses a commit the handling needs, because the train changed since
-// the observation was issued, is dropped; the observation is issued again.
+// tipReadDone handles an observation of the target branch in the order of steps 1, 2 and 4 of a round: a missing
+// or reappearing branch, the landing in progress, an external change, the segment branches, then the conclusion of
+// the checks of the recorded tip. A result of another observation changes nothing. A result that misses a commit
+// the handling needs, because the train changed since the observation was issued, is dropped; the observation is
+// issued again.
 func (d *decider) tipReadDone(in TipReadDone) {
 	b := &d.state.Branch
 	if in.Key == "" || in.Key != b.TipRead {
 		return
 	}
 	b.TipRead = ""
+	checked := b.RecordedTip
 	if !in.Exists {
 		d.targetMissing()
 		return
@@ -92,6 +94,7 @@ func (d *decider) tipReadDone(in TipReadDone) {
 		return
 	}
 	d.verifySegmentBranches(in.Branches)
+	d.watchBreakage(checked, in.TipPassed, in.TipFailures)
 }
 
 // externalChange handles a read tip that differs from the recorded tip and is not the tip of the segment landing,

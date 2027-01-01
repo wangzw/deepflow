@@ -231,6 +231,12 @@ type TargetBranch struct {
 	CheckUsage int
 	// TipFailedChecks names the checks failing on the recorded tip by the latest conclusion read for it.
 	TipFailedChecks []string
+	// TipRetries counts the retries of the checks of the recorded tip after failures of infrastructure alone.
+	TipRetries int
+	// LandedSincePass are the units landed since LastPassingCommit, in landing order.
+	LandedSincePass []UnitRef
+	// LandedWhileBroken is how many of the last units of LandedSincePass landed while the branch was broken.
+	LandedWhileBroken int
 	// TipRead is the key of the observation of the branch in flight; empty when none.
 	TipRead ActionKey
 	// FetchedTip is the tip a fetch found for the branch when it differed from the recorded tip, then
@@ -582,6 +588,7 @@ type SandboxCondition struct {
 func (s State) Clone() State {
 	c := s
 	c.Branch.TipFailedChecks = slices.Clone(s.Branch.TipFailedChecks)
+	c.Branch.LandedSincePass = slices.Clone(s.Branch.LandedSincePass)
 	c.Branch.Walk = clonePtr(s.Branch.Walk, RollbackWalk.clone)
 	c.Entries = cloneEach(s.Entries, BoardingEntry.clone)
 	c.Segments = cloneEach(s.Segments, Segment.clone)

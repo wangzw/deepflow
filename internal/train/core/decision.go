@@ -126,7 +126,26 @@ type GoneUnit struct {
 	AsLanded bool
 }
 
+// TargetBroken is appended when a failure of the recorded tip's checks is confirmed: a new breakage, or the
+// continuation of one after the tip moved on. LandedSince are the units landed since LastPassed, in landing order.
+type TargetBroken struct {
+	Failures     []CheckFailure
+	FailedCommit CommitRef
+	LastPassed   CommitRef
+	LandedSince  []UnitRef
+	Continued    bool
+}
+
+// TargetRecovered is appended when the checks of the recorded tip passed during a breakage. LandedDuring are the
+// units landed during the breakage, in landing order.
+type TargetRecovered struct {
+	PassedCommit CommitRef
+	LandedDuring []UnitRef
+}
+
 func (LandedContentGone) event() {}
+func (TargetBroken) event()      {}
+func (TargetRecovered) event()   {}
 func (Boarded) event()           {}
 func (AuthorNeeded) event()      {}
 func (JudgementNeeded) event()   {}
@@ -233,8 +252,8 @@ type FastForward struct {
 	To     CommitRef
 }
 
-// ReadTip observes Target once: its tip and whether it exists, which of Candidates are on it, and whether each
-// branch of Branches is still at its tip.
+// ReadTip observes Target once: its tip and whether it exists, which of Candidates are on it, whether each branch
+// of Branches is still at its tip, and the conclusion of the checks of ChecksOf.
 type ReadTip struct {
 	keyed
 	Target BranchRef
@@ -243,6 +262,15 @@ type ReadTip struct {
 	Candidates []CommitRef
 	// Branches are the branches of the segments on the train with their tips.
 	Branches []BranchTip
+	// ChecksOf is the commit whose checks' conclusion to read: the recorded tip.
+	ChecksOf CommitRef
+}
+
+// RetryTipCheck reruns the failed checks of Tip, a commit of Target.
+type RetryTipCheck struct {
+	keyed
+	Target BranchRef
+	Tip    CommitRef
 }
 
 // BranchTip is a branch with a tip; an empty tip stands for a missing branch.

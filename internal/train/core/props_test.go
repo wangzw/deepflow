@@ -19,7 +19,8 @@ const (
 	// markSettled: every boarding entry has landed or alighted.
 	markSettled
 	// markPriority: bit markPriority+2i while unit i's latest boarding entry is a priority entry that is unfinished,
-	// not held, not awaiting an answer and has every dependency landed; bit markPriority+2i+1 once it has landed.
+	// not held, not awaiting an answer and has every dependency landed, and the target branch is not broken; bit
+	// markPriority+2i+1 once it has landed.
 	markPriority
 )
 
@@ -48,6 +49,7 @@ var stepChecks = []stepCheck{
 	{2, checkLandsPassedHead},
 	{3, checkLandsAfterDependencies},
 	{4, checkHeldNotAdvanced},
+	{5, checkBrokenStopsRegular},
 	{8, checkLandingNotVoided},
 	{10, checkReplies},
 	{11, checkNoOvertaking},
@@ -126,7 +128,7 @@ func (sc *scenario) marks(w world) uint64 {
 		if e.Status == EntryLanded {
 			m |= 1 << (markPriority + 2*i + 1)
 		}
-		if e.unfinished() && !e.Held && e.Status != EntryAwaitingAnswer &&
+		if e.unfinished() && !e.Held && e.Status != EntryAwaitingAnswer && !s.Branch.Broken &&
 			!slices.ContainsFunc(e.Dependencies, func(d Dependency) bool { return !hasLanded(s, d.Unit) }) {
 			m |= 1 << (markPriority + 2*i)
 		}
@@ -149,8 +151,8 @@ func property13(g *exploration[world, step]) error {
 }
 
 // property14 fails when a priority entry that is not held, not awaiting an answer and has its dependencies landed
-// cannot land with successful results, rounds and time advances alone. A regular unit's entry is a priority entry
-// after an update that flips its priority.
+// cannot land with successful results, rounds and time advances alone, unless the target branch is broken. A
+// regular unit's entry is a priority entry after an update that flips its priority.
 func (sc *scenario) property14(g *exploration[world, step]) error {
 	for i, u := range sc.units {
 		if !slices.ContainsFunc(g.marks, func(m uint64) bool { return m&(1<<(markPriority+2*i)) != 0 }) {
@@ -501,6 +503,28 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 				continue
 			}
 			return fmt.Errorf("segment %d of held %s voided, reason %s", v.Segment, e.Unit, v.Reason)
+		}
+	}
+	return nil
+}
+
+// checkBrokenStopsRegular checks property 5: while the target branch is broken, a transition starts no check for a
+// regular segment and no landing of a regular segment that had no landing intent.
+func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step]) error {
+	s := &from.State
+	if !s.Branch.Broken {
+		return nil
+	}
+	for _, a := range t.label.actions {
+		switch a := a.(type) {
+		case StartCheck:
+			if g := segmentOn(s, func(g *Segment) bool { return g.Branch == a.Branch }); g != nil && !g.Urgent {
+				return fmt.Errorf("a check started for regular segment %d while the target branch is broken", g.ID)
+			}
+		case FastForward:
+			if g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To }); g != nil && !g.Urgent && g.Landing == "" {
+				return fmt.Errorf("a landing started for regular segment %d while the target branch is broken", g.ID)
+			}
 		}
 	}
 	return nil
@@ -1175,6 +1199,10 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	voidedA := changed(valid, func(w *world) { w.State.Segments[0].Status = SegmentVoided })
 	externalVoid := []Event{Voided{Unit: "a", Segment: 1, Reason: VoidExternalChange, Next: NextRequeue}}
 	heldA := changed(valid, func(w *world) { w.State.Entries[0].Held = true })
+	brokenA := changed(valid, func(w *world) { w.State.Branch.Broken, w.State.Branch.FailingCommit = true, "T0" })
+	brokenAwaiting := changed(brokenA, func(w *world) { w.State.Segments[0].Status = SegmentAwaitingCheck })
+	startA := []Action{StartCheck{keyed: keyed{"check/1"}, Branch: "train/1", Tip: "T0+a"}}
+	landA := []Action{FastForward{keyed: keyed{"ff/1"}, Target: "main", From: "T0", To: "T0+a"}}
 	holdPending := changed(valid, func(w *world) {
 		w.State.Entries[1].Held, w.State.Entries[1].HoldYieldPending = true, true
 	})
@@ -1293,6 +1321,18 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				at(kindSuccess, TipReadDone{Key: "tip/1", Tip: "T0"}, nil, nil,
 					[]Action{FastForward{keyed: keyed{"ff/1"}, Target: "main", From: "T0", To: "T0+a"}}, heldA),
 			},
+			{"landing started for a regular segment while broken", 5, sc, brokenA, at(kindRound, nil, nil, nil, landA, brokenA)},
+			{
+				"a landing intent from before the breakage goes on", 0, sc,
+				changed(brokenA, func(w *world) { w.State.Segments[0].Landing = "ff/1" }),
+				at(kindSuccess, TipReadDone{Key: "tip/1", Tip: "T0"}, nil, nil, landA, brokenA),
+			},
+			{"check started for a regular segment while broken", 5, sc, brokenAwaiting, at(kindRound, nil, nil, nil, startA, brokenA)},
+			{
+				"check started for an urgent segment while broken", 0, sc,
+				changed(brokenAwaiting, func(w *world) { w.State.Segments[0].Urgent = true }),
+				at(kindRound, nil, nil, nil, startA, brokenA),
+			},
 			{"held entry's segment voided by an answer", 4, sc, heldA, at(kindAnswer, RebuildAnswer{Report: 1}, &Reply{},
 				[]Event{Voided{Unit: "a", Segment: 1, Reason: VoidAnswer, Next: NextRequeue}}, nil, heldA)},
 			{
@@ -1389,6 +1429,7 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 			w.State.Entries[0].Status, w.State.Branch.RecordedTip, w.Tip = EntryLanded, "T0+a", "T0+a"
 		})
 		held := changed(queued, func(w *world) { w.State.Entries[0].Held = true })
+		broken := changed(queued, func(w *world) { w.State.Branch.Broken = true })
 		prio := &scenario{units: []scenarioUnit{{unit: "a", priority: PriorityHigh}}, params: quickParams()}
 		updated := &scenario{units: []scenarioUnit{{unit: "a", priority: PriorityRegular}}, params: quickParams()}
 		for _, c := range []struct {
@@ -1408,6 +1449,8 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				toyEdge{0, 1, kindRelease})},
 			{"a held priority entry waits for a release", 14, true, prio.property14, worldGraph(prio, []world{held, landed},
 				toyEdge{0, 1, kindRelease})},
+			{"a priority entry waits while the target branch is broken", 14, true, prio.property14, worldGraph(prio,
+				[]world{broken, landed}, toyEdge{0, 1, kindRelease})},
 			{"a priority entry lands in rounds", 14, true, prio.property14, worldGraph(prio, []world{queued, landed},
 				toyEdge{0, 1, kindRound})},
 			{

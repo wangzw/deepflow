@@ -86,6 +86,10 @@ const (
 	budgetBranchDeleted
 	budgetRollback
 	budgetTargetDeleted
+	// budgetBreakage limits the failures of the recorded tip's checks in the tests or code.
+	budgetBreakage
+	// budgetTipInfra limits the failures of the recorded tip's checks in the infrastructure alone.
+	budgetTipInfra
 	budgetClasses
 	noBudget budgetClass = -1
 )
@@ -603,7 +607,8 @@ var infrastructureFailures = [][]CheckFailure{
 
 // results emits every result the environment may give to flight i, with its effect on the platform. Failures and
 // pending reads spend the budget of their class; the result of the basic check on a build's base spends none,
-// since it runs at most once for each base.
+// since it runs at most once for each base. An observation of an existing target branch reads the recorded tip's
+// checks as not yet concluded, passed, failed in the tests or code, or failed in the infrastructure alone.
 func (sc *scenario) results(w world, i int, a Action, emit func(transition[world, step])) error {
 	success := func(in Input, effect func(*world)) { sc.result(w, i, kindSuccess, noBudget, in, effect, emit) }
 	failure := func(c budgetClass, in Input, effect func(*world)) { sc.result(w, i, kindFailure, c, in, effect, emit) }
@@ -687,9 +692,17 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, nil)
 	case ReadTip:
 		in := observed(w, a)
-		d := sc.applyIn(w.State, in, w.Now)
-		if !sc.changesNothing(w, a, d) {
-			sc.emitResult(w, i, kindSuccess, noBudget, in, d, nil, emit)
+		sc.observation(w, i, a, kindSuccess, noBudget, in, emit)
+		if w.Deleted {
+			return nil
+		}
+		passed := in
+		passed.TipPassed = true
+		sc.observation(w, i, a, kindSuccess, noBudget, passed, emit)
+		for _, f := range tipFailures {
+			failed := in
+			failed.TipFailures = []CheckFailure{{Check: "ci", Class: f.class}}
+			sc.observation(w, i, a, kindFailure, f.budget, failed, emit)
 		}
 	case Restore:
 		success(RestoreDone{Key: k, Restored: true}, nil)
@@ -716,6 +729,25 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		return fmt.Errorf("the environment has no result for %T", a)
 	}
 	return nil
+}
+
+// tipFailures are the failures of the recorded tip's checks an observation may read, each with its budget class.
+var tipFailures = []struct {
+	budget budgetClass
+	class  FailureClass
+}{{budgetBreakage, FailureTestOrCode}, {budgetTipInfra, FailureCancelled}}
+
+// observation emits result in of observation a, flight i, within the budget of class c, unless it changes nothing.
+func (sc *scenario) observation(w world, i int, a ReadTip, kind edgeKind, c budgetClass, in TipReadDone,
+	emit func(transition[world, step]),
+) {
+	if c != noBudget && w.Budget[c] == 0 {
+		return
+	}
+	d := sc.applyIn(w.State, in, w.Now)
+	if !sc.changesNothing(w, a, d) {
+		sc.emitResult(w, i, kind, c, in, d, nil, emit)
+	}
 }
 
 // changesNothing tells whether decision d on the result of observation a leaves the canonical key of w unchanged:
@@ -751,9 +783,9 @@ func (sc *scenario) emitResult(w world, i int, kind edgeKind, c budgetClass, in 
 
 // absorb returns the configuration after decision d on input in (nil for a round): flight done answered (none
 // when negative), the platform changed by effect, the new actions in flight, and what the caller read in the reply
-// and the events. Cleanup and CancelCheck take effect at once: no input answers them, so when they run does not
-// reach the core. An observation or a page of a rollback walk the state no longer waits for is dropped: its result
-// would change nothing. Configurations share slices; a slice is copied before it changes.
+// and the events. Cleanup, CancelCheck and RetryTipCheck take effect at once: no input answers them, so when they
+// run does not reach the core. An observation or a page of a rollback walk the state no longer waits for is
+// dropped: its result would change nothing. Configurations share slices; a slice is copied before it changes.
 func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(*world)) world {
 	n := w
 	n.State = d.State
@@ -772,7 +804,7 @@ func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(
 		switch a := a.(type) {
 		case Cleanup:
 			n.Pushed = slices.DeleteFunc(slices.Clone(n.Pushed), func(p pushedBranch) bool { return p.Branch == a.Branch })
-		case CancelCheck:
+		case CancelCheck, RetryTipCheck:
 		default:
 			n.Flights = append(n.Flights, a)
 		}
@@ -977,6 +1009,11 @@ var keyRules = map[keyField]keyRule{
 	fieldOf[TrainReport]("IssuedAt"):        keySkip,
 	fieldOf[TrainReport]("Stopped"):         keySkip,
 	fieldOf[TrainReport]("StoppedSince"):    keyPresence,
+	// The last passing commit and the units landed since it reach only the contents of TargetBroken and
+	// TargetRecovered, which no rule and no checker reads.
+	fieldOf[TargetBranch]("LastPassingCommit"): keySkip,
+	fieldOf[TargetBranch]("LandedSincePass"):   keySkip,
+	fieldOf[TargetBranch]("LandedWhileBroken"): keySkip,
 	// The environment answers an observation for what the state asks now (observed), not for what it carries.
 	fieldOf[ReadTip]("Candidates"): keySkip,
 	fieldOf[ReadTip]("Branches"):   keySkip,
@@ -1205,10 +1242,10 @@ func (k *keyWriter) state(s *State, w *world) {
 	k.str(string(b.RecordedTip))
 	k.bool(b.Broken)
 	k.str(string(b.FailingCommit))
-	k.str(string(b.LastPassingCommit))
 	k.bool(b.WaiveRefused)
 	k.int(int64(max(b.CheckUsage, 1)))
 	k.strs(b.TipFailedChecks)
+	k.int(int64(b.TipRetries))
 	k.actionKey(b.TipRead)
 	k.str(string(b.FetchedTip))
 	k.str(string(b.FetchedAgainst))
@@ -1549,6 +1586,7 @@ func (k *keyWriter) action(a Action) {
 	case ReadTip:
 		k.buf = append(k.buf, 8)
 		k.name(string(a.Target))
+		k.str(string(a.ChecksOf))
 	case Restore:
 		k.buf = append(k.buf, 9)
 		k.str(string(a.Location))
@@ -1591,7 +1629,7 @@ func keyFixture(t *testing.T) world {
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
 		ReadTip{
 			keyed: keyed{"tip/T0"}, Target: "main", Candidates: []CommitRef{"T0+a", "T0"},
-			Branches: []BranchTip{{Branch: "train/7", Tip: "T0+a"}},
+			Branches: []BranchTip{{Branch: "train/7", Tip: "T0+a"}}, ChecksOf: "T0",
 		},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
 		CheckContains{keyed: keyed{"contains/1/7"}, Target: "main", Commits: []CommitRef{"T0+a"}},
