@@ -116,16 +116,18 @@ type sentEvent struct {
 }
 
 // fakeSink records the events written to it through the two methods of
-// *http.SSEWriter the stream uses. hold makes every Send block until release;
-// failSends makes every later Send fail. As on a real connection, a deadline
-// not after the current wall time fails the blocked Send and every later one
-// with os.ErrDeadlineExceeded.
+// *http.SSEWriter the stream uses. hold makes every Send block until release,
+// holdAfter every Send once a number of events were accepted; failSends makes
+// every later Send fail. As on a real connection, a deadline not after the
+// current wall time fails the blocked Send and every later one with
+// os.ErrDeadlineExceeded.
 type fakeSink struct {
 	mu       sync.Mutex
 	events   []sentEvent
 	deadline time.Time
 	expired  chan struct{}
 	gate     chan struct{}
+	holdFrom int
 	err      error
 	blocked  int
 	changed  signal
@@ -150,6 +152,9 @@ func (s *fakeSink) SetWriteDeadline(d time.Time) error {
 func (s *fakeSink) Send(event string, data []byte) error {
 	s.mu.Lock()
 	gate, expired := s.gate, s.expired
+	if len(s.events) < s.holdFrom {
+		gate = nil
+	}
 	if gate != nil {
 		s.blocked++
 	}
@@ -180,12 +185,15 @@ func (s *fakeSink) Send(event string, data []byte) error {
 	return nil
 }
 
-func (s *fakeSink) hold() {
+func (s *fakeSink) hold() { s.holdAfter(0) }
+
+func (s *fakeSink) holdAfter(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.gate == nil {
 		s.gate = make(chan struct{})
 	}
+	s.holdFrom = n
 }
 
 func (s *fakeSink) release() {
@@ -293,9 +301,9 @@ func advanceWhenArmed(t *testing.T, clk *clocktest.Manual, n int, d time.Duratio
 }
 
 // TestStreamFakes checks the stream test support: the sink records events with
-// their deadlines and blocks, fails and expires like a connection; the counter
-// follows the waits in progress; the clock helper advances once the timers are
-// armed.
+// their deadlines and blocks, from the start or after a number of events,
+// fails and expires like a connection; the counter follows the waits in
+// progress; the clock helper advances once the timers are armed.
 func TestStreamFakes(t *testing.T) {
 	t.Run("sink", func(t *testing.T) {
 		s := newFakeSink()
@@ -342,6 +350,21 @@ func TestStreamFakes(t *testing.T) {
 		s.release()
 		if err := s.Send("ping", nil); !errors.Is(err, os.ErrDeadlineExceeded) || len(s.sent()) != 3 {
 			t.Fatalf("Send after a past deadline = %v with %d events", err, len(s.sent()))
+		}
+	})
+
+	t.Run("sink hold after", func(t *testing.T) {
+		s := newFakeSink()
+		s.holdAfter(1)
+		done := make(chan error, 1)
+		go func() { done <- errors.Join(s.Send("snapshot", nil), s.Send("ping", nil)) }()
+		s.awaitBlocked(t)
+		if ev := s.sent(); len(ev) != 1 || ev[0].Name != "snapshot" {
+			t.Fatalf("sent %+v while held after one event, want the snapshot", ev)
+		}
+		s.release()
+		if err := <-done; err != nil || len(s.sent()) != 2 {
+			t.Fatalf("after release: error %v, %d events", err, len(s.sent()))
 		}
 	})
 

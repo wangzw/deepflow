@@ -339,12 +339,19 @@ func TestConnConversationEventsInOrder(t *testing.T) {
 		hr.waits.awaitActive(t, len(Sources())+1)
 		hr.bumpAndReread(t, keeper, latestSerial(t, keeper), 3, SourceLedger)
 
+		// The rearm after the reply keeps the deadline the message's rearm set
+		// unless the clock moves during the reply's write, so the clock moves
+		// while that write is held.
+		c.sink.holdAfter(2)
 		hr.seqs[SourceIntake].Bump()
 		advanceWhenArmed(t, hr.clock, 4, coalesceWindow-time.Millisecond)
 		if n := nextCalls(feed); n != 0 {
 			t.Fatalf("Next called %d times before the window ended", n)
 		}
 		hr.clock.Advance(time.Millisecond)
+		c.sink.awaitBlocked(t)
+		hr.clock.Advance(time.Second)
+		c.sink.release()
 		events := c.sink.awaitEvents(t, 3)
 		requireEvent(t, events[1], testMessage)
 		requireEvent(t, events[2], testReply)
@@ -440,30 +447,46 @@ func (f *bumpingFeed) Next(ctx context.Context) ([]Event, error) {
 // TestConnPingAfterQuiet checks that ping follows 20 s without an event and
 // that an event sent in between restarts the 20 s.
 func TestConnPingAfterQuiet(t *testing.T) {
+	start := rigStart.Add(time.Second)
+	// connect returns a connection whose snapshot write ended at start. The
+	// rearm after the write keeps the deadline the ping timer had unless the
+	// clock moved during the write, so the clock moves while it is held.
+	connect := func(t *testing.T, hr *hubRig) *testConn {
+		t.Helper()
+		sink := newFakeSink()
+		sink.hold()
+		c := hr.start(t, inTenant(t), sink, "", "")
+		sink.awaitBlocked(t)
+		hr.trackHub(inTenant(t), "")
+		hr.clock.Set(start)
+		sink.release()
+		awaitDeadlines(t, hr.clock, start.Add(pingInterval), rigMidnight)
+		decodeEvent[SnapshotEvent](t, sink.sent()[0], "snapshot")
+		return c
+	}
+
 	t.Run("quiet", func(t *testing.T) {
 		hr := newHubRig(t)
-		c, _ := hr.connect(t, inTenant(t), "", "")
-		awaitDeadlines(t, hr.clock, rigStart.Add(pingInterval), rigMidnight)
+		c := connect(t, hr)
 		hr.clock.Advance(pingInterval - time.Millisecond)
-		requireDeadlines(t, hr.clock, rigStart.Add(pingInterval), rigMidnight)
+		requireDeadlines(t, hr.clock, start.Add(pingInterval), rigMidnight)
 		hr.clock.Advance(time.Millisecond)
 		if ev := c.sink.awaitEvents(t, 2)[1]; ev.Name != "ping" || string(ev.Data) != "{}" {
 			t.Fatalf("event %s %s, want ping {}", ev.Name, ev.Data)
 		}
-		awaitDeadlines(t, hr.clock, rigStart.Add(2*pingInterval), rigMidnight)
+		awaitDeadlines(t, hr.clock, start.Add(2*pingInterval), rigMidnight)
 	})
 
 	t.Run("update at 15 s", func(t *testing.T) {
 		hr := newHubRig(t)
-		c, _ := hr.connect(t, inTenant(t), "", "")
-		awaitDeadlines(t, hr.clock, rigStart.Add(pingInterval), rigMidnight)
+		c := connect(t, hr)
 		hr.clock.Advance(15*time.Second - coalesceWindow)
 		hr.readers[BlockUnits].script(unitsValue("one"), nil)
 		hr.seqs[SourceLedger].Bump()
-		awaitDeadlines(t, hr.clock, rigStart.Add(15*time.Second), rigStart.Add(pingInterval), rigMidnight)
+		awaitDeadlines(t, hr.clock, start.Add(15*time.Second), start.Add(pingInterval), rigMidnight)
 		hr.clock.Advance(coalesceWindow)
 		decodeEvent[UpdateEvent](t, c.sink.awaitEvents(t, 2)[1], "update")
-		ping := rigStart.Add(35 * time.Second)
+		ping := start.Add(35 * time.Second)
 		awaitDeadlines(t, hr.clock, ping, rigMidnight)
 		hr.clock.Advance(pingInterval - time.Millisecond)
 		requireDeadlines(t, hr.clock, ping, rigMidnight)
