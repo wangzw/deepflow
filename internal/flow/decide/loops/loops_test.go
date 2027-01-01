@@ -1,6 +1,7 @@
 package loops_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +148,24 @@ func apply(t *testing.T, f core.Fragment) (ledger []port.LedgerWrite, flows []co
 	return ledger, append(flows, f.Flow...)
 }
 
+// checkPendingText checks the fields design-ledger "决策和待定事项" requires
+// of a pending item: a question and a background, and at least one option,
+// the question and each option on one line.
+func checkPendingText(t *testing.T, p port.RaisePending) {
+	t.Helper()
+	if strings.TrimSpace(p.Background) == "" {
+		t.Errorf("pending item has no background: %+v", p)
+	}
+	if len(p.Options) == 0 {
+		t.Errorf("pending item has no options: %+v", p)
+	}
+	for _, s := range append([]string{p.Question}, p.Options...) {
+		if strings.TrimSpace(s) == "" || strings.ContainsAny(s, "\r\n") {
+			t.Errorf("question or option %q is empty or not one line", s)
+		}
+	}
+}
+
 // TestOnLimit checks the writes for a unit reaching a limit the first and the
 // second time, and for a task.
 func TestOnLimit(t *testing.T) {
@@ -196,6 +215,7 @@ func TestOnLimit(t *testing.T) {
 		if !ok || p.Subject != (port.PendingSubject{Project: project, Item: unit}) || p.By != by || p.Question == "" || !p.Kind.Valid() || !p.Stops.Valid() {
 			t.Errorf("first ledger write = %+v, want a pending item about the unit", ledger[0])
 		}
+		checkPendingText(t, p)
 		h, ok := ledger[1].(port.PlaceHold)
 		if !ok || h.Item != unit || h.Reason != string(limit) || h.Awaiting.Pending != "pending-0" || h.Awaiting.Change != "" {
 			t.Errorf("second ledger write = %+v, want a hold awaiting pending-0", ledger[1])
@@ -232,6 +252,7 @@ func TestOnLimit(t *testing.T) {
 		if len(ledger) != 2 || !ok || p.Subject.Item != task {
 			t.Fatalf("ledger writes = %v, want a pending item about the task and a hold", ledger)
 		}
+		checkPendingText(t, p)
 		if h, ok := ledger[1].(port.PlaceHold); !ok || h.Item != task || h.Awaiting.Pending != "pending-0" {
 			t.Errorf("second ledger write = %+v", ledger[1])
 		}

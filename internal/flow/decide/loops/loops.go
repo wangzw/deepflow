@@ -87,7 +87,15 @@ func OnLimit(s *core.Snapshot, item ids.ItemID, loop core.LoopKind, mark core.Ho
 			Kind:     port.PendingKindDecision,
 			Stops:    port.PendingStopsItem,
 			Question: "The " + loop.String() + " loop reached its limit again. Continue?",
-			By:       by,
+			Background: "The " + loop.String() + " loop of this item reached its iteration limit, " +
+				"and the item had reached a limit before. From the second time on the engine " +
+				"no longer hands the limit to the architect; the iteration-limit hold stays " +
+				"until this is answered.",
+			Options: []string{
+				"Continue: the loop counts again from the decision on your answer.",
+				"Do not continue: the architect decides how to go on, given your answer.",
+			},
+			By: by,
 		}}
 		f.Bound = []core.BoundWrite{{After: 0, Ledger: func(r []port.WriteResult) (port.LedgerWrite, error) {
 			if len(r) < 1 {
