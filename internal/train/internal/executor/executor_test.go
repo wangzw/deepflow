@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -161,6 +162,31 @@ func (env *runEnv) waitIdle(t *testing.T, e *Executor) {
 			t.Fatal("the executor did not become idle")
 		}
 	}
+}
+
+// waitQuiescent waits until the loop of every runner of e has handled its last run, including the record of a run
+// that failed, which the loop writes before it ends the run. It yields instead of sleeping and gives up only after
+// bound.
+func (env *runEnv) waitQuiescent(t *testing.T, e *Executor) {
+	t.Helper()
+	deadline := time.Now().Add(bound)
+	for !quiescent(e) {
+		if time.Now().After(deadline) {
+			t.Fatal("the loops of the executor did not become quiescent")
+		}
+		runtime.Gosched()
+	}
+}
+
+func quiescent(e *Executor) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, rn := range e.runners {
+		if !rn.loop.Quiescent() {
+			return false
+		}
+	}
+	return true
 }
 
 func idle(e *Executor) bool {
@@ -503,6 +529,7 @@ func TestLogsCarryNoLowerText(t *testing.T) {
 	env.repo.FailNext("Actions", lower, 1)
 	env.exec.wakeProject(env.ctx, testProject)
 	env.waitIdle(t, env.exec)
+	env.waitQuiescent(t, env.exec)
 	env.roster.mu.Lock()
 	env.roster.refuse = lower
 	env.roster.mu.Unlock()
