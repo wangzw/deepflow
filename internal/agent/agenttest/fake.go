@@ -6,9 +6,8 @@
 // agent.Callers. AssistantView returns an agent.AssistantSessions that
 // refuses every other kind with agent.ErrKindNotAllowed. Requests go through
 // their Validate methods. Fake does not check that ctx carries a tenant, and
-// it keeps no database: the tx arguments are accepted and ignored. Identify
-// always returns a Caller with the zero Tenant. It is safe for concurrent use
-// and starts no goroutine.
+// it keeps no database: the tx arguments are accepted and ignored. It is safe
+// for concurrent use and starts no goroutine.
 //
 // Construct it with New. A test drives the runs through the script methods:
 //
@@ -661,19 +660,6 @@ type callerKey struct{}
 // WithCaller returns a context whose CallerOf answer is c.
 func WithCaller(ctx context.Context, c agent.Caller) context.Context {
 	return context.WithValue(ctx, callerKey{}, c)
-}
-
-func (f *Fake) Identify(_ context.Context, run ids.RunID) (agent.Caller, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.record("Identify", run)
-	r, ok := f.runs[run]
-	if !ok {
-		return agent.Caller{}, agent.ErrUnknownRun
-	}
-	return agent.Caller{
-		Run: r.rec.ID, Session: r.rec.Session, Kind: r.rec.Kind, Owner: r.rec.Owner, Live: r.rec.Outcome == nil,
-	}, nil
 }
 
 func (f *Fake) CallerOf(ctx context.Context) (agent.Caller, error) {

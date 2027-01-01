@@ -151,10 +151,6 @@ type TelemetrySupport interface {
 
 // Callers identifies the run behind a call.
 type Callers interface {
-	// Identify finds a run across tenants; ctx need not carry a tenant.
-	// Error: ErrUnknownRun.
-	Identify(ctx context.Context, run ids.RunID) (Caller, error)
-
 	// CallerOf returns the caller agent identified for the current request.
 	// Error: ErrNoCaller.
 	CallerOf(ctx context.Context) (Caller, error)

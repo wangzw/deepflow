@@ -15,7 +15,7 @@ import (
 // Dir returns the session-record directory inside Claude Code's
 // configuration directory configDir.
 func Dir(configDir string) string {
-	return path.Join(configDir, "projects")
+	return agent.SessionRecordDir(configDir)
 }
 
 // Path returns where a session started in workDir keeps its main record,

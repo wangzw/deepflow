@@ -6,44 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/tenant"
-
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
-
-// TestIdentifyAcrossTenants checks that Identify finds a run by identifier in
-// whichever tenant holds it, with no tenant in ctx or with another one.
-func TestIdentifyAcrossTenants(t *testing.T) {
-	f := newFixture(t)
-	project, item := ids.New[ids.ProjectID](), ids.New[ids.ItemID]()
-	sa := newSession(agent.KindEngineer, project, item, t0)
-	ra := newRun(sa.ID, t0)
-	sb := newSession(agent.KindReviewer, project, item, t0)
-	sb.SubmissionID = ids.New[ids.SubmissionID]()
-	rb := newRun(sb.ID, t0).end(t0.Add(time.Minute))
-	f.put(t, f.ctxA, sa, ra)
-	f.put(t, f.ctxB, sb, rb)
-
-	for name, ctx := range map[string]context.Context{"no tenant": context.Background(), "tenant A": f.ctxA, "tenant B": f.ctxB} {
-		got, err := f.store.Identify(ctx, ra.ID)
-		want := agent.Caller{Tenant: tenantA, Run: ra.ID, Session: sa.ID, Kind: agent.KindEngineer, Owner: agent.Owner{Project: project, Item: item}, Live: true}
-		if err != nil || got != want {
-			t.Errorf("%s, run of A: %+v, %v; want %+v", name, got, err, want)
-		}
-		got, err = f.store.Identify(ctx, rb.ID)
-		want = agent.Caller{Tenant: tenantB, Run: rb.ID, Session: sb.ID, Kind: agent.KindReviewer, Owner: agent.Owner{Project: project, Item: item, Submission: sb.SubmissionID}}
-		if err != nil || got != want {
-			t.Errorf("%s, run of B: %+v, %v; want %+v", name, got, err, want)
-		}
-		if _, err := f.store.Identify(ctx, "missing"); !errors.Is(err, agent.ErrUnknownRun) {
-			t.Errorf("%s, unknown run: err = %v, want ErrUnknownRun", name, err)
-		}
-	}
-	if _, err := f.store.Run(context.Background(), nil, ra.ID); !errors.Is(err, tenant.ErrNoTenantInContext) {
-		t.Errorf("a scoped read without a tenant: err = %v, want ErrNoTenantInContext", err)
-	}
-}
 
 // TestIdentifyToken checks the identification by token digest: across
 // tenants, live or ended, and that an empty or unknown digest finds nothing.

@@ -10,8 +10,8 @@
 //
 //   - The tenant comes from ctx and speed's tenant plugin scopes every
 //     statement to it; a context without one fails with an error matching
-//     tenant.ErrNoTenantInContext. Only Identify and IdentifyToken run without
-//     a tenant in ctx, with one read under tenant.CrossTenant.
+//     tenant.ErrNoTenantInContext. Only IdentifyToken runs without a tenant in
+//     ctx, with one read under tenant.CrossTenant.
 //   - A write method opens its own transaction with db.Transact. A write
 //     transaction calls no exec function and touches no file.
 //   - A read goes through dbtx.ReadOnly: in the caller's transaction when one

@@ -435,22 +435,7 @@ func TestFakeCallers(t *testing.T) {
 	project := ids.New[ids.ProjectID]()
 	st := mustStart(t, f, engineerStart("k", project))
 
-	c, err := f.Identify(ctx, st.Run)
-	if err != nil || c.Run != st.Run || c.Session != st.Session || c.Kind != agent.KindEngineer ||
-		c.Owner.Project != project || !c.Live {
-		t.Fatalf("Identify: %+v, %v", c, err)
-	}
-	if err = f.FinishRun(st.Run, agent.Outcome{Kind: agent.OutcomeNoResult}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if c, _ := f.Identify(ctx, st.Run); c.Live {
-		t.Fatal("an ended run is live")
-	}
-	if _, err = f.Identify(ctx, ids.New[ids.RunID]()); !errors.Is(err, agent.ErrUnknownRun) {
-		t.Fatalf("unknown run: %v", err)
-	}
-
-	if _, err = f.CallerOf(ctx); !errors.Is(err, agent.ErrNoCaller) {
+	if _, err := f.CallerOf(ctx); !errors.Is(err, agent.ErrNoCaller) {
 		t.Fatalf("CallerOf without caller: %v", err)
 	}
 	want := agent.Caller{Tenant: tenant.ID("t1"), Run: st.Run, Live: true}
@@ -463,7 +448,7 @@ func TestFakeCallers(t *testing.T) {
 	for _, call := range f.Calls() {
 		names = append(names, call.Method)
 	}
-	wantCalls := []string{"Start", "Identify", "Identify", "Identify", "CallerOf", "CallerOf"}
+	wantCalls := []string{"Start", "CallerOf", "CallerOf"}
 	if !slices.Equal(names, wantCalls) {
 		t.Fatalf("Calls: %v", names)
 	}

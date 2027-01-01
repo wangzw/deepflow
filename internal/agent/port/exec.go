@@ -49,8 +49,8 @@ type Exec interface {
 	// Command returns the status of a command.
 	Command(ctx context.Context, id ids.CommandID) (CommandStatus, error)
 
-	// CommandActivity returns the last output time of each command in the
-	// caller's transaction; a command without output is absent.
+	// CommandActivity returns the last output time of each command, read
+	// outside the caller's transaction; a command without output is absent.
 	CommandActivity(ctx context.Context, tx *gorm.DB, cmds []ids.CommandID) (map[ids.CommandID]time.Time, error)
 
 	// OpenOutput opens a command's output from offset from. Without follow,

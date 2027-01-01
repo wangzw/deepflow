@@ -16,12 +16,9 @@ import (
 type Store interface {
 	agent.RecordReads
 
-	// Identify finds a run across tenants; ctx need not carry a tenant.
-	// Error: agent.ErrUnknownRun.
-	Identify(ctx context.Context, run ids.RunID) (agent.Caller, error)
-
-	// IdentifyToken is Identify by the digest of the run's token. Error:
-	// agent.ErrUnknownRun when no run has the digest.
+	// IdentifyToken finds a run by the digest of its token across tenants;
+	// ctx need not carry a tenant. Error: agent.ErrUnknownRun when no run has
+	// the digest.
 	IdentifyToken(ctx context.Context, digest string) (agent.Caller, error)
 
 	// SetRunToken stores the digest of the run's token, replacing an earlier

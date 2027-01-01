@@ -11,15 +11,9 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
-// Identify finds a run by its identifier across tenants; ctx need not carry a
-// tenant, and a tenant it carries does not change the result. Error:
-// agent.ErrUnknownRun.
-func (s *Store) Identify(ctx context.Context, run ids.RunID) (agent.Caller, error) {
-	return s.identify(ctx, "id", string(run), string(run))
-}
-
-// IdentifyToken finds a run by the digest of its token, as Identify does. An
-// empty digest matches no run.
+// IdentifyToken finds a run by the digest of its token across tenants; ctx
+// need not carry a tenant, and a tenant it carries does not change the result.
+// An empty digest matches no run. Error: agent.ErrUnknownRun.
 func (s *Store) IdentifyToken(ctx context.Context, digest string) (agent.Caller, error) {
 	if digest == "" {
 		return agent.Caller{}, unknown(agent.ErrUnknownRun, "no token digest")
