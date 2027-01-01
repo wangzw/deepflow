@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/chromedp/cdproto v0.161.4
 	github.com/chromedp/chromedp v0.24.8
+	github.com/evanw/esbuild v0.28.2
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
