@@ -1,0 +1,56 @@
+package core
+
+import "time"
+
+// Apply handles one operation or action result at time now and returns the decision. It does not modify s. A
+// result whose ActionKey s no longer waits for leaves the state unchanged and yields at most cleanup actions.
+func Apply(s State, in Input, now time.Time) Decision {
+	d := &decider{state: s.Clone(), now: now}
+	switch in.(type) {
+	}
+	return d.decision()
+}
+
+// Round runs one round of processing of the target branch at time now and returns the decision. It does not
+// modify s.
+func Round(s State, now time.Time) Decision {
+	d := &decider{state: s.Clone(), now: now}
+	// Keep this order: each step relies on the tip read, conclusions and landings of the steps before it.
+	d.readTip()
+	d.verifySegmentBranches()
+	d.collectConclusions()
+	d.watchBreakage()
+	d.landHead()
+	d.startChecks()
+	d.advanceBuilding()
+	d.markBlocking()
+	return d.decision()
+}
+
+type decider struct {
+	state   State
+	now     time.Time
+	events  []Event
+	actions []Action
+	reply   *Reply
+}
+
+func (d *decider) decision() Decision {
+	return Decision{State: d.state, Events: d.events, Actions: d.actions, Reply: d.reply}
+}
+
+func (d *decider) readTip() {}
+
+func (d *decider) verifySegmentBranches() {}
+
+func (d *decider) collectConclusions() {}
+
+func (d *decider) watchBreakage() {}
+
+func (d *decider) landHead() {}
+
+func (d *decider) startChecks() {}
+
+func (d *decider) advanceBuilding() {}
+
+func (d *decider) markBlocking() {}
