@@ -385,3 +385,35 @@ func TestIdempotencyKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestReissueRefusesStaleRecord checks that reissuing a record renewed since under another Seq, or finished since,
+// returns errStale and changes nothing.
+func TestReissueRefusesStaleRecord(t *testing.T) {
+	env := newTestEnv(t)
+	deliver(t, env, env.line(t), submit(), nil)
+	reissue := func(r store.ActionRecord) error {
+		return env.repo.Transact(env.ctx, func(ctx context.Context, tx *gorm.DB) error {
+			_, err := env.exec.reissue(ctx, tx, r, testStart)
+			return err
+		})
+	}
+	first := env.record(t, "fetch/4/7")
+	if err := reissue(first); err != nil {
+		t.Fatalf("reissue: %v", err)
+	}
+	renewed := env.record(t, "fetch/4/7")
+	if err := reissue(first); !errors.Is(err, errStale) {
+		t.Errorf("reissue of a record renewed since: %v, want errStale", err)
+	}
+	if got := env.record(t, "fetch/4/7"); !reflect.DeepEqual(got, renewed) {
+		t.Errorf("record after reissuing its earlier Seq: %+v, want it unchanged %+v", got, renewed)
+	}
+	env.commit(t, env.exec.finish(renewed, outcome{}, testStart))
+	finished := env.record(t, "fetch/4/7")
+	if err := reissue(renewed); !errors.Is(err, errStale) {
+		t.Errorf("reissue of a record finished since: %v, want errStale", err)
+	}
+	if got := env.record(t, "fetch/4/7"); !reflect.DeepEqual(got, finished) {
+		t.Errorf("finished record after a reissue: %+v, want it unchanged %+v", got, finished)
+	}
+}

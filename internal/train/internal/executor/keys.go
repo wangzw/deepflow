@@ -25,8 +25,12 @@ func platformKey(r store.ActionRecord) ids.IdempotencyKey {
 
 // reissue finishes r, the stored record of a retry of checks that the platform reported as not applied, and renews
 // it in tx, so that it is due at once under the project's next Seq and so a new platform key; its attempts and
-// failures are kept. It returns the renewed record.
+// failures are kept. It returns the renewed record. Like finish, it returns errStale, changing nothing, when the
+// project's record of r's key is finished or has another Seq.
 func (e *Executor) reissue(ctx context.Context, tx *gorm.DB, r store.ActionRecord, now time.Time) (store.ActionRecord, error) {
+	if _, err := e.current(ctx, tx, r); err != nil {
+		return store.ActionRecord{}, err
+	}
 	r.FinishedAt = now
 	if _, err := e.repo.UpdateAction(ctx, tx, r); err != nil {
 		return store.ActionRecord{}, err
