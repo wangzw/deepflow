@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -479,4 +480,119 @@ func TestServiceLogTenant(t *testing.T) {
 		!errors.Is(err, tenant.ErrNoTenantInContext) {
 		t.Errorf("Read without a tenant = %v, want an error wrapping tenant.ErrNoTenantInContext only", err)
 	}
+}
+
+// TestServiceLogErrorsNameFilesByBaseName checks that no error of the reader
+// carries the data directory: the errors reach assistant sessions, and a file
+// is named by its base name alone.
+func TestServiceLogErrorsNameFilesByBaseName(t *testing.T) {
+	ctx := serviceLogContext(t)
+	wide := LogRequest{Limit: 1 << 20}
+	noDir := func(t *testing.T, err error, dataDir string) {
+		t.Helper()
+		if err == nil {
+			t.Fatal("error = nil")
+		}
+		if strings.Contains(err.Error(), dataDir) {
+			t.Errorf("error %q carries the data directory %q", err, dataDir)
+		}
+	}
+
+	t.Run("position past the end", func(t *testing.T) {
+		dataDir, logDir := serviceLogSetup(t)
+		serviceLogWrite(t, logDir, "deepflow.log", time.Time{}, serviceLogRecord(1, ""))
+		_, page := serviceLogReadAll(t, ctx, NewServiceLog(dataDir), wide)
+		end, err := parseServiceLogPosition(page.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from := serviceLogPosition{key: end.key, offset: end.offset + 1}.String()
+		_, err = NewServiceLog(dataDir).Read(ctx, LogRequest{From: from, Limit: 1 << 20})
+		if !errors.Is(err, ErrInvalidPosition) {
+			t.Fatalf("Read = %v, want ErrInvalidPosition", err)
+		}
+		noDir(t, err, dataDir)
+		if !strings.Contains(err.Error(), "deepflow.log") {
+			t.Errorf("error %q does not name deepflow.log", err)
+		}
+	})
+
+	t.Run("position off a record boundary", func(t *testing.T) {
+		dataDir, logDir := serviceLogSetup(t)
+		serviceLogWrite(t, logDir, "deepflow-20270101-120000.log", serviceLogBase0, serviceLogRecord(1, ""), serviceLogRecord(2, ""))
+		items, _ := serviceLogReadAll(t, ctx, NewServiceLog(dataDir), wide)
+		first, err := parseServiceLogPosition(items[0].Position)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from := serviceLogPosition{key: first.key, offset: first.offset + 1}.String()
+		_, err = NewServiceLog(dataDir).Read(ctx, LogRequest{From: from, Limit: 1 << 20})
+		if !errors.Is(err, ErrInvalidPosition) {
+			t.Fatalf("Read = %v, want ErrInvalidPosition", err)
+		}
+		noDir(t, err, dataDir)
+		if !strings.Contains(err.Error(), "deepflow-20270101-120000.log") {
+			t.Errorf("error %q does not name the archive", err)
+		}
+	})
+
+	t.Run("position of a deleted file", func(t *testing.T) {
+		dataDir, logDir := serviceLogSetup(t)
+		serviceLogWrite(t, logDir, "deepflow-20270101-120000.log", serviceLogBase0, serviceLogRecord(1, ""))
+		items, _ := serviceLogReadAll(t, ctx, NewServiceLog(dataDir), wide)
+		if err := os.Remove(filepath.Join(logDir, "deepflow-20270101-120000.log")); err != nil {
+			t.Fatal(err)
+		}
+		page, err := NewServiceLog(dataDir).Read(ctx, LogRequest{From: items[0].Position, Limit: 1 << 20})
+		if err != nil || len(page.Items) != 1 || !page.Items[0].Gap {
+			t.Fatalf("Read = %+v, %v, want a gap alone", page, err)
+		}
+	})
+
+	t.Run("unreadable log directory", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permissions do not bind root")
+		}
+		dataDir, logDir := serviceLogSetup(t)
+		serviceLogWrite(t, logDir, "deepflow.log", time.Time{}, serviceLogRecord(1, ""))
+		if err := os.Chmod(logDir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(logDir, 0o700) })
+		_, err := NewServiceLog(dataDir).Read(ctx, wide)
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Fatalf("Read = %v, want a permission error", err)
+		}
+		noDir(t, err, dataDir)
+	})
+
+	t.Run("failure reading an open file", func(t *testing.T) {
+		dataDir, logDir := serviceLogSetup(t)
+		serviceLogWrite(t, logDir, "deepflow.log", time.Time{}, serviceLogRecord(1, ""), serviceLogRecord(2, ""))
+		files, err := NewServiceLog(dataDir).open()
+		if err != nil || len(files) != 1 {
+			t.Fatalf("open = %d files, %v", len(files), err)
+		}
+		closeServiceLogFiles(files)
+		f := &files[0]
+
+		err = f.check(1)
+		if !errors.Is(err, os.ErrClosed) {
+			t.Fatalf("check = %v, want a closed file error", err)
+		}
+		noDir(t, err, dataDir)
+		if !strings.Contains(err.Error(), "deepflow.log") {
+			t.Errorf("error %q does not name deepflow.log", err)
+		}
+
+		s := &serviceLogScan{req: wide, tenant: "t_one", budget: serviceLogScanLimit, hold: serviceLogScanLimit + 1, room: wide.Limit}
+		_, err = s.file(f, 0)
+		if !errors.Is(err, os.ErrClosed) {
+			t.Fatalf("file = %v, want a closed file error", err)
+		}
+		noDir(t, err, dataDir)
+		if !strings.Contains(err.Error(), "deepflow.log") {
+			t.Errorf("error %q does not name deepflow.log", err)
+		}
+	})
 }

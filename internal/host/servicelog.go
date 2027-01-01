@@ -220,7 +220,7 @@ func (l *ServiceLog) open() ([]serviceLogFile, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("host: opening service log directory %s: %w", l.dir, err)
+		return nil, fmt.Errorf("host: opening service log directory: %w", baseNameError(err))
 	}
 	defer func() { _ = root.Close() }()
 	for range serviceLogListAttempts {
@@ -251,7 +251,7 @@ func (l *ServiceLog) open() ([]serviceLogFile, error) {
 			return nil, err
 		}
 	}
-	return nil, fmt.Errorf("host: service log directory %s kept changing while it was listed", l.dir)
+	return nil, errors.New("host: service log directory kept changing while it was listed")
 }
 
 // list returns the sorted names of the regular files in the log directory
@@ -259,7 +259,7 @@ func (l *ServiceLog) open() ([]serviceLogFile, error) {
 func (l *ServiceLog) list(root *os.Root) ([]string, error) {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return nil, fmt.Errorf("host: listing service log directory %s: %w", l.dir, err)
+		return nil, fmt.Errorf("host: listing service log directory: %w", baseNameError(err))
 	}
 	var names []string
 	for _, entry := range entries {
@@ -276,7 +276,7 @@ func (l *ServiceLog) openAll(root *os.Root, names []string) ([]serviceLogFile, e
 	files := make([]serviceLogFile, 0, len(names))
 	for _, name := range names {
 		file, _ := parseServiceLogName(name)
-		file.name = filepath.Join(l.dir, name)
+		file.name = name
 		f, err := root.Open(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			closeServiceLogFiles(files)
@@ -288,7 +288,7 @@ func (l *ServiceLog) openAll(root *os.Root, names []string) ([]serviceLogFile, e
 		}
 		if err != nil {
 			closeServiceLogFiles(append(files, file))
-			return nil, fmt.Errorf("host: opening service log file %s: %w", file.name, err)
+			return nil, fmt.Errorf("host: opening service log file %s: %w", name, baseNameError(err))
 		}
 		files = append(files, file)
 	}
@@ -326,7 +326,7 @@ func (f *serviceLogFile) check(offset int64) error {
 	}
 	var before [1]byte
 	if _, err := f.f.ReadAt(before[:], offset-1); err != nil {
-		return fmt.Errorf("host: reading service log file %s: %w", f.name, err)
+		return fmt.Errorf("host: reading service log file %s: %w", f.name, baseNameError(err))
 	}
 	if before[0] != '\n' {
 		return fmt.Errorf("%w: offset %d is not at a record boundary of %s", ErrInvalidPosition, offset, f.name)
@@ -418,7 +418,7 @@ func (s *serviceLogScan) file(f *serviceLogFile, offset int64) (bool, error) {
 	for {
 		line, span, cut, complete, err := s.line(br)
 		if err != nil {
-			return false, fmt.Errorf("host: reading service log file %s: %w", f.name, err)
+			return false, fmt.Errorf("host: reading service log file %s: %w", f.name, baseNameError(err))
 		}
 		if !complete {
 			return false, nil
@@ -496,4 +496,15 @@ func (s *serviceLogScan) matches(line []byte) bool {
 	}
 	at, err := time.Parse(time.RFC3339Nano, rec.Time)
 	return err == nil && (s.req.Since.IsZero() || !at.Before(s.req.Since)) && (s.req.Until.IsZero() || at.Before(s.req.Until))
+}
+
+// baseNameError returns err with the path of a file system error cut to its
+// base name, so that the data directory does not reach the reader of the error.
+// The cause stays reachable through errors.Is and errors.As.
+func baseNameError(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return &fs.PathError{Op: pathErr.Op, Path: filepath.Base(pathErr.Path), Err: pathErr.Err}
+	}
+	return err
 }
