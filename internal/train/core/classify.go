@@ -121,12 +121,12 @@ func failedCheckNames(fs []CheckFailure) []string {
 }
 
 func retryable(fs []CheckFailure) bool {
-	return len(fs) > 0 && !slices.ContainsFunc(fs, func(f CheckFailure) bool { return !f.Retryable })
+	return !slices.ContainsFunc(fs, func(f CheckFailure) bool { return !f.Retryable })
 }
 
 // infrastructureFailure tells whether fs matches the first row of the table of "合并段失败".
 func infrastructureFailure(fs []CheckFailure) bool {
-	return retryable(fs) && !slices.ContainsFunc(fs, func(f CheckFailure) bool { return !infrastructure(f.Class) })
+	return len(fs) > 0 && retryable(fs) && !slices.ContainsFunc(fs, func(f CheckFailure) bool { return !infrastructure(f.Class) })
 }
 
 func infrastructure(c FailureClass) bool {

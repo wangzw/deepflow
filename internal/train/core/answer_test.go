@@ -66,7 +66,8 @@ var waive = WaiveAnswer{Report: 1, Reason: "known flaky test", By: "run-7"}
 
 // TestAnswerRules checks which answers each report reason accepts and the reason of each rejection; matching by
 // report number with repeats, different answers, unknown numbers and ended entries; the completeness of a waive and
-// a branch that no longer accepts waives; and a retry the answer asks for past the limit.
+// a branch that no longer accepts waives; a retry the answer asks for past the limit; and a retry of a failure whose
+// evidence names no failed item.
 func TestAnswerRules(t *testing.T) {
 	answers := []struct {
 		kind AnswerKind
@@ -193,6 +194,22 @@ func TestAnswerRules(t *testing.T) {
 		}
 		if d := h.round(); len(find0[RetryCheck](d)) != 0 {
 			t.Fatalf("retried without an answer: %+v", d.Actions)
+		}
+	})
+
+	t.Run("a retry of a failure that names no failed item", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.build("U1")
+		h.apply(CheckStartDone{Key: only[StartCheck](t, h.round()).Key(), Request: "cr1"})
+		r := onlyReport[JudgementNeeded](t, h.apply(CheckFailed{Key: only[ReadConclusion](t, h.round()).Key()}))
+		if r.Reason != ReasonCheckFailedUnclear || len(r.Evidence.Failures) != 0 {
+			t.Fatalf("report %+v", r)
+		}
+		wantAccepted(t, h.apply(RetryAnswer{Report: 1}), false)
+		wantEntry(t, h.entry(1), EntryOnTrain, 1)
+		if retry := only[RetryCheck](t, h.round()); retry.CheckRequest != "cr1" || h.segment(1).Retries != 1 {
+			t.Fatalf("retry %+v, segment %+v", retry, h.segment(1))
 		}
 	})
 
