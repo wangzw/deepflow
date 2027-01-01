@@ -6,17 +6,17 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
-// Parts, Processor and the functions below give the external tests the
-// lines' processors.
+// Parts, Line and the functions below give the external tests a line's
+// entry for its next input and its start-up pass.
 type (
-	Parts     = parts
-	Processor = processor
+	Parts = parts
+	Line  = line
 )
 
-func NewProjectLine(pt Parts, project ids.ProjectID) *Processor { return pt.projectLine(project) }
+// NewLine returns the line of project, the service line for the empty
+// project, with the zero Options.
+func NewLine(pt Parts, project ids.ProjectID) *Line { return newLine(pt, Options{}, project) }
 
-func NewServiceLine(pt Parts) *Processor { return pt.serviceLine() }
+func (ln *line) Next(ctx context.Context) (Entry, bool, error) { return ln.next(ctx) }
 
-func (p *processor) Step(ctx context.Context) (Entry, bool, error) { return p.step(ctx) }
-
-func (p *processor) Settle(ctx context.Context) error { return p.settle(ctx) }
+func (ln *line) Settle(ctx context.Context) error { return ln.proc.settle(ctx) }

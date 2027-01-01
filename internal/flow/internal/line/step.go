@@ -62,22 +62,6 @@ func (pt parts) processor(project ids.ProjectID, src *sources) *processor {
 	}
 }
 
-// step handles the line's next entry with run. It looks for the entry
-// outside any transaction, so an idle line takes no write lock, and returns
-// false when no source has one. With an error the entry names the source,
-// and the position when the failing entry has one.
-func (p *processor) step(ctx context.Context) (entry, bool, error) {
-	positions, err := readPositions(ctx, nil, p.Store, p.project)
-	if err != nil {
-		return entry{}, false, err
-	}
-	e, ok, err := p.sources.next(ctx, nil, positions)
-	if !ok || err != nil {
-		return e, false, err
-	}
-	return e, true, p.run(ctx, e)
-}
-
 // run handles e in one write transaction that commits what handle applied
 // together with e's position, or nothing (design-flow "并发与事务边界").
 // e's input is prepared before it. After the commit the executor is woken

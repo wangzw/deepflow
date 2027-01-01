@@ -48,7 +48,7 @@ type stepRig struct {
 	prep    *linetest.Preparer
 	decide  line.DecideFunc
 	failing *storefake.Failing
-	proc    *line.Processor
+	ln      *line.Line
 }
 
 func newStepRig(t *testing.T, routes ...core.Route) *stepRig {
@@ -84,16 +84,16 @@ func (s *stepRig) parts() line.Parts {
 	return p
 }
 
-// step handles the project line's next input with one processor for the
-// rig's life and returns its entry.
+// step handles the project line's next input with one line for the rig's
+// life, through the entry the lines run, and returns its entry.
 func (s *stepRig) step(t *testing.T) (line.Entry, error) {
 	t.Helper()
-	if s.proc == nil {
-		s.proc = line.NewProjectLine(s.parts(), project)
+	if s.ln == nil {
+		s.ln = line.NewLine(s.parts(), project)
 	}
-	e, ok, err := s.proc.Step(s.ctx)
+	e, ok, err := s.ln.Next(s.ctx)
 	if !ok && err == nil {
-		t.Fatal("Step found no input")
+		t.Fatal("Next found no input")
 	}
 	return e, err
 }
@@ -516,7 +516,7 @@ func TestSettleWholeProject(t *testing.T) {
 		return snap, nil
 	}
 	got := s.nextRows(t, flow.UnitImplementing)
-	if err := line.NewProjectLine(s.parts(), project).Settle(s.ctx); err != nil {
+	if err := line.NewLine(s.parts(), project).Settle(s.ctx); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 	if loads := s.loader.Loads(); !reflect.DeepEqual(scopes(loads), []core.Scope{{Whole: true}}) {
@@ -544,7 +544,7 @@ func TestServiceLineStep(t *testing.T) {
 		return core.Scope{}, nil
 	}
 	got := s.nextRows(t, flow.UnitImplementing)
-	e, ok, err := line.NewServiceLine(s.parts()).Step(s.ctx)
+	e, ok, err := line.NewLine(s.parts(), "").Next(s.ctx)
 	if err != nil || !ok || e.Source != flow.SourceOwn || e.Position != 1 {
 		t.Fatalf("Step = %+v, %v, %v; want the service's own input 1", e, ok, err)
 	}

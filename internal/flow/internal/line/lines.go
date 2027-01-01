@@ -348,8 +348,10 @@ func (ln *line) run(ctx context.Context) error {
 	return nil
 }
 
-// next handles the next entry, looked for outside any transaction, the line's own timers'
-// inputs itself, and reports false when no source has one.
+// next handles the next entry, the line's own timers' inputs itself, and reports false when
+// no source has one. It looks for the entry outside any transaction, so an idle line takes
+// no write lock. With an error the entry names the source, and the position when the
+// failing entry has one.
 func (ln *line) next(ctx context.Context) (entry, bool, error) {
 	p := ln.proc
 	positions, err := readPositions(ctx, nil, p.Store, p.project)
