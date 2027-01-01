@@ -390,6 +390,31 @@ func TestControlSkeletonIdempotentPerConversation(t *testing.T) {
 	}
 }
 
+// TestControlSkeletonKeyConflictNamesNoTarget checks that refusing a key
+// already used for another target names the key and the control but neither
+// target, which for register-project are host directories.
+func TestControlSkeletonKeyConflictNamesNoTarget(t *testing.T) {
+	rig := newControlRig(t)
+	ctx := inTenant(t, tenantA)
+	conv := controlConversation(t, ctx, rig.h, nil, nil)
+	c := controlCaller(tenantA, conv)
+	v := &controlInvokes{reply: intake.ControlReply{Outcome: intake.ControlApplied}}
+	if _, err := rig.run(ctx, c, controlCallOf("k1", controlRegister, "/srv/x", true, v)); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	_, err := rig.run(ctx, c, controlCallOf("k1", controlRegister, "/srv/other", true, v))
+	if !errors.Is(err, intake.ErrInvalidRequest) {
+		t.Fatalf("run with the key at another directory = %v, want ErrInvalidRequest", err)
+	}
+	text := err.Error()
+	if strings.Contains(text, "/srv/x") || strings.Contains(text, "/srv/other") {
+		t.Fatalf("error %q names a directory", text)
+	}
+	if !strings.Contains(text, "k1") || !strings.Contains(text, controlRegister) {
+		t.Fatalf("error %q does not name the key and the control", text)
+	}
+}
+
 // TestControlSkeletonKeepsFinalOutcome checks that a failed forwarding leaves
 // the entry pending for a retry, and that an outcome another writer stored
 // while the provider ran is neither overwritten nor hidden by the reply.

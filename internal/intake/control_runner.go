@@ -99,8 +99,8 @@ func (s *controlSkeleton) register(ctx context.Context, c Caller, call controlCa
 			}
 		}
 		if e.Control.Control != call.Control || e.Control.Target != call.Target {
-			return fmt.Errorf("%w: key: %q is already used in this conversation for %s at %q",
-				ErrInvalidRequest, call.Key, e.Control.Control, e.Control.Target)
+			return fmt.Errorf("%w: key: %q is already used in this conversation for another call of %s",
+				ErrInvalidRequest, call.Key, e.Control.Control)
 		}
 		return nil
 	})
