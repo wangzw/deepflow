@@ -337,3 +337,27 @@ func TestTouchedCoversEveryFlowWrite(t *testing.T) {
 		t.Errorf("touched table cases %q, FlowWrite types %q", cases, written)
 	}
 }
+
+// TestDecidedSetNamesDispatcherForBatchMember checks that a decided unit that
+// is a member of a batch of the snapshot also decides the dispatcher queue,
+// and one in no batch does not.
+func TestDecidedSetNamesDispatcherForBatchMember(t *testing.T) {
+	s := coretest.NewSnapshot(testProject, stateNow,
+		coretest.WithUnit(decA, flow.UnitAwaitingPlan),
+		coretest.WithUnit(decB, flow.UnitAwaitingPlan),
+		coretest.WithBatch(core.Batch{No: 1, Task: decTask, Stage: flow.BatchValidating, Members: []flow.BatchUnit{{Unit: decA, Version: 1}}, Since: stateNow}),
+	)
+	for _, c := range []struct {
+		name string
+		unit ids.ItemID
+		want bool
+	}{{"member", decA, true}, {"not in a batch", decB, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			d := core.DecidedSet(s, decInput, []core.ObjectRef{unitRef(c.unit)}, core.Registered{}, core.RelationsOf(s))
+			checkItems(t, d, c.unit)
+			if d.Dispatcher != c.want {
+				t.Errorf("Dispatcher = %v, want %v", d.Dispatcher, c.want)
+			}
+		})
+	}
+}

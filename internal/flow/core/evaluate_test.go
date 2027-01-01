@@ -350,3 +350,120 @@ func TestNextStepPrecondition(t *testing.T) {
 		}
 	}
 }
+
+// TestNextStepDispatcherQueue checks the project's next step: the rule's step
+// is returned whole, the rule's allowed answers as the precondition about
+// the project object, and a step whose action has no precondition or is
+// refused, or that fails validation, is a defect naming the row.
+func TestNextStepDispatcherQueue(t *testing.T) {
+	const queueRow = "design-flow#任务的判定表|调度的队列有等着的事"
+	s := evalSnapshot()
+	start := objectAction(core.ActionStartDispatcher, projectObject)
+	stepOf := func(action *core.Action) core.Next {
+		return core.Next{
+			Object: projectObject, Row: queueRow, Action: action,
+			Queue: []core.QueueWrite{{Task: seamTask}},
+			Flow:  []core.FlowWrite{core.DispatcherWrite{}},
+		}
+	}
+	newRules := func(t *testing.T, rule core.ProjectNextRule, p core.Precondition) *core.Rules {
+		t.Helper()
+		var rules core.Rules
+		if rule != nil {
+			mustAdd(t, rules.SetDispatcherNext(rule))
+		}
+		if p != nil {
+			mustAdd(t, rules.SetPrecondition(p))
+		}
+		return &rules
+	}
+
+	t.Run("no rule", func(t *testing.T) {
+		n, ok, err := newRules(t, nil, nil).NextStep(s, projectObject)
+		if err != nil || ok {
+			t.Errorf("NextStep = %+v, %v, %v; want no step", n, ok, err)
+		}
+	})
+	t.Run("rule does not hold", func(t *testing.T) {
+		rule := func(*core.Snapshot, func(core.ActionKind) bool) (core.Next, bool) { return core.Next{}, false }
+		if n, ok, err := newRules(t, rule, nil).NextStep(s, projectObject); err != nil || ok {
+			t.Errorf("NextStep = %+v, %v, %v; want no step", n, ok, err)
+		}
+	})
+	t.Run("step whole, allowed asks the precondition about the project", func(t *testing.T) {
+		for _, allow := range []bool{true, false} {
+			var asked []core.ObjectRef
+			var answers []bool
+			rule := func(got *core.Snapshot, allowed func(core.ActionKind) bool) (core.Next, bool) {
+				if got != s {
+					t.Error("rule called on another snapshot")
+				}
+				answers = append(answers, allowed(core.ActionStartDispatcher))
+				return stepOf(nil), true
+			}
+			rules := newRules(t, rule, func(_ *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
+				asked = append(asked, object)
+				if k != core.ActionStartDispatcher {
+					t.Errorf("precondition asked about %s", k)
+				}
+				return allow
+			})
+			n, ok, err := rules.NextStep(s, projectObject)
+			if err != nil || !ok {
+				t.Fatalf("NextStep: %v, %v", ok, err)
+			}
+			if !reflect.DeepEqual(n, stepOf(nil)) {
+				t.Errorf("step %+v, want the rule's step whole", n)
+			}
+			if !slices.Equal(answers, []bool{allow}) || !slices.Equal(asked, []core.ObjectRef{projectObject}) {
+				t.Errorf("allowed answered %v after asking about %v, want [%v] about the project", answers, asked, allow)
+			}
+		}
+	})
+	t.Run("allowed is false without a precondition", func(t *testing.T) {
+		answer := true
+		rule := func(_ *core.Snapshot, allowed func(core.ActionKind) bool) (core.Next, bool) {
+			answer = allowed(core.ActionStartDispatcher)
+			return stepOf(nil), true
+		}
+		if _, ok, err := newRules(t, rule, nil).NextStep(s, projectObject); err != nil || !ok {
+			t.Fatalf("NextStep: %v, %v", ok, err)
+		}
+		if answer {
+			t.Error("allowed answered true with no precondition")
+		}
+	})
+	t.Run("action kept whole when allowed", func(t *testing.T) {
+		rule := func(*core.Snapshot, func(core.ActionKind) bool) (core.Next, bool) { return stepOf(&start), true }
+		n, ok, err := newRules(t, rule, func(*core.Snapshot, core.ObjectRef, core.ActionKind) bool { return true }).NextStep(s, projectObject)
+		if err != nil || !ok || !reflect.DeepEqual(n, stepOf(&start)) {
+			t.Errorf("NextStep = %+v, %v, %v; want the step whole", n, ok, err)
+		}
+	})
+	t.Run("action with no precondition", func(t *testing.T) {
+		rule := func(*core.Snapshot, func(core.ActionKind) bool) (core.Next, bool) { return stepOf(&start), true }
+		_, _, err := newRules(t, rule, nil).NextStep(s, projectObject)
+		wantErr(t, err, core.ErrInvalid, "action with no precondition")
+		if err != nil && !strings.Contains(err.Error(), queueRow) {
+			t.Errorf("error %q does not name the row", err)
+		}
+	})
+	t.Run("action refused", func(t *testing.T) {
+		rule := func(*core.Snapshot, func(core.ActionKind) bool) (core.Next, bool) { return stepOf(&start), true }
+		_, _, err := newRules(t, rule, func(*core.Snapshot, core.ObjectRef, core.ActionKind) bool { return false }).NextStep(s, projectObject)
+		wantErr(t, err, core.ErrInvalid, "action the precondition refuses")
+		if err != nil && !strings.Contains(err.Error(), queueRow) {
+			t.Errorf("error %q does not name the row", err)
+		}
+	})
+	t.Run("invalid step", func(t *testing.T) {
+		rule := func(*core.Snapshot, func(core.ActionKind) bool) (core.Next, bool) {
+			return core.Next{Object: projectObject, Row: queueRow, Start: &core.BranchStart{}}, true
+		}
+		_, _, err := newRules(t, rule, nil).NextStep(s, projectObject)
+		wantErr(t, err, core.ErrInvalid, "invalid step")
+		if err != nil && !strings.Contains(err.Error(), queueRow) {
+			t.Errorf("error %q does not name the row", err)
+		}
+	})
+}

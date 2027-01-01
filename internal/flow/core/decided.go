@@ -72,6 +72,7 @@ func DecidedSet(s *Snapshot, in Input, objects []ObjectRef, reg Registered, rel 
 	seeds, work := d.resolve(append(d.name(named), reg.Changed...))
 	d.relate(seeds, work)
 	d.widen(s, in, reg, named)
+	d.batchMembers(s)
 	return d.result()
 }
 
@@ -166,6 +167,20 @@ func (d *decision) relate(seeds []port.ItemInfo, work []ids.ItemID) {
 	for _, info := range d.rel.Open {
 		if info.Kind == port.ItemKindUnit && slices.Contains(tasks, info.Task) {
 			d.add(info)
+		}
+	}
+}
+
+// batchMembers says the dispatcher queue is re-decided when a decided unit
+// is a member of a batch of s, whose next step reads the batch (design-flow
+// "处理一条输入").
+func (d *decision) batchMembers(s *Snapshot) {
+	for _, b := range s.ProjectView.Batches {
+		for _, m := range b.Members {
+			if _, ok := d.items[m.Unit]; ok {
+				d.out.Dispatcher = true
+				return
+			}
 		}
 	}
 }

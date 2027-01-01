@@ -268,3 +268,51 @@ func TestOtherRegistries(t *testing.T) {
 		}
 	})
 }
+
+// TestSetProposalsOnce checks that the proposal function is registered once
+// and read back, and that nil is refused.
+func TestSetProposalsOnce(t *testing.T) {
+	var rules core.Rules
+	if _, ok := rules.Proposals(); ok {
+		t.Fatal("empty rules have a proposal function")
+	}
+	f := func(*core.Snapshot, core.Input, []core.ConstraintCheck) (core.ConstraintProposal, bool) {
+		return core.ConstraintProposal{Key: core.CheckResult}, true
+	}
+	wantErr(t, rules.SetProposals(nil), core.ErrInvalid, "nil proposal function")
+	if err := rules.SetProposals(f); err != nil {
+		t.Fatalf("SetProposals: %v", err)
+	}
+	wantErr(t, rules.SetProposals(f), core.ErrDuplicate, "second proposal function")
+	got, ok := rules.Proposals()
+	if !ok {
+		t.Fatal("registered proposal function not returned")
+	}
+	if p, _ := got(nil, core.Input{}, nil); p.Key != core.CheckResult {
+		t.Errorf("returned function is another one: key %q", p.Key)
+	}
+}
+
+// TestSetDispatcherNextOnce checks that the dispatcher queue's rule is
+// registered once and read back, and that nil is refused.
+func TestSetDispatcherNextOnce(t *testing.T) {
+	var rules core.Rules
+	if _, ok := rules.DispatcherNext(); ok {
+		t.Fatal("empty rules have a dispatcher rule")
+	}
+	f := func(*core.Snapshot, func(core.ActionKind) bool) (core.Next, bool) {
+		return core.Next{Row: "design-flow#任务的判定表|调度的队列"}, true
+	}
+	wantErr(t, rules.SetDispatcherNext(nil), core.ErrInvalid, "nil dispatcher rule")
+	if err := rules.SetDispatcherNext(f); err != nil {
+		t.Fatalf("SetDispatcherNext: %v", err)
+	}
+	wantErr(t, rules.SetDispatcherNext(f), core.ErrDuplicate, "second dispatcher rule")
+	got, ok := rules.DispatcherNext()
+	if !ok {
+		t.Fatal("registered rule not returned")
+	}
+	if n, _ := got(nil, nil); n.Row == "" {
+		t.Error("returned function is another one")
+	}
+}

@@ -364,3 +364,47 @@ func WithStall(v core.StallView) Option {
 		s.ProjectView.Stalls = append(s.ProjectView.Stalls, v)
 	}
 }
+
+// WithBatch adds the batch b to the project's unsettled batches; a batch with
+// the same number is replaced.
+func WithBatch(b core.Batch) Option {
+	if b.No <= 0 || !b.Stage.Valid() {
+		panic(fmt.Sprintf("coretest: batch %d at stage %q", b.No, b.Stage))
+	}
+	return func(s *core.Snapshot) {
+		s.ProjectView.Batches = upsert(s.ProjectView.Batches, b, func(x core.Batch) int64 { return x.No })
+	}
+}
+
+// WithDispatcherEntry adds e to the project's dispatcher queue; an entry
+// with the same number is replaced.
+func WithDispatcherEntry(e core.DispatcherEntry) Option {
+	if e.No <= 0 || !e.Kind.Valid() {
+		panic(fmt.Sprintf("coretest: dispatcher entry %d of kind %q", e.No, e.Kind))
+	}
+	return func(s *core.Snapshot) {
+		s.ProjectView.DispatcherQueue = upsert(s.ProjectView.DispatcherQueue, e, func(x core.DispatcherEntry) int64 { return x.No })
+	}
+}
+
+// WithHeldDelivery adds h to the project's held deliveries. A held delivery
+// is an answer of a unit's or task's session that waits for a plan change.
+func WithHeldDelivery(h core.HeldDelivery) Option {
+	d := h.Delivery
+	ownerOK := h.Owner.Kind == core.ObjectUnit || h.Owner.Kind == core.ObjectTask
+	if !ownerOK || d.Kind != core.DeliveryAnswer || !d.Held || d.HeldFor == "" {
+		panic(fmt.Sprintf("coretest: held delivery %+v of %s", d, h.Owner.Kind))
+	}
+	return func(s *core.Snapshot) { s.ProjectView.Held = append(s.ProjectView.Held, h) }
+}
+
+// upsert replaces the element of list with the key of v, or appends v.
+func upsert[T any](list []T, v T, key func(T) int64) []T {
+	for i := range list {
+		if key(list[i]) == key(v) {
+			list[i] = v
+			return list
+		}
+	}
+	return append(list, v)
+}

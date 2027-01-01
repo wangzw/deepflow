@@ -854,3 +854,20 @@ func TestActionResultProjectByLevel(t *testing.T) {
 		}
 	})
 }
+
+// TestInputValidateChecksPrepared checks that Input.Validate refuses an input
+// whose preparation is invalid and accepts one without or with a valid one.
+func TestInputValidateChecksPrepared(t *testing.T) {
+	in := evalInput()
+	if err := in.Validate(); err != nil {
+		t.Fatalf("Validate without a preparation: %v", err)
+	}
+	in.Prepared = &core.Prepared{Checks: []core.ConstraintCheck{{Key: core.CheckResult}}}
+	if err := in.Validate(); err != nil {
+		t.Errorf("Validate with a valid preparation: %v", err)
+	}
+	in.Prepared = &core.Prepared{Copies: []core.PlanCopy{{Path: "a", Found: true}}}
+	wantErr(t, in.Validate(), core.ErrInvalid, "invalid preparation")
+	reg := core.Registration{Input: in}
+	wantErr(t, reg.Validate(), core.ErrInvalid, "registration of an invalid preparation")
+}

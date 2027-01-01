@@ -246,6 +246,9 @@ type Delivery struct {
 	// Answered says words have an answer, by the session or by the engine in
 	// its place; false for a question or an answer (投递状态).
 	Answered bool
+	// HeldFor is the plan change text a held answer waits for, a
+	// PlanChanges text; empty when the delivery is not held (投递状态).
+	HeldFor string
 }
 
 // TrainRecord is a unit's side of the merge train (design-flow "核心数据结构",
@@ -446,6 +449,9 @@ type ProjectView struct {
 	DispatcherQueue []DispatcherEntry
 	// Batches are the plan batches not settled (计划的批).
 	Batches []Batch
+	// Held are the held deliveries of the project's sessions, each with its
+	// owner (投递状态).
+	Held []HeldDelivery
 	// Faults are the current faults by target branch; a branch without an
 	// entry is in FaultNone (目标分支故障).
 	Faults map[string]FaultRecord
@@ -485,6 +491,15 @@ type DispatcherEntry struct {
 	// Session is the dispatcher session working on the entry, empty while it
 	// waits (调度的队列).
 	Session ids.SessionID
+	// Running says the entry's session or run has started working on it
+	// (调度的队列).
+	Running bool
+}
+
+// HeldDelivery is a held delivery and the object whose session it is for.
+type HeldDelivery struct {
+	Owner    ObjectRef
+	Delivery Delivery
 }
 
 // Batch is one batch of plan versions taking effect together.
@@ -501,6 +516,29 @@ type Batch struct {
 	Failed []ids.ItemID
 	// Since is when the batch was formed (计划的批).
 	Since time.Time
+	// Run is the dispatcher run that collates the batch, empty before one
+	// was started (计划的批).
+	Run ids.RunID
+	// Interfaces is the number of interface lists the task's architect
+	// returned for the batch (计划的批).
+	Interfaces int
+	// Reasons are why the batch, or a member, did not pass validation
+	// (计划的批).
+	Reasons []string
+	// Notes are the dispatcher's conclusions on the members (计划的批).
+	Notes []MemberNote
+}
+
+// MemberNote is the dispatcher's conclusion on one member of a batch.
+type MemberNote struct {
+	Unit        ids.ItemID
+	Depth       int
+	Conclusion  kinds.PlanConclusion
+	On          []ids.ItemID
+	Explanation string
+	Missing     []string
+	// Handled says the engine has acted on the conclusion (计划的批).
+	Handled bool
 }
 
 // FaultRecord is the current fault of one target branch (design-flow

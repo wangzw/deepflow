@@ -87,11 +87,12 @@ func (r *Rules) cell(s *Snapshot, route Route) (string, RuleEntry, bool, error) 
 }
 
 // NextStep returns the next step of object on s (design-flow "单元的下一步",
-// "任务的判定表"). For a unit or a task it is the step of the first row of
+// "任务的判定表"). For the project it is the step of the dispatcher queue's
+// rule, returned whole; see projectNext. For a unit or a task it is the step of the first row of
 // its state, in position order, whose rule holds; when that step has an
 // advancing action, the precondition is asked about it and NextStep returns
 // what Next.Applied returns for the answer. It returns false for an object
-// of another kind and when no row holds; ErrInvalid for a step that fails
+// of another kind, for the project when no rule is registered and when no row holds; ErrInvalid for a step that fails
 // Next.Validate, naming the row, and for a step with an action when no
 // precondition is registered; and the errors of the state functions.
 func (r *Rules) NextStep(s *Snapshot, object ObjectRef) (Next, bool, error) {
@@ -109,6 +110,8 @@ func (r *Rules) NextStep(s *Snapshot, object ObjectRef) (Next, bool, error) {
 			return Next{}, false, err
 		}
 		rows = r.TaskNext.Rows(state)
+	case ObjectProject:
+		return r.projectNext(s, object)
 	default:
 		return Next{}, false, nil
 	}
@@ -129,4 +132,35 @@ func (r *Rules) NextStep(s *Snapshot, object ObjectRef) (Next, bool, error) {
 		return n.Applied(r.precondition(s, n.Action.Object, n.Action.Kind)), true, nil
 	}
 	return Next{}, false, nil
+}
+
+// projectNext returns the step of the dispatcher queue's rule (design-flow
+// "任务的判定表", the paragraph on the dispatcher queue). The rule's allowed
+// asks the precondition about the project object and answers false when none
+// is registered. The step is returned whole, since its rule keeps its
+// validation writes whether or not the action is allowed; an action the
+// precondition refuses, or one with no precondition registered, is a defect
+// of the rule.
+func (r *Rules) projectNext(s *Snapshot, object ObjectRef) (Next, bool, error) {
+	if r.dispatcherNext == nil {
+		return Next{}, false, nil
+	}
+	allowed := func(k ActionKind) bool { return r.precondition != nil && r.precondition(s, object, k) }
+	n, holds := r.dispatcherNext(s, allowed)
+	if !holds {
+		return Next{}, false, nil
+	}
+	if err := n.Validate(); err != nil {
+		return Next{}, false, invalid("next step of row %s: %v", n.Row, err)
+	}
+	if n.Action == nil {
+		return n, true, nil
+	}
+	switch {
+	case r.precondition == nil:
+		return Next{}, false, invalid("no precondition for action %s of row %s", n.Action.Kind, n.Row)
+	case !r.precondition(s, n.Action.Object, n.Action.Kind):
+		return Next{}, false, invalid("precondition refuses action %s of row %s", n.Action.Kind, n.Row)
+	}
+	return n, true, nil
 }

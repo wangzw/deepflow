@@ -287,3 +287,83 @@ func TestUnitApprovedDefaults(t *testing.T) {
 		t.Errorf("UnitState = %q, %v; want %q", got, err, flow.UnitApproved)
 	}
 }
+
+// TestWithBatch checks that a batch is added to the project's batches, that a
+// later batch with the same number replaces the earlier one, and that an
+// invalid batch panics.
+func TestWithBatch(t *testing.T) {
+	b1 := core.Batch{No: 1, Task: task, Stage: flow.BatchValidating, Members: []flow.BatchUnit{{Unit: unit, Version: 2}}, Since: now}
+	b2 := core.Batch{No: 2, Task: task, Stage: flow.BatchCollating, Since: now}
+	b1c := b1
+	b1c.Stage = flow.BatchPassed
+	s := coretest.NewSnapshot(project, now, coretest.WithBatch(b1), coretest.WithBatch(b2), coretest.WithBatch(b1c))
+	got := s.ProjectView.Batches
+	if len(got) != 2 || got[0].No != 1 || got[0].Stage != flow.BatchPassed || got[1].No != 2 {
+		t.Errorf("Batches = %+v, want batch 1 replaced and batch 2 kept, in order", got)
+	}
+	for name, b := range map[string]core.Batch{
+		"no number": {Task: task, Stage: flow.BatchValidating},
+		"bad stage": {No: 1, Task: task, Stage: "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("WithBatch did not panic")
+				}
+			}()
+			coretest.NewSnapshot(project, now, coretest.WithBatch(b))
+		})
+	}
+}
+
+// TestWithDispatcherEntry checks that an entry joins the queue in order, that
+// one with the same number is replaced, and that an invalid one panics.
+func TestWithDispatcherEntry(t *testing.T) {
+	e1 := core.DispatcherEntry{No: 1, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: now}
+	e2 := core.DispatcherEntry{No: 2, Kind: flow.DispatcherFaultInvestigation, Branch: "main", Since: now}
+	e1r := e1
+	e1r.Running = true
+	e1r.Session = session
+	s := coretest.NewSnapshot(project, now, coretest.WithDispatcherEntry(e1), coretest.WithDispatcherEntry(e2), coretest.WithDispatcherEntry(e1r))
+	got := s.ProjectView.DispatcherQueue
+	if len(got) != 2 || got[0].No != 1 || !got[0].Running || got[1].No != 2 {
+		t.Errorf("DispatcherQueue = %+v, want entry 1 replaced and entry 2 kept, in order", got)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("WithDispatcherEntry of an invalid kind did not panic")
+		}
+	}()
+	coretest.NewSnapshot(project, now, coretest.WithDispatcherEntry(core.DispatcherEntry{No: 3, Kind: "other"}))
+}
+
+// TestWithHeldDelivery checks that a held delivery is listed in the project's
+// view, and that one that is not held, or is held for no plan change,
+// panics.
+func TestWithHeldDelivery(t *testing.T) {
+	h := core.HeldDelivery{
+		Owner:    core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)},
+		Delivery: core.Delivery{Kind: core.DeliveryAnswer, Ref: "q-1", Session: session, Held: true, HeldFor: "changes"},
+	}
+	s := coretest.NewSnapshot(project, now, coretest.WithHeldDelivery(h))
+	if got := s.ProjectView.Held; len(got) != 1 || got[0] != h {
+		t.Errorf("Held = %+v, want %+v", got, h)
+	}
+	for name, edit := range map[string]func(*core.HeldDelivery){
+		"not held":    func(h *core.HeldDelivery) { h.Delivery.Held = false },
+		"no text":     func(h *core.HeldDelivery) { h.Delivery.HeldFor = "" },
+		"bad owner":   func(h *core.HeldDelivery) { h.Owner = core.ObjectRef{Kind: core.ObjectProject} },
+		"not answers": func(h *core.HeldDelivery) { h.Delivery.Kind = core.DeliveryWords },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := h
+			edit(&bad)
+			defer func() {
+				if recover() == nil {
+					t.Error("WithHeldDelivery did not panic")
+				}
+			}()
+			coretest.NewSnapshot(project, now, coretest.WithHeldDelivery(bad))
+		})
+	}
+}

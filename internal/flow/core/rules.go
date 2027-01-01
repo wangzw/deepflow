@@ -361,7 +361,9 @@ type Rules struct {
 	UnitNext   NextRows[flow.UnitState]
 	TaskNext   NextRows[flow.TaskState]
 
-	precondition Precondition
+	precondition   Precondition
+	proposals      ProposalFunc
+	dispatcherNext ProjectNextRule
 }
 
 // SetPrecondition registers p. It returns ErrInvalid for a nil p and
@@ -379,6 +381,41 @@ func (r *Rules) SetPrecondition(p Precondition) error {
 
 // Precondition returns the registered precondition and whether there is one.
 func (r *Rules) Precondition() (Precondition, bool) { return r.precondition, r.precondition != nil }
+
+// SetProposals registers f. It returns ErrInvalid for a nil f and
+// ErrDuplicate when a proposal function is already registered.
+func (r *Rules) SetProposals(f ProposalFunc) error {
+	if f == nil {
+		return invalid("nil proposal function")
+	}
+	if r.proposals != nil {
+		return duplicate("proposal function")
+	}
+	r.proposals = f
+	return nil
+}
+
+// Proposals returns the registered proposal function and whether there is
+// one.
+func (r *Rules) Proposals() (ProposalFunc, bool) { return r.proposals, r.proposals != nil }
+
+// SetDispatcherNext registers n. It returns ErrInvalid for a nil n and
+// ErrDuplicate when a rule is already registered.
+func (r *Rules) SetDispatcherNext(n ProjectNextRule) error {
+	if n == nil {
+		return invalid("nil dispatcher next rule")
+	}
+	if r.dispatcherNext != nil {
+		return duplicate("dispatcher next rule")
+	}
+	r.dispatcherNext = n
+	return nil
+}
+
+// DispatcherNext returns the registered rule and whether there is one.
+func (r *Rules) DispatcherNext() (ProjectNextRule, bool) {
+	return r.dispatcherNext, r.dispatcherNext != nil
+}
 
 // StartOrderFunc returns the units of s that may start, in the order they
 // start (design-flow "单元从开工到批准").

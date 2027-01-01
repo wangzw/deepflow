@@ -361,13 +361,17 @@ type Input struct {
 	At time.Time
 	// Payload is the input's content; its type is the one of Kind's source.
 	Payload Payload
+	// Prepared is what the engine made of the input before registration:
+	// copies of files and constraint checks. It is never stored; nil when
+	// there is none (计划的生效).
+	Prepared *Prepared
 }
 
 // Validate returns ErrInvalid, naming the field, when Kind is not valid;
 // when Payload is nil, belongs to another source or fails its own checks;
 // when Project is not canonical identifier text, or is empty for an input the
-// service-level line does not handle; when At is zero; or when Identity is
-// not Payload.Identity().
+// service-level line does not handle; when At is zero; when Identity is
+// not Payload.Identity(); or when Prepared fails Prepared.Validate.
 func (in Input) Validate() error {
 	if !in.Kind.Valid() {
 		return invalid("input kind %q", in.Kind)
@@ -395,7 +399,7 @@ func (in Input) Validate() error {
 	if want := in.Payload.Identity(); in.Identity != want {
 		return invalid("identity %q for input %s, want %q", in.Identity, in.Kind, want)
 	}
-	return nil
+	return in.Prepared.Validate()
 }
 
 // serviceLevel reports whether the service-level line handles the input: its
