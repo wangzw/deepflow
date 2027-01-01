@@ -407,7 +407,8 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		success(CheckConcluded{Key: a.Key(), Conclusion: ConclusionPassed, Checks: []Check{{Ref: "ci"}}}, nil)
 		for _, file := range []string{"changed", "elsewhere"} {
 			failure(budgetCheckFailure, CheckFailed{
-				Key: a.Key(), Failures: []CheckFailure{{Check: "ci", Files: []string{file}}}, ChangedFiles: []string{"changed"},
+				Key: a.Key(), ChangedFiles: []string{"changed"},
+				Failures: []CheckFailure{{Check: "ci", Class: FailureTestOrCode, Retryable: true, Files: []string{file}, FilesKnown: true}},
 			}, nil)
 		}
 	case FastForward:
@@ -708,7 +709,8 @@ func (k *keyWriter) segment(id SegmentID) {
 // segment identifier. Keys of actions no input answers never reach the key.
 var actionKeyForms = []string{
 	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepBaseCheck), string(StepPush), "check",
-	"conclude", "ff", "tip", "restore", "contains", string(StepCredentials), "yield_resume", "yield_credentials",
+	"conclude", "retry", "ff", "tip", "restore", "contains", string(StepCredentials), "yield_resume",
+	"yield_credentials",
 }
 
 func (k *keyWriter) actionKey(a ActionKey) {
@@ -816,6 +818,7 @@ func (k *keyWriter) state(s *State, flights []Action) {
 	k.str(string(b.LastPassingCommit))
 	k.bool(b.WaiveRefused)
 	k.int(int64(max(b.CheckUsage, 1)))
+	k.strs(b.TipFailedChecks)
 	k.actionKey(b.TipRead)
 	k.str(string(b.FetchedTip))
 	k.str(string(b.FetchedAgainst))
@@ -997,7 +1000,9 @@ func (k *keyWriter) segmentRecord(g *Segment, rank int) {
 		k.str(string(c.Ref))
 		k.str(c.Link)
 	}
+	k.strs(g.FailedChecks)
 	k.int(int64(g.Retries))
+	k.bool(g.RetryDue)
 	k.waiver(g.Waiver)
 	k.bool(g.WaitingForAhead)
 	k.str(string(g.VoidReason))
@@ -1019,7 +1024,10 @@ func (k *keyWriter) report(r *TrainReport) {
 		k.str(f.Check)
 		k.str(f.Test)
 		k.str(f.Link)
+		k.str(string(f.Class))
+		k.bool(f.Retryable)
 		k.strs(f.Files)
+		k.bool(f.FilesKnown)
 	}
 	k.strs(ev.ChangedFiles)
 	k.str(ev.Basis)
@@ -1089,6 +1097,9 @@ func (k *keyWriter) action(a Action) {
 	case CheckCredentials:
 		k.buf = append(k.buf, 12)
 		k.strs(a.Names)
+	case RetryCheck:
+		k.buf = append(k.buf, 13)
+		k.name(string(a.CheckRequest))
 	default:
 		panic(fmt.Sprintf("canonical key: no encoding for action %T", a))
 	}
@@ -1114,6 +1125,7 @@ func keyFixture(t *testing.T) world {
 		CheckContains{keyed: keyed{"contains/1/7"}, Target: "main", Commits: []CommitRef{"T0+a"}},
 		ResumeSandbox{keyed: keyed{"yield_resume/1/7"}},
 		CheckCredentials{keyed: keyed{"credentials/1/7"}, Names: []string{"k"}},
+		RetryCheck{keyed: keyed{"retry/1/7"}, CheckRequest: "req/train/7"},
 	}
 	return w
 }

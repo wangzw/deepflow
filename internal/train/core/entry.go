@@ -43,6 +43,8 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.checkStartDone(in)
 	case CheckConcluded:
 		d.checkConcluded(in)
+	case CheckRetried:
+		d.checkRetried(in)
 	case FastForwardDone:
 		d.fastForwardDone(in)
 	case TipReadDone:

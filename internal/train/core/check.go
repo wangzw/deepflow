@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// startChecks is step 6 of a round: the claims start from the front while they fit in the grant, and the first
-// that does not fit stops every claim behind it.
+// startChecks is step 6 of a round: the claims start or retry from the front while they fit in the grant, and the
+// first that does not fit stops every claim behind it. A retry leaves the segment failed until it is done.
 func (d *decider) startChecks() {
 	grant := &d.state.Capacity
 	for _, c := range CapacityClaims(d.state) {
@@ -18,6 +18,13 @@ func (d *decider) startChecks() {
 			grant.Grant -= c.Usage
 		}
 		g := d.state.segmentByID(c.Segment)
+		if c.Retry {
+			g.Retries++
+			g.RetryDue = false
+			g.CheckKey = ActionKey(fmt.Sprintf("retry/%d/%d", g.Retries, g.ID))
+			d.actions = append(d.actions, RetryCheck{keyed: keyed{g.CheckKey}, CheckRequest: g.CheckRequest})
+			continue
+		}
 		d.setSegmentStatus(g, SegmentChecking)
 		g.CheckKey = ActionKey(fmt.Sprintf("check/%d", g.ID))
 		d.actions = append(d.actions, StartCheck{keyed: keyed{g.CheckKey}, Branch: g.Branch, Tip: g.Tip})
@@ -60,7 +67,7 @@ func (d *decider) checkConcluded(in CheckConcluded) {
 	g.CheckKey = ""
 	switch in.Conclusion {
 	case ConclusionPassed:
-		g.Checks = slices.Clone(in.Checks)
+		g.Checks, g.FailedChecks = slices.Clone(in.Checks), nil
 		d.state.Branch.CheckUsage = len(in.Checks)
 		d.setSegmentStatus(g, SegmentPassed)
 	case ConclusionPending:

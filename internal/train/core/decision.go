@@ -195,6 +195,12 @@ type ReadConclusion struct {
 	Request CheckRequestRef
 }
 
+// RetryCheck reruns the failed checks of a check request.
+type RetryCheck struct {
+	keyed
+	CheckRequest CheckRequestRef
+}
+
 // FastForward moves Target from From to To.
 type FastForward struct {
 	keyed
