@@ -12,6 +12,8 @@ package ids
 import (
 	"errors"
 	"fmt"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vislake/speed/pkg/event"
 )
@@ -116,7 +118,7 @@ type IdempotencyKey string
 const maxKeyLen = 255
 
 // ParseKey returns s as a key when it is non-empty, at most 255 bytes long and
-// holds no blank or control character.
+// is valid UTF-8 with no blank or control character.
 func ParseKey(s string) (IdempotencyKey, error) {
 	if s == "" {
 		return "", fmt.Errorf("%w: empty key", ErrInvalid)
@@ -124,8 +126,11 @@ func ParseKey(s string) (IdempotencyKey, error) {
 	if len(s) > maxKeyLen {
 		return "", fmt.Errorf("%w: key is %d bytes, at most %d", ErrInvalid, len(s), maxKeyLen)
 	}
+	if !utf8.ValidString(s) {
+		return "", fmt.Errorf("%w: key is not valid UTF-8", ErrInvalid)
+	}
 	for i, r := range s {
-		if r <= ' ' || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == 0x85 || r == 0xa0 || r == 0x2028 || r == 0x2029 || r == 0x3000 {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			return "", fmt.Errorf("%w: blank or control character at byte %d", ErrInvalid, i)
 		}
 	}

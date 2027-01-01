@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
@@ -89,7 +90,7 @@ func TestParseRejectsNonCanonical(t *testing.T) {
 		"moved hyphen":   "0190a5b27-c3d-7e4f-8a1b-2c3d4e5f6a7b",
 		"urn prefix":     "urn:uuid:" + good,
 		"surrounding ws": " " + good,
-		"multibyte":      "0190a5b2-7c3d-7e4f-8a1b-2c3d4e5f6a7\u00e9",
+		"multibyte":      good[:34] + "\u00e9",
 	}
 	for name, s := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -113,16 +114,21 @@ func TestParseKey(t *testing.T) {
 		}
 	}
 	invalid := map[string]string{
-		"empty":       "",
-		"256 bytes":   strings.Repeat("k", 256),
-		"blank":       "   ",
-		"inner space": "a b",
-		"tab":         "a\tb",
-		"newline":     "a\nb",
-		"nul":         "a\x00b",
-		"delete":      "a\x7fb",
-		"c1 control":  "a\u0085b",
-		"ideographic": "a\u3000b",
+		"empty":        "",
+		"256 bytes":    strings.Repeat("k", 256),
+		"blank":        "   ",
+		"inner space":  "a b",
+		"tab":          "a\tb",
+		"newline":      "a\nb",
+		"nul":          "a\x00b",
+		"delete":       "a\x7fb",
+		"c1 control":   "a\u0085b",
+		"ideographic":  "a\u3000b",
+		"ogham space":  "a\u1680b",
+		"em space":     "a\u2003b",
+		"narrow nbsp":  "a\u202fb",
+		"math space":   "a\u205fb",
+		"invalid utf8": "k\xff",
 	}
 	for name, s := range invalid {
 		t.Run(name, func(t *testing.T) {
@@ -134,6 +140,18 @@ func TestParseKey(t *testing.T) {
 	run := ids.New[ids.RunID]()
 	if _, err := ids.ParseKey(string(ids.IdempotencyKey(run))); err != nil {
 		t.Fatalf("a RunID as key rejected: %v", err)
+	}
+}
+
+func TestParseKeyCharacterRule(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xd800 && r <= 0xdfff {
+			continue
+		}
+		_, err := ids.ParseKey("k" + string(r))
+		if want := unicode.IsSpace(r) || unicode.IsControl(r); (err != nil) != want {
+			t.Fatalf("ParseKey(\"k\"+%U): error = %v, rejected want %v", r, err, want)
+		}
 	}
 }
 
