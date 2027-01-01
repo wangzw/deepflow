@@ -153,7 +153,7 @@ func (w *Writer) RepointSubmission(ctx context.Context, tx *gorm.DB, in ledger.R
 // RecordSize records the change size of a landed event. It fails with
 // ErrForm for a malformed By, an event that is not a landed event, a
 // negative count or a size that differs from the recorded one, with
-// *NotFoundError for a missing event, with *TargetNotFoundError for a missing
+// *NotFoundError for a missing or deleted event, with *TargetNotFoundError for a missing
 // cause and with *TextError.
 func (w *Writer) RecordSize(ctx context.Context, tx *gorm.DB, in ledger.SizeInput) (ledger.Outcome, error) {
 	return outcome(w.run(ctx, tx, &recordSize{in: in}))

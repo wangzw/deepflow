@@ -174,9 +174,10 @@ func find[K ~string, V any](m map[K]V, kind ledger.RecordKind, id K) (V, error) 
 	return v, nil
 }
 
-// findEvent returns the event id of b, or a *ledger.NotFoundError.
+// findEvent returns the event id of b, or a *ledger.NotFoundError when b has
+// no such event or the event is deleted.
 func findEvent(b *model.Book, id ids.EventID) (ledger.EventRecord, error) {
-	if e, ok := eventByID(b, id); ok {
+	if e, ok := eventByID(b, id); ok && e.Deleted == nil {
 		return e, nil
 	}
 	return ledger.EventRecord{}, &ledger.NotFoundError{Kind: ledger.RecordKindEvent, ID: string(id)}
