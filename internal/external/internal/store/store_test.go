@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -54,14 +53,14 @@ func TestAppendChangesNumbering(t *testing.T) {
 	want := []struct {
 		project ids.ProjectID
 		kind    external.ChangeKind
-		content changeContent
+		content ChangeContent
 	}{
-		{p1, external.ChangeIssueCommented, changeContent{
-			Issue:   &issueContent{Ref: issue.Ref, URL: issue.URL},
-			Comment: &commentContent{ID: "IC_1", URL: issue.URL + "#issuecomment-1", Author: "octocat", At: at.UTC()},
+		{p1, external.ChangeIssueCommented, ChangeContent{
+			Issue:   &IssueContent{Ref: issue.Ref, URL: issue.URL},
+			Comment: &CommentContent{ID: "IC_1", URL: issue.URL + "#issuecomment-1", Author: "octocat", At: at.UTC()},
 		}},
-		{p2, external.ChangeBranchMoved, changeContent{Branch: "main", OldHead: "a1", NewHead: "b2"}},
-		{p1, external.ChangeTokenInvalid, changeContent{TokenFailure: external.TokenRejected}},
+		{p2, external.ChangeBranchMoved, ChangeContent{Branch: "main", OldHead: "a1", NewHead: "b2"}},
+		{p1, external.ChangeTokenInvalid, ChangeContent{TokenFailure: external.TokenRejected}},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("rows = %+v, want %d", rows, len(want))
@@ -71,8 +70,7 @@ func TestAppendChangesNumbering(t *testing.T) {
 			!row.AppendedAt.Equal(at) {
 			t.Errorf("row %d = %+v, want number %d, project %s, kind %s, at %v", i, row, i+1, want[i].project, want[i].kind, at.UTC())
 		}
-		var content changeContent
-		if err := json.Unmarshal([]byte(row.Content), &content); err != nil {
+		if content, err := DecodeChangeContent(row.Content); err != nil {
 			t.Errorf("content of row %d %q: %v", i, row.Content, err)
 		} else if !reflect.DeepEqual(content, want[i].content) {
 			t.Errorf("content of row %d = %+v, want %+v", i, content, want[i].content)
@@ -142,8 +140,8 @@ func TestAppendChangesNumbering(t *testing.T) {
 		if i < 3 {
 			continue
 		}
-		var content changeContent
-		if err := json.Unmarshal([]byte(row.Content), &content); err != nil {
+		content, err := DecodeChangeContent(row.Content)
+		if err != nil {
 			t.Fatalf("content of row %d: %v", i, err)
 		}
 		first, seen := firstOf[content.Branch]
