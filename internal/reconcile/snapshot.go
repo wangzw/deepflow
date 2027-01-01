@@ -288,6 +288,10 @@ type PendingFact struct {
 	Unanswered bool
 	// Since is the time the pending item was raised, from the ledger.
 	Since time.Time
+	// Credential is the name of the credential that a pending item on the
+	// project concerns (design-ledger "决策和待定事项", row 对象), empty
+	// otherwise.
+	Credential string
 }
 
 // AgentFacts are the facts read from agent.

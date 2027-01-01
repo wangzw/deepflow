@@ -347,16 +347,48 @@ func TestJudgeTrainBlocked(t *testing.T) {
 			name: "credential with an unanswered pending item is nothing",
 			b:    base(func(b *BlockedActionFact) { b.Cause = ckey(t, "token") }),
 			mut: func(s *Snapshot) {
-				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Items: []ids.ItemID{"u1"}, Unanswered: true}}
+				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Unanswered: true, Credential: "token"}}
 			},
 		},
 		{
 			name: "credential with an answered pending item is found",
 			b:    base(func(b *BlockedActionFact) { b.Cause = ckey(t, "token") }),
 			mut: func(s *Snapshot) {
-				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Items: []ids.ItemID{"u1"}}}
+				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Credential: "token"}}
 			},
 			found: []string{"credential:token"},
+		},
+		{
+			name: "credential with a pending item for another credential is found",
+			b:    base(func(b *BlockedActionFact) { b.Cause = ckey(t, "token") }),
+			mut: func(s *Snapshot) {
+				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Unanswered: true, Credential: "other"}}
+			},
+			found: []string{"credential:token"},
+		},
+		{
+			name: "credential with a pending item of another project is found",
+			b:    base(func(b *BlockedActionFact) { b.Cause = ckey(t, "token") }),
+			mut: func(s *Snapshot) {
+				s.Ledger.Pending = []PendingFact{{Project: "q", ID: "pd1", Unanswered: true, Credential: "token"}}
+			},
+			found: []string{"credential:token"},
+		},
+		{
+			name: "credential with a pending item naming only the unit is found",
+			b:    base(func(b *BlockedActionFact) { b.Cause = ckey(t, "token") }),
+			mut: func(s *Snapshot) {
+				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Unanswered: true, Items: []ids.ItemID{"u1"}}}
+			},
+			found: []string{"credential:token"},
+		},
+		{
+			name: "credential of a missing entry with an unanswered pending item is nothing",
+			b:    base(func(b *BlockedActionFact) { b.Cause = ckey(t, "token"); b.Entry.ID = "gone" }),
+			mut: func(s *Snapshot) {
+				s.Train.Entries = nil
+				s.Ledger.Pending = []PendingFact{{Project: "p", ID: "pd1", Unanswered: true, Credential: "token"}}
+			},
 		},
 		{
 			name: "credential without pending item is found",

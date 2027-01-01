@@ -178,10 +178,38 @@ func TestJudgeFlowActions(t *testing.T) {
 		s := timedFlowSnapshot(a)
 		timedFlowWant(t, timedFlowRun(t, s), "credential:github", "")
 
-		s.Ledger.Pending = []PendingFact{{Project: "p", ID: "1", Items: []ids.ItemID{"u1"}, Unanswered: true}}
+		s.Ledger.Pending = []PendingFact{{Project: "p", ID: "1", Unanswered: true, Credential: "github"}}
 		timedFlowWant(t, timedFlowRun(t, s), "", "")
 		s.Ledger.Pending[0].Unanswered = false
 		timedFlowWant(t, timedFlowRun(t, s), "credential:github", "")
+	})
+
+	t.Run("only a pending item of the project naming the credential counts", func(t *testing.T) {
+		k, err := CredentialKey("github")
+		s := timedFlowSnapshot(timedFlowRetry("a1", timedFlowCause(t, k, err)))
+		for _, p := range []PendingFact{
+			{Project: "p", ID: "1", Unanswered: true, Credential: "gitlab"},
+			{Project: "q", ID: "2", Unanswered: true, Credential: "github"},
+			{Project: "p", ID: "3", Unanswered: true, Items: []ids.ItemID{"u1"}},
+		} {
+			s.Ledger.Pending = []PendingFact{p}
+			timedFlowWant(t, timedFlowRun(t, s), "credential:github", "")
+		}
+	})
+
+	t.Run("an action not done for a credential with an unanswered pending item is not judged", func(t *testing.T) {
+		k, err := CredentialKey("x")
+		a := timedFlowAction("a1")
+		a.Cause = timedFlowCause(t, k, err)
+		s := timedFlowSnapshot(a)
+		timedFlowWant(t, timedFlowRun(t, s), "action-pending:a1", "")
+
+		s.Ledger.Pending = []PendingFact{{Project: "p", ID: "1", Unanswered: true, Credential: "x"}}
+		timedFlowWant(t, timedFlowRun(t, s), "", "")
+		s.Ledger.Pending[0].Credential = "y"
+		timedFlowWant(t, timedFlowRun(t, s), "action-pending:a1", "")
+		s.Ledger.Pending[0].Credential, s.Ledger.Pending[0].Project = "x", "q"
+		timedFlowWant(t, timedFlowRun(t, s), "action-pending:a1", "")
 	})
 
 	t.Run("an unresolved limit or a bad id is an error", func(t *testing.T) {

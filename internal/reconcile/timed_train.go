@@ -96,10 +96,10 @@ func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[strin
 // exclusions that need the entry do not apply.
 func timedJudgeBlocked(res *TimedResult, s Snapshot, el Elapsed, entries map[string]TrainEntryFact, b BlockedActionFact) error {
 	project := b.Entry.Project
-	e, found := entries[b.Entry.ID]
-	if found && timedWaitsForUser(b.Cause, e.Unit, s.Ledger.Pending) {
+	if timedWaitsForUser(b.Cause, project, s.Ledger.Pending) {
 		return nil
 	}
+	e, found := entries[b.Entry.ID]
 	limit, err := timedLimit(s.Limits, project, timedLimitActionBlocked)
 	if err != nil {
 		return err

@@ -111,15 +111,20 @@ func timedActionKey(id string, cause *CauseKey) (CauseKey, error) {
 	return own, nil
 }
 
-// timedWaitsForUser reports whether an action of item blocked by cause waits
-// for the user: cause is a credential marker and an unanswered pending item
-// names item. Such an action is neither found nor a candidate.
-func timedWaitsForUser(cause *CauseKey, item ids.ItemID, pending []PendingFact) bool {
-	if cause == nil || cause.Name() != nameCredential || item == "" {
+// timedWaitsForUser reports whether an action of project blocked by cause
+// waits for the user: cause is a credential marker and an unanswered pending
+// item of project names that credential. Such an action is neither found nor
+// a candidate.
+func timedWaitsForUser(cause *CauseKey, project ids.ProjectID, pending []PendingFact) bool {
+	if cause == nil || cause.Name() != nameCredential {
+		return false
+	}
+	name := cause.Argument()
+	if name == "" {
 		return false
 	}
 	for _, p := range pending {
-		if p.Unanswered && slices.Contains(p.Items, item) {
+		if p.Unanswered && p.Project == project && p.Credential == name {
 			return true
 		}
 	}

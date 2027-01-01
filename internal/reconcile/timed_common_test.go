@@ -137,30 +137,33 @@ func TestTimedActionKey(t *testing.T) {
 }
 
 // TestTimedCredentialWithPending checks that only an action blocked by a
-// credential marker whose item an unanswered pending item names waits for the
-// user.
+// credential marker, in a project with an unanswered pending item that names
+// the credential, waits for the user.
 func TestTimedCredentialWithPending(t *testing.T) {
 	credential := CauseKey("credential:build-token")
+	answered := CauseKey("credential:answered-token")
+	unnamed := CauseKey("credential:")
 	capacity := CauseSandboxCapacity
 	pending := []PendingFact{
-		{Project: "p1", ID: "pd1", Items: []ids.ItemID{"i0", "i1"}, Unanswered: true},
-		{Project: "p1", ID: "pd2", Items: []ids.ItemID{"i2"}},
+		{Project: "p1", ID: "pd1", Unanswered: true, Credential: "build-token"},
+		{Project: "p1", ID: "pd2", Credential: "answered-token"},
+		{Project: "p1", ID: "pd3", Unanswered: true, Items: []ids.ItemID{"i1"}},
 	}
 	cases := []struct {
-		name  string
-		cause *CauseKey
-		item  ids.ItemID
-		want  bool
+		name    string
+		cause   *CauseKey
+		project ids.ProjectID
+		want    bool
 	}{
-		{"credential with an unanswered pending item", &credential, "i1", true},
-		{"credential with an answered pending item", &credential, "i2", false},
-		{"credential without a pending item", &credential, "i3", false},
-		{"credential without an item", &credential, "", false},
-		{"other shared marker with a pending item", &capacity, "i1", false},
-		{"no cause", nil, "i1", false},
+		{"credential with an unanswered pending item of the project", &credential, "p1", true},
+		{"credential with a pending item of another project", &credential, "p2", false},
+		{"credential with an answered pending item", &answered, "p1", false},
+		{"credential marker without a name", &unnamed, "p1", false},
+		{"other shared marker with a pending item", &capacity, "p1", false},
+		{"no cause", nil, "p1", false},
 	}
 	for _, c := range cases {
-		if got := timedWaitsForUser(c.cause, c.item, pending); got != c.want {
+		if got := timedWaitsForUser(c.cause, c.project, pending); got != c.want {
 			t.Errorf("%s: timedWaitsForUser = %v, want %v", c.name, got, c.want)
 		}
 	}
