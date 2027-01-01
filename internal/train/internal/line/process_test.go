@@ -275,7 +275,7 @@ func (b *bench) driveTo(want func(core.Action) bool) pending {
 		if want(next.action) {
 			return next
 		}
-		if in := success(next.action); in != nil {
+		if in := b.result(next); in != nil {
 			if err := b.deliver(next.target, in); err != nil {
 				b.t.Fatalf("deliver %T: %v", in, err)
 			}
@@ -283,6 +283,28 @@ func (b *bench) driveTo(want func(core.Action) bool) pending {
 	}
 	b.t.Fatal("no pending action matches")
 	return pending{}
+}
+
+// result returns the result of p's action that succeeded, as success does,
+// with a fetch finding the target branch at its recorded tip.
+func (b *bench) result(p pending) core.Input {
+	if f, ok := p.action.(core.Fetch); ok {
+		return core.FetchDone{Key: f.Key(), Tip: b.branch(p.target).Branch.RecordedTip}
+	}
+	return success(p.action)
+}
+
+// take removes the first pending action want matches and returns it,
+// answering none of the others.
+func (b *bench) take(want func(core.Action) bool) pending {
+	b.t.Helper()
+	i := slices.IndexFunc(b.pending, func(p pending) bool { return want(p.action) })
+	if i < 0 {
+		b.t.Fatalf("no pending action matches among %+v", b.pending)
+	}
+	p := b.pending[i]
+	b.pending = slices.Delete(b.pending, i, i+1)
+	return p
 }
 
 func is[A core.Action](a core.Action) bool {
@@ -701,6 +723,11 @@ func (r *inSnapshot) Reports(ctx context.Context, tx *gorm.DB, f store.ReportFil
 	return r.ReadRepository.Reports(ctx, tx, f)
 }
 
+func (r *inSnapshot) BaseChecks(ctx context.Context, tx *gorm.DB, p ids.ProjectID, digest string, bases []train.Commit) ([]store.BaseCheckRecord, error) {
+	r.note("BaseChecks", tx)
+	return r.ReadRepository.BaseChecks(ctx, tx, p, digest, bases)
+}
+
 // readCalls returns how many times the reads of r were called, ReadOnly not
 // counted.
 func readCalls(r *storefake.FailingRepository) int {
@@ -723,6 +750,7 @@ func TestLoaderReadOnly(t *testing.T) {
 		t.Error("NewLoader(nil) gave no error")
 	}
 	b := newBench(t)
+	b.seedTip("main")
 	b.mustSubmit("main", "x")
 	b.mustSubmit("release", "y", "x")
 	check := &inSnapshot{ReadRepository: b.repo}
@@ -817,5 +845,217 @@ func TestLoaderLoadsAnsweredReports(t *testing.T) {
 	}
 	if len(s.Reports) != 1 || s.Reports[0].Number != number || s.Reports[0].Answer == nil {
 		t.Errorf("reports of main = %+v, want report %d with its answer", s.Reports, number)
+	}
+}
+
+// storedEntry returns the latest stored entry of unit.
+func (b *bench) storedEntry(unit string) store.EntryRecord {
+	b.t.Helper()
+	f := store.EntryFilter{Projects: []ids.ProjectID{benchProject}, Units: []ids.ItemID{ids.ItemID(unit)}, NewestFirst: true, Limit: 1}
+	got, err := b.store.Entries(b.ctx, nil, f)
+	if err != nil || len(got) != 1 {
+		b.t.Fatalf("Entries(%s) = %+v, %v; want one", unit, got, err)
+	}
+	return got[0]
+}
+
+func (b *bench) mustDeliver(target string, in core.Input) {
+	b.t.Helper()
+	if err := b.deliver(target, in); err != nil {
+		b.t.Fatalf("deliver %T: %v", in, err)
+	}
+}
+
+func reportOf(t *testing.T, s core.State, number core.ReportNumber) core.TrainReport {
+	t.Helper()
+	for _, r := range s.Reports {
+		if r.Number == number && number != 0 {
+			return r
+		}
+	}
+	t.Fatalf("no report %d on %s", number, s.Branch.Name)
+	return core.TrainReport{}
+}
+
+// TestFirstSegmentOnNewTarget checks the first build on a target branch with
+// no recorded tip when the fetch returns before the observation: the fetch
+// sends the build back to the queue, no build starts while the tip it found
+// differs, and once the observation records the branch's tip the next build
+// and its segment take that tip as their base.
+func TestFirstSegmentOnNewTarget(t *testing.T) {
+	b := newBench(t)
+	b.mustSubmit("main", "x")
+	observe, fetch := b.take(is[core.ReadTip]), b.take(is[core.Fetch])
+	if observe.action.Key() != "tip/" {
+		t.Fatalf("observation of the new target = %+v, want key tip/", observe.action)
+	}
+	b.mustDeliver("main", core.FetchDone{Key: fetch.action.Key(), Tip: "tip-1"})
+	mark := b.rec.mark()
+	b.process()
+	s := b.branch("main")
+	if x := entryOf(t, s, "x"); x.Status != core.EntryQueued || x.Build != nil {
+		t.Errorf("x after the fetch found another tip is %s with build %+v, want queued without one", x.Status, x.Build)
+	}
+	if s.Branch.FetchedTip != "tip-1" || s.Branch.FetchedAgainst != "" {
+		t.Errorf("fetched tip %q against %q, want tip-1 against the empty recorded tip", s.Branch.FetchedTip, s.Branch.FetchedAgainst)
+	}
+	for _, c := range b.rec.since(mark) {
+		if slices.ContainsFunc(c.actions, is[core.Fetch]) {
+			t.Errorf("a timed processing started a build while the fetched tip differs: %+v", c.actions)
+		}
+	}
+
+	b.mustDeliver("main", core.TipReadDone{
+		Key: observe.action.Key(), Tip: "tip-1", Exists: true, Commits: []core.CommitOnBranch{{Commit: "", On: false}},
+	})
+	s = b.branch("main")
+	if s.Branch.RecordedTip != "tip-1" || s.Branch.FetchedTip != "" {
+		t.Errorf("after the observation the recorded tip is %q and the fetched tip %q, want tip-1 and none",
+			s.Branch.RecordedTip, s.Branch.FetchedTip)
+	}
+	if x := entryOf(t, s, "x"); x.Build == nil || x.Build.Base != "tip-1" {
+		t.Fatalf("build of x after the observation = %+v, want one on tip-1", x.Build)
+	}
+	b.mustDeliver("main", core.LandedPageChecked{Key: b.take(is[core.CheckLandedPage]).action.Key()})
+	b.driveTo(is[core.StartCheck])
+	if g := b.branch("main").Segments; len(g) != 1 || g[0].Base != "tip-1" {
+		t.Errorf("segments = %+v, want one on tip-1", g)
+	}
+}
+
+// TestBaseCheckResultStoredAndReused checks that a basic check failing on a
+// build's tip leads to the check on its base, whose result is stored with the
+// digest of the command that check ran and the output it failed with; that a
+// later build on that base runs no check on it; and that one runs again once
+// the command has changed.
+func TestBaseCheckResultStoredAndReused(t *testing.T) {
+	onBase := func(a core.Action) bool { r, ok := a.(core.RunBasicCheck); return ok && r.Base }
+	onTipOf := func(unit string) func(core.Action) bool {
+		return func(a core.Action) bool {
+			r, ok := a.(core.RunBasicCheck)
+			return ok && !r.Base && r.Location == core.BuildLocationRef("loc-"+unit)
+		}
+	}
+	b := newBench(t)
+	b.seedTip("main")
+	b.mustSetParams(func(p *train.Params) { p.BasicCheckCommand = "make check" })
+	b.mustSubmit("main", "x")
+	tip := b.driveTo(onTipOf("x"))
+	b.mustDeliver(tip.target, core.BasicCheckFailed{Key: tip.action.Key(), Output: "x.go: broken"})
+	base := b.take(onBase)
+	digest := store.DigestCommand("make check")
+	if got := b.storedEntry("x").Build; got == nil || !got.OnBase || got.BaseCheckDigest != digest {
+		t.Errorf("stored build of x with its check on the base in flight = %+v, want on the base with digest %s", got, digest)
+	}
+	b.mustDeliver(base.target, core.BasicCheckFailed{Key: base.action.Key(), Output: "base broken"})
+	got, ok, err := b.store.BaseCheck(b.ctx, nil, benchProject, "tip-main", digest)
+	want := store.BaseCheckRecord{Project: benchProject, Base: "tip-main", CommandDigest: digest, FailureSummary: "base broken", RecordedAt: epoch}
+	if err != nil || !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("stored result on tip-main = %+v, %v, %v; want %+v", got, ok, err, want)
+	}
+
+	b.changeTarget("release", func(r *store.TargetRecord) { r.Tip = "tip-main" })
+	b.mustSubmit("release", "y")
+	tip = b.driveTo(onTipOf("y"))
+	mark := b.rec.mark()
+	b.mustDeliver(tip.target, core.BasicCheckFailed{Key: tip.action.Key(), Output: "y.go: broken"})
+	for _, c := range b.rec.since(mark) {
+		if slices.ContainsFunc(c.actions, onBase) {
+			t.Errorf("a check on the base that has a result was issued for %s: %+v", c.target, c.actions)
+		}
+	}
+	if y := entryOf(t, b.branch("release"), "y"); y.Build == nil || y.Build.Step != core.StepPush {
+		t.Errorf("build of y after its basic check failed = %+v, want it pushing", y.Build)
+	}
+
+	b.mustSetParams(func(p *train.Params) { p.BasicCheckCommand = "make verify" })
+	b.changeTarget("hotfix", func(r *store.TargetRecord) { r.Tip = "tip-main" })
+	b.mustSubmit("hotfix", "z")
+	tip = b.driveTo(onTipOf("z"))
+	b.mustDeliver(tip.target, core.BasicCheckFailed{Key: tip.action.Key(), Output: "z.go: broken"})
+	if a, _ := b.take(onBase).action.(core.RunBasicCheck); a.Tip != "tip-main" || a.Command != "make verify" {
+		t.Errorf("check on the base after the command changed = %+v, want make verify on tip-main", a)
+	}
+}
+
+// TestWalkEndMarksGoneEntriesReported checks that a landed, ended boarding
+// entry a rollback walk finds no longer on the target branch is reported once
+// when the walk ends, and stored as reported.
+func TestWalkEndMarksGoneEntriesReported(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	b.mustSubmit("main", "x")
+	landing := b.driveTo(is[core.FastForward])
+	b.mustDeliver(landing.target, success(landing.action))
+	x, s := b.storedEntry("x"), b.branch("main")
+	if x.State != train.EntryLanded || x.EndedAt.IsZero() {
+		t.Fatalf("x = %+v, want landed and ended", x)
+	}
+	landedTip := s.Branch.RecordedTip
+	b.mustDeliver("main", core.TipReadDone{
+		Key: s.Branch.TipRead, Tip: "rolled-back", Exists: true, Commits: []core.CommitOnBranch{{Commit: landedTip, On: false}},
+	})
+	gone := core.LandedCheck{
+		GoneUnit: core.GoneUnit{Entry: core.SequenceNumber(x.Seq), Unit: "x", Approval: "x-approval", LandedTip: landedTip},
+		Update:   core.TipUpdate(x.LandedTipUpdate),
+	}
+	b.mustDeliver("main", core.LandedPageChecked{Key: b.take(is[core.CheckLandedPage]).action.Key(), Entries: []core.LandedCheck{gone}})
+	if s = b.branch("main"); s.Branch.Walk == nil || entryOf(t, s, "x").Status != core.EntryLanded {
+		t.Fatalf("main while the walk goes on = %+v, want the walk with x loaded landed", s)
+	}
+	b.mustDeliver("main", core.LandedPageChecked{Key: b.take(is[core.CheckLandedPage]).action.Key()})
+	if !b.storedEntry("x").GoneReported {
+		t.Error("x is not stored as reported after the walk ended")
+	}
+	b.process()
+	var reported []train.Payload
+	for _, e := range b.dump().Events {
+		if e.Kind == train.EventLandedContentGone {
+			reported = append(reported, e.Payload)
+		}
+	}
+	want := train.LandedContentGonePayload{
+		Target: "main", OldTip: train.Commit(landedTip), NewTip: "rolled-back",
+		Units: []train.GoneUnit{{Unit: "x", Approval: "x-approval", LandedTip: train.Commit(landedTip)}},
+	}
+	if len(reported) != 1 || !reflect.DeepEqual(reported[0], want) {
+		t.Errorf("x reported gone as %+v, want once as %+v", reported, want)
+	}
+}
+
+// TestTargetMissingAcrossProcessings checks that an observation finding the
+// target branch missing voids its train and reports its entries, that the
+// branch stays missing in later processings, where an entry submitted
+// afterwards is reported when its turn to build comes, and that a submit to a
+// new target branch does not take it for a missing one.
+func TestTargetMissingAcrossProcessings(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	b.mustSubmit("main", "x")
+	b.driveTo(is[core.ReadConclusion])
+	b.mustDeliver("main", core.TipReadDone{Key: b.branch("main").Branch.TipRead})
+	s := b.branch("main")
+	if !s.Branch.Missing {
+		t.Fatal("main is not missing after the observation found it missing")
+	}
+	if g := s.Segments; len(g) != 1 || g[0].Status != core.SegmentVoided || g[0].VoidReason != core.VoidTargetMissing {
+		t.Errorf("segments of main = %+v, want x's voided as the target is missing", g)
+	}
+	if r := reportOf(t, s, entryOf(t, s, "x").Report); r.Reason != core.ReasonTargetMissing {
+		t.Errorf("report of x = %+v, want one on the missing target", r)
+	}
+	b.process()
+	rows, err := b.store.Targets(b.ctx, nil, store.TargetFilter{Projects: []ids.ProjectID{benchProject}, Targets: []string{"main"}})
+	if err != nil || len(rows) != 1 || rows[0].TargetExists {
+		t.Errorf("row of main after a later processing = %+v, %v; want one whose branch does not exist", rows, err)
+	}
+	b.mustSubmit("main", "y")
+	s = b.branch("main")
+	if y := entryOf(t, s, "y"); y.Build != nil || reportOf(t, s, y.Report).Reason != core.ReasonTargetMissing {
+		t.Errorf("y submitted to the missing target = %+v, want reported and not building", y)
+	}
+	b.mustSubmit("release", "z")
+	if r := b.branch("release"); r.Branch.Missing || entryOf(t, r, "z").Build == nil {
+		t.Errorf("release after the first submit to it = %+v, want it existing with z building", r)
 	}
 }

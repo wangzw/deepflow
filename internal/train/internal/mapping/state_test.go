@@ -79,7 +79,15 @@ func fullSnapshot() Snapshot {
 				LastPassingCommit: "passing", TipCheckRetries: 2, WaiveRefused: true, TipReadKey: "tip/tip-main", TipUpdates: 9,
 				RollbackWalk: &store.RollbackWalk{
 					From: "tip-old", Tip: "tip-main", Start: 8, Below: 7, First: 6,
-					Gone: []store.GoneUnit{{Entry: 1, Unit: "u1", Approval: "u1-approval", LandedTip: "tip-20"}},
+					Gone: []store.GoneUnit{
+						{Entry: 1, Unit: "u1", Approval: "u1-approval", LandedTip: "tip-20"},
+						{Entry: 16, Unit: "u18", Approval: "u18-approval", LandedTip: "base-16", AsLanded: true},
+					},
+				},
+				CheckUsage: 3, TipFailedChecks: []string{"lint", "test"}, LandedSincePass: []ids.ItemID{"u1", "u10"},
+				LandedWhileBroken: 1, FetchedTip: "fetched", FetchedAgainst: "tip-main",
+				YieldPreparation: &store.YieldPreparation{
+					Entry: 2, Segment: 21, ResumeKey: "resume/2", Resumed: true, CredentialsKey: "credentials/2", CredentialsChecked: true,
 				},
 			},
 			{Project: proj, Target: "release/1", Tip: "tip-rel"},
@@ -96,9 +104,11 @@ func fullSnapshot() Snapshot {
 				r.Report, r.Held, r.HeldAt, r.HoldYieldPending, r.BlockingSince = 4, true, at(40), true, at(41)
 			}),
 			testEntry(4, "u4", "main", train.EntryBuilding, func(r *store.EntryRecord) {
-				r.Build = &store.Build{Segment: 33, Base: "base-4", Step: train.ActionFetch, StepKey: "fetch/4"}
+				r.Build = &store.Build{
+					Segment: 33, Base: "base-4", Step: train.ActionFetch, StepKey: "fetch/4", CompareFetchedTip: true, Redo: true, Urgent: true,
+				}
 				r.Dependencies = []train.Dependency{{Unit: "u1", Until: train.StepLanded}, {Unit: "u10", Until: train.StepBoarded}, {Unit: "u11", Until: train.StepLanded}}
-				r.LocalFailures = 2
+				r.LocalFailures, r.RestorePending = 2, true
 			}),
 			testEntry(5, "u5", "main", train.EntryQueued, func(r *store.EntryRecord) {
 				r.Fix, r.Report, r.LandAsLandedBase = fix, 3, "base-5"
@@ -110,13 +120,25 @@ func fullSnapshot() Snapshot {
 			testEntry(8, "u10", "release/1", train.EntryLanded, endedAtSince),
 			testEntry(9, "u11", "release/1", train.EntryQueued, func(r *store.EntryRecord) { r.Report = 5 }),
 			testEntry(10, "u12", "release/1", train.EntryBuilding, func(r *store.EntryRecord) {
-				r.Build = &store.Build{Segment: 35, Base: "base-10", Step: train.ActionReplay, StepKey: "replay/10"}
+				r.Build = &store.Build{Segment: 35, Base: "base-10", Step: train.ActionReplay, ContainsKey: "contains/10/35"}
 			}),
 			testEntry(11, "u14", "release/1", train.EntryBuilding, func(r *store.EntryRecord) {
 				r.Build = &store.Build{Segment: 36, Base: "base-11", Step: train.ActionPush, StepKey: "push/11", Tip: "tip-11", Branch: "train/36"}
 			}),
 			testEntry(12, "u15", "release/1", train.EntryOnTrain, nil),
 			testEntry(13, "u13", "main", train.EntryOnTrain, nil),
+			testEntry(14, "u16", "main", train.EntryBuilding, func(r *store.EntryRecord) {
+				r.Build = &store.Build{
+					Segment: 37, Base: "base-14", Step: train.ActionCheckCredentials, Tip: "tip-14", ChangedFiles: []string{"f.go"},
+					CredentialsKey: "credentials/14/37",
+				}
+			}),
+			testEntry(15, "u17", "release/1", train.EntryBuilding, func(r *store.EntryRecord) {
+				r.Build = &store.Build{
+					Segment: 38, Base: "base-15", Step: train.ActionBasicCheck, OnBase: true, StepKey: "base_check/15/38", Tip: "tip-15",
+					ChangedFiles: []string{"g.go"}, BasicCheckOutput: "g.go: fails", BaseCheckDigest: store.DigestCommand("make check"),
+				}
+			}),
 		},
 		Segments: []store.SegmentRecord{
 			testSegment(20, 1, "main", train.SegmentLanded, func(r *store.SegmentRecord) {
@@ -128,8 +150,11 @@ func fullSnapshot() Snapshot {
 			testSegment(21, 2, "main", train.SegmentChecking, func(r *store.SegmentRecord) {
 				r.Urgent, r.CheckRequestRef, r.CheckKey, r.Retries = true, "cr-21", "conclude/21", 1
 				r.Checks = []train.CheckRun{{Name: "test", StartedAt: at(24)}}
+				r.ChangedFiles, r.PolledAt = []string{"c.go"}, at(25)
 			}),
-			testSegment(22, 3, "main", train.SegmentFailed, func(r *store.SegmentRecord) { r.WaitingForAhead = true }),
+			testSegment(22, 3, "main", train.SegmentFailed, func(r *store.SegmentRecord) {
+				r.WaitingForAhead, r.FailedChecks, r.RetryDue = true, []string{"test"}, true
+			}),
 			testSegment(26, 5, "main", train.SegmentVoided, func(r *store.SegmentRecord) { r.VoidReason = train.VoidAnswered }),
 			testSegment(28, 8, "release/1", train.SegmentLanded, func(r *store.SegmentRecord) { r.LandingUnknown = true }),
 			testSegment(29, 12, "release/1", train.SegmentPassed, func(r *store.SegmentRecord) { r.LandingKey = "land/29" }),
@@ -144,7 +169,7 @@ func fullSnapshot() Snapshot {
 				r.AnswerKind, r.Answer, r.AnsweredAt = train.AnswerFix, store.ReportAnswer{Fix: fix}, at(31)
 			}),
 			testReport(4, 3, train.ReportNeedsJudgement, train.ReasonCheckFailedUnrelated, func(r *store.ReportRecord) {
-				r.Segment, r.CanRetry, r.CanWaive, r.Stopped = 22, true, true, 90*time.Second
+				r.Segment, r.CanRetry, r.CanWaive, r.Stopped, r.StoppedSince = 22, true, true, 90*time.Second, at(42)
 				r.Evidence = train.Evidence{
 					Base: "base-22", ConflictCommit: "conflict-1", ConflictFiles: []string{"a.go"}, BasicCheckOutput: "output",
 					FailedChecks: []train.FailedCheck{{
@@ -155,8 +180,13 @@ func fullSnapshot() Snapshot {
 				}
 			}),
 			testReport(5, 9, train.ReportNeedsAuthor, train.ReasonReplayConflict, func(r *store.ReportRecord) {
-				r.Evidence = train.Evidence{Base: "base-9", ConflictCommit: "conflict-9", ConflictFiles: []string{"d.go"}}
+				r.Evidence = train.Evidence{Base: "base-9", ConflictCommit: "conflict-9", ConflictFiles: []string{"d.go"}, NotRestored: true}
 			}),
+		},
+		BaseChecks: []store.BaseCheckRecord{
+			{Project: proj, Base: "base-15", CommandDigest: store.DigestCommand("make check"), FailureSummary: "base-15 fails", RecordedAt: at(70)},
+			{Project: proj, Base: "base-6", CommandDigest: store.DigestCommand("make check"), Passed: true, RecordedAt: at(71)},
+			{Project: proj, Base: "base-15", CommandDigest: store.DigestCommand("make lint"), Passed: true, RecordedAt: at(72)},
 		},
 	}
 }
@@ -201,8 +231,9 @@ func checkSet(t *testing.T, what string, fields []field) {
 	}
 }
 
-// coreFieldsSet lists every field of the core's state at the unit's base and
-// tells whether the states give it a non-zero value somewhere.
+// coreFieldsSet lists fields of the core's state and each constant the
+// mapping converts, and tells whether the states give each a non-zero value
+// somewhere; TestMappingCoversEveryCoreField finds every field by reflection.
 func coreFieldsSet(states []core.State) []field {
 	anyState := func(f func(core.State) bool) bool { return slices.ContainsFunc(states, f) }
 	anyEntry := func(f func(core.BoardingEntry) bool) bool {
@@ -275,6 +306,9 @@ func coreFieldsSet(states []core.State) []field {
 		{"Build.Step replay", anyBuild(func(b core.Build) bool { return b.Step == core.StepReplay })},
 		{"Build.Step basic_check", anyBuild(func(b core.Build) bool { return b.Step == core.StepBasicCheck })},
 		{"Build.Step push", anyBuild(func(b core.Build) bool { return b.Step == core.StepPush })},
+		{"Build.Step credentials", anyBuild(func(b core.Build) bool { return b.Step == core.StepCredentials })},
+		{"Build.Step base_check", anyBuild(func(b core.Build) bool { return b.Step == core.StepBaseCheck })},
+		{"CheckFailure.Class", anyFailure(func(f core.CheckFailure) bool { return f.Class == core.FailureTestOrCode })},
 		{"Build.StepKey", anyBuild(func(b core.Build) bool { return b.StepKey != "" })},
 		{"Build.Tip", anyBuild(func(b core.Build) bool { return b.Tip != "" })},
 		{"Build.Branch", anyBuild(func(b core.Build) bool { return b.Branch != "" })},
@@ -370,6 +404,87 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	checkEqual(t, "states to records and back", mustStates(t, records), states)
 }
 
+// notStored names the fields of the core's state the store does not keep: the
+// capacity is granted per processing and ForeignLanded is derived.
+var notStored = []string{"State.Capacity", "State.ForeignLanded"}
+
+var corePackage = reflect.TypeFor[core.State]().PkgPath()
+
+// coreFields returns every field, as "Type.Field", of the struct types of the
+// core reachable from core.State, without descending into notStored.
+func coreFields() []string {
+	var names []string
+	seen := map[reflect.Type]bool{}
+	var walk func(t reflect.Type)
+	walk = func(t reflect.Type) {
+		for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct || t.PkgPath() != corePackage || seen[t] {
+			return
+		}
+		seen[t] = true
+		for i := range t.NumField() {
+			name := t.Name() + "." + t.Field(i).Name
+			names = append(names, name)
+			if !slices.Contains(notStored, name) {
+				walk(t.Field(i).Type)
+			}
+		}
+	}
+	walk(reflect.TypeFor[core.State]())
+	return names
+}
+
+// markSet adds to set every field, as "Type.Field", of the core's struct
+// values reachable from v that is not zero.
+func markSet(v reflect.Value, set map[string]bool) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			markSet(v.Elem(), set)
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			markSet(v.Index(i), set)
+		}
+	case reflect.Map:
+		for it := v.MapRange(); it.Next(); {
+			markSet(it.Value(), set)
+		}
+	case reflect.Struct:
+		if v.Type().PkgPath() != corePackage {
+			return
+		}
+		for i := range v.NumField() {
+			if f := v.Field(i); !f.IsZero() {
+				set[v.Type().Name()+"."+v.Type().Field(i).Name] = true
+				markSet(f, set)
+			}
+		}
+	}
+}
+
+// TestMappingCoversEveryCoreField checks that the round-trip fixture gives
+// every field of the core's state a non-zero value somewhere through the
+// mapping, unless the field is one the store does not keep, so a field the
+// core gains fails here until the mapping and the fixture carry it.
+func TestMappingCoversEveryCoreField(t *testing.T) {
+	set := map[string]bool{}
+	markSet(reflect.ValueOf(mustStates(t, fullSnapshot())), set)
+	fields := coreFields()
+	for _, name := range fields {
+		if !set[name] && !slices.Contains(notStored, name) {
+			t.Errorf("%s is zero in every state of the round-trip fixture", name)
+		}
+	}
+	for _, name := range notStored {
+		if !slices.Contains(fields, name) {
+			t.Errorf("%s is listed as not stored but the core has no such field", name)
+		}
+	}
+}
+
 func branchNames(states []core.State) []core.BranchRef {
 	var names []core.BranchRef
 	for _, s := range states {
@@ -396,23 +511,12 @@ func TestRecordsKeepFieldsTheCoreLacks(t *testing.T) {
 		checkSet(t, "fields the core lacks", []field{
 			{"ProjectRecord.Known", loaded.Project.Known},
 			{"Counters.NextEventSeq", loaded.Project.Counters.NextEventSeq > 1},
-			{"TargetRecord.TargetExists false", !loaded.Targets[1].TargetExists},
-			{"TargetRecord.TipCheckRetries", loaded.Targets[0].TipCheckRetries != 0},
-			{"TargetRecord.TipUpdates", loaded.Targets[0].TipUpdates != 0},
-			{"TargetRecord.RollbackWalk", loaded.Targets[0].RollbackWalk != nil},
-			{"EntryRecord.LocalFailures", loaded.Entries[3].LocalFailures != 0},
 			{"EntryRecord.SubmittedAt", !loaded.Entries[0].SubmittedAt.Equal(loaded.Entries[0].StateSince)},
-			{"EntryRecord.LandedTipUpdate", loaded.Entries[0].LandedTipUpdate != 0},
+			{"Build.BaseCheckDigest", loaded.Entries[14].Build.BaseCheckDigest != ""},
 			{"SegmentRecord.BranchLink", loaded.Segments[0].BranchLink != ""},
-			{"SegmentRecord.WaiverReport", loaded.Segments[0].WaiverReport != 0},
-			{"SegmentRecord.LandingUnknown", loaded.Segments[4].LandingUnknown},
 			{"SegmentRecord.BuildStartedAt", !loaded.Segments[0].BuildStartedAt.IsZero()},
 			{"ReportRecord.Segment", loaded.Reports[0].Segment != 0},
 			{"ReportRecord.AnsweredAt", !loaded.Reports[0].AnsweredAt.IsZero()},
-			{"FailedCheck.Class", loaded.Reports[2].Evidence.FailedChecks[0].Class != ""},
-			{"FailedCheck.Retryable", loaded.Reports[2].Evidence.FailedChecks[0].Retryable},
-			{"FailedCheck.FilesKnown", loaded.Reports[2].Evidence.FailedChecks[0].FilesKnown},
-			{"Waiver.Report", loaded.Reports[0].Answer.Waiver.Report != 0},
 			{"Waiver.Evidence", loaded.Reports[0].Answer.Waiver.Evidence.Base != ""},
 		})
 		states := mustStates(t, loaded)
@@ -466,6 +570,16 @@ func TestRecordsKeepFieldsTheCoreLacks(t *testing.T) {
 				mainState.Reports[i].Answer = &core.Answer{Kind: core.AnswerRebuild}
 			}
 		}
+		for i := range release.Reports {
+			if release.Reports[i].Number == 5 {
+				release.Reports[i].Answer = &core.Answer{Kind: core.AnswerWaive, Waiver: &core.Waiver{Reason: "flaky", By: "run-9", Report: 5}}
+			}
+		}
+		for i := range release.Entries {
+			if b := release.Entries[i].Build; b != nil && b.Step == core.StepBaseCheck {
+				b.StepKey = ""
+			}
+		}
 		next := release.Clone()
 		next.Branch = core.TargetBranch{Name: "next", RecordedTip: "tip-next"}
 		next.Entries, next.Segments, next.Reports, next.ForeignLanded = nil, nil, nil, nil
@@ -501,6 +615,14 @@ func TestRecordsKeepFieldsTheCoreLacks(t *testing.T) {
 		answered := loaded.Reports[2]
 		answered.AnswerKind, answered.AnsweredAt = train.AnswerRebuild, at(99)
 		checkEqual(t, "newly answered report", find(t, "report 4", got.Reports, func(r store.ReportRecord) bool { return r.Number == 4 }), answered)
+		waived := loaded.Reports[3]
+		waived.AnswerKind, waived.AnsweredAt = train.AnswerWaive, at(99)
+		waived.Answer = store.ReportAnswer{Waiver: &train.Waiver{Reason: "flaky", By: "run-9", Report: 5, Evidence: waived.Evidence}}
+		checkEqual(t, "newly waived report", find(t, "report 5", got.Reports, func(r store.ReportRecord) bool { return r.Number == 5 }), waived)
+		checked := find(t, "entry 15", got.Entries, func(r store.EntryRecord) bool { return r.Seq == 15 })
+		if checked.Build == nil || checked.Build.StepKey != "" || checked.Build.BaseCheckDigest != "" || !checked.Build.OnBase {
+			t.Errorf("build of entry 15 after its check on the base ended = %+v, want on the base with no key and no digest", checked.Build)
+		}
 	})
 }
 
@@ -515,6 +637,7 @@ func TestUnmappableRecordsRefused(t *testing.T) {
 		"report without its entry":   {func(s *Snapshot) { s.Reports[3].Entry = 77 }, []string{"report 5", "77"}},
 		"unknown entry state":        {func(s *Snapshot) { s.Entries[0].State = "parked" }, []string{"entry 1", `"parked"`}},
 		"unknown void reason":        {func(s *Snapshot) { s.Segments[3].VoidReason = "lost" }, []string{"segment 26", `"lost"`}},
+		"unknown failure class":      {func(s *Snapshot) { s.Reports[2].Evidence.FailedChecks[0].Class = "flaky" }, []string{"report 4", `"flaky"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := fullSnapshot()
@@ -557,17 +680,21 @@ func TestEvidenceRoundTrip(t *testing.T) {
 	full := core.Evidence{
 		Base: "base", ConflictCommits: []core.CommitRef{"conflict"}, ConflictFiles: []string{"a.go", "b.go"},
 		Output: "output", Failures: []core.CheckFailure{
-			{Check: "unit", Test: "TestRace", Link: "https://host/log/1", Files: []string{"c.go"}},
-			{Check: "lint", Link: "https://host/log/2"},
+			{
+				Check: "unit", Test: "TestRace", Link: "https://host/log/1", Class: core.FailureTestOrCode, Retryable: true,
+				Files: []string{"c.go"}, FilesKnown: true,
+			},
+			{Check: "lint", Link: "https://host/log/2", Class: core.FailureTimeout},
+			{Check: "e2e"},
 		},
-		ChangedFiles: []string{"c.go"}, Basis: "basis", Retryable: true, Waivable: true, UnlandedInBase: true,
+		ChangedFiles: []string{"c.go"}, Basis: "basis", Retryable: true, Waivable: true, UnlandedInBase: true, NotRestored: true,
 	}
 	stored, err := evidenceRecord(full)
 	if err != nil {
 		t.Fatalf("evidenceRecord: %v", err)
 	}
-	checkEqual(t, "core to record and back", coreEvidence(stored, true, true), full)
-	checkEqual(t, "record to core and back", mustEvidenceRecord(t, coreEvidence(stored, false, false)), stored)
+	checkEqual(t, "core to record and back", mustCoreEvidence(t, stored, true, true), full)
+	checkEqual(t, "record to core and back", mustEvidenceRecord(t, mustCoreEvidence(t, stored, false, false)), stored)
 
 	loaded := fullSnapshot()
 	states := mustStates(t, loaded)
@@ -579,6 +706,15 @@ func TestEvidenceRoundTrip(t *testing.T) {
 	if _, err := Records(loaded, states, at(99)); err == nil || !strings.Contains(err.Error(), "report 4") {
 		t.Errorf("Records with two conflict commits: error %v does not name report 4", err)
 	}
+}
+
+func mustCoreEvidence(t *testing.T, e train.Evidence, retryable, waivable bool) core.Evidence {
+	t.Helper()
+	ev, err := coreEvidence(e, retryable, waivable)
+	if err != nil {
+		t.Fatalf("coreEvidence: %v", err)
+	}
+	return ev
 }
 
 func mustEvidenceRecord(t *testing.T, e core.Evidence) train.Evidence {
@@ -666,4 +802,24 @@ func TestForeignLandedDerived(t *testing.T) {
 	states := mustStates(t, s)
 	checkEqual(t, "main", states[0].ForeignLanded, map[core.UnitRef]bool{"x": true, "y": false, "v": false})
 	checkEqual(t, "release", states[1].ForeignLanded, map[core.UnitRef]bool{"a": false})
+}
+
+// TestBaseChecksByCommand checks that every state holds, in base order, the
+// stored results of the basic check on bases whose command is the project's
+// current one, so a change of the command drops the others.
+func TestBaseChecksByCommand(t *testing.T) {
+	s := fullSnapshot()
+	for _, c := range []struct {
+		command string
+		want    []core.BaseCheck
+	}{
+		{"make check", []core.BaseCheck{{Base: "base-15"}, {Base: "base-6", Passed: true}}},
+		{"make lint", []core.BaseCheck{{Base: "base-15", Passed: true}}},
+		{"make verify", nil},
+	} {
+		s.Project.Params.BasicCheckCommand = c.command
+		for _, st := range mustStates(t, s) {
+			checkEqual(t, fmt.Sprintf("base checks of %s with command %q", st.Branch.Name, c.command), st.BaseChecks, c.want)
+		}
+	}
 }

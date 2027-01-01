@@ -101,14 +101,22 @@ var (
 		core.DependencyLanded:  train.StepLanded,
 	})
 	buildSteps = newEnum("build step", map[core.BuildStep]train.ActionKind{
-		core.StepFetch:      train.ActionFetch,
-		core.StepReplay:     train.ActionReplay,
-		core.StepBasicCheck: train.ActionBasicCheck,
-		core.StepPush:       train.ActionPush,
+		core.StepFetch:       train.ActionFetch,
+		core.StepReplay:      train.ActionReplay,
+		core.StepCredentials: train.ActionCheckCredentials,
+		core.StepBasicCheck:  train.ActionBasicCheck,
+		core.StepPush:        train.ActionPush,
 	})
 	yieldCauses = newEnum("yield cause", map[core.YieldCause]train.YieldCause{
 		core.YieldAlight: train.YieldAlight,
 		core.YieldHold:   train.YieldHold,
+	})
+	failureClasses = newEnum("failure class", map[core.FailureClass]train.FailureClass{
+		"":                     "",
+		core.FailureTestOrCode: train.FailureTestOrCode,
+		core.FailureCancelled:  train.FailureCancelled,
+		core.FailureTimeout:    train.FailureTimeout,
+		core.FailureNotStarted: train.FailureNotStarted,
 	})
 	voidNexts = newEnum("void next", map[core.VoidNext]train.EntryNext{
 		core.NextRequeue:     train.NextQueued,

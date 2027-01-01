@@ -6,6 +6,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/core"
+	"github.com/wangzw/deepflow/internal/train/internal/store"
 )
 
 type pair[C, T ~string] struct {
@@ -36,7 +37,8 @@ func checkEnum[C, T ~string](t *testing.T, e enum[C, T], pairs []pair[C, T]) {
 
 // TestEnumMappingsTotal checks that every constant of each pair of core and
 // contract string types maps to its counterpart both ways, that an unknown
-// text is an error naming it, and that each report reason gives its kind.
+// text is an error naming it, that the build step on the base is the basic
+// check marked on the base, and that each report reason gives its kind.
 func TestEnumMappingsTotal(t *testing.T) {
 	t.Run("entry status", func(t *testing.T) {
 		checkEnum(t, entryStates, []pair[core.EntryStatus, train.EntryState]{
@@ -116,8 +118,35 @@ func TestEnumMappingsTotal(t *testing.T) {
 		checkEnum(t, buildSteps, []pair[core.BuildStep, train.ActionKind]{
 			{core.StepFetch, train.ActionFetch},
 			{core.StepReplay, train.ActionReplay},
+			{core.StepCredentials, train.ActionCheckCredentials},
 			{core.StepBasicCheck, train.ActionBasicCheck},
 			{core.StepPush, train.ActionPush},
+		})
+	})
+	t.Run("build step on the base", func(t *testing.T) {
+		stored, err := buildRecord(&core.Build{Step: core.StepBaseCheck})
+		if err != nil || stored.Step != train.ActionBasicCheck || !stored.OnBase {
+			t.Errorf("buildRecord of the base check = %+v, %v; want the basic check on the base", stored, err)
+		}
+		for _, c := range []struct {
+			onBase bool
+			want   core.BuildStep
+		}{{false, core.StepBasicCheck}, {true, core.StepBaseCheck}} {
+			if b, err := coreBuild(&store.Build{Step: train.ActionBasicCheck, OnBase: c.onBase}); err != nil || b.Step != c.want {
+				t.Errorf("coreBuild of the basic check, on the base %v = %+v, %v; want step %s", c.onBase, b, err, c.want)
+			}
+		}
+		if _, err := coreBuild(&store.Build{Step: train.ActionPush, OnBase: true}); err == nil {
+			t.Error("coreBuild of a push on the base gave no error")
+		}
+	})
+	t.Run("failure class", func(t *testing.T) {
+		checkEnum(t, failureClasses, []pair[core.FailureClass, train.FailureClass]{
+			{"", ""},
+			{core.FailureTestOrCode, train.FailureTestOrCode},
+			{core.FailureCancelled, train.FailureCancelled},
+			{core.FailureTimeout, train.FailureTimeout},
+			{core.FailureNotStarted, train.FailureNotStarted},
 		})
 	})
 	t.Run("yield cause", func(t *testing.T) {

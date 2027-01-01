@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/core"
 	"github.com/wangzw/deepflow/internal/train/internal/mapping"
 	"github.com/wangzw/deepflow/internal/train/internal/store"
@@ -31,10 +32,10 @@ func NewLoader(r store.ReadRepository) (*Loader, error) {
 }
 
 // Branches returns the state of every target branch of project that has a
-// row, in name order, as the project's next processing loads it. It reads in
-// tx, the caller's read-only or write transaction; with a nil tx all its reads
-// run in one read-only transaction the store opens, so they see one snapshot.
-// An error names the project.
+// row, in name order, with every field of the core, as the project's next
+// processing loads it. It reads in tx, the caller's read-only or write
+// transaction; with a nil tx all its reads run in one read-only transaction
+// the store opens, so they see one snapshot. An error names the project.
 func (l *Loader) Branches(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]core.State, error) {
 	s, err := l.snapshot(ctx, tx, project, nil)
 	if err != nil {
@@ -46,8 +47,9 @@ func (l *Loader) Branches(ctx context.Context, tx *gorm.DB, project ids.ProjectI
 // snapshot reads what a processing of project needs, in tx or, when tx is
 // nil, in one read-only transaction: the project's row, every target row, the
 // unfinished boarding entries, the latest entry of each unit of units and of
-// each unit those entries depend on, and every segment and report of the
-// entries read.
+// each unit those entries depend on, the entries a rollback walk found gone,
+// every segment and report of the entries read, and the results of the
+// project's basic check command on the bases of their builds.
 func (l *Loader) snapshot(ctx context.Context, tx *gorm.DB, project ids.ProjectID, units []ids.ItemID) (mapping.Snapshot, error) {
 	var s mapping.Snapshot
 	var err error
@@ -96,18 +98,50 @@ func (l *Loader) read(ctx context.Context, tx *gorm.DB, project ids.ProjectID, u
 		}
 		s.Entries = withLatest(s.Entries, all)
 	}
+	if gone := goneEntries(s); len(gone) > 0 {
+		found, readErr := l.store.Entries(ctx, tx, store.EntryFilter{Projects: projects, Seqs: gone})
+		if readErr != nil {
+			return s, readErr
+		}
+		s.Entries = append(s.Entries, found...)
+	}
 	if len(s.Entries) == 0 {
 		return s, nil
 	}
 	seqs := make([]int64, len(s.Entries))
+	var bases []train.Commit
 	for i, e := range s.Entries {
 		seqs[i] = e.Seq
+		if b := e.Build; b != nil && b.Base != "" && !slices.Contains(bases, b.Base) {
+			bases = append(bases, b.Base)
+		}
 	}
 	if s.Segments, err = l.store.Segments(ctx, tx, store.SegmentFilter{Projects: projects, Entries: seqs}); err != nil {
 		return s, err
 	}
-	s.Reports, err = l.store.Reports(ctx, tx, store.ReportFilter{Projects: projects, Entries: seqs})
+	if s.Reports, err = l.store.Reports(ctx, tx, store.ReportFilter{Projects: projects, Entries: seqs}); err != nil {
+		return s, err
+	}
+	s.BaseChecks, err = l.store.BaseChecks(ctx, tx, project, store.DigestCommand(s.Project.Params.BasicCheckCommand), bases)
 	return s, err
+}
+
+// goneEntries returns the sequence numbers of the entries the rollback walks
+// of s's targets found gone that s lacks: the end of a walk marks them
+// reported, which only entries in the state can be.
+func goneEntries(s mapping.Snapshot) []int64 {
+	var gone []int64
+	for _, t := range s.Targets {
+		if t.RollbackWalk == nil {
+			continue
+		}
+		for _, g := range t.RollbackWalk.Gone {
+			if !slices.ContainsFunc(s.Entries, func(e store.EntryRecord) bool { return e.Seq == g.Entry }) && !slices.Contains(gone, g.Entry) {
+				gone = append(gone, g.Entry)
+			}
+		}
+	}
+	return gone
 }
 
 // withLatest adds to entries the first entry of each unit in newestFirst that

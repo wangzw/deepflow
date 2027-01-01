@@ -2,10 +2,13 @@ package line
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"slices"
 
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/core"
 	"github.com/wangzw/deepflow/internal/train/internal/mapping"
@@ -13,12 +16,16 @@ import (
 )
 
 // write stores the target, entry, segment and report records that differ
-// from those written so far, in that order, and appends d's events.
-func (p *Processing) write(ctx context.Context, d core.Decision) error {
+// from those written so far, in that order, then the results of the basic
+// check on bases that d's state has and before lacks, and appends d's events.
+// A build whose check on its base d starts holds the digest of that check's
+// command; output is the output of the failed basic check d handled.
+func (p *Processing) write(ctx context.Context, before *core.State, d core.Decision, output string) error {
 	out, err := mapping.Records(p.written, p.states, p.now)
 	if err != nil {
 		return err
 	}
+	recordDigests(out.Entries, d.Actions)
 	st, tx, was := p.proc.store, p.tx, p.written
 	err = putChanged(ctx, tx, was.Targets, out.Targets, func(r store.TargetRecord) string { return r.Target }, st.PutTarget)
 	if err == nil {
@@ -29,6 +36,9 @@ func (p *Processing) write(ctx context.Context, d core.Decision) error {
 	}
 	if err == nil {
 		err = putChanged(ctx, tx, was.Reports, out.Reports, func(r store.ReportRecord) train.ReportNumber { return r.Number }, st.PutReport)
+	}
+	if err == nil {
+		out.BaseChecks, err = p.putBaseChecks(ctx, out.BaseChecks, before, d.State, output)
 	}
 	if err != nil {
 		return err
@@ -46,6 +56,57 @@ func (p *Processing) write(ctx context.Context, d core.Decision) error {
 	}
 	p.written, p.project = out, out.Project
 	return nil
+}
+
+// recordDigests gives the build of entries that runs each check on a build's
+// base among actions the digest of the check's command.
+func recordDigests(entries []store.EntryRecord, actions []core.Action) {
+	for _, a := range actions {
+		c, ok := a.(core.RunBasicCheck)
+		if !ok || !c.Base {
+			continue
+		}
+		for _, e := range entries {
+			if e.Build != nil && e.Build.StepKey == ids.IdempotencyKey(c.Key()) {
+				e.Build.BaseCheckDigest = store.DigestCommand(c.Command)
+			}
+		}
+	}
+}
+
+// putBaseChecks stores each result of the basic check on a base that after
+// has and before lacks, with the digest the stored build on after's branch
+// recorded for its check on that base and, for a failure, output as its
+// summary, and returns checks with the stored results added. A result whose
+// build recorded no digest is an error.
+func (p *Processing) putBaseChecks(ctx context.Context, checks []store.BaseCheckRecord, before *core.State, after core.State,
+	output string,
+) ([]store.BaseCheckRecord, error) {
+	for _, c := range after.BaseChecks {
+		if before != nil && slices.ContainsFunc(before.BaseChecks, func(b core.BaseCheck) bool { return b.Base == c.Base }) {
+			continue
+		}
+		i := slices.IndexFunc(p.written.Entries, func(e store.EntryRecord) bool {
+			b := e.Build
+			return e.Target == string(after.Branch.Name) && b != nil && b.OnBase && b.Base == train.Commit(c.Base) && b.BaseCheckDigest != ""
+		})
+		if i < 0 {
+			return nil, fmt.Errorf("the result of the basic check on base %s has no build that recorded its command", c.Base)
+		}
+		r := store.BaseCheckRecord{
+			Project: p.id, Base: train.Commit(c.Base), CommandDigest: p.written.Entries[i].Build.BaseCheckDigest, Passed: c.Passed,
+			RecordedAt: p.now,
+		}
+		if !c.Passed {
+			r.FailureSummary = output
+		}
+		stored, _, err := p.proc.store.PutBaseCheck(ctx, p.tx, r)
+		if err != nil {
+			return nil, err
+		}
+		checks = append(checks, stored)
+	}
+	return checks, nil
 }
 
 // putChanged calls put with each record of is that was does not hold as it

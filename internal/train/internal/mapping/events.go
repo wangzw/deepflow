@@ -14,10 +14,11 @@ import (
 
 // Events returns events, emitted by a decision whose state is s, as the
 // contract's events of project at time at, in the order given, with Seq
-// unset. Each carries its boarding entry on the target of s; a boarding, a
-// voiding and a landing also carry their segment, whose base and tip a voiding
-// takes from s, and a landing its segment's waiver from s. The boarded payload
-// has no branch link. An event of a type the mapping does not know, with an
+// unset. Each event of a boarding entry carries that entry on the target of
+// s, and a landed-content-gone event carries the target in its payload; a
+// boarding, a voiding and a landing also carry their segment, whose base and
+// tip a voiding takes from s, and a landing its segment's waiver from s. The
+// boarded payload has no branch link. An event of a type the mapping does not know, with an
 // unknown constant, with a segment that s lacks or with evidence the contract
 // cannot hold is an error naming the event.
 func Events(project ids.ProjectID, s core.State, events []core.Event, at time.Time) ([]train.Event, error) {
@@ -80,6 +81,10 @@ func event(s core.State, ev core.Event) (train.Event, error) {
 			Kind: train.EventYielded, Entry: entryRef(target, ev.Unit, ev.Approval),
 			Payload: train.YieldedPayload{Cause: cause},
 		}, err
+	case core.LandedContentGone:
+		return train.Event{Kind: train.EventLandedContentGone, Payload: train.LandedContentGonePayload{
+			Target: target, OldTip: train.Commit(ev.OldTip), NewTip: train.Commit(ev.NewTip), Units: convert(ev.Units, goneUnit),
+		}}, nil
 	}
 	return train.Event{}, errors.New("unknown core event type")
 }
@@ -113,6 +118,10 @@ func segmentIn(s core.State, id core.SegmentID) (core.Segment, error) {
 		return core.Segment{}, fmt.Errorf("segment %d is not in the decision's state", id)
 	}
 	return s.Segments[i], nil
+}
+
+func goneUnit(u core.GoneUnit) train.GoneUnit {
+	return train.GoneUnit{Unit: ids.ItemID(u.Unit), Approval: ids.ApprovalID(u.Approval), LandedTip: train.Commit(u.LandedTip), AsLanded: u.AsLanded}
 }
 
 func checkRun(c core.Check) train.CheckRun {

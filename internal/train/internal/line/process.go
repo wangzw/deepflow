@@ -191,10 +191,10 @@ type Processing struct {
 }
 
 // Apply applies in to the state of target, the state of a new target branch
-// when target has no row, writes the decision and records its actions, and
-// returns the state in was applied to with the decision. An Op whose input
-// the core rejects returns an error, so that nothing is written and no round
-// runs. The error of a write or of Record is returned.
+// that exists when target has no row, writes the decision and records its
+// actions, and returns the state in was applied to with the decision. An Op
+// whose input the core rejects returns an error, so that nothing is written
+// and no round runs. The error of a write or of Record is returned.
 func (p *Processing) Apply(ctx context.Context, target string, in core.Input) (core.State, core.Decision, error) {
 	i, ok := p.index(target)
 	var before *core.State
@@ -203,7 +203,7 @@ func (p *Processing) Apply(ctx context.Context, target string, in core.Input) (c
 		before = &was
 	} else {
 		states, err := mapping.States(mapping.Snapshot{
-			Project: p.project, Targets: []store.TargetRecord{{Project: p.id, Target: target}},
+			Project: p.project, Targets: []store.TargetRecord{{Project: p.id, Target: target, TargetExists: true}},
 		})
 		if err != nil {
 			return core.State{}, core.Decision{}, fmt.Errorf("train line: %w", err)
@@ -214,7 +214,11 @@ func (p *Processing) Apply(ctx context.Context, target string, in core.Input) (c
 	}
 	base := p.states[i]
 	d := core.Apply(base, in, p.now)
-	if err := p.decide(ctx, i, before, d); err != nil {
+	var output string
+	if f, ok := in.(core.BasicCheckFailed); ok {
+		output = f.Output
+	}
+	if err := p.decide(ctx, i, before, d, output); err != nil {
 		return core.State{}, core.Decision{}, err
 	}
 	return base, d, nil
@@ -271,12 +275,13 @@ func (p *Processing) rounds(ctx context.Context) error {
 
 func (p *Processing) round(ctx context.Context, i int) error {
 	before := p.states[i]
-	return p.decide(ctx, i, &before, core.Round(before, p.now))
+	return p.decide(ctx, i, &before, core.Round(before, p.now), "")
 }
 
 // decide makes d's state the state of branch i and the project's fields of
-// every branch, writes d and records its actions.
-func (p *Processing) decide(ctx context.Context, i int, before *core.State, d core.Decision) error {
+// every branch, writes d and records its actions; output is the output of
+// the failed basic check d handled, empty when none.
+func (p *Processing) decide(ctx context.Context, i int, before *core.State, d core.Decision, output string) error {
 	p.states[i] = d.State
 	for j := range p.states {
 		s := &p.states[j]
@@ -284,7 +289,7 @@ func (p *Processing) decide(ctx context.Context, i int, before *core.State, d co
 		s.NextSequence, s.NextReport, s.NextSegment = d.State.NextSequence, d.State.NextReport, d.State.NextSegment
 	}
 	target := string(d.State.Branch.Name)
-	if err := p.write(ctx, d); err != nil {
+	if err := p.write(ctx, before, d, output); err != nil {
 		return fmt.Errorf("train line: project %s, target %q: %w", p.id, target, err)
 	}
 	after := d.State
