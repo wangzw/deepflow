@@ -167,7 +167,7 @@ func (d *assistantDispatcher) answered(ctx context.Context, tx *gorm.DB, c conve
 		}
 		if err := d.c.Relay.relayed(ctx, tx, relayedReply{
 			Asking: ids.ConversationID(w.FromConversationID), Target: conv, Words: entryFromRow(w),
-			Session: session, Run: run, Text: text,
+			Session: session, Run: run, Text: text, At: now,
 		}); err != nil {
 			return fmt.Errorf("intake: relay the reply to entry %d: %w", w.No, err)
 		}

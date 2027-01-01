@@ -86,6 +86,10 @@ func DispatchAccept(ctx context.Context, d *Dispatcher, tx *gorm.DB, conv ids.Co
 	return d.accept(ctx, tx, conv, no)
 }
 
+// UseTellAnswers makes d relay replies through the dispatcher's own
+// relayedReplies.
+func UseTellAnswers(d *Dispatcher) { d.c.Relay = tellAnswers{} }
+
 // DispatchApply calls d's applyChange.
 func DispatchApply(ctx context.Context, d *Dispatcher, tx *gorm.DB, ch AssistantChange) (Applied, error) {
 	return d.applyChange(ctx, tx, ch)
