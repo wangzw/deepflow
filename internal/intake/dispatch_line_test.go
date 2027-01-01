@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
@@ -26,8 +27,10 @@ func newDispatchLineRig(t *testing.T, adjust ...func(*intake.DispatchConfig)) *d
 	return r
 }
 
-// startDispatcher builds a dispatcher over r's doubles, starts it and stops
-// it at cleanup.
+// startDispatcher builds a dispatcher over r's doubles, starts it, lets the
+// start pass run as far as it can and stops the dispatcher at cleanup. It
+// runs inside a synctest bubble, whose waits every helper of a started
+// dispatcher relies on.
 func (r *dispatchRig) startDispatcher(t *testing.T, adjust ...func(*intake.DispatchConfig)) *intake.Dispatcher {
 	t.Helper()
 	c := intake.DispatchConfig{
@@ -46,15 +49,13 @@ func (r *dispatchRig) startDispatcher(t *testing.T, adjust ...func(*intake.Dispa
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(func() { r.stopDispatcher(t, d) })
-	dispatchWait(t, "the start pass", func() bool { return intake.DispatchIdle(d) })
+	synctest.Wait()
 	return d
 }
 
 func (r *dispatchRig) stopDispatcher(t *testing.T, d *intake.Dispatcher) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := intake.DispatchStop(ctx, d); err != nil {
+	if err := intake.DispatchStop(context.Background(), d); err != nil {
 		t.Errorf("stop: %v", err)
 	}
 }
@@ -76,20 +77,23 @@ func (r *dispatchRig) wake(t *testing.T, conv ids.ConversationID) {
 	r.settle(t)
 }
 
+// settle waits until every goroutine of the bubble is blocked and fails
+// unless no line is passing over its conversation.
 func (r *dispatchRig) settle(t *testing.T) {
 	t.Helper()
-	dispatchWait(t, "idle lines", func() bool { return intake.DispatchIdle(r.d) })
+	dispatchSettled(t, "idle lines", func() bool { return intake.DispatchIdle(r.d) })
 }
 
 // retryLater checks that one retry is armed and that nothing reaches agent
-// before the retry interval has passed, then lets it pass and waits for agent
+// before the retry interval has passed, then lets it pass and checks agent
 // call number want.
 func (r *dispatchRig) retryLater(t *testing.T, want int) {
 	t.Helper()
 	due := r.clock.Now().Add(intake.DefaultRetryAfter)
-	dispatchWait(t, "a retry timer", func() bool { return intake.DispatchIdle(r.d) && dispatchTimersDue(r.clock, due) == 1 })
+	dispatchSettled(t, "a retry timer", func() bool { return intake.DispatchIdle(r.d) && dispatchTimersDue(r.clock, due) == 1 })
 	before := len(r.agent.Calls())
 	r.clock.Advance(intake.DefaultRetryAfter - time.Second)
+	synctest.Wait()
 	if n := dispatchTimersDue(r.clock, due); n != 1 {
 		t.Fatalf("retries armed before the interval = %d, want 1", n)
 	}
@@ -97,7 +101,7 @@ func (r *dispatchRig) retryLater(t *testing.T, want int) {
 		t.Fatalf("agent calls before the interval = %d, want %d", n, before)
 	}
 	r.clock.Advance(time.Second)
-	dispatchWait(t, fmt.Sprintf("agent call %d", want), func() bool { return len(r.agent.Calls()) >= want })
+	dispatchSettled(t, fmt.Sprintf("agent call %d", want), func() bool { return len(r.agent.Calls()) >= want })
 	r.settle(t)
 }
 
@@ -118,12 +122,13 @@ func dispatchTimersDue(c *clocktest.Manual, at time.Time) int {
 	return n
 }
 
-func dispatchWait(t *testing.T, what string, cond func() bool) {
+// dispatchSettled waits until every goroutine of the bubble is blocked and
+// fails unless cond holds then.
+func dispatchSettled(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(2 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
+	synctest.Wait()
+	if !cond() {
+		t.Fatalf("once every goroutine is blocked: not %s", what)
 	}
 }
 
@@ -159,14 +164,16 @@ func (r *dispatchRig) hold(t *testing.T, op string) *dispatchHold {
 
 func (h *dispatchHold) open() { h.once.Do(func() { close(h.release) }) }
 
-// next waits for the next held call and returns its conversation.
+// next waits until every goroutine of the bubble is blocked and returns the
+// conversation of the next held call.
 func (h *dispatchHold) next(t *testing.T) ids.ConversationID {
 	t.Helper()
+	synctest.Wait()
 	select {
 	case conv := <-h.entered:
 		return conv
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for a held agent call")
+	default:
+		t.Fatal("no agent call is held")
 		return ""
 	}
 }
@@ -208,134 +215,140 @@ func TestNewDispatcherChecksConfig(t *testing.T) {
 // row starts a session with its project and image, that the session is stored,
 // and that the next row resumes it under its own key.
 func TestDispatchStartsThenResumesSameSession(t *testing.T) {
-	r := newDispatchLineRig(t)
-	r.flow.Policies = map[ids.ProjectID]intake.AssistantPolicy{"p-1": {Limit: 3, Image: "image-1"}}
-	ctx := inTenant(t, tenantA)
-	conv := ids.New[ids.ConversationID]()
-	r.conversation(t, ctx, conv)
-	dispatchSet(t, ctx, r.h, conv, map[string]any{"project_id": "p-1"})
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		r.flow.Policies = map[ids.ProjectID]intake.AssistantPolicy{"p-1": {Limit: 3, Image: "image-1"}}
+		ctx := inTenant(t, tenantA)
+		conv := ids.New[ids.ConversationID]()
+		r.conversation(t, ctx, conv)
+		dispatchSet(t, ctx, r.h, conv, map[string]any{"project_id": "p-1"})
 
-	first, _ := r.say(t, ctx, conv, "hello")
-	r.wake(t, conv)
-	starts := r.agent.Ops("start")
-	if len(starts) != 1 {
-		t.Fatalf("starts = %d, want 1", len(starts))
-	}
-	got := starts[0].Start
-	if want := (intake.AssistantStart{Key: dispatchKeyOf(t, conv, 1), Conversation: conv, Project: "p-1", Image: "image-1", Message: got.Message}); got != want {
-		t.Errorf("start = %+v, want %+v", got, want)
-	}
-	for _, part := range []string{"`" + intake.MessageID(first) + "`", "hello", "digest"} {
-		if !strings.Contains(got.Message, part) {
-			t.Errorf("start message lacks %q:\n%s", part, got.Message)
+		first, _ := r.say(t, ctx, conv, "hello")
+		r.wake(t, conv)
+		starts := r.agent.Ops("start")
+		if len(starts) != 1 {
+			t.Fatalf("starts = %d, want 1", len(starts))
 		}
-	}
-	if renders := intake.DigesterRenders(r.digest); len(renders) != 1 || renders[0].Req.Conversation != conv ||
-		renders[0].Req.Project != "p-1" || renders[0].Req.From != "" || renders[0].Req.To != dispatchTail {
-		t.Errorf("renders = %+v, want one of %s from the start to %q", renders, conv, dispatchTail)
-	}
-	if row := dispatchOpenRun(t, ctx, r.h, conv); row.SessionID != "session-1" || row.RunID != "run-1" || row.DispatchedAt == nil {
-		t.Errorf("row = %+v, want marked and recorded as session-1, run-1", row.RunRow)
-	}
-	if c := dispatchConversationRow(t, ctx, r.h, conv); c.SessionID != "session-1" {
-		t.Errorf("conversation session = %q, want session-1", c.SessionID)
-	}
-	if e := storedRow(t, ctx, r.h, conv, first); e.RunID != "run-1" {
-		t.Errorf("words given to run %q, want run-1", e.RunID)
-	}
+		got := starts[0].Start
+		if want := (intake.AssistantStart{Key: dispatchKeyOf(t, conv, 1), Conversation: conv, Project: "p-1", Image: "image-1", Message: got.Message}); got != want {
+			t.Errorf("start = %+v, want %+v", got, want)
+		}
+		for _, part := range []string{"`" + intake.MessageID(first) + "`", "hello", "digest"} {
+			if !strings.Contains(got.Message, part) {
+				t.Errorf("start message lacks %q:\n%s", part, got.Message)
+			}
+		}
+		if renders := intake.DigesterRenders(r.digest); len(renders) != 1 || renders[0].Req.Conversation != conv ||
+			renders[0].Req.Project != "p-1" || renders[0].Req.From != "" || renders[0].Req.To != dispatchTail {
+			t.Errorf("renders = %+v, want one of %s from the start to %q", renders, conv, dispatchTail)
+		}
+		if row := dispatchOpenRun(t, ctx, r.h, conv); row.SessionID != "session-1" || row.RunID != "run-1" || row.DispatchedAt == nil {
+			t.Errorf("row = %+v, want marked and recorded as session-1, run-1", row.RunRow)
+		}
+		if c := dispatchConversationRow(t, ctx, r.h, conv); c.SessionID != "session-1" {
+			t.Errorf("conversation session = %q, want session-1", c.SessionID)
+		}
+		if e := storedRow(t, ctx, r.h, conv, first); e.RunID != "run-1" {
+			t.Errorf("words given to run %q, want run-1", e.RunID)
+		}
 
-	r.apply(t, ctx, dispatchOutcome("run-1", dispatchValid()))
-	r.say(t, ctx, conv, "again")
-	r.wake(t, conv)
-	resumes := r.agent.Ops("resume")
-	if len(resumes) != 1 || len(r.agent.Ops("start")) != 1 {
-		t.Fatalf("calls = %+v, want one start and one resume", r.agent.Calls())
-	}
-	if res := resumes[0].Resume; res.Key != dispatchKeyOf(t, conv, 2) || res.Session != "session-1" || !strings.Contains(res.Message, "again") {
-		t.Errorf("resume = %+v, want key 2 in session-1 with the new words", res)
-	}
-	if renders := intake.DigesterRenders(r.digest); len(renders) != 2 || renders[1].Req.From != dispatchTail {
-		t.Errorf("renders = %+v, want the second from %q", renders, dispatchTail)
-	}
-	if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 2 || runs[1].SessionID != "session-1" || runs[1].RunID != "run-2" {
-		t.Errorf("rows = %+v, want the second recorded as session-1, run-2", runs)
-	}
+		r.apply(t, ctx, dispatchOutcome("run-1", dispatchValid()))
+		r.say(t, ctx, conv, "again")
+		r.wake(t, conv)
+		resumes := r.agent.Ops("resume")
+		if len(resumes) != 1 || len(r.agent.Ops("start")) != 1 {
+			t.Fatalf("calls = %+v, want one start and one resume", r.agent.Calls())
+		}
+		if res := resumes[0].Resume; res.Key != dispatchKeyOf(t, conv, 2) || res.Session != "session-1" || !strings.Contains(res.Message, "again") {
+			t.Errorf("resume = %+v, want key 2 in session-1 with the new words", res)
+		}
+		if renders := intake.DigesterRenders(r.digest); len(renders) != 2 || renders[1].Req.From != dispatchTail {
+			t.Errorf("renders = %+v, want the second from %q", renders, dispatchTail)
+		}
+		if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 2 || runs[1].SessionID != "session-1" || runs[1].RunID != "run-2" {
+			t.Errorf("rows = %+v, want the second recorded as session-1, run-2", runs)
+		}
 
-	global := ids.New[ids.ConversationID]()
-	r.conversation(t, ctx, global)
-	r.say(t, ctx, global, "hi")
-	r.wake(t, global)
-	if starts = r.agent.Ops("start"); len(starts) != 2 || starts[1].Start.Conversation != global ||
-		starts[1].Start.Project != "" || starts[1].Start.Image != "" {
-		t.Errorf("starts = %+v, want a second for %s with no project or image", starts, global)
-	}
+		global := ids.New[ids.ConversationID]()
+		r.conversation(t, ctx, global)
+		r.say(t, ctx, global, "hi")
+		r.wake(t, global)
+		if starts = r.agent.Ops("start"); len(starts) != 2 || starts[1].Start.Conversation != global ||
+			starts[1].Start.Project != "" || starts[1].Start.Image != "" {
+			t.Errorf("starts = %+v, want a second for %s with no project or image", starts, global)
+		}
+	})
 }
 
 // TestDispatchResendsWithSameKeyAfterRestart checks that a row marked and not
 // recorded, because agent's answer was lost, is sent again with the same key
 // by a new dispatcher's start, and that agent runs it once.
 func TestDispatchResendsWithSameKeyAfterRestart(t *testing.T) {
-	r := newDispatchLineRig(t)
-	ctx, conv := r.talking(t, "hello")
-	key := dispatchKeyOf(t, conv, 1)
-	r.agent.LoseAnswers = map[ids.IdempotencyKey]int{key: 1}
-	intake.DispatchWake(r.d, conv)
-	dispatchWait(t, "a retry timer", r.retryArmed)
-	if row := dispatchOpenRun(t, ctx, r.h, conv); row.DispatchedAt == nil || row.RunID != "" {
-		t.Fatalf("row = %+v, want marked and not recorded", row.RunRow)
-	}
-	r.stopDispatcher(t, r.d)
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		ctx, conv := r.talking(t, "hello")
+		key := dispatchKeyOf(t, conv, 1)
+		r.agent.LoseAnswers = map[ids.IdempotencyKey]int{key: 1}
+		intake.DispatchWake(r.d, conv)
+		dispatchSettled(t, "a retry timer", r.retryArmed)
+		if row := dispatchOpenRun(t, ctx, r.h, conv); row.DispatchedAt == nil || row.RunID != "" {
+			t.Fatalf("row = %+v, want marked and not recorded", row.RunRow)
+		}
+		r.stopDispatcher(t, r.d)
 
-	r.d = r.startDispatcher(t)
-	dispatchWait(t, "the resent start recorded", func() bool { return dispatchOpenRun(t, ctx, r.h, conv).RunID != "" })
-	r.settle(t)
-	if starts := r.agent.Ops("start"); len(starts) != 2 || starts[0].Key != key || starts[1].Key != key {
-		t.Errorf("starts = %+v, want two with key %s", starts, key)
-	}
-	if n := r.agent.RunCount(); n != 1 {
-		t.Errorf("runs agent created = %d, want 1", n)
-	}
-	if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].SessionID != "session-1" || runs[0].RunID != "run-1" {
-		t.Errorf("rows = %+v, want the one row recorded as session-1, run-1", runs)
-	}
+		r.d = r.startDispatcher(t)
+		dispatchSettled(t, "the resent start recorded", func() bool { return dispatchOpenRun(t, ctx, r.h, conv).RunID != "" })
+		r.settle(t)
+		if starts := r.agent.Ops("start"); len(starts) != 2 || starts[0].Key != key || starts[1].Key != key {
+			t.Errorf("starts = %+v, want two with key %s", starts, key)
+		}
+		if n := r.agent.RunCount(); n != 1 {
+			t.Errorf("runs agent created = %d, want 1", n)
+		}
+		if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].SessionID != "session-1" || runs[0].RunID != "run-1" {
+			t.Errorf("rows = %+v, want the one row recorded as session-1, run-1", runs)
+		}
+	})
 }
 
 // TestDispatchSendsWordsOnceRunKnown checks that words accepted while a start
 // is in flight are sent once the run is recorded, once, under the entry's
 // identifier.
 func TestDispatchSendsWordsOnceRunKnown(t *testing.T) {
-	r := newDispatchLineRig(t)
-	h := r.hold(t, "start")
-	ctx, conv := r.talking(t, "hello")
-	intake.DispatchWake(r.d, conv)
-	h.next(t)
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		h := r.hold(t, "start")
+		ctx, conv := r.talking(t, "hello")
+		intake.DispatchWake(r.d, conv)
+		h.next(t)
 
-	second, got := r.say(t, ctx, conv, "said while starting")
-	if got != intake.AcceptDeliver {
-		t.Fatalf("accept = %v, want AcceptDeliver", got)
-	}
-	intake.DispatchWake(r.d, conv)
-	if sends := r.agent.Ops("send"); len(sends) != 0 {
-		t.Fatalf("sends while starting = %+v, want none", sends)
-	}
-	h.open()
-	r.settle(t)
+		second, got := r.say(t, ctx, conv, "said while starting")
+		if got != intake.AcceptDeliver {
+			t.Fatalf("accept = %v, want AcceptDeliver", got)
+		}
+		intake.DispatchWake(r.d, conv)
+		if sends := r.agent.Ops("send"); len(sends) != 0 {
+			t.Fatalf("sends while starting = %+v, want none", sends)
+		}
+		h.open()
+		r.settle(t)
 
-	sends := r.agent.Ops("send")
-	if len(sends) != 1 || sends[0].Run != "run-1" || sends[0].Message != intake.MessageID(second) ||
-		!strings.Contains(sends[0].Text, "said while starting") || !strings.Contains(sends[0].Text, "`"+intake.MessageID(second)+"`") {
-		t.Fatalf("sends = %+v, want the words once to run-1 under %s", sends, intake.MessageID(second))
-	}
-	if strings.Contains(r.agent.Ops("start")[0].Message, intake.MessageID(second)) {
-		t.Errorf("the start message hands the words said while starting")
-	}
-	if e := storedRow(t, ctx, r.h, conv, second); e.RunID != "run-1" || e.Delivery != string(intake.DeliveryReceived) {
-		t.Errorf("words: run %q delivery %q, want run-1 and received", e.RunID, e.Delivery)
-	}
-	r.wake(t, conv)
-	if n := len(r.agent.Ops("send")); n != 1 {
-		t.Errorf("sends after another wake = %d, want 1", n)
-	}
+		sends := r.agent.Ops("send")
+		if len(sends) != 1 || sends[0].Run != "run-1" || sends[0].Message != intake.MessageID(second) ||
+			!strings.Contains(sends[0].Text, "said while starting") || !strings.Contains(sends[0].Text, "`"+intake.MessageID(second)+"`") {
+			t.Fatalf("sends = %+v, want the words once to run-1 under %s", sends, intake.MessageID(second))
+		}
+		if strings.Contains(r.agent.Ops("start")[0].Message, intake.MessageID(second)) {
+			t.Errorf("the start message hands the words said while starting")
+		}
+		if e := storedRow(t, ctx, r.h, conv, second); e.RunID != "run-1" || e.Delivery != string(intake.DeliveryReceived) {
+			t.Errorf("words: run %q delivery %q, want run-1 and received", e.RunID, e.Delivery)
+		}
+		r.wake(t, conv)
+		if n := len(r.agent.Ops("send")); n != 1 {
+			t.Errorf("sends after another wake = %d, want 1", n)
+		}
+	})
 }
 
 // TestDispatchNotDeliveredBecomesNextReply checks that words a run did not
@@ -350,27 +363,29 @@ func TestDispatchNotDeliveredBecomesNextReply(t *testing.T) {
 		{"unknown run", dispatchSendAnswer{Err: intake.ErrAgentUnknownRun}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newDispatchLineRig(t)
-			ctx, conv := r.talking(t, "hello")
-			r.wake(t, conv)
-			more, _ := r.say(t, ctx, conv, "more")
-			r.agent.SendAnswers = map[string]dispatchSendAnswer{intake.MessageID(more): tc.answer}
-			r.wake(t, conv)
-			if e := storedRow(t, ctx, r.h, conv, more); e.Delivery != string(intake.DeliveryNextReply) || e.RunID != "" || e.Settled {
-				t.Fatalf("words: delivery %q run %q settled %v, want next-reply, no run, not settled", e.Delivery, e.RunID, e.Settled)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				r := newDispatchLineRig(t)
+				ctx, conv := r.talking(t, "hello")
+				r.wake(t, conv)
+				more, _ := r.say(t, ctx, conv, "more")
+				r.agent.SendAnswers = map[string]dispatchSendAnswer{intake.MessageID(more): tc.answer}
+				r.wake(t, conv)
+				if e := storedRow(t, ctx, r.h, conv, more); e.Delivery != string(intake.DeliveryNextReply) || e.RunID != "" || e.Settled {
+					t.Fatalf("words: delivery %q run %q settled %v, want next-reply, no run, not settled", e.Delivery, e.RunID, e.Settled)
+				}
 
-			if a, _ := r.apply(t, ctx, dispatchOutcome("run-1", dispatchValid())); !a.Dispatch {
-				t.Fatalf("applied = %+v, want a resume planned", a)
-			}
-			r.wake(t, conv)
-			resumes := r.agent.Ops("resume")
-			if len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) {
-				t.Fatalf("resumes = %+v, want one with key 2", resumes)
-			}
-			if msg := resumes[0].Message; !strings.Contains(msg, "`"+intake.MessageID(more)+"`") || strings.Contains(msg, "`"+intake.MessageID(1)+"`") {
-				t.Errorf("resume message hands the wrong words:\n%s", msg)
-			}
+				if a, _ := r.apply(t, ctx, dispatchOutcome("run-1", dispatchValid())); !a.Dispatch {
+					t.Fatalf("applied = %+v, want a resume planned", a)
+				}
+				r.wake(t, conv)
+				resumes := r.agent.Ops("resume")
+				if len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) {
+					t.Fatalf("resumes = %+v, want one with key 2", resumes)
+				}
+				if msg := resumes[0].Message; !strings.Contains(msg, "`"+intake.MessageID(more)+"`") || strings.Contains(msg, "`"+intake.MessageID(1)+"`") {
+					t.Errorf("resume message hands the wrong words:\n%s", msg)
+				}
+			})
 		})
 	}
 }
@@ -380,51 +395,57 @@ func TestDispatchNotDeliveredBecomesNextReply(t *testing.T) {
 // only after the retry interval, without counting.
 func TestDispatchRetriesLaterWithoutCounting(t *testing.T) {
 	t.Run("no capacity", func(t *testing.T) {
-		r := newDispatchLineRig(t)
-		ctx, conv := r.talking(t, "hello")
-		r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
-			dispatchKeyOf(t, conv, 1): {Err: &intake.AgentNotStartedError{Reason: intake.NotStartedNoCapacity}},
-		}
-		intake.DispatchWake(r.d, conv)
-		r.retryLater(t, 2)
-		runs := dispatchRuns(t, ctx, r.h, conv)
-		if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeNotStarted) || runs[0].OutcomeReason != string(intake.NotStartedNoCapacity) ||
-			!runs[1].PlannedAt.Equal(dispatchNow.Add(intake.DefaultRetryAfter)) {
-			t.Errorf("rows = %+v, want the first not started for no capacity and the second due after the interval", runs)
-		}
-		if starts := r.agent.Ops("start"); len(starts) != 2 || starts[1].Key != dispatchKeyOf(t, conv, 2) {
-			t.Errorf("starts = %+v, want the second with key 2", starts)
-		}
-		dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			ctx, conv := r.talking(t, "hello")
+			r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
+				dispatchKeyOf(t, conv, 1): {Err: &intake.AgentNotStartedError{Reason: intake.NotStartedNoCapacity}},
+			}
+			intake.DispatchWake(r.d, conv)
+			r.retryLater(t, 2)
+			runs := dispatchRuns(t, ctx, r.h, conv)
+			if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeNotStarted) || runs[0].OutcomeReason != string(intake.NotStartedNoCapacity) ||
+				!runs[1].PlannedAt.Equal(dispatchNow.Add(intake.DefaultRetryAfter)) {
+				t.Errorf("rows = %+v, want the first not started for no capacity and the second due after the interval", runs)
+			}
+			if starts := r.agent.Ops("start"); len(starts) != 2 || starts[1].Key != dispatchKeyOf(t, conv, 2) {
+				t.Errorf("starts = %+v, want the second with key 2", starts)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		})
 	})
 	t.Run("server error", func(t *testing.T) {
-		r := newDispatchLineRig(t)
-		ctx, conv := r.talking(t, "hello")
-		r.wake(t, conv)
-		if a, _ := r.apply(t, ctx, dispatchOutcome("run-1", intake.AssistantOutcome{Kind: intake.OutcomeServerError})); !a.Dispatch {
-			t.Fatalf("applied = %+v, want a resume planned", a)
-		}
-		intake.DispatchWake(r.d, conv)
-		r.retryLater(t, 2)
-		if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) || resumes[0].Session != "session-1" {
-			t.Errorf("resumes = %+v, want one of session-1 with key 2", resumes)
-		}
-		dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			ctx, conv := r.talking(t, "hello")
+			r.wake(t, conv)
+			if a, _ := r.apply(t, ctx, dispatchOutcome("run-1", intake.AssistantOutcome{Kind: intake.OutcomeServerError})); !a.Dispatch {
+				t.Fatalf("applied = %+v, want a resume planned", a)
+			}
+			intake.DispatchWake(r.d, conv)
+			r.retryLater(t, 2)
+			if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) || resumes[0].Session != "session-1" {
+				t.Errorf("resumes = %+v, want one of session-1 with key 2", resumes)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		})
 	})
 	t.Run("call failed", func(t *testing.T) {
-		r := newDispatchLineRig(t)
-		ctx, conv := r.talking(t, "hello")
-		key := dispatchKeyOf(t, conv, 1)
-		r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{key: {Err: errors.New("connection reset")}}
-		intake.DispatchWake(r.d, conv)
-		r.retryLater(t, 2)
-		if starts := r.agent.Ops("start"); len(starts) != 2 || starts[0].Key != key || starts[1].Key != key {
-			t.Errorf("starts = %+v, want two with key %s", starts, key)
-		}
-		if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].Outcome != "" || runs[0].DispatchedAt == nil {
-			t.Errorf("rows = %+v, want the one row marked and open", runs)
-		}
-		dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			ctx, conv := r.talking(t, "hello")
+			key := dispatchKeyOf(t, conv, 1)
+			r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{key: {Err: errors.New("connection reset")}}
+			intake.DispatchWake(r.d, conv)
+			r.retryLater(t, 2)
+			if starts := r.agent.Ops("start"); len(starts) != 2 || starts[0].Key != key || starts[1].Key != key {
+				t.Errorf("starts = %+v, want two with key %s", starts, key)
+			}
+			if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].Outcome != "" || runs[0].DispatchedAt == nil {
+				t.Errorf("rows = %+v, want the one row marked and open", runs)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		})
 	})
 }
 
@@ -443,20 +464,22 @@ func TestDispatchCountsPersistentNotStarted(t *testing.T) {
 		{"key conflict", intake.ErrAgentKeyConflict, intake.NotStartedOther},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newDispatchLineRig(t)
-			ctx, conv := r.talking(t, "hello")
-			r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{dispatchKeyOf(t, conv, 1): {Err: tc.err}}
-			intake.DispatchWake(r.d, conv)
-			r.retryLater(t, 2)
-			runs := dispatchRuns(t, ctx, r.h, conv)
-			if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeNotStarted) || runs[0].OutcomeReason != string(tc.reason) ||
-				!runs[1].PlannedAt.Equal(dispatchNow.Add(intake.DefaultRetryAfter)) || runs[1].Note.Kind != intake.NoteFirstStart {
-				t.Errorf("rows = %+v, want the first not started for %s and a first start due after the interval", runs, tc.reason)
-			}
-			if starts := r.agent.Ops("start"); len(starts) != 2 || starts[1].Key != dispatchKeyOf(t, conv, 2) {
-				t.Errorf("starts = %+v, want the second with key 2", starts)
-			}
-			dispatchCheckStuck(t, ctx, r.h, conv, 1, false, "")
+			synctest.Test(t, func(t *testing.T) {
+				r := newDispatchLineRig(t)
+				ctx, conv := r.talking(t, "hello")
+				r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{dispatchKeyOf(t, conv, 1): {Err: tc.err}}
+				intake.DispatchWake(r.d, conv)
+				r.retryLater(t, 2)
+				runs := dispatchRuns(t, ctx, r.h, conv)
+				if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeNotStarted) || runs[0].OutcomeReason != string(tc.reason) ||
+					!runs[1].PlannedAt.Equal(dispatchNow.Add(intake.DefaultRetryAfter)) || runs[1].Note.Kind != intake.NoteFirstStart {
+					t.Errorf("rows = %+v, want the first not started for %s and a first start due after the interval", runs, tc.reason)
+				}
+				if starts := r.agent.Ops("start"); len(starts) != 2 || starts[1].Key != dispatchKeyOf(t, conv, 2) {
+					t.Errorf("starts = %+v, want the second with key 2", starts)
+				}
+				dispatchCheckStuck(t, ctx, r.h, conv, 1, false, "")
+			})
 		})
 	}
 }
@@ -465,60 +488,64 @@ func TestDispatchCountsPersistentNotStarted(t *testing.T) {
 // conversation never overlap, however often it is woken, while calls for two
 // conversations run at the same time.
 func TestDispatchSerialPerConversation(t *testing.T) {
-	r := newDispatchLineRig(t)
-	h := r.hold(t, "start")
-	ctx, a := r.talking(t, "to a")
-	_, b := r.talking(t, "to b")
-	intake.DispatchWake(r.d, a)
-	intake.DispatchWake(r.d, b)
-	inFlight := map[ids.ConversationID]bool{h.next(t): true, h.next(t): true}
-	if !inFlight[a] || !inFlight[b] {
-		t.Fatalf("starts in flight together = %v, want %s and %s", inFlight, a, b)
-	}
-
-	more, _ := r.say(t, ctx, a, "more to a")
-	var wakes sync.WaitGroup
-	for range 20 {
-		wakes.Go(func() { intake.DispatchWake(r.d, a) })
-	}
-	wakes.Wait()
-	h.open()
-	r.settle(t)
-
-	if n := r.agent.Overlaps(); n != 0 {
-		t.Errorf("overlapping calls for one conversation = %d, want 0", n)
-	}
-	var ofA []string
-	for _, c := range r.agent.Calls() {
-		if c.Conversation == a {
-			ofA = append(ofA, c.Op+" "+c.Message)
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		h := r.hold(t, "start")
+		ctx, a := r.talking(t, "to a")
+		_, b := r.talking(t, "to b")
+		intake.DispatchWake(r.d, a)
+		intake.DispatchWake(r.d, b)
+		inFlight := map[ids.ConversationID]bool{h.next(t): true, h.next(t): true}
+		if !inFlight[a] || !inFlight[b] {
+			t.Fatalf("starts in flight together = %v, want %s and %s", inFlight, a, b)
 		}
-	}
-	if len(ofA) != 2 || !strings.HasPrefix(ofA[0], "start ") || ofA[1] != "send "+intake.MessageID(more) {
-		t.Errorf("calls for a = %q, want a start and one send of %s", ofA, intake.MessageID(more))
-	}
+
+		more, _ := r.say(t, ctx, a, "more to a")
+		var wakes sync.WaitGroup
+		for range 20 {
+			wakes.Go(func() { intake.DispatchWake(r.d, a) })
+		}
+		wakes.Wait()
+		h.open()
+		r.settle(t)
+
+		if n := r.agent.Overlaps(); n != 0 {
+			t.Errorf("overlapping calls for one conversation = %d, want 0", n)
+		}
+		var ofA []string
+		for _, c := range r.agent.Calls() {
+			if c.Conversation == a {
+				ofA = append(ofA, c.Op+" "+c.Message)
+			}
+		}
+		if len(ofA) != 2 || !strings.HasPrefix(ofA[0], "start ") || ofA[1] != "send "+intake.MessageID(more) {
+			t.Errorf("calls for a = %q, want a start and one send of %s", ofA, intake.MessageID(more))
+		}
+	})
 }
 
 // TestDispatchSkipsDiscarding checks that a planned row of a conversation
 // being discarded ends abandoned without calling agent.
 func TestDispatchSkipsDiscarding(t *testing.T) {
-	r := newDispatchLineRig(t)
-	ctx, conv := r.talking(t, "hello")
-	dispatchSet(t, ctx, r.h, conv, map[string]any{"discard_requested_at": dispatchNow, "discard_key": "discard-1"})
-	r.wake(t, conv)
-	if calls := r.agent.Calls(); len(calls) != 0 {
-		t.Errorf("agent calls = %+v, want none", calls)
-	}
-	if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].Outcome != string(intake.OutcomeAbandoned) ||
-		runs[0].OutcomeReason == "" || runs[0].DispatchedAt != nil || runs[0].EndedAt == nil {
-		t.Errorf("rows = %+v, want the one row abandoned without being marked", runs)
-	}
-	if n := intake.SeqBumps(r.seq); n != 1 {
-		t.Errorf("bumps = %d, want 1", n)
-	}
-	if d := r.flow.Discards(); len(d) != 0 {
-		t.Errorf("discards = %+v, want none", d)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		ctx, conv := r.talking(t, "hello")
+		dispatchSet(t, ctx, r.h, conv, map[string]any{"discard_requested_at": dispatchNow, "discard_key": "discard-1"})
+		r.wake(t, conv)
+		if calls := r.agent.Calls(); len(calls) != 0 {
+			t.Errorf("agent calls = %+v, want none", calls)
+		}
+		if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].Outcome != string(intake.OutcomeAbandoned) ||
+			runs[0].OutcomeReason == "" || runs[0].DispatchedAt != nil || runs[0].EndedAt == nil {
+			t.Errorf("rows = %+v, want the one row abandoned without being marked", runs)
+		}
+		if n := intake.SeqBumps(r.seq); n != 1 {
+			t.Errorf("bumps = %d, want 1", n)
+		}
+		if d := r.flow.Discards(); len(d) != 0 {
+			t.Errorf("discards = %+v, want none", d)
+		}
+	})
 }
 
 // TestDispatchDiscardsStartRecordedLate checks that a first start recorded
@@ -528,53 +555,59 @@ func TestDispatchSkipsDiscarding(t *testing.T) {
 func TestDispatchDiscardsStartRecordedLate(t *testing.T) {
 	discarding := map[string]any{"discard_requested_at": dispatchNow, "discard_key": "discard-1"}
 	t.Run("first start", func(t *testing.T) {
-		r := newDispatchLineRig(t)
-		h := r.hold(t, "start")
-		ctx, conv := r.talking(t, "hello")
-		intake.DispatchWake(r.d, conv)
-		h.next(t)
-		dispatchSet(t, ctx, r.h, conv, discarding)
-		h.open()
-		r.settle(t)
-		if d := r.flow.Discards(); len(d) != 1 || d[0].Conv != conv || d[0].Sess != "session-1" || d[0].Key != "discard-1" {
-			t.Errorf("discards = %+v, want session-1 of %s with discard-1", d, conv)
-		}
-		if row := dispatchOpenRun(t, ctx, r.h, conv); row.RunID != "run-1" {
-			t.Errorf("row = %+v, want recorded as run-1", row.RunRow)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			h := r.hold(t, "start")
+			ctx, conv := r.talking(t, "hello")
+			intake.DispatchWake(r.d, conv)
+			h.next(t)
+			dispatchSet(t, ctx, r.h, conv, discarding)
+			h.open()
+			r.settle(t)
+			if d := r.flow.Discards(); len(d) != 1 || d[0].Conv != conv || d[0].Sess != "session-1" || d[0].Key != "discard-1" {
+				t.Errorf("discards = %+v, want session-1 of %s with discard-1", d, conv)
+			}
+			if row := dispatchOpenRun(t, ctx, r.h, conv); row.RunID != "run-1" {
+				t.Errorf("row = %+v, want recorded as run-1", row.RunRow)
+			}
+		})
 	})
 	t.Run("resume", func(t *testing.T) {
-		r := newDispatchLineRig(t)
-		ctx, conv := r.talking(t, "hello")
-		r.wake(t, conv)
-		r.apply(t, ctx, dispatchOutcome("run-1", dispatchValid()))
-		r.say(t, ctx, conv, "again")
-		h := r.hold(t, "resume")
-		intake.DispatchWake(r.d, conv)
-		h.next(t)
-		dispatchSet(t, ctx, r.h, conv, discarding)
-		h.open()
-		r.settle(t)
-		if d := r.flow.Discards(); len(d) != 0 {
-			t.Errorf("discards = %+v, want none", d)
-		}
-		if row := dispatchOpenRun(t, ctx, r.h, conv); row.RunID != "run-2" {
-			t.Errorf("row = %+v, want recorded as run-2", row.RunRow)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			ctx, conv := r.talking(t, "hello")
+			r.wake(t, conv)
+			r.apply(t, ctx, dispatchOutcome("run-1", dispatchValid()))
+			r.say(t, ctx, conv, "again")
+			h := r.hold(t, "resume")
+			intake.DispatchWake(r.d, conv)
+			h.next(t)
+			dispatchSet(t, ctx, r.h, conv, discarding)
+			h.open()
+			r.settle(t)
+			if d := r.flow.Discards(); len(d) != 0 {
+				t.Errorf("discards = %+v, want none", d)
+			}
+			if row := dispatchOpenRun(t, ctx, r.h, conv); row.RunID != "run-2" {
+				t.Errorf("row = %+v, want recorded as run-2", row.RunRow)
+			}
+		})
 	})
 	t.Run("at start", func(t *testing.T) {
-		r := newDispatchLineRig(t)
-		ctx := inTenant(t, tenantA)
-		conv := ids.New[ids.ConversationID]()
-		r.conversation(t, ctx, conv)
-		dispatchSet(t, ctx, r.h, conv, map[string]any{"session_id": "session-9", "discard_requested_at": dispatchNow, "discard_key": "discard-9"})
-		r.stopDispatcher(t, r.d)
-		r.d = r.startDispatcher(t)
-		dispatchWait(t, "the discard", func() bool { return len(r.flow.Discards()) > 0 })
-		r.settle(t)
-		if d := r.flow.Discards(); len(d) != 1 || d[0].Conv != conv || d[0].Sess != "session-9" || d[0].Key != "discard-9" {
-			t.Errorf("discards = %+v, want session-9 of %s with discard-9", d, conv)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			ctx := inTenant(t, tenantA)
+			conv := ids.New[ids.ConversationID]()
+			r.conversation(t, ctx, conv)
+			dispatchSet(t, ctx, r.h, conv, map[string]any{"session_id": "session-9", "discard_requested_at": dispatchNow, "discard_key": "discard-9"})
+			r.stopDispatcher(t, r.d)
+			r.d = r.startDispatcher(t)
+			dispatchSettled(t, "the discard", func() bool { return len(r.flow.Discards()) > 0 })
+			r.settle(t)
+			if d := r.flow.Discards(); len(d) != 1 || d[0].Conv != conv || d[0].Sess != "session-9" || d[0].Key != "discard-9" {
+				t.Errorf("discards = %+v, want session-9 of %s with discard-9", d, conv)
+			}
+		})
 	})
 }
 
@@ -603,69 +636,73 @@ func (p *dispatchBumpProbe) Seen() []string {
 // bumps once, with its change already visible, and that a write rolled back
 // bumps nothing.
 func TestDispatchBumpsAfterCommit(t *testing.T) {
-	r := newDispatchRig(t)
-	ctx := inTenant(t, tenantA)
-	conv := ids.New[ids.ConversationID]()
-	probe := &dispatchBumpProbe{read: func() string {
-		var rows []intake.RunRow
-		if err := r.h.WithContext(ctx).Where("conversation_id = ?", string(conv)).Find(&rows).Error; err != nil || len(rows) != 1 {
-			return fmt.Sprintf("%d rows, %v", len(rows), err)
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchRig(t)
+		ctx := inTenant(t, tenantA)
+		conv := ids.New[ids.ConversationID]()
+		probe := &dispatchBumpProbe{read: func() string {
+			var rows []intake.RunRow
+			if err := r.h.WithContext(ctx).Where("conversation_id = ?", string(conv)).Find(&rows).Error; err != nil || len(rows) != 1 {
+				return fmt.Sprintf("%d rows, %v", len(rows), err)
+			}
+			return fmt.Sprintf("marked %v, run %q", rows[0].DispatchedAt != nil, rows[0].RunID)
+		}}
+		r.d = r.startDispatcher(t, func(c *intake.DispatchConfig) { c.Seq = probe })
+		r.conversation(t, ctx, conv)
+		r.say(t, ctx, conv, "hello")
+		r.wake(t, conv)
+		if got, want := probe.Seen(), []string{`marked true, run ""`, `marked true, run "run-1"`}; !slices.Equal(got, want) {
+			t.Errorf("state at each bump = %q, want %q", got, want)
 		}
-		return fmt.Sprintf("marked %v, run %q", rows[0].DispatchedAt != nil, rows[0].RunID)
-	}}
-	r.d = r.startDispatcher(t, func(c *intake.DispatchConfig) { c.Seq = probe })
-	r.conversation(t, ctx, conv)
-	r.say(t, ctx, conv, "hello")
-	r.wake(t, conv)
-	if got, want := probe.Seen(), []string{`marked true, run ""`, `marked true, run "run-1"`}; !slices.Equal(got, want) {
-		t.Errorf("state at each bump = %q, want %q", got, want)
-	}
 
-	other := ids.New[ids.ConversationID]()
-	r.conversation(t, ctx, other)
-	dispatchSet(t, ctx, r.h, other, map[string]any{"project_id": "p-1", "session_id": "session-9"})
-	r.say(t, ctx, other, "hello")
-	r.flow.PolicyErr = errors.New("policy unavailable")
-	r.agent.ResumeAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
-		dispatchKeyOf(t, other, 1): {Err: &intake.AgentNotStartedError{Reason: intake.NotStartedImageUnusable}},
-	}
-	intake.DispatchWake(r.d, other)
-	dispatchWait(t, "a retry timer", r.retryArmed)
-	if n := len(probe.Seen()); n != 3 {
-		t.Errorf("bumps = %d, want 3: the failed write rolled back bumps nothing", n)
-	}
-	if runs := dispatchRuns(t, ctx, r.h, other); len(runs) != 1 || runs[0].Outcome != "" || runs[0].DispatchedAt == nil {
-		t.Errorf("rows = %+v, want the one row marked and open", runs)
-	}
-	dispatchCheckStuck(t, ctx, r.h, other, 0, false, "")
+		other := ids.New[ids.ConversationID]()
+		r.conversation(t, ctx, other)
+		dispatchSet(t, ctx, r.h, other, map[string]any{"project_id": "p-1", "session_id": "session-9"})
+		r.say(t, ctx, other, "hello")
+		r.flow.PolicyErr = errors.New("policy unavailable")
+		r.agent.ResumeAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
+			dispatchKeyOf(t, other, 1): {Err: &intake.AgentNotStartedError{Reason: intake.NotStartedImageUnusable}},
+		}
+		intake.DispatchWake(r.d, other)
+		dispatchSettled(t, "a retry timer", r.retryArmed)
+		if n := len(probe.Seen()); n != 3 {
+			t.Errorf("bumps = %d, want 3: the failed write rolled back bumps nothing", n)
+		}
+		if runs := dispatchRuns(t, ctx, r.h, other); len(runs) != 1 || runs[0].Outcome != "" || runs[0].DispatchedAt == nil {
+			t.Errorf("rows = %+v, want the one row marked and open", runs)
+		}
+		dispatchCheckStuck(t, ctx, r.h, other, 0, false, "")
+	})
 }
 
 // TestDispatchWatchesLiveOutput checks that the output of a run is followed
 // once the run is recorded, and again at start for every recorded run without
 // an outcome.
 func TestDispatchWatchesLiveOutput(t *testing.T) {
-	r := newDispatchLineRig(t)
-	ctx, conv := r.talking(t, "hello")
-	r.wake(t, conv)
-	want := []intake.LiveWatch{{Conv: string(conv), Run: "run-1"}}
-	if got := intake.LiveWatches(r.live); !slices.Equal(got, want) {
-		t.Fatalf("watches = %+v, want %+v", got, want)
-	}
-	_, ended := r.talking(t, "hello")
-	r.wake(t, ended)
-	r.apply(t, ctx, dispatchOutcome("run-2", dispatchValid()))
-	want = append(want, intake.LiveWatch{Conv: string(ended), Run: "run-2"})
-	calls := len(r.agent.Calls())
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		ctx, conv := r.talking(t, "hello")
+		r.wake(t, conv)
+		want := []intake.LiveWatch{{Conv: string(conv), Run: "run-1"}}
+		if got := intake.LiveWatches(r.live); !slices.Equal(got, want) {
+			t.Fatalf("watches = %+v, want %+v", got, want)
+		}
+		_, ended := r.talking(t, "hello")
+		r.wake(t, ended)
+		r.apply(t, ctx, dispatchOutcome("run-2", dispatchValid()))
+		want = append(want, intake.LiveWatch{Conv: string(ended), Run: "run-2"})
+		calls := len(r.agent.Calls())
 
-	r.stopDispatcher(t, r.d)
-	r.d = r.startDispatcher(t)
-	dispatchWait(t, "the watch at start", func() bool { return len(intake.LiveWatches(r.live)) > len(want) })
-	r.settle(t)
-	want = append(want, intake.LiveWatch{Conv: string(conv), Run: "run-1"})
-	if got := intake.LiveWatches(r.live); !slices.Equal(got, want) {
-		t.Errorf("watches = %+v, want %+v", got, want)
-	}
-	if n := len(r.agent.Calls()); n != calls {
-		t.Errorf("agent calls after start = %d, want %d", n, calls)
-	}
+		r.stopDispatcher(t, r.d)
+		r.d = r.startDispatcher(t)
+		dispatchSettled(t, "the watch at start", func() bool { return len(intake.LiveWatches(r.live)) > len(want) })
+		r.settle(t)
+		want = append(want, intake.LiveWatch{Conv: string(conv), Run: "run-1"})
+		if got := intake.LiveWatches(r.live); !slices.Equal(got, want) {
+			t.Errorf("watches = %+v, want %+v", got, want)
+		}
+		if n := len(r.agent.Calls()); n != calls {
+			t.Errorf("agent calls after start = %d, want %d", n, calls)
+		}
+	})
 }

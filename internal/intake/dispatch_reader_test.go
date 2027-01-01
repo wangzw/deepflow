@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/vislake/speed/pkg/log"
 	"gorm.io/gorm"
@@ -38,13 +39,14 @@ func (r *dispatchRig) read(t *testing.T, ctx context.Context) {
 	}
 }
 
-// readUpTo waits until the running reader applied the changes of the tenant
-// of ctx up to seq and until what followed settled.
+// readUpTo waits until every goroutine of the bubble is blocked and checks
+// that the running reader applied the changes of the tenant of ctx up to seq
+// and that the reader and the lines are idle.
 func (r *dispatchRig) readUpTo(t *testing.T, ctx context.Context, seq uint64) {
 	t.Helper()
 	want := strconv.FormatUint(seq, 10)
-	dispatchWait(t, "position "+want, func() bool { return dispatchPosition(t, ctx, r.h) == want })
-	dispatchWait(t, "an idle reader", func() bool { return intake.DispatchReaderIdle(r.d) })
+	dispatchSettled(t, "position "+want, func() bool { return dispatchPosition(t, ctx, r.h) == want })
+	dispatchSettled(t, "an idle reader", func() bool { return intake.DispatchReaderIdle(r.d) })
 	r.settle(t)
 }
 
@@ -138,41 +140,43 @@ func TestReaderAppliesChangesWithPosition(t *testing.T) {
 // on reading after the stored position, so that nothing is applied twice, and
 // that a read that failed is made again after the backoff.
 func TestReaderResumesFromPositionAfterRestart(t *testing.T) {
-	r := newDispatchLineRig(t)
-	ctx, conv := r.talking(t, "hello")
-	r.wake(t, conv)
-	r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchInvalid())))
-	if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) {
-		t.Fatalf("resumes = %+v, want one with key 2", resumes)
-	}
-	r.stopDispatcher(t, r.d)
-
-	seq := r.agent.Publish(tenantA, dispatchOutcome("run-2", dispatchValid()))
-	reads := len(r.agent.Reads())
-	r.agent.ChangeErr = errors.New("agent unavailable")
-	r.d = r.startDispatcher(t)
-	due := r.clock.Now().Add(intake.DispatchReadBackoff)
-	dispatchWait(t, "the read after the backoff", func() bool { return dispatchTimersDue(r.clock, due) == 1 })
-	if pos := dispatchPosition(t, ctx, r.h); pos != "1" {
-		t.Fatalf("position after the failed read = %q, want 1", pos)
-	}
-	r.agent.ChangeErr = nil
-	r.clock.Advance(intake.DispatchReadBackoff)
-	r.readUpTo(t, ctx, seq)
-
-	for _, rd := range r.agent.Reads()[reads:] {
-		if rd.Tenant == tenantA && rd.After != 1 && rd.After != seq {
-			t.Errorf("read of %s after %d, want after the stored position 1", tenantA, rd.After)
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		ctx, conv := r.talking(t, "hello")
+		r.wake(t, conv)
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchInvalid())))
+		if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Key != dispatchKeyOf(t, conv, 2) {
+			t.Fatalf("resumes = %+v, want one with key 2", resumes)
 		}
-	}
-	runs := dispatchRuns(t, ctx, r.h, conv)
-	if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) || runs[1].Outcome != string(intake.OutcomeValidResult) {
-		t.Errorf("rows = %+v, want run-1 invalid and run-2 valid", runs)
-	}
-	if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-2" {
-		t.Errorf("replies = %+v, want one of run-2", replies)
-	}
-	dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+		r.stopDispatcher(t, r.d)
+
+		seq := r.agent.Publish(tenantA, dispatchOutcome("run-2", dispatchValid()))
+		reads := len(r.agent.Reads())
+		r.agent.ChangeErr = errors.New("agent unavailable")
+		r.d = r.startDispatcher(t)
+		due := r.clock.Now().Add(intake.DispatchReadBackoff)
+		dispatchSettled(t, "the read after the backoff", func() bool { return dispatchTimersDue(r.clock, due) == 1 })
+		if pos := dispatchPosition(t, ctx, r.h); pos != "1" {
+			t.Fatalf("position after the failed read = %q, want 1", pos)
+		}
+		r.agent.ChangeErr = nil
+		r.clock.Advance(intake.DispatchReadBackoff)
+		r.readUpTo(t, ctx, seq)
+
+		for _, rd := range r.agent.Reads()[reads:] {
+			if rd.Tenant == tenantA && rd.After != 1 && rd.After != seq {
+				t.Errorf("read of %s after %d, want after the stored position 1", tenantA, rd.After)
+			}
+		}
+		runs := dispatchRuns(t, ctx, r.h, conv)
+		if len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) || runs[1].Outcome != string(intake.OutcomeValidResult) {
+			t.Errorf("rows = %+v, want run-1 invalid and run-2 valid", runs)
+		}
+		if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-2" {
+			t.Errorf("replies = %+v, want one of run-2", replies)
+		}
+		dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+	})
 }
 
 // TestReaderSkipsUnknownRun checks that a change naming a run no row records
@@ -205,38 +209,40 @@ func TestReaderSkipsUnknownRun(t *testing.T) {
 // TestReaderPerTenant checks that each tenant's stream is applied in that
 // tenant only, with a position of its own.
 func TestReaderPerTenant(t *testing.T) {
-	r := newDispatchLineRig(t)
-	ctxA, ctxB := inTenant(t, tenantA), inTenant(t, tenantB)
-	convA, convB := ids.New[ids.ConversationID](), ids.New[ids.ConversationID]()
-	r.conversation(t, ctxA, convA)
-	r.conversation(t, ctxB, convB)
-	r.say(t, ctxA, convA, "to a")
-	r.say(t, ctxB, convB, "to b")
-	r.record(t, ctxA, convA, "session-a", "run-a")
-	r.record(t, ctxB, convB, "session-b", "run-b")
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t)
+		ctxA, ctxB := inTenant(t, tenantA), inTenant(t, tenantB)
+		convA, convB := ids.New[ids.ConversationID](), ids.New[ids.ConversationID]()
+		r.conversation(t, ctxA, convA)
+		r.conversation(t, ctxB, convB)
+		r.say(t, ctxA, convA, "to a")
+		r.say(t, ctxB, convB, "to b")
+		r.record(t, ctxA, convA, "session-a", "run-a")
+		r.record(t, ctxB, convB, "session-b", "run-b")
 
-	r.agent.Publish(tenantB, dispatchOutcome("run-b", dispatchValid()))
-	r.agent.Publish(tenantA, dispatchOutcome("run-b", dispatchInvalid()))
-	lastA := r.agent.Publish(tenantA, dispatchOutcome("run-a", dispatchInvalid()))
-	lastB := r.agent.Publish(tenantB, intake.AssistantChange{Kind: intake.ChangeOther, At: dispatchNow})
-	r.readUpTo(t, ctxA, lastA)
-	r.readUpTo(t, ctxB, lastB)
+		r.agent.Publish(tenantB, dispatchOutcome("run-b", dispatchValid()))
+		r.agent.Publish(tenantA, dispatchOutcome("run-b", dispatchInvalid()))
+		lastA := r.agent.Publish(tenantA, dispatchOutcome("run-a", dispatchInvalid()))
+		lastB := r.agent.Publish(tenantB, intake.AssistantChange{Kind: intake.ChangeOther, At: dispatchNow})
+		r.readUpTo(t, ctxA, lastA)
+		r.readUpTo(t, ctxB, lastB)
 
-	if replies := dispatchReplies(t, ctxB, r.h, convB); len(replies) != 1 || replies[0].RunID != "run-b" {
-		t.Errorf("replies of %s = %+v, want one of run-b", tenantB, replies)
-	}
-	if runs := dispatchRuns(t, ctxB, r.h, convB); len(runs) != 1 || runs[0].Outcome != string(intake.OutcomeValidResult) {
-		t.Errorf("rows of %s = %+v, want run-b ended valid", tenantB, runs)
-	}
-	dispatchCheckStuck(t, ctxB, r.h, convB, 0, false, "")
-	if runs := dispatchRuns(t, ctxA, r.h, convA); len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) {
-		t.Errorf("rows of %s = %+v, want run-a ended invalid and a resume", tenantA, runs)
-	}
-	dispatchCheckStuck(t, ctxA, r.h, convA, 1, false, "")
-	if replies := dispatchReplies(t, ctxA, r.h, convA); len(replies) != 0 {
-		t.Errorf("replies of %s = %+v, want none", tenantA, replies)
-	}
-	if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Resume.Session != "session-a" {
-		t.Errorf("resumes = %+v, want one of session-a", resumes)
-	}
+		if replies := dispatchReplies(t, ctxB, r.h, convB); len(replies) != 1 || replies[0].RunID != "run-b" {
+			t.Errorf("replies of %s = %+v, want one of run-b", tenantB, replies)
+		}
+		if runs := dispatchRuns(t, ctxB, r.h, convB); len(runs) != 1 || runs[0].Outcome != string(intake.OutcomeValidResult) {
+			t.Errorf("rows of %s = %+v, want run-b ended valid", tenantB, runs)
+		}
+		dispatchCheckStuck(t, ctxB, r.h, convB, 0, false, "")
+		if runs := dispatchRuns(t, ctxA, r.h, convA); len(runs) != 2 || runs[0].Outcome != string(intake.OutcomeInvalidResult) {
+			t.Errorf("rows of %s = %+v, want run-a ended invalid and a resume", tenantA, runs)
+		}
+		dispatchCheckStuck(t, ctxA, r.h, convA, 1, false, "")
+		if replies := dispatchReplies(t, ctxA, r.h, convA); len(replies) != 0 {
+			t.Errorf("replies of %s = %+v, want none", tenantA, replies)
+		}
+		if resumes := r.agent.Ops("resume"); len(resumes) != 1 || resumes[0].Resume.Session != "session-a" {
+			t.Errorf("resumes = %+v, want one of session-a", resumes)
+		}
+	})
 }

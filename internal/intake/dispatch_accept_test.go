@@ -36,10 +36,19 @@ type dispatchRig struct {
 	d      *intake.Dispatcher
 }
 
+// newDispatchRig returns a rig over a database of one connection: concurrent
+// transactions then wait for the connection, which a synctest bubble counts
+// as blocked, not in SQLite's busy handler, whose sleep it does not.
 func newDispatchRig(t *testing.T) *dispatchRig {
 	t.Helper()
+	h := openIntakeDB(t)
+	pool, err := h.DB()
+	if err != nil {
+		t.Fatalf("connection pool: %v", err)
+	}
+	pool.SetMaxOpenConns(1)
 	r := &dispatchRig{
-		h:      openIntakeDB(t),
+		h:      h,
 		clock:  clocktest.New(dispatchNow),
 		digest: intake.NewFakeDigester(dispatchTail, "digest"),
 		agent:  &dispatchFakeAgent{},
