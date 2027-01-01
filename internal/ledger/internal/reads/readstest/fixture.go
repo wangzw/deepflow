@@ -43,7 +43,8 @@ const (
 	UnitBlocked ids.ItemID = "00000000-0000-7000-8000-040000000007"
 	// TaskEnded is project A's completed task, of ReportA.
 	TaskEnded ids.ItemID = "00000000-0000-7000-8000-040000000008"
-	// UnitOfEndedTask, under TaskEnded, landed.
+	// UnitOfEndedTask, under TaskEnded, landed; it waits for UnitCancelled,
+	// which will never end in a landing.
 	UnitOfEndedTask ids.ItemID = "00000000-0000-7000-8000-040000000009"
 	// TaskB is project B's open task, of RequirementB.
 	TaskB ids.ItemID = "00000000-0000-7000-8000-040000000010"
@@ -227,6 +228,7 @@ func Fixture() *model.Book {
 	})
 	f.decision(DecisionProject, ProjectA, "", ledger.DecisionSourceSession, engine)
 	f.decision(DecisionB, ProjectB, UnitStartedB, ledger.DecisionSourceSession, engine)
+	f.constraint(wait(UnitOfEndedTask, UnitCancelled), false)
 	return f.book
 }
 

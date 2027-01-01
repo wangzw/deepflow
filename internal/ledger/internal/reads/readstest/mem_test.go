@@ -250,6 +250,7 @@ func TestMemLookupFollowsPort(t *testing.T) {
 				dependency(UnitBlocked, UnitLanded, ledger.UntilLanded),
 				dependency(UnitBlocked, TaskEnded, ledger.UntilCompleted),
 				dependency(UnitBlocked, UnitStartedB, ledger.UntilLanded),
+				wait(UnitOfEndedTask, UnitCancelled),
 				dependency(UnitStartableB, WorkItemCompleted, ledger.UntilCompleted),
 				wait(UnitStartableB, UnitLanded),
 			}},
@@ -277,10 +278,11 @@ func TestMemLookupFollowsPort(t *testing.T) {
 		got, err := m.Waiters(ctx, anyTx, []ids.ItemID{UnitReturned, TaskA, UnitLanded, UnitCancelled, UnitStartedB, TaskEnded})
 		must(err)
 		wantMap := map[ids.ItemID][]ids.ItemID{
-			UnitReturned: {UnitStartableB},
-			UnitLanded:   {UnitBlocked, UnitStartableB},
-			UnitStartedB: {UnitBlocked},
-			TaskEnded:    {UnitBlocked},
+			UnitReturned:  {UnitStartableB},
+			UnitLanded:    {UnitBlocked, UnitStartableB},
+			UnitStartedB:  {UnitBlocked},
+			TaskEnded:     {UnitBlocked},
+			UnitCancelled: {UnitOfEndedTask},
 		}
 		if !reflect.DeepEqual(got, wantMap) {
 			t.Errorf("waiters = %v, want %v", got, wantMap)
