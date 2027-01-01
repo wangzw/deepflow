@@ -24,6 +24,10 @@ var modules = []string{
 	"telemetry", "agent", "ledger", "train", "exec", "external",
 }
 
+// tagSets are the build-tag sets every dependency check runs under: none, then
+// the tags of the scheduled suites.
+var tagSets = []string{"", "integration,browser,deepcheck"}
+
 // sharedPackages are the top-level packages under internal/ that are not business modules and import none.
 var sharedPackages = []string{"base", "stepkit"}
 
@@ -170,7 +174,7 @@ func listPackages(t *testing.T, tags string) []listedPackage {
 }
 
 func TestModuleDependencies(t *testing.T) {
-	for _, tags := range []string{"", "integration,browser,deepcheck"} {
+	for _, tags := range tagSets {
 		t.Run("tags="+tags, func(t *testing.T) {
 			pkgs := listPackages(t, tags)
 			seen := map[string]bool{}

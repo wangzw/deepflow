@@ -234,7 +234,7 @@ func checkTransactions(pkgs []typedPackage) (failures []string, checked int) {
 }
 
 func TestNoDirectTransactions(t *testing.T) {
-	for _, tags := range []string{"", "integration,browser,deepcheck"} {
+	for _, tags := range tagSets {
 		t.Run("tags="+tags, func(t *testing.T) {
 			failures, checked := checkTransactions(listTyped(t, tags, "./..."))
 			for _, f := range failures {
