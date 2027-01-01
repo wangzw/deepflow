@@ -1,0 +1,341 @@
+package modelcheck
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+// Agent is agent's record of the world's sessions and runs (design-flow
+// "启动、恢复和结束会话"), without the runs that can no longer change what
+// the snapshot shows (showSessions).
+type Agent struct {
+	Sessions map[ids.SessionID]AgentSession
+	Runs     map[ids.RunID]AgentRun
+}
+
+// AgentSession is one session as agent records it.
+type AgentSession struct {
+	// Of is the session's role and object.
+	Of Session
+	// Ended says the session has ended.
+	Ended bool
+	// Runs are the session's runs the world keeps, in the order they began.
+	Runs []ids.RunID
+	// Counted are the runs of Runs its count of runs without a valid result
+	// adds up, in the order they ended.
+	Counted []ids.RunID
+}
+
+// AgentRun is one run as agent records it.
+type AgentRun struct {
+	Session ids.SessionID
+	// Submission is the submission a review session's run judges, empty for
+	// other runs.
+	Submission ids.SubmissionID
+	StartedAt  time.Time
+	// Outcome is how the run ended, nil while it runs.
+	Outcome *port.Outcome
+	// StopAsked says a message to stop the run was sent.
+	StopAsked bool
+}
+
+var sessionKinds = map[Role]port.SessionKind{
+	RoleEngineer:   port.SessionKindEngineer,
+	RoleReview:     port.SessionKindReviewer,
+	RoleArchitect:  port.SessionKindArchitect,
+	RoleDispatcher: port.SessionKindDispatcher,
+	RoleTriage:     port.SessionKindTriager,
+}
+
+// SessionKind returns the kind agent gives a session of the role, empty for
+// a role the engine does not manage.
+func (r Role) SessionKind() port.SessionKind { return sessionKinds[r] }
+
+func roleOf(k port.SessionKind) (Role, bool) {
+	for r, kind := range sessionKinds {
+		if kind == k {
+			return r, true
+		}
+	}
+	return "", false
+}
+
+// BeginRun records that agent began the run of session, a session of of,
+// now: it registers the session the first time, records the run as started
+// now and puts it in w.Runs, where it stays until its result is processed.
+// submission is the submission a review session's run judges, empty for
+// every other run. It returns an error for a role the engine does not
+// manage, an ended session, a session registered with another role or
+// object, or a run identifier the world holds; the world is then unchanged.
+func (w *World) BeginRun(session ids.SessionID, of Session, run ids.RunID, submission ids.SubmissionID) error {
+	rec, known := w.Agent.Sessions[session]
+	if !known {
+		rec = AgentSession{Of: of}
+	}
+	registered, started := w.Sessions[session]
+	_, inUse := w.Agent.Runs[run]
+	switch {
+	case of.Role.SessionKind() == "":
+		return fmt.Errorf("run %s of session %s of role %q", run, session, of.Role)
+	case rec.Of != of || started && registered != of:
+		return fmt.Errorf("session %s is not a %s session of %s %s", session, of.Role, of.Object.Kind, of.Object.ID)
+	case rec.Ended:
+		return fmt.Errorf("session %s has ended", session)
+	case inUse:
+		return fmt.Errorf("run %s is in use", run)
+	}
+	rec.Runs = append(slices.Clip(rec.Runs), run)
+	put(&w.Agent.Sessions, session, rec)
+	put(&w.Agent.Runs, run, AgentRun{Session: session, Submission: submission, StartedAt: w.Snapshot.Now})
+	put(&w.Sessions, session, of)
+	put(&w.Runs, of, run)
+	w.showSessions()
+	return nil
+}
+
+// EndRun records that agent ended run now with o (design-flow
+// "启动、恢复和结束会话", the outcome table): from now on the snapshot shows
+// the run ended with o and its session's count takes it in, as agent records
+// the end before the processing line reads it. The run stays in w.Runs until
+// the input EndRun returns is processed: the run's result as the processing
+// line reads it, o's result decoded with kinds.Decode, for the caller to
+// make pending. It returns an error for a run the world does not hold or
+// that has ended, and for a result kinds.Decode refuses; the world is then
+// unchanged.
+func (w *World) EndRun(run ids.RunID, o port.Outcome) (core.Input, error) {
+	r, ok := w.Agent.Runs[run]
+	switch {
+	case !ok:
+		return core.Input{}, fmt.Errorf("run %s is not the world's", run)
+	case r.Outcome != nil:
+		return core.Input{}, fmt.Errorf("run %s has ended", run)
+	}
+	p := core.RunInput{Run: run, Session: r.Session, Submission: r.Submission, Outcome: cloneOf(o)}
+	if o.Result != nil {
+		var err error
+		if p.Result, err = kinds.Decode(o.Result.Raw); err != nil {
+			return core.Input{}, fmt.Errorf("result of run %s: %w", run, err)
+		}
+	}
+	in := core.Input{Kind: core.InputRunOutcome, Identity: p.Identity(), Project: w.Snapshot.Project, At: w.Snapshot.Now, Payload: p}
+	if err := in.Validate(); err != nil {
+		return core.Input{}, err
+	}
+	o = cloneOf(o)
+	r.Outcome = &o
+	w.Agent.Runs[run] = r
+	rec := w.Agent.Sessions[r.Session]
+	rec.Counted = w.counted(append(slices.Clip(rec.Counted), run))
+	w.Agent.Sessions[r.Session] = rec
+	w.showSessions()
+	return in, nil
+}
+
+// EndSession records that agent ended session. It returns an error for a
+// session the world does not hold.
+func (w *World) EndSession(session ids.SessionID) error {
+	rec, ok := w.Agent.Sessions[session]
+	if !ok {
+		return fmt.Errorf("session %s is not the world's", session)
+	}
+	rec.Ended = true
+	w.Agent.Sessions[session] = rec
+	w.showSessions()
+	return nil
+}
+
+// StopAsked records that a message to stop run was sent (design-flow
+// "停下来的办法"). It returns an error for a run the world does not hold.
+func (w *World) StopAsked(run ids.RunID) error {
+	r, ok := w.Agent.Runs[run]
+	if !ok {
+		return fmt.Errorf("run %s is not the world's", run)
+	}
+	r.StopAsked = true
+	w.Agent.Runs[run] = r
+	w.showSessions()
+	return nil
+}
+
+// seedAgent takes the snapshot's sessions and runs as agent's records. A run
+// not ended is in progress and in w.Runs. A session's runs began in the
+// order of their start times, its latest run last among equal ones and then
+// by identifier, and its ended runs ended in that order. A session of a kind
+// the engine does not manage, the assistant's, a run of a session the
+// snapshot lacks, a run whose Ended and Outcome disagree and a second run in
+// progress of one session are errors.
+func (w *World) seedAgent() error {
+	s := w.Snapshot
+	for _, id := range slices.Sorted(maps.Keys(s.Sessions)) {
+		v := s.Sessions[id]
+		role, ok := roleOf(v.Role)
+		if !ok {
+			return fmt.Errorf("session %s of kind %q, which the engine does not manage", id, v.Role)
+		}
+		of := Session{Role: role, Object: v.Object}
+		put(&w.Agent.Sessions, id, AgentSession{Of: of, Ended: v.Ended})
+		put(&w.Sessions, id, of)
+	}
+	latest := func(r *core.RunView) int {
+		if v := s.Sessions[r.Session]; v != nil && v.Latest == r.ID {
+			return 1
+		}
+		return 0
+	}
+	runs := slices.SortedFunc(maps.Values(s.Runs), func(a, b *core.RunView) int {
+		return cmp.Or(a.StartedAt.Compare(b.StartedAt), cmp.Compare(latest(a), latest(b)), strings.Compare(string(a.ID), string(b.ID)))
+	})
+	for _, r := range runs {
+		rec, ok := w.Agent.Sessions[r.Session]
+		switch {
+		case !ok:
+			return fmt.Errorf("run %s of session %s, which the snapshot lacks", r.ID, r.Session)
+		case r.Ended != (r.Outcome != nil):
+			return fmt.Errorf("run %s ended %v with outcome %v", r.ID, r.Ended, r.Outcome)
+		}
+		rec.Runs = append(rec.Runs, r.ID)
+		put(&w.Agent.Runs, r.ID, AgentRun{Session: r.Session, StartedAt: r.StartedAt, Outcome: cloneOf(r.Outcome), StopAsked: r.StopAsked})
+		if r.Ended {
+			rec.Counted = append(rec.Counted, r.ID)
+		} else {
+			if _, busy := w.Runs[rec.Of]; busy {
+				return fmt.Errorf("a second run %s in progress of the %s session of %s %s", r.ID, rec.Of.Role, rec.Of.Object.Kind, rec.Of.Object.ID)
+			}
+			put(&w.Runs, rec.Of, r.ID)
+		}
+		w.Agent.Sessions[r.Session] = rec
+	}
+	for id, rec := range w.Agent.Sessions {
+		rec.Counted = w.counted(rec.Counted)
+		w.Agent.Sessions[id] = rec
+	}
+	return nil
+}
+
+// sameSessions returns an error naming the first session of s whose latest
+// run or count of runs without a valid result is not what its runs give.
+func (w *World) sameSessions(s *core.Snapshot) error {
+	for _, id := range slices.Sorted(maps.Keys(s.Sessions)) {
+		want, got := s.Sessions[id], w.Snapshot.Sessions[id]
+		if got.Latest != want.Latest || got.InvalidRuns != want.InvalidRuns {
+			return fmt.Errorf("session %s shows the latest run %q and %d runs without a valid result, its runs give %q and %d",
+				id, want.Latest, want.InvalidRuns, got.Latest, got.InvalidRuns)
+		}
+	}
+	return nil
+}
+
+// showSessions drops the runs that can no longer change what the snapshot
+// shows and fills the snapshot's Sessions and Runs from agent's records, as
+// the loader fills them (IF-0351-3). A run is kept while it runs, until its
+// result is processed, while it is its session's latest run or the newest
+// ended one that confirmed its start, and while its session's count adds it
+// up. Sessions show their latest run, the newest that confirmed its start,
+// a run in progress included, and their count. A world without agent's
+// records leaves the snapshot's sessions and runs as they are.
+func (w *World) showSessions() {
+	if len(w.Agent.Sessions) == 0 {
+		return
+	}
+	s := w.Snapshot
+	if s.Sessions == nil {
+		s.Sessions = map[ids.SessionID]*core.SessionView{}
+	}
+	if s.Runs == nil {
+		s.Runs = map[ids.RunID]*core.RunView{}
+	}
+	clear(s.Sessions)
+	clear(s.Runs)
+	for id, rec := range w.Agent.Sessions {
+		latest, ended := w.latest(rec)
+		var kept []ids.RunID
+		for _, run := range rec.Runs {
+			r := w.Agent.Runs[run]
+			if r.Outcome != nil && w.Runs[rec.Of] != run && run != latest && run != ended && !slices.Contains(rec.Counted, run) {
+				delete(w.Agent.Runs, run)
+				continue
+			}
+			kept = append(kept, run)
+			s.Runs[run] = &core.RunView{
+				ID: run, Session: id, StartedAt: r.StartedAt, Ended: r.Outcome != nil, StopAsked: r.StopAsked, Outcome: cloneOf(r.Outcome),
+			}
+		}
+		rec.Runs = kept
+		w.Agent.Sessions[id] = rec
+		s.Sessions[id] = &core.SessionView{
+			Role: rec.Of.Role.SessionKind(), Object: rec.Of.Object, Ended: rec.Ended, Latest: latest, InvalidRuns: w.countOf(rec.Counted),
+		}
+	}
+}
+
+// latest returns the newest run of rec that confirmed its start, a run in
+// progress included, and the newest ended one; a run that did not start and
+// one lost before confirming its start confirmed nothing.
+func (w *World) latest(rec AgentSession) (latest, ended ids.RunID) {
+	for _, run := range slices.Backward(rec.Runs) {
+		o := w.Agent.Runs[run].Outcome
+		if o != nil && (o.Kind == port.OutcomeNotStarted || o.Kind == port.OutcomeLost && o.NeverConfirmedStarted) {
+			continue
+		}
+		if latest == "" {
+			latest = run
+		}
+		if o != nil {
+			return latest, run
+		}
+	}
+	return latest, ""
+}
+
+// counted returns the runs of ended, in the order they ended, whose removal
+// lowers the count: the runs the count adds up. Runs a session ends later
+// come before all of them in the count, so no other run of ended can change
+// its count again (core.CountInvalidRuns).
+func (w *World) counted(ended []ids.RunID) []ids.RunID {
+	n := w.countOf(ended)
+	var kept []ids.RunID
+	for i, run := range ended {
+		if w.countOf(slices.Delete(slices.Clone(ended), i, i+1)) < n {
+			kept = append(kept, run)
+		}
+	}
+	return kept
+}
+
+// countOf is core.CountInvalidRuns over the runs of ended, which ended in
+// its order, with the unconcluded marks of unconcluded. The world's clock
+// moves only with its timers, so runs end and stall records are cleared at
+// equal times: each run ends at its place in ended, the order agent's clock
+// gives, and the runs that ended before the latest clearing of the session's
+// no-valid-result stall record are not in it (restartCount).
+func (w *World) countOf(ended []ids.RunID) int {
+	runs := make([]port.RunInfo, len(ended))
+	for i, run := range ended {
+		r := w.Agent.Runs[run]
+		runs[i] = port.RunInfo{ID: run, Session: r.Session, StartedAt: r.StartedAt, EndedAt: time.Unix(int64(i+1), 0), Outcome: r.Outcome}
+	}
+	return core.CountInvalidRuns(runs, time.Time{}, w.unconcluded())
+}
+
+// unconcluded returns the runs with a valid result that the count takes as
+// runs without one; the engine records no such mark yet. It is the one
+// place the count gets them from.
+func (w *World) unconcluded() map[ids.RunID]bool { return nil }
+
+// restartCount starts the count of session's runs without a valid result
+// again, as clearing its no-valid-result stall record does.
+func (w *World) restartCount(session ids.SessionID) {
+	if rec, ok := w.Agent.Sessions[session]; ok {
+		rec.Counted = nil
+		w.Agent.Sessions[session] = rec
+	}
+}

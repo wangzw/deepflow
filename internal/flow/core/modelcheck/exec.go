@@ -57,7 +57,8 @@ func SessionOf(a core.Action) (Session, bool) {
 
 // endRun ends the run whose result in is, when it is its session's run in
 // progress; the snapshot then shows no run on the session's object unless
-// another of the object's sessions has one.
+// another of the object's sessions has one, and keeps the run in its runs
+// only as showSessions says.
 func (w *World) endRun(in core.Input) {
 	p, ok := in.Payload.(core.RunInput)
 	if !ok {
@@ -68,6 +69,7 @@ func (w *World) endRun(in core.Input) {
 		return
 	}
 	delete(w.Runs, s)
+	w.showSessions()
 	for other := range w.Runs {
 		if other.Object == s.Object {
 			return

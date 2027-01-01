@@ -17,7 +17,8 @@ var timeType = reflect.TypeFor[time.Time]()
 // order of their keys' encodings and the pending inputs in the order of
 // their encodings, since any of them may be processed next; nil and empty
 // are alike. The records beside the snapshot are left out, except which
-// requirements are withdrawn.
+// requirements are withdrawn, the keys of the open stall records in order
+// and when each delivery was first written.
 func (w *World) AppendKey(buf []byte) []byte {
 	v := reflect.ValueOf(w).Elem()
 	for i := range v.NumField() {
@@ -37,6 +38,8 @@ func (w *World) AppendKey(buf []byte) []byte {
 	}
 	slices.Sort(withdrawn)
 	buf = appendValue(buf, reflect.ValueOf(withdrawn))
+	buf = appendValue(buf, reflect.ValueOf(w.Records.StallKeys))
+	buf = appendValue(buf, reflect.ValueOf(w.Records.DeliveriesSince))
 	if w.Ledger != nil {
 		buf = w.Ledger.AppendKey(buf)
 	}

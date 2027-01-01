@@ -3,6 +3,7 @@ package modelcheck
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -68,8 +69,25 @@ type World struct {
 	Budgets map[string]int
 	// Env is each source's own state, by source name, canonically encoded.
 	Env map[string]string
+	// Numbers are the largest numbers flow's store has given in the
+	// project's numbering scopes; an entry a write adds takes the next one.
+	Numbers Numbers
+	// Agent is agent's record of the sessions and runs the world began or
+	// started from; the snapshot's Sessions and Runs are filled from it
+	// after every change.
+	Agent Agent
 	// Records are flow's records the snapshot does not carry.
 	Records Records
+}
+
+// Numbers are the largest numbers flow's store has given in each numbering
+// scope of one project (design-flow "核心数据结构"). The architect's queue
+// entries, the mailbox entries and the things for the engineer share one
+// scope, as the store numbers them in one table; batches and dispatcher
+// entries have one each. A scenario whose store holds larger numbers than
+// its snapshot shows sets them after NewWorld.
+type Numbers struct {
+	QueueItems, Batches, DispatcherEntries int64
 }
 
 // ActionRecord is one action the world recorded (design-flow "核心数据结构",
@@ -130,7 +148,9 @@ type Session struct {
 // Records are flow's records the snapshot does not carry, kept beside it for
 // the properties (design-flow "核心数据结构"). No stage reads them, so the
 // world's key leaves them out, except which requirements are withdrawn: a
-// task added from one of them later is withdrawing too.
+// task added from one of them later is withdrawing too; and except
+// StallKeys and DeliveriesSince, which decide what later writes do to the
+// project view.
 type Records struct {
 	Controls     map[ids.IdempotencyKey]flow.ControlReply
 	Requirements map[ids.RequirementID]core.RequirementWrite
@@ -139,10 +159,17 @@ type Records struct {
 	// Stalls are the stall records by key: the kind, the object, then the
 	// run, the dispatch-stop reason and a deferred input, when set.
 	Stalls map[string]core.StallWrite
+	// StallKeys are the keys of the open stall records in the order they
+	// were written, the order of their views in the project view.
+	StallKeys []string
 	// Deliveries are the latest write of each delivery, the answer
 	// included; the snapshot carries the delivery states of the units' and
 	// the architects' sessions.
 	Deliveries map[DeliveryRef]core.DeliveryWrite
+	// DeliveriesSince are when the world first wrote each delivery, the time
+	// the store orders deliveries by; a delivery the starting snapshot shows
+	// has none, as it was written before.
+	DeliveriesSince map[DeliveryRef]time.Time
 }
 
 // DeliveryRef names a delivery by its kind and reference.
@@ -152,16 +179,62 @@ type DeliveryRef struct {
 }
 
 // NewWorld returns the world of s, holding a copy of s, with l seeded from
-// s's ledger values.
+// s's ledger values, the numbers from the largest ones s shows, and agent's
+// records and the stall records from s's sessions, runs and stall views
+// (seedAgent, seedStalls).
 func NewWorld(s *core.Snapshot, l LedgerModel) (*World, error) {
-	w := &World{Snapshot: cloneOf(s), Ledger: l}
+	w := &World{Snapshot: cloneOf(s), Ledger: l, Numbers: numbersOf(s)}
 	if err := l.Seed(w.Snapshot); err != nil {
 		return nil, fmt.Errorf("seeding the ledger: %w", err)
+	}
+	if err := w.seedAgent(); err != nil {
+		return nil, err
+	}
+	if err := w.seedStalls(); err != nil {
+		return nil, err
 	}
 	if err := w.Refresh(); err != nil {
 		return nil, err
 	}
+	if err := w.sameSessions(s); err != nil {
+		return nil, err
+	}
 	return w, nil
+}
+
+// numbersOf returns the largest number s shows in each numbering scope of
+// its project.
+func numbersOf(s *core.Snapshot) Numbers {
+	var n Numbers
+	for _, t := range s.Tasks {
+		if t.Ledger.Project == s.Project {
+			for _, e := range t.Queue {
+				n.QueueItems = max(n.QueueItems, e.No)
+			}
+		}
+	}
+	for _, b := range s.ProjectView.Batches {
+		n.Batches = max(n.Batches, b.No)
+	}
+	for _, e := range s.ProjectView.DispatcherQueue {
+		n.DispatcherEntries = max(n.DispatcherEntries, e.No)
+	}
+	return n
+}
+
+// seedStalls takes the stall views of the snapshot as open stall records,
+// each under the key of its kind, object and run.
+func (w *World) seedStalls() error {
+	for _, v := range w.Snapshot.ProjectView.Stalls {
+		x := core.StallWrite{Kind: v.Kind, Object: v.Object, Run: v.Run}
+		key := stallKey(x)
+		if slices.Contains(w.Records.StallKeys, key) {
+			return fmt.Errorf("two stall records of key %s", key)
+		}
+		put(&w.Records.Stalls, key, x)
+		w.Records.StallKeys = append(w.Records.StallKeys, key)
+	}
+	return nil
 }
 
 // Clone returns a copy of w that shares no mutable state with it.
@@ -181,7 +254,8 @@ func (w *World) Clone() *World {
 
 // Refresh reads the ledger's values into the snapshot again, as the engine
 // reads them again after registering an input (design-flow "处理一条输入"),
-// and marks the tasks of withdrawn requirements.
+// marks the tasks of withdrawn requirements and fills the sessions and runs
+// from agent's records (showSessions).
 func (w *World) Refresh() error {
 	if err := w.Ledger.Fill(w.Snapshot); err != nil {
 		return fmt.Errorf("filling the snapshot from the ledger: %w", err)
@@ -191,6 +265,7 @@ func (w *World) Refresh() error {
 			t.RequirementWithdrawn = true
 		}
 	}
+	w.showSessions()
 	return nil
 }
 

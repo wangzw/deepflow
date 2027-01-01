@@ -13,6 +13,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/internal/store"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -72,6 +73,15 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		t.Fatalf("NewWorld: %v", err)
 	}
 	w.Sessions = map[ids.SessionID]modelcheck.Session{"session-a": {Role: modelcheck.RoleEngineer, Object: unitRef("unit-a")}}
+	// The mailbox entry and the thing for the engineer written first took
+	// numbers of the queue's scope that the snapshot does not show.
+	stored, err := r.s.QueueItems(r.ctx, nil, store.QueueFilter{Projects: []ids.ProjectID{project}})
+	if err != nil {
+		t.Fatalf("QueueItems: %v", err)
+	}
+	for _, q := range stored {
+		w.Numbers.QueueItems = max(w.Numbers.QueueItems, q.No)
+	}
 
 	entry.No, entry.Taken, question.Delivered, report.Progress = 1, "run-t", true, flow.ReportAccepted
 	batch.No, batch.Stage, collate.No, collate.Session, collate.Running = 1, flow.BatchPassed, 1, "session-d", true
@@ -121,36 +131,8 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		t.Fatalf("Write: %v", err)
 	}
 	got, want := load(), w.Snapshot
-	// The model keeps an entry a write adds unnumbered, where the store numbers
-	// it, and gives a report a write adds no run state, where the loader reads
-	// none; the comparison takes the store's number and none for those.
-	storeNumbers(want.Tasks["task-a"].Queue, got.Tasks["task-a"].Queue, func(e *core.QueueEntry) *int64 { return &e.No })
-	storeNumbers(want.ProjectView.Batches, got.ProjectView.Batches, func(b *core.Batch) *int64 { return &b.No })
-	storeNumbers(want.ProjectView.DispatcherQueue, got.ProjectView.DispatcherQueue, func(e *core.DispatcherEntry) *int64 { return &e.No })
-	for _, rep := range want.Reports {
-		if rep.Run == "" {
-			rep.Run = flow.RunNone
-		}
-	}
-	// The model does not list the held deliveries of the project view; they
-	// are the held ones among the units' deliveries.
-	for _, d := range want.Units["unit-a"].Flow.Deliveries {
-		if d.Held {
-			want.ProjectView.Held = append(want.ProjectView.Held, core.HeldDelivery{Owner: unitRef("unit-a"), Delivery: d})
-		}
-	}
 	sameJSON(t, "units", got.Units, want.Units)
 	sameJSON(t, "tasks", got.Tasks, want.Tasks)
 	sameJSON(t, "reports", got.Reports, want.Reports)
 	sameJSON(t, "project view", got.ProjectView, want.ProjectView)
-}
-
-// storeNumbers gives each entry of model that no numbers the number of the
-// entry at its place in stored.
-func storeNumbers[T any](model, stored []T, no func(*T) *int64) {
-	for i := range min(len(model), len(stored)) {
-		if *no(&model[i]) == 0 {
-			*no(&model[i]) = *no(&stored[i])
-		}
-	}
 }

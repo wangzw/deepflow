@@ -2,6 +2,7 @@ package modelcheck
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -156,13 +157,13 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 	case core.RequirementWrite:
 		req := r.Requirements[x.Requirement]
 		if x.Spec != nil {
-			req.Spec, req.Words = x.Spec, x.Words
+			req.Spec, req.Words, req.Control, req.Conversation = x.Spec, x.Words, x.Control, x.Conversation
 		}
 		req.Requirement, req.Withdrawn = x.Requirement, req.Withdrawn || x.Withdrawn
 		put(&r.Requirements, x.Requirement, req)
 	case core.ReportWrite:
 		rec := x.Record
-		rec.Tasks, rec.Run, rec.Advancing = nil, "", nil
+		rec.Tasks, rec.Run, rec.Advancing = nil, flow.RunNone, nil
 		if old, ok := s.Reports[rec.ID]; ok {
 			rec.Tasks, rec.Run, rec.Advancing = old.Tasks, old.Run, old.Advancing
 		}
@@ -201,16 +202,23 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 			p.DispatchStops = append(p.DispatchStops, x.Stop)
 		}
 	case core.QueueWrite:
+		numbered(&x.Entry.No, &w.Numbers.QueueItems)
 		return w.onTask(x.Task, func(t *core.TaskView) {
 			t.Queue = upsert(t.Queue, x.Entry, x.Removed, func(e core.QueueEntry) bool { return e.No == x.Entry.No })
 		})
 	case core.MailboxWrite:
+		if !x.Removed {
+			w.Numbers.QueueItems++
+		}
 		return w.onTask(x.Task, func(t *core.TaskView) {
 			t.Mailbox = upsert(t.Mailbox, x.Entry, x.Removed, func(e core.MailboxEntry) bool {
 				return e.Kind == x.Entry.Kind && e.Since.Equal(x.Entry.Since)
 			})
 		})
 	case core.EngineerItemWrite:
+		if !x.Removed {
+			w.Numbers.QueueItems++
+		}
 		return w.onUnit(x.Unit, func(u *core.UnitView) {
 			u.Flow.ForEngineer = upsert(u.Flow.ForEngineer, x.Item, x.Removed, func(e core.EngineerItem) bool {
 				return e.Kind == x.Item.Kind && e.Since.Equal(x.Item.Since)
@@ -244,14 +252,12 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 			return w.onUnit(ids.ItemID(x.Object.ID), func(u *core.UnitView) { u.Flow.NextLook = &x.At })
 		}
 	case core.StallWrite:
-		if x.Cleared {
-			delete(r.Stalls, stallKey(x))
-			return nil
-		}
-		put(&r.Stalls, stallKey(x), x)
+		return w.stall(x)
 	case core.BatchWrite:
+		numbered(&x.Batch.No, &w.Numbers.Batches)
 		s.ProjectView.Batches = upsert(s.ProjectView.Batches, x.Batch, x.Settled, func(b core.Batch) bool { return b.No == x.Batch.No })
 	case core.DispatcherWrite:
+		numbered(&x.Entry.No, &w.Numbers.DispatcherEntries)
 		s.ProjectView.DispatcherQueue = upsert(s.ProjectView.DispatcherQueue, x.Entry, x.Settled,
 			func(e core.DispatcherEntry) bool { return e.No == x.Entry.No })
 	case core.FaultWrite:
@@ -287,6 +293,19 @@ func upsert[T any](list []T, v T, remove bool, match func(T) bool) []T {
 		return list
 	}
 	return append(list, v)
+}
+
+// numbered gives an entry written with the number 0 the next number of its
+// scope, as flow's store numbers an entry it adds, settled or not, and keeps
+// the scope at least the number of an entry written with one, so no number
+// is given twice.
+func numbered(no, scope *int64) {
+	if *no == 0 {
+		*scope++
+		*no = *scope
+		return
+	}
+	*scope = max(*scope, *no)
 }
 
 func (w *World) onUnit(id ids.ItemID, f func(*core.UnitView)) error {
@@ -328,11 +347,18 @@ func (w *World) markUrgent(id ids.ItemID, u *core.UnitView) {
 
 // deliver puts the delivery state of x in place of the one with its kind and
 // reference, or adds it to the unit or task whose session it is for. The
-// delivery states of other sessions are kept in the records only.
+// delivery states of other sessions are kept in the records only. The
+// project view's held deliveries follow (hold).
 func (w *World) deliver(x core.DeliveryWrite) error {
-	d := x.State
-	put(&w.Records.Deliveries, DeliveryRef{Kind: d.Kind, Ref: d.Ref}, x)
+	d, ref := x.State, DeliveryRef{Kind: x.State.Kind, Ref: x.State.Ref}
 	same := func(e core.Delivery) bool { return e.Kind == d.Kind && e.Ref == d.Ref }
+	if _, written := w.Records.Deliveries[ref]; !written && !w.shown(same) {
+		put(&w.Records.DeliveriesSince, ref, w.Snapshot.Now)
+	}
+	if err := w.hold(x); err != nil {
+		return err
+	}
+	put(&w.Records.Deliveries, ref, x)
 	for _, u := range w.Snapshot.Units {
 		if i := slices.IndexFunc(u.Flow.Deliveries, same); i >= 0 {
 			u.Flow.Deliveries[i] = d
@@ -354,6 +380,111 @@ func (w *World) deliver(x core.DeliveryWrite) error {
 		return w.onUnit(ids.ItemID(owner.Object.ID), func(u *core.UnitView) { u.Flow.Deliveries = append(u.Flow.Deliveries, d) })
 	case core.ObjectTask:
 		return w.onTask(ids.ItemID(owner.Object.ID), func(t *core.TaskView) { t.Deliveries = append(t.Deliveries, d) })
+	}
+	return nil
+}
+
+// shown reports whether a delivery that same matches is in the snapshot: in
+// a unit's or a task's deliveries or among the held ones.
+func (w *World) shown(same func(core.Delivery) bool) bool {
+	for _, u := range w.Snapshot.Units {
+		if slices.ContainsFunc(u.Flow.Deliveries, same) {
+			return true
+		}
+	}
+	for _, t := range w.Snapshot.Tasks {
+		if slices.ContainsFunc(t.Deliveries, same) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(w.Snapshot.ProjectView.Held, func(h core.HeldDelivery) bool { return same(h.Delivery) })
+}
+
+// hold keeps the project view's held deliveries as the loader reads them
+// (design-flow "核心数据结构", row 投递状态): each with the unit or task it is
+// stored under, ordered as the store orders deliveries (deliveryOrder). A
+// held x takes the place of the held delivery with its kind and reference,
+// or is added in that order; x not held takes that one out. A held delivery
+// stored under no item, or under one the snapshot lacks, is an error, as the
+// loader refuses it.
+func (w *World) hold(x core.DeliveryWrite) error {
+	p, d := &w.Snapshot.ProjectView, x.State
+	i := slices.IndexFunc(p.Held, func(h core.HeldDelivery) bool { return h.Delivery.Kind == d.Kind && h.Delivery.Ref == d.Ref })
+	if !d.Held {
+		if i >= 0 {
+			if p.Held = slices.Delete(p.Held, i, i+1); len(p.Held) == 0 {
+				p.Held = nil
+			}
+		}
+		return nil
+	}
+	h := core.HeldDelivery{Owner: core.ObjectRef{Kind: core.ObjectUnit, ID: string(x.Item)}, Delivery: d}
+	switch {
+	case x.Item == "":
+		return fmt.Errorf("held delivery %s %s is stored under no item", d.Kind, d.Ref)
+	case w.Snapshot.Units[x.Item] != nil:
+	case w.Snapshot.Tasks[x.Item] != nil:
+		h.Owner.Kind = core.ObjectTask
+	default:
+		return fmt.Errorf("held delivery %s %s is stored under item %s, which the snapshot lacks", d.Kind, d.Ref, x.Item)
+	}
+	if i >= 0 {
+		p.Held[i] = h
+		return nil
+	}
+	j := slices.IndexFunc(p.Held, func(e core.HeldDelivery) bool { return w.deliveryOrder(e.Delivery, d) > 0 })
+	if j < 0 {
+		j = len(p.Held)
+	}
+	p.Held = slices.Insert(p.Held, j, h)
+	return nil
+}
+
+// deliveryOrder compares the deliveries a and b as flow's store orders them:
+// by when each was first written, one the starting snapshot shows first, then
+// by kind and reference.
+func (w *World) deliveryOrder(a, b core.Delivery) int {
+	since := func(d core.Delivery) time.Time {
+		return w.Records.DeliveriesSince[DeliveryRef{Kind: d.Kind, Ref: d.Ref}]
+	}
+	return cmp.Or(since(a).Compare(since(b)), strings.Compare(string(a.Kind), string(b.Kind)), strings.Compare(a.Ref, b.Ref))
+}
+
+// stall applies the stall write x to the records and to the project view's
+// open stall records, which list them in the order written, as the loader
+// reads them. A record already open under x's key stays as the store keeps
+// it, its view unchanged; a new one shows with the world's time and, when it
+// names a run the world holds, that run's session. A clearing takes the
+// record and its view out, and clearing a no-valid-result record starts the
+// count of its session again.
+func (w *World) stall(x core.StallWrite) error {
+	r, p, key := &w.Records, &w.Snapshot.ProjectView, stallKey(x)
+	if len(r.StallKeys) != len(p.Stalls) {
+		return fmt.Errorf("the project view shows %d stall records, the world holds %d", len(p.Stalls), len(r.StallKeys))
+	}
+	i := slices.Index(r.StallKeys, key)
+	if !x.Cleared {
+		put(&r.Stalls, key, x)
+		if i < 0 {
+			v := core.StallView{Kind: x.Kind, Object: x.Object, Run: x.Run, Since: w.Snapshot.Now}
+			if run, ok := w.Agent.Runs[x.Run]; ok && x.Run != "" {
+				v.Session = run.Session
+			}
+			r.StallKeys, p.Stalls = append(r.StallKeys, key), append(p.Stalls, v)
+		}
+		return nil
+	}
+	delete(r.Stalls, key)
+	if i < 0 {
+		return nil
+	}
+	v := p.Stalls[i]
+	r.StallKeys, p.Stalls = slices.Delete(r.StallKeys, i, i+1), slices.Delete(p.Stalls, i, i+1)
+	if len(p.Stalls) == 0 {
+		r.StallKeys, p.Stalls = nil, nil
+	}
+	if v.Kind == flow.StallNoValidResult {
+		w.restartCount(v.Session)
 	}
 	return nil
 }

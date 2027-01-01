@@ -664,9 +664,13 @@ func worldLeaves(w *modelcheck.World) []leaf {
 }
 
 // excludedFromKey reports whether the key leaves out the leaf at path: the
-// records beside the snapshot, except whether a requirement is withdrawn.
+// records beside the snapshot, except whether a requirement is withdrawn,
+// the keys of the open stall records and when each delivery was first
+// written.
 func excludedFromKey(path string) bool {
-	return strings.HasPrefix(path, ".Records.") && path != ".Records.Requirements[].Withdrawn"
+	keyed := path == ".Records.Requirements[].Withdrawn" ||
+		strings.HasPrefix(path, ".Records.StallKeys") || strings.HasPrefix(path, ".Records.DeliveriesSince")
+	return strings.HasPrefix(path, ".Records.") && !keyed
 }
 
 // TestWorldKeyCoversEveryField changes every leaf of a full world in turn:
