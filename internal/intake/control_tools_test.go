@@ -14,7 +14,10 @@ import (
 
 func TestControlToolsRegistered(t *testing.T) {
 	h := newControlHarness(ids.New[ids.ProjectID]())
-	ts := controlTools(h.deps)
+	ts, err := controlTools(h.deps)
+	if err != nil {
+		t.Fatalf("controlTools: %v", err)
+	}
 	var got []string
 	for _, tl := range ts {
 		got = append(got, tl.ID)
@@ -40,9 +43,45 @@ func TestControlToolsRegistered(t *testing.T) {
 	}
 }
 
+func mustControlTools(t *testing.T, d controlDeps) []tool {
+	t.Helper()
+	ts, err := controlTools(d)
+	if err != nil {
+		t.Fatalf("controlTools: %v", err)
+	}
+	return ts
+}
+
+func TestControlToolsRequireDependencies(t *testing.T) {
+	cases := []struct {
+		name  string
+		unset func(*controlDeps)
+	}{
+		{"Guard", func(d *controlDeps) { d.Guard = nil }},
+		{"Runner", func(d *controlDeps) { d.Runner = nil }},
+		{"Flow", func(d *controlDeps) { d.Flow = nil }},
+		{"Items", func(d *controlDeps) { d.Items = nil }},
+		{"Reconcile", func(d *controlDeps) { d.Reconcile = nil }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := newControlHarness(ids.New[ids.ProjectID]()).deps
+			c.unset(&d)
+			ts, err := controlTools(d)
+			if err == nil {
+				t.Fatalf("controlTools with no %s returned %d tools and no error", c.name, len(ts))
+			}
+			if !strings.Contains(err.Error(), c.name) {
+				t.Fatalf("error %q does not name %s", err, c.name)
+			}
+		})
+	}
+}
+
 func TestControlToolsDeclared(t *testing.T) {
 	h := newControlHarness(ids.New[ids.ProjectID]())
-	for _, tl := range controlTools(h.deps) {
+	ts := mustControlTools(t, h.deps)
+	for _, tl := range ts {
 		spec, ok := controlByID(tl.ID)
 		if !ok {
 			t.Errorf("tool %q is not in the catalogue", tl.ID)
@@ -89,7 +128,7 @@ func TestControlToolsRejectNonAssistant(t *testing.T) {
 	for _, c := range cases {
 		h := newControlHarness(ids.New[ids.ProjectID]())
 		h.guard.err = c.err
-		for _, tl := range controlTools(h.deps) {
+		for _, tl := range mustControlTools(t, h.deps) {
 			code, out := h.call(t, tl, `{}`)
 			if code != c.want {
 				t.Errorf("%s, %s: status %d, want %d; body %v", c.name, tl.ID, code, c.want, out)
@@ -139,7 +178,7 @@ func TestAssistantBriefListsControls(t *testing.T) {
 
 	h := newControlHarness(ids.New[ids.ProjectID]())
 	registered := map[string]bool{}
-	for _, tl := range controlTools(h.deps) {
+	for _, tl := range mustControlTools(t, h.deps) {
 		registered[tl.ID] = true
 		if _, ok := controlByID(tl.ID); !ok {
 			t.Errorf("registered tool %q is not in the catalogue", tl.ID)
