@@ -48,7 +48,7 @@ The full list is "架构不变量" in `docs/design/architecture.md`. The ones th
 - Types that module interfaces share live in `internal/base`: identifiers in `ids`, query kinds in `querykind`, wait for change in `changeseq`, the caller's transaction in `dbtx`, cost in `money`. `internal/base` and `internal/stepkit` import no business module; the dependency test checks it.
 - An upper module calls a lower one through an interface declared in its own package, whose signatures use only `internal/base` types and the module's own; the adapter to the lower module's capability lives in the upper module's assembly.
 - Query methods take the caller's transaction as `tx *gorm.DB`; nil means the method opens a read-only one with `dbtx.ReadOnly`.
-- Every module package exports `ModuleName`, `Options` and `Module(Options) core.Module`, as "装配约定" in `docs/design/modules/design-host.md` describes. Tables are named `<module>_<name>`.
+- Each module's root package `internal/<module>` holds its public contract and `ModuleName` (and may hold `Options`); `Module(Options) core.Module` lives in `internal/<module>/assembly`, which may import the module's implementation subpackages; the root package imports none of its own subpackages. Tables are named `<module>_<name>`.
 
 When code and a document disagree, fix whichever is wrong in the same commit; a change to a rule in `flow` or `train` also updates the properties section of that module's document.
 
