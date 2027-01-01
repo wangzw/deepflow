@@ -10,14 +10,13 @@ import (
 
 	"github.com/vislake/speed/pkg/db"
 	"github.com/vislake/speed/pkg/db/sqlite"
+
+	"github.com/wangzw/deepflow/internal/base/sqliteconn"
 )
 
 const (
 	databaseFileName = "deepflow.db"
 	snapshotDirName  = "snapshots"
-	// The driver applies pragmas only from _pragma=name(value); spellings such as _journal_mode=WAL are ignored silently.
-	locatorOptions = "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)" +
-		"&_pragma=synchronous(FULL)&_txlock=immediate"
 )
 
 // DatabaseSetup is what speed's db.sqlite module needs to open the service's
@@ -69,7 +68,7 @@ func PrepareDatabase(dataDir, keyFile string) (*DatabaseSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &DatabaseSetup{dataDir: dataDir, file: file, locator: file + locatorOptions, key: key}, nil
+	return &DatabaseSetup{dataDir: dataDir, file: file, locator: file + sqliteconn.Options, key: key}, nil
 }
 
 // File returns the path of the database file, <dataDir>/deepflow.db.
