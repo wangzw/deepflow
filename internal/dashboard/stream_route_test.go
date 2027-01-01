@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	nethttp "net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/vislake/speed/pkg/http"
+	"github.com/vislake/speed/pkg/log"
+	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -26,12 +31,19 @@ const (
 	routeConversation = ids.ConversationID("7e1d5c3a-9b24-4f68-8c0d-2a6b4e9f1d35")
 )
 
-// mountStream serves s.route() on a bare gin engine at the API root. The
-// handler runs in the tenant "t_acme" when withTenant is set.
-func mountStream(t *testing.T, s *stream, withTenant bool) *httptest.Server {
+// mountStream serves s.route() on a bare gin engine at the API root. Every
+// request carries a logger writing JSON records from Debug up to the
+// returned buffer, and runs in the tenant "t_acme" when withTenant is set.
+func mountStream(t *testing.T, s *stream, withTenant bool) (*httptest.Server, *syncBuffer) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
+	logs := &syncBuffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	engine.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(log.WithLogger(c.Request.Context(), logger))
+		c.Next()
+	})
 	if withTenant {
 		engine.Use(func(c *gin.Context) {
 			c.Request = c.Request.WithContext(tenanttest.Enter(t, c.Request.Context(), "t_acme"))
@@ -41,7 +53,27 @@ func mountStream(t *testing.T, s *stream, withTenant bool) *httptest.Server {
 	engine.GET("/"+APIPrefix+"/"+APIVersion+PathStream, s.route().Handler)
 	srv := httptest.NewServer(engine)
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, logs
+}
+
+// logRecords decodes the JSON records in logs, one per line.
+func logRecords(t *testing.T, logs *syncBuffer) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for line := range strings.Lines(logs.String()) {
+		var r map[string]any
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("decode the log record %q: %v", line, err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// recordsAt returns the records of logs at level, "ERROR" for example.
+func recordsAt(t *testing.T, logs *syncBuffer, level string) []map[string]any {
+	t.Helper()
+	return slices.DeleteFunc(logRecords(t, logs), func(r map[string]any) bool { return r["level"] != level })
 }
 
 // sseEvents reads the events of an event stream on a goroutine that ends with
@@ -141,7 +173,7 @@ func TestStreamOverHTTP(t *testing.T) {
 		rig.readers[n].script(v, nil)
 	}
 	rig.feeds.add(OpenConversation{ID: routeConversation, Entries: []ConversationEntry{}})
-	srv := mountStream(t, s, true)
+	srv, _ := mountStream(t, s, true)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -212,7 +244,7 @@ func TestStreamOverHTTP(t *testing.T) {
 
 func TestStreamRefusesMalformedParameters(t *testing.T) {
 	rig, s := newRigStream(t)
-	srv := mountStream(t, s, true)
+	srv, _ := mountStream(t, s, true)
 	for name, query := range map[string]string{
 		"project":                 "project=not-an-identifier",
 		"conversation":            "conversation=7E1D5C3A-9B24-4F68-8C0D-2A6B4E9F1D35",
@@ -239,7 +271,7 @@ func TestStreamRefusesMalformedParameters(t *testing.T) {
 
 func TestStreamRefusesWithoutTenant(t *testing.T) {
 	rig, s := newRigStream(t)
-	srv := mountStream(t, s, false)
+	srv, logs := mountStream(t, s, false)
 	resp, err := srv.Client().Get(srv.URL + "/api/v1" + PathStream)
 	if err != nil {
 		t.Fatal(err)
@@ -253,6 +285,11 @@ func TestStreamRefusesWithoutTenant(t *testing.T) {
 		t.Errorf("an event stream was started: %q %s", ct, body)
 	}
 	requireNothingRead(t, rig)
+	errs := recordsAt(t, logs, "ERROR")
+	if len(errs) != 1 || errs[0]["operation"] != "dashboard_stream" || errs[0]["status"] != float64(nethttp.StatusInternalServerError) ||
+		!strings.Contains(fmt.Sprint(errs[0]["error"]), tenant.ErrNoTenantInContext.Error()) {
+		t.Errorf("error records %v, want one of dashboard_stream with status 500 naming the missing tenant", errs)
+	}
 }
 
 func requireNothingRead(t *testing.T, rig *streamRig) {
