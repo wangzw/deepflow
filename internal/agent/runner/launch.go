@@ -384,8 +384,9 @@ type refusal struct {
 }
 
 // readySandbox makes the session's sandbox available at the session's
-// sandbox turn. Refused mounts get the sandbox destroyed and created once
-// more under the run's second key; a launch that cannot start gets a refusal.
+// sandbox turn. Refused mounts get the sandbox destroyed, the session left
+// without a recorded sandbox and one created once more under the run's
+// second key; a launch that cannot start gets a refusal.
 func (r *Runner) readySandbox(ctx context.Context, rs port.RunState) (ids.SandboxID, *refusal, error) {
 	release, err := r.sandboxTurn(ctx, rs.Session.ID)
 	if err != nil {
@@ -409,6 +410,9 @@ func (r *Runner) readySandbox(ctx context.Context, rs port.RunState) (ids.Sandbo
 	var rejected *port.MountRejectedError
 	if errors.As(err, &rejected) {
 		drop(id)
+		if err = r.cfg.Store.SetSandbox(ctx, rs.Session.ID, ""); err != nil {
+			return "", nil, stepFailed(fmt.Sprintf("clear the sandbox of session %s", rs.Session.ID), err)
+		}
 		if id, err = r.createSandbox(ctx, rs, "sandbox-2"); errors.As(err, &rejected) {
 			drop(id)
 			return "", &refusal{reason: agent.NotStartedSandboxUnavailable, detail: detailMountsRefused}, nil

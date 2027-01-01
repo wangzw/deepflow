@@ -581,6 +581,35 @@ func TestStartMountRejectedRecreates(t *testing.T) {
 			}
 		}
 	})
+	t.Run("replacement refused", func(t *testing.T) {
+		g := newLaunchRig(t)
+		first := g.start(t, g.request("key-1", agent.KindEngineer))
+		g.finish(t, first)
+		old := sessionOf(t, g.rig, first.Session).SandboxID
+		g.exec.fail("ResumeSandbox", rejected)
+		g.exec.scriptCreate(sandboxResult{err: &port.StartRefusedError{Reason: agent.NotStartedNoCapacity}})
+		_, err := g.r.Resume(g.ctx, resumeRequest("key-2", first.Session))
+		ns := notStartedOf(t, err)
+		if boxes := g.sandboxSpecs(); ns.Reason != agent.NotStartedNoCapacity || len(boxes) != 2 ||
+			boxes[1].Key != ids.IdempotencyKey(string(ns.Run)+"/sandbox-2") {
+			t.Fatalf("not started %+v after sandbox creations %+v; want no_capacity for the run's second key", ns, boxes)
+		}
+		st, err := g.r.Resume(g.ctx, resumeRequest("key-3", first.Session))
+		if err != nil {
+			t.Fatalf("Resume: %v", err)
+		}
+		var resumed int
+		for _, c := range g.exec.callsOf("ResumeSandbox") {
+			if c.Args[0] == old {
+				resumed++
+			}
+		}
+		boxes := g.sandboxSpecs()
+		if last := boxes[len(boxes)-1]; resumed != 1 || last.Key != ids.IdempotencyKey(string(st.Run)+"/sandbox") {
+			t.Errorf("destroyed sandbox %s resumed %d times, last creation under %s; want one resume, then a creation under %s/sandbox",
+				old, resumed, last.Key, st.Run)
+		}
+	})
 }
 
 // TestStartResultUnknown checks that a start exec cannot tell is returned and
