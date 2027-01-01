@@ -1,4 +1,4 @@
-package intake
+package intake_test
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/intake/migrations"
 )
 
@@ -31,7 +32,7 @@ var born = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 // speed's tenant isolation plugin installed.
 func openIntakeDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	declared := core.Module{Name: ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
+	declared := core.Module{Name: intake.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
 	return sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), declared).DB()
 }
 
@@ -47,27 +48,27 @@ func commit(t *testing.T, ctx context.Context, h *gorm.DB, fn func(tx *gorm.DB) 
 	}
 }
 
-func words(conv ids.ConversationID, text, key string) newEntry {
-	return newEntry{Conversation: conv, Kind: EntryUser, Time: born, Text: text, Key: key, Delivery: DeliveryReceived}
+func words(conv ids.ConversationID, text, key string) intake.NewEntry {
+	return intake.NewEntry{Conversation: conv, Kind: intake.EntryUser, Time: born, Text: text, Key: key, Delivery: intake.DeliveryReceived}
 }
 
-func appendIn(t *testing.T, ctx context.Context, h *gorm.DB, e newEntry) (Entry, bool) {
+func appendIn(t *testing.T, ctx context.Context, h *gorm.DB, e intake.NewEntry) (intake.Entry, bool) {
 	t.Helper()
 	var (
-		got     Entry
+		got     intake.Entry
 		created bool
 	)
 	commit(t, ctx, h, func(tx *gorm.DB) error {
 		var err error
-		got, created, err = appendEntry(ctx, tx, e)
+		got, created, err = intake.AppendEntry(ctx, tx, e)
 		return err
 	})
 	return got, created
 }
 
-func storedRow(t *testing.T, ctx context.Context, h *gorm.DB, conv ids.ConversationID, no EntryNo) entryRow {
+func storedRow(t *testing.T, ctx context.Context, h *gorm.DB, conv ids.ConversationID, no intake.EntryNo) intake.EntryRow {
 	t.Helper()
-	var row entryRow
+	var row intake.EntryRow
 	if err := h.WithContext(ctx).Where("conversation_id = ? AND no = ?", string(conv), int64(no)).
 		Take(&row).Error; err != nil {
 		t.Fatalf("read entry %s/%d: %v", conv, no, err)
@@ -110,10 +111,10 @@ func TestMigrationsCreateTenantKeyedTables(t *testing.T) {
 	conv := ids.New[ids.ConversationID]()
 	rows := func() []any {
 		return []any{
-			&conversationRow{ID: string(conv), CreateKey: "create-1", CreatedAt: born, ActiveAt: born},
-			&entryRow{ConversationID: string(conv), No: 1, Seq: 1, Kind: string(EntryUser), CreatedAt: born, UpdatedAt: born, Key: "say-1"},
-			&runRow{Key: "run-1", ConversationID: string(conv), Entries: "[1]", PlannedAt: born},
-			&positionRow{Source: "flow-replies", Position: "p-1", UpdatedAt: born},
+			&intake.ConversationRow{ID: string(conv), CreateKey: "create-1", CreatedAt: born, ActiveAt: born},
+			&intake.EntryRow{ConversationID: string(conv), No: 1, Seq: 1, Kind: string(intake.EntryUser), CreatedAt: born, UpdatedAt: born, Key: "say-1"},
+			&intake.RunRow{Key: "run-1", ConversationID: string(conv), Entries: "[1]", PlannedAt: born},
+			&intake.PositionRow{Source: "flow-replies", Position: "p-1", UpdatedAt: born},
 		}
 	}
 	for _, id := range []tenant.ID{tenantA, tenantB} {
@@ -127,7 +128,7 @@ func TestMigrationsCreateTenantKeyedTables(t *testing.T) {
 		})
 	}
 	cross := tenant.CrossTenant(context.Background())
-	for _, model := range []any{&conversationRow{}, &entryRow{}, &runRow{}, &positionRow{}} {
+	for _, model := range []any{&intake.ConversationRow{}, &intake.EntryRow{}, &intake.RunRow{}, &intake.PositionRow{}} {
 		if n := countRows(t, cross, h, model); n != 2 {
 			t.Errorf("%T rows of the two tenants = %d, want 2", model, n)
 		}
@@ -135,9 +136,9 @@ func TestMigrationsCreateTenantKeyedTables(t *testing.T) {
 
 	ctx := inTenant(t, tenantA)
 	duplicates := map[string]any{
-		"create_key": &conversationRow{ID: string(ids.New[ids.ConversationID]()), CreateKey: "create-1", CreatedAt: born, ActiveAt: born},
-		"seq":        &entryRow{ConversationID: string(conv), No: 2, Seq: 1, Kind: string(EntryUser), CreatedAt: born, UpdatedAt: born},
-		"entry key":  &entryRow{ConversationID: string(conv), No: 2, Seq: 2, Kind: string(EntryUser), CreatedAt: born, UpdatedAt: born, Key: "say-1"},
+		"create_key": &intake.ConversationRow{ID: string(ids.New[ids.ConversationID]()), CreateKey: "create-1", CreatedAt: born, ActiveAt: born},
+		"seq":        &intake.EntryRow{ConversationID: string(conv), No: 2, Seq: 1, Kind: string(intake.EntryUser), CreatedAt: born, UpdatedAt: born},
+		"entry key":  &intake.EntryRow{ConversationID: string(conv), No: 2, Seq: 2, Kind: string(intake.EntryUser), CreatedAt: born, UpdatedAt: born, Key: "say-1"},
 	}
 	for name, row := range duplicates {
 		if err := h.WithContext(ctx).Create(row).Error; err == nil {
@@ -145,7 +146,7 @@ func TestMigrationsCreateTenantKeyedTables(t *testing.T) {
 		}
 	}
 	for no := int64(2); no <= 3; no++ {
-		row := &entryRow{ConversationID: string(conv), No: no, Seq: no, Kind: string(EntryUser), CreatedAt: born, UpdatedAt: born}
+		row := &intake.EntryRow{ConversationID: string(conv), No: no, Seq: no, Kind: string(intake.EntryUser), CreatedAt: born, UpdatedAt: born}
 		if err := h.WithContext(ctx).Create(row).Error; err != nil {
 			t.Errorf("entry %d without a key: %v", no, err)
 		}
@@ -167,7 +168,7 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 	convX, convY := ids.New[ids.ConversationID](), ids.New[ids.ConversationID]()
 
 	order := []ids.ConversationID{convX, convX, convY, convX, convY}
-	wantNo := []EntryNo{1, 2, 1, 3, 2}
+	wantNo := []intake.EntryNo{1, 2, 1, 3, 2}
 	for i, conv := range order {
 		got, created := appendIn(t, ctxA, h, words(conv, "words", ""))
 		seq := storedRow(t, ctxA, h, conv, got.No).Seq
@@ -177,7 +178,7 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 	}
 	for i := 1; i <= 2; i++ {
 		got, _ := appendIn(t, ctxB, h, words(convX, "other tenant", ""))
-		if seq := storedRow(t, ctxB, h, convX, got.No).Seq; got.No != EntryNo(i) || seq != int64(i) {
+		if seq := storedRow(t, ctxB, h, convX, got.No).Seq; got.No != intake.EntryNo(i) || seq != int64(i) {
 			t.Errorf("other tenant's append %d = no %d, seq %d; want %d, %d", i, got.No, seq, i, i)
 		}
 	}
@@ -190,20 +191,20 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 	if !created {
 		t.Fatal("first entry with a key not created")
 	}
-	rowsBefore := countRows(t, ctxA, h, &entryRow{})
+	rowsBefore := countRows(t, ctxA, h, &intake.EntryRow{})
 	again, created := appendIn(t, ctxA, h, words(convY, "second", "say-1"))
 	if created || again.No != first.No || again.Text != "first" {
 		t.Errorf("repeated key = no %d %q, created %v; want no %d \"first\", not created", again.No, again.Text, created, first.No)
 	}
-	if n := countRows(t, ctxA, h, &entryRow{}); n != rowsBefore {
+	if n := countRows(t, ctxA, h, &intake.EntryRow{}); n != rowsBefore {
 		t.Errorf("rows after a repeated key = %d, want %d", n, rowsBefore)
 	}
 	distinct := map[string]struct {
 		ctx context.Context
-		e   newEntry
+		e   intake.NewEntry
 	}{
 		"another conversation": {ctxA, words(convX, "x", "say-1")},
-		"another kind":         {ctxA, newEntry{Conversation: convY, Kind: EntryControl, Time: born, Key: "say-1", Control: "pause", Outcome: string(ControlPending)}},
+		"another kind":         {ctxA, intake.NewEntry{Conversation: convY, Kind: intake.EntryControl, Time: born, Key: "say-1", Control: "pause", Outcome: string(intake.ControlPending)}},
 		"another tenant":       {ctxB, words(convY, "b", "say-1")},
 	}
 	for name, c := range distinct {
@@ -213,7 +214,7 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 	}
 
 	tx := h.WithContext(ctxA).Begin()
-	rolled, _, err := appendEntry(ctxA, tx, words(convX, "rolled back", ""))
+	rolled, _, err := intake.AppendEntry(ctxA, tx, words(convX, "rolled back", ""))
 	if err != nil {
 		t.Fatalf("append in a transaction: %v", err)
 	}
@@ -221,7 +222,7 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 		t.Fatalf("rollback: %v", err)
 	}
 	var left int64
-	if err = h.WithContext(ctxA).Model(&entryRow{}).Where("conversation_id = ? AND no = ?", string(convX), int64(rolled.No)).
+	if err = h.WithContext(ctxA).Model(&intake.EntryRow{}).Where("conversation_id = ? AND no = ?", string(convX), int64(rolled.No)).
 		Count(&left).Error; err != nil || left != 0 {
 		t.Errorf("rows of the rolled-back entry = %d (%v), want 0", left, err)
 	}
@@ -229,7 +230,7 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 		t.Errorf("number after a rollback = %d, want %d again", committed.No, rolled.No)
 	}
 
-	if _, _, err = appendEntry(context.Background(), h, words(convX, "no tenant", "")); !errors.Is(err, tenant.ErrNoTenantInContext) {
+	if _, _, err = intake.AppendEntry(context.Background(), h, words(convX, "no tenant", "")); !errors.Is(err, tenant.ErrNoTenantInContext) {
 		t.Errorf("append without a tenant: error %v, want %v", err, tenant.ErrNoTenantInContext)
 	}
 }
@@ -242,35 +243,35 @@ func TestUpdateEntryChangesOneEntry(t *testing.T) {
 	conv, other := ids.New[ids.ConversationID](), ids.New[ids.ConversationID]()
 
 	user, _ := appendIn(t, ctxA, h, words(conv, "hello", "say-1"))
-	control, _ := appendIn(t, ctxA, h, newEntry{
-		Conversation: conv, Kind: EntryControl, Time: born, Key: "ctl-1",
-		Control: "pause", Target: "item", Words: "pause it", Outcome: string(ControlPending),
+	control, _ := appendIn(t, ctxA, h, intake.NewEntry{
+		Conversation: conv, Kind: intake.EntryControl, Time: born, Key: "ctl-1",
+		Control: "pause", Target: "item", Words: "pause it", Outcome: string(intake.ControlPending),
 	})
 	elsewhere, _ := appendIn(t, ctxA, h, words(other, "elsewhere", ""))
 	twin, _ := appendIn(t, ctxB, h, words(conv, "hello", "say-1"))
 	onlyB := ids.New[ids.ConversationID]()
 	appendIn(t, ctxB, h, words(onlyB, "only in the other tenant", ""))
 
-	stored := func() map[string]entryRow {
-		return map[string]entryRow{
+	stored := func() map[string]intake.EntryRow {
+		return map[string]intake.EntryRow{
 			"user":      storedRow(t, ctxA, h, conv, user.No),
 			"control":   storedRow(t, ctxA, h, conv, control.No),
 			"elsewhere": storedRow(t, ctxA, h, other, elsewhere.No),
 			"twin":      storedRow(t, ctxB, h, conv, twin.No),
 		}
 	}
-	update := func(no EntryNo, ch entryChange) (Entry, error) {
+	update := func(no intake.EntryNo, ch intake.EntryChange) (intake.Entry, error) {
 		var (
-			got Entry
+			got intake.Entry
 			err error
 		)
 		commit(t, ctxA, h, func(tx *gorm.DB) error {
-			got, err = updateEntry(ctxA, tx, conv, no, ch)
+			got, err = intake.UpdateEntry(ctxA, tx, conv, no, ch)
 			return nil
 		})
 		return got, err
 	}
-	expectOnly := func(before, after map[string]entryRow, changed string, want entryRow) {
+	expectOnly := func(before, after map[string]intake.EntryRow, changed string, want intake.EntryRow) {
 		t.Helper()
 		if !after[changed].UpdatedAt.After(before[changed].UpdatedAt) {
 			t.Errorf("%s updated_at = %v, want after %v", changed, after[changed].UpdatedAt, before[changed].UpdatedAt)
@@ -288,8 +289,8 @@ func TestUpdateEntryChangesOneEntry(t *testing.T) {
 	}
 
 	before := stored()
-	delivered, run, settled := DeliveryDelivered, ids.New[ids.RunID](), true
-	got, err := update(user.No, entryChange{Delivery: &delivered, Run: &run, Settled: &settled})
+	delivered, run, settled := intake.DeliveryDelivered, ids.New[ids.RunID](), true
+	got, err := update(user.No, intake.EntryChange{Delivery: &delivered, Run: &run, Settled: &settled})
 	if err != nil {
 		t.Fatalf("update user words: %v", err)
 	}
@@ -302,27 +303,27 @@ func TestUpdateEntryChangesOneEntry(t *testing.T) {
 	expectOnly(before, after, "user", want)
 
 	before = after
-	applied, reason := string(ControlApplied), "paused"
-	got, err = update(control.No, entryChange{Outcome: &applied, Reason: &reason})
+	applied, reason := string(intake.ControlApplied), "paused"
+	got, err = update(control.No, intake.EntryChange{Outcome: &applied, Reason: &reason})
 	if err != nil {
 		t.Fatalf("update control: %v", err)
 	}
-	if got.Control == nil || got.Control.Outcome != ControlApplied || got.Control.Reason != reason || got.Settled {
+	if got.Control == nil || got.Control.Outcome != intake.ControlApplied || got.Control.Reason != reason || got.Settled {
 		t.Errorf("updated control = %+v %+v, want applied, not settled", got, got.Control)
 	}
 	want = before["control"]
 	want.Outcome, want.Reason = applied, reason
 	expectOnly(before, stored(), "control", want)
 
-	if _, err = update(99, entryChange{Settled: &settled}); !errors.Is(err, errEntryNotFound) {
-		t.Errorf("update of an absent entry: error %v, want %v", err, errEntryNotFound)
+	if _, err = update(99, intake.EntryChange{Settled: &settled}); !errors.Is(err, intake.ErrEntryNotFound) {
+		t.Errorf("update of an absent entry: error %v, want %v", err, intake.ErrEntryNotFound)
 	}
 	commit(t, ctxA, h, func(tx *gorm.DB) error {
-		_, err = updateEntry(ctxA, tx, onlyB, 1, entryChange{Settled: &settled})
+		_, err = intake.UpdateEntry(ctxA, tx, onlyB, 1, intake.EntryChange{Settled: &settled})
 		return nil
 	})
-	if !errors.Is(err, errEntryNotFound) {
-		t.Errorf("update of another tenant's entry: error %v, want %v", err, errEntryNotFound)
+	if !errors.Is(err, intake.ErrEntryNotFound) {
+		t.Errorf("update of another tenant's entry: error %v, want %v", err, intake.ErrEntryNotFound)
 	}
 }
 
@@ -335,7 +336,7 @@ func TestPositionsPerSource(t *testing.T) {
 
 	read := func(ctx context.Context, source string) string {
 		t.Helper()
-		got, err := readPosition(ctx, h, source)
+		got, err := intake.ReadPosition(ctx, h, source)
 		if err != nil {
 			t.Fatalf("read %s: %v", source, err)
 		}
@@ -344,7 +345,7 @@ func TestPositionsPerSource(t *testing.T) {
 	write := func(ctx context.Context, source, position string, at time.Time) {
 		t.Helper()
 		commit(t, ctx, h, func(tx *gorm.DB) error {
-			return writePosition(ctx, tx, source, position, at)
+			return intake.WritePosition(ctx, tx, source, position, at)
 		})
 	}
 
@@ -361,7 +362,7 @@ func TestPositionsPerSource(t *testing.T) {
 	if got := read(ctxA, results); got != "c-1" {
 		t.Errorf("%s = %q, want c-1", results, got)
 	}
-	var row positionRow
+	var row intake.PositionRow
 	if err := h.WithContext(ctxA).Where("source = ?", replies).Take(&row).Error; err != nil || !row.UpdatedAt.Equal(moved) {
 		t.Errorf("%s updated_at = %v (%v), want %v", replies, row.UpdatedAt, err, moved)
 	}
