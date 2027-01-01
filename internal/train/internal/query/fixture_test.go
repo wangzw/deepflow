@@ -14,6 +14,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/train"
+	"github.com/wangzw/deepflow/internal/train/core"
 	"github.com/wangzw/deepflow/internal/train/internal/store"
 	"github.com/wangzw/deepflow/internal/train/internal/store/storetest"
 )
@@ -38,12 +39,14 @@ func approvalOf(seq int64) ids.ApprovalID {
 }
 
 // fixture is a database migrated by storetest.Open, a store with a change
-// sequence and the queries on it, and contexts of two tenants.
+// sequence, the snapshots seed serves, the queries on them, and contexts of
+// two tenants.
 type fixture struct {
 	t       *testing.T
 	db      *gorm.DB
 	store   *store.Store
 	seq     changeseq.Seq
+	snaps   *fakeSnapshots
 	queries *Queries
 	first   context.Context
 	second  context.Context
@@ -57,12 +60,13 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	q, err := New(Config{Store: s})
+	snaps := &fakeSnapshots{states: map[ids.ProjectID][]core.State{}}
+	q, err := New(Config{Store: s, Snapshots: snaps})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	return &fixture{
-		t: t, db: db, store: s, seq: seq, queries: q,
+		t: t, db: db, store: s, seq: seq, snaps: snaps, queries: q,
 		first:  tenanttest.Enter(t, t.Context(), "tenant-one"),
 		second: tenanttest.Enter(t, t.Context(), "tenant-two"),
 	}
@@ -76,6 +80,8 @@ func (f *fixture) put(ctx context.Context, records ...any) {
 		for _, r := range records {
 			var err error
 			switch r := r.(type) {
+			case store.TargetRecord:
+				err = f.store.PutTarget(ctx, tx, r)
 			case store.EntryRecord:
 				err = f.store.PutEntry(ctx, tx, r)
 			case store.SegmentRecord:

@@ -76,12 +76,13 @@ func kebab(name string) string {
 	return b.String()
 }
 
-// TestWaitOnNames checks that the declared WaitOn values are the twelve
+// TestWaitOnNames checks that the declared WaitOn values are the thirteen
 // listed, each the kebab-case of its name without the prefix and each once.
 func TestWaitOnNames(t *testing.T) {
 	want := []string{
 		"unit-ahead", "dependency", "held-in-base", "own-unit", "segment", "action",
-		"build", "check", "check-capacity", "target-broken", "paused", "project-sandbox",
+		"build", "check", "check-capacity", "target-broken", "target-missing", "paused",
+		"project-sandbox",
 	}
 	var got []string
 	for _, c := range declaredConsts(t, "WaitOn") {

@@ -151,6 +151,7 @@ const (
 //   - dependency: WaitingDependency;
 //   - unit-ahead: WaitingHead, with Behind set to the wait's Unit;
 //   - target-broken: WaitingTargetBroken;
+//   - target-missing: WaitingTargetMissing;
 //   - segment of a queued entry: WaitingFailedSegment when that segment has
 //     failed, else WaitingTrainFull;
 //   - project-sandbox: WaitingProjectSandbox.
@@ -196,6 +197,9 @@ const (
 	WaitOnCheckCapacity WaitOn = "check-capacity"
 	// WaitOnTargetBroken is the target branch's breakage.
 	WaitOnTargetBroken WaitOn = "target-broken"
+	// WaitOnTargetMissing is the target branch that does not exist, for the
+	// queued entry whose turn to build has come.
+	WaitOnTargetMissing WaitOn = "target-missing"
 	// WaitOnPaused is the project's pause.
 	WaitOnPaused WaitOn = "paused"
 	// WaitOnProjectSandbox is the project sandbox that cannot be used.
