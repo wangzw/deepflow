@@ -2,6 +2,7 @@ package intake_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,6 +16,10 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/intake"
 )
+
+// errDispatchAnswerLost is what the agent double answers when a call took
+// effect and its answer did not come back.
+var errDispatchAnswerLost = errors.New("answer lost")
 
 var (
 	_ intake.AssistantRuns = (*dispatchFakeAgent)(nil)
@@ -55,6 +60,9 @@ type dispatchFakeAgent struct {
 	ResumeAnswers map[ids.IdempotencyKey]dispatchStartAnswer
 	// SendAnswers is scripted per message identifier.
 	SendAnswers map[string]dispatchSendAnswer
+	// LoseAnswers counts, per key, the unscripted starts and resumes that
+	// take effect and then answer errDispatchAnswerLost.
+	LoseAnswers map[ids.IdempotencyKey]int
 	// ChangeErr fails Changes when set.
 	ChangeErr error
 	// Hook runs inside every start, resume and send, before it answers, so a
@@ -123,7 +131,7 @@ func (a *dispatchFakeAgent) Start(_ context.Context, req intake.AssistantStart) 
 		return ans.Started, ans.Err
 	}
 	if s, ok := a.started[req.Key]; ok {
-		return s, nil
+		return a.answer(req.Key, s)
 	}
 	n := len(a.started) + 1
 	s := intake.AssistantStarted{
@@ -132,7 +140,7 @@ func (a *dispatchFakeAgent) Start(_ context.Context, req intake.AssistantStart) 
 	}
 	a.started[req.Key] = s
 	a.learn(req.Conversation, s)
-	return s, nil
+	return a.answer(req.Key, s)
 }
 
 // Resume implements intake.AssistantRuns.
@@ -150,12 +158,21 @@ func (a *dispatchFakeAgent) Resume(_ context.Context, req intake.AssistantResume
 		return ans.Started, ans.Err
 	}
 	if s, ok := a.started[req.Key]; ok {
-		return s, nil
+		return a.answer(req.Key, s)
 	}
 	n := len(a.started) + 1
 	s := intake.AssistantStarted{Session: req.Session, Run: ids.RunID(fmt.Sprintf("run-%d", n))}
 	a.started[req.Key] = s
 	a.learn(conv, s)
+	return a.answer(req.Key, s)
+}
+
+// answer returns s, or errDispatchAnswerLost while LoseAnswers counts key.
+func (a *dispatchFakeAgent) answer(key ids.IdempotencyKey, s intake.AssistantStarted) (intake.AssistantStarted, error) {
+	if a.LoseAnswers[key] > 0 {
+		a.LoseAnswers[key]--
+		return intake.AssistantStarted{}, errDispatchAnswerLost
+	}
 	return s, nil
 }
 
@@ -248,6 +265,24 @@ func (a *dispatchFakeAgent) Calls() []dispatchAgentCall {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]dispatchAgentCall(nil), a.calls...)
+}
+
+// Ops returns the calls of kind op in order.
+func (a *dispatchFakeAgent) Ops(op string) []dispatchAgentCall {
+	var out []dispatchAgentCall
+	for _, c := range a.Calls() {
+		if c.Op == op {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// RunCount returns how many runs the unscripted starts and resumes created.
+func (a *dispatchFakeAgent) RunCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.started)
 }
 
 // Overlaps counts the calls that began while another call for the same
