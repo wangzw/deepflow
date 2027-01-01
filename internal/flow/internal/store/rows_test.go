@@ -275,8 +275,13 @@ func TestRowsRoundTrip(t *testing.T) {
 			PendingReturn: &PendingReturn{Kind: "review", Run: ids.New[ids.RunID](), At: tm(1)},
 			EngineCheck:   &EngineCheck{Submission: ids.New[ids.SubmissionID](), At: tm(2)},
 			CheckFailures: []CheckFailure{{At: tm(3), Reason: "lint"}, {At: tm(4), Reason: "test"}},
+			UrgentBranch:  "release",
 			UpdatedAt:     tm(5),
 		})
+	checkEmbedded[TaskRecord, taskRecordRow](t, h,
+		TaskRecord{Task: ids.New[ids.ItemID]()},
+		TaskRecord{Project: project, Task: unit, ArchitectReturned: true, UpdatedAt: tm(6)},
+		TaskRecord{Project: project, Task: ids.New[ids.ItemID](), ArchitectReturned: false, UpdatedAt: tm(7)})
 	checkEmbedded[HoldMark, holdMarkRow](t, h,
 		HoldMark{Hold: "hold-b"},
 		HoldMark{Project: project, Unit: unit, Hold: "hold-a", Report: 3, ReReview: true, Loop: "review"})

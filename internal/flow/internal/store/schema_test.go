@@ -136,7 +136,7 @@ func tableForeignKeys(t *testing.T, handle *gorm.DB, table string) []foreignSpec
 }
 
 // TestMigrationSchema checks that the migration applies on a fresh database and
-// creates flow's 24 tables, each with tenant_id and project_id, its primary
+// creates flow's 25 tables, each with tenant_id and project_id, its primary
 // key, unique, partial unique and plain indexes and foreign key, every primary
 // key and unique index led by tenant_id, and that each row model maps onto
 // exactly its table's columns and primary key.
@@ -228,6 +228,10 @@ func TestMigrationSchema(t *testing.T) {
 		}, nil},
 		{&unitRecordRow{}, "flow_unit_records", key("unit_id"), []indexSpec{
 			plain("flow_unit_records_project", "", "project_id"),
+			plain("flow_unit_records_urgent", "urgent_branch <> ''", "project_id", "urgent_branch"),
+		}, nil},
+		{&taskRecordRow{}, "flow_task_records", key("task_id"), []indexSpec{
+			plain("flow_task_records_project", "", "project_id"),
 		}, nil},
 		{&holdMarkRow{}, "flow_hold_marks", key("hold_id"), []indexSpec{
 			plain("flow_hold_marks_project", "", "project_id"),
@@ -242,8 +246,8 @@ func TestMigrationSchema(t *testing.T) {
 		want = append(want, c.table)
 	}
 	slices.Sort(want)
-	if len(want) != 24 || !slices.Equal(tables, want) {
-		t.Fatalf("flow tables = %q, want the 24 tables %q", tables, want)
+	if len(want) != 25 || !slices.Equal(tables, want) {
+		t.Fatalf("flow tables = %q, want the 25 tables %q", tables, want)
 	}
 
 	for _, c := range cases {
@@ -551,6 +555,7 @@ func sampleRows() []any {
 		&trainReportRow{TrainReport: TrainReport{Project: project, Unit: unit, No: 1}},
 		&worktreeRow{Worktree: Worktree{Project: project, Unit: unit}},
 		&unitRecordRow{UnitRecord: UnitRecord{Project: project, Unit: unit}},
+		&taskRecordRow{TaskRecord: TaskRecord{Project: project, Task: unit}},
 		&holdMarkRow{HoldMark: HoldMark{Project: project, Unit: unit, Hold: "h"}},
 	}
 }
@@ -569,8 +574,8 @@ func TestTablesTenantScoped(t *testing.T) {
 	}
 
 	rows := sampleRows()
-	if len(rows) != 24 {
-		t.Fatalf("%d sample rows, want one for each of the 24 tables", len(rows))
+	if len(rows) != 25 {
+		t.Fatalf("%d sample rows, want one for each of the 25 tables", len(rows))
 	}
 	for _, row := range rows {
 		model := reflect.New(reflect.TypeOf(row).Elem()).Interface()

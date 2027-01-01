@@ -203,6 +203,13 @@ type unitRecordRow struct {
 
 func (unitRecordRow) TableName() string { return "flow_unit_records" }
 
+type taskRecordRow struct {
+	tenant.Model
+	TaskRecord
+}
+
+func (taskRecordRow) TableName() string { return "flow_task_records" }
+
 type holdMarkRow struct {
 	tenant.Model
 	HoldMark

@@ -449,7 +449,21 @@ type UnitRecord struct {
 	PendingReturn     *PendingReturn `gorm:"serializer:flowjson"`
 	EngineCheck       *EngineCheck   `gorm:"serializer:flowjson"`
 	CheckFailures     []CheckFailure `gorm:"serializer:flowjson"`
-	UpdatedAt         time.Time      `gorm:"autoUpdateTime:false"`
+	// UrgentBranch is the target branch the unit boards urgently on, empty
+	// when the unit is not urgent; the record keeps it until the unit ends.
+	UrgentBranch string
+	UpdatedAt    time.Time `gorm:"autoUpdateTime:false"`
+}
+
+// TaskRecord is the engine record of an unfinished task (design-flow
+// "核心数据结构", row 任务的引擎记录): its row exists until the task ends.
+type TaskRecord struct {
+	Project ids.ProjectID `gorm:"column:project_id"`
+	Task    ids.ItemID    `gorm:"column:task_id;primaryKey"`
+	// ArchitectReturned is whether the architect has returned a result since
+	// the task was registered or last reopened.
+	ArchitectReturned bool
+	UpdatedAt         time.Time `gorm:"autoUpdateTime:false"`
 }
 
 // PendingReturn is a return waiting for its check.
