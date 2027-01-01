@@ -7,18 +7,21 @@ import (
 )
 
 type trackKey struct {
-	kind    PeriodKind
-	project ids.ProjectID
+	kind  PeriodKind
+	scope Object
 }
 
 // TrackPeriods compares the open periods of the kinds that only the present
 // state tells about (sandbox backend unreachable, platform unreadable,
 // platform token invalid) with that state. It returns the periods to open
 // (End nil) and the periods to close (End set; Kind, Scope and Start are
-// those of the open period). An unchanged state returns nothing.
+// those of the open period). An unchanged state returns nothing. A period
+// opens no earlier than the latest End of the closed periods of its kind and
+// scope in s.Periods, so that it does not take the start of one of them.
 func TrackPeriods(s Snapshot) (opened, closed []Period) {
 	now := s.Now
 	open := map[trackKey]bool{}
+	lastEnd := map[trackKey]time.Time{}
 	projects := map[ids.ProjectID]ExternalProjectFact{}
 	for _, f := range s.External.Projects {
 		if _, dup := projects[f.Project]; !dup {
@@ -30,7 +33,11 @@ func TrackPeriods(s Snapshot) (opened, closed []Period) {
 		closed = append(closed, Period{Kind: p.Kind, Scope: p.Scope, Start: p.Start, End: &end})
 	}
 	for _, p := range s.Periods {
+		k := trackKey{p.Kind, p.Scope}
 		if p.End != nil {
+			if e, ok := lastEnd[k]; !ok || p.End.After(e) {
+				lastEnd[k] = *p.End
+			}
 			continue
 		}
 		switch p.Kind {
@@ -41,10 +48,10 @@ func TrackPeriods(s Snapshot) (opened, closed []Period) {
 			if s.Sandboxes.BackendReachable {
 				closeAt(p, now)
 			} else {
-				open[trackKey{kind: p.Kind}] = true
+				open[k] = true
 			}
 		case PeriodPlatformUnreadable, PeriodPlatformTokenInvalid:
-			if p.Scope.Kind != ObjectProject || p.Scope.ID != "" {
+			if p.Scope != projectScope(p.Scope.Project) {
 				continue
 			}
 			f, ok := projects[p.Scope.Project]
@@ -60,13 +67,19 @@ func TrackPeriods(s Snapshot) (opened, closed []Period) {
 			case platformPeriodKind(f) != p.Kind:
 				closeAt(p, now)
 			default:
-				open[trackKey{p.Kind, p.Scope.Project}] = true
+				open[k] = true
 			}
 		}
 	}
 
-	if !s.Sandboxes.BackendReachable && !open[trackKey{kind: PeriodSandboxBackendUnreachable}] {
-		opened = append(opened, Period{Kind: PeriodSandboxBackendUnreachable, Start: now})
+	openAt := func(k trackKey, start time.Time) {
+		if e, ok := lastEnd[k]; ok && e.After(start) {
+			start = e
+		}
+		opened = append(opened, Period{Kind: k.kind, Scope: k.scope, Start: start})
+	}
+	if k := (trackKey{kind: PeriodSandboxBackendUnreachable}); !s.Sandboxes.BackendReachable && !open[k] {
+		openAt(k, now)
 	}
 	done := map[ids.ProjectID]bool{}
 	for _, f := range s.External.Projects {
@@ -77,22 +90,20 @@ func TrackPeriods(s Snapshot) (opened, closed []Period) {
 		if f.LastRoundOK {
 			continue
 		}
-		kind := platformPeriodKind(f)
-		if open[trackKey{kind, f.Project}] {
+		k := trackKey{platformPeriodKind(f), projectScope(f.Project)}
+		if open[k] {
 			continue
 		}
 		start := now
-		if kind == PeriodPlatformUnreadable && f.LastSuccessAt != nil {
+		if k.kind == PeriodPlatformUnreadable && f.LastSuccessAt != nil {
 			start = *f.LastSuccessAt
 		}
-		opened = append(opened, Period{
-			Kind:  kind,
-			Scope: Object{Project: f.Project, Kind: ObjectProject},
-			Start: start,
-		})
+		openAt(k, start)
 	}
 	return opened, closed
 }
+
+func projectScope(p ids.ProjectID) Object { return Object{Project: p, Kind: ObjectProject} }
 
 // platformPeriodKind is the kind of period a failed round belongs to.
 func platformPeriodKind(f ExternalProjectFact) PeriodKind {

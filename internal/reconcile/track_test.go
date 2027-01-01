@@ -1,6 +1,7 @@
 package reconcile_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -100,6 +101,134 @@ func TestTrackClosesVanishedProject(t *testing.T) {
 	opened, closed := reconcile.TrackPeriods(trackSnap(60, true, stored, okRound("p", 59)))
 	checkPeriods(t, opened, nil)
 	checkPeriods(t, closed, []reconcile.Period{{Kind: reconcile.PeriodPlatformUnreadable, Scope: scopeQ, Start: atMin(10), End: endAt(atMin(60))}})
+}
+
+// periodStore keeps tracked periods as reconcile's store does: a period is
+// keyed by kind, scope and start; an opened period is inserted under a new
+// key and a closed one sets the end of the open period under its key.
+type periodStore struct {
+	t       *testing.T
+	periods []reconcile.Period
+}
+
+func (st *periodStore) find(p reconcile.Period) int {
+	return slices.IndexFunc(st.periods, func(q reconcile.Period) bool {
+		return q.Kind == p.Kind && q.Scope == p.Scope && q.Start.Equal(p.Start)
+	})
+}
+
+func (st *periodStore) apply(opened, closed []reconcile.Period) {
+	st.t.Helper()
+	for _, c := range closed {
+		i := st.find(c)
+		if i < 0 || st.periods[i].End != nil {
+			st.t.Fatalf("closed %s matches no open stored period in %v", periodText(c), st.texts())
+		}
+		st.periods[i].End = c.End
+	}
+	for _, o := range opened {
+		if i := st.find(o); i >= 0 {
+			st.t.Fatalf("opened %s has the kind, scope and start of stored %s", periodText(o), periodText(st.periods[i]))
+		}
+		st.periods = append(st.periods, o)
+	}
+}
+
+func (st *periodStore) texts() []string {
+	out := make([]string, len(st.periods))
+	for i, p := range st.periods {
+		out[i] = periodText(p)
+	}
+	return out
+}
+
+type trackStep struct {
+	now       int
+	backendOK bool
+	projects  []reconcile.ExternalProjectFact
+}
+
+// runTrack feeds the steps to TrackPeriods in order, each with the periods
+// stored so far, and returns the stored periods.
+func runTrack(t *testing.T, steps ...trackStep) []reconcile.Period {
+	t.Helper()
+	st := &periodStore{t: t}
+	for _, step := range steps {
+		opened, closed := reconcile.TrackPeriods(trackSnap(step.now, step.backendOK, slices.Clone(st.periods), step.projects...))
+		st.apply(opened, closed)
+	}
+	return st.periods
+}
+
+// TestTrackReopensAfterClosed checks that a tracked period opened again for
+// the same kind and scope starts at the end of the latest closed one when its
+// own start would be earlier, so that no two stored periods share kind, scope
+// and start.
+func TestTrackReopensAfterClosed(t *testing.T) {
+	unreadable := func(p string) reconcile.ExternalProjectFact {
+		return failedRound(p, endAt(atMin(5)), reconcile.PlatformUnreadable)
+	}
+	tokenInvalid := func(p string) reconcile.ExternalProjectFact {
+		return failedRound(p, endAt(atMin(5)), reconcile.PlatformTokenInvalid)
+	}
+	u := func(start int, end *time.Time) reconcile.Period {
+		return reconcile.Period{Kind: reconcile.PeriodPlatformUnreadable, Scope: scopeProject, Start: atMin(start), End: end}
+	}
+	tok := func(start int, end *time.Time) reconcile.Period {
+		return reconcile.Period{Kind: reconcile.PeriodPlatformTokenInvalid, Scope: scopeProject, Start: atMin(start), End: end}
+	}
+
+	t.Run("failure reason switches back and forth", func(t *testing.T) {
+		got := runTrack(t,
+			trackStep{now: 10, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+			trackStep{now: 20, backendOK: true, projects: []reconcile.ExternalProjectFact{tokenInvalid("p")}},
+			trackStep{now: 30, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+			trackStep{now: 40, backendOK: true, projects: []reconcile.ExternalProjectFact{tokenInvalid("p")}},
+			trackStep{now: 50, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+			trackStep{now: 60, backendOK: true, projects: []reconcile.ExternalProjectFact{okRound("p", 55)}},
+		)
+		checkPeriods(t, got, []reconcile.Period{
+			u(5, endAt(atMin(20))), tok(20, endAt(atMin(30))), u(20, endAt(atMin(40))),
+			tok(40, endAt(atMin(50))), u(40, endAt(atMin(55))),
+		})
+	})
+	t.Run("project disappears and reappears", func(t *testing.T) {
+		got := runTrack(t,
+			trackStep{now: 10, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+			trackStep{now: 20, backendOK: true},
+			trackStep{now: 30, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+			trackStep{now: 40, backendOK: true},
+			trackStep{now: 50, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+		)
+		checkPeriods(t, got, []reconcile.Period{u(5, endAt(atMin(20))), u(20, endAt(atMin(40))), u(40, nil)})
+	})
+	t.Run("token invalid after the wall clock went back", func(t *testing.T) {
+		got := runTrack(t,
+			trackStep{now: 10, backendOK: true, projects: []reconcile.ExternalProjectFact{tokenInvalid("p")}},
+			trackStep{now: 20, backendOK: true},
+			trackStep{now: 10, backendOK: true, projects: []reconcile.ExternalProjectFact{tokenInvalid("p")}},
+		)
+		checkPeriods(t, got, []reconcile.Period{tok(10, endAt(atMin(20))), tok(20, nil)})
+	})
+	t.Run("sandbox backend after the wall clock went back", func(t *testing.T) {
+		got := runTrack(t,
+			trackStep{now: 10, backendOK: false},
+			trackStep{now: 20, backendOK: true},
+			trackStep{now: 10, backendOK: false},
+		)
+		checkPeriods(t, got, []reconcile.Period{
+			{Kind: reconcile.PeriodSandboxBackendUnreachable, Start: atMin(10), End: endAt(atMin(20))},
+			{Kind: reconcile.PeriodSandboxBackendUnreachable, Start: atMin(20)},
+		})
+	})
+	t.Run("own start after the latest end", func(t *testing.T) {
+		got := runTrack(t,
+			trackStep{now: 10, backendOK: true, projects: []reconcile.ExternalProjectFact{unreadable("p")}},
+			trackStep{now: 20, backendOK: true, projects: []reconcile.ExternalProjectFact{okRound("p", 15)}},
+			trackStep{now: 30, backendOK: true, projects: []reconcile.ExternalProjectFact{failedRound("p", endAt(atMin(25)), reconcile.PlatformUnreadable)}},
+		)
+		checkPeriods(t, got, []reconcile.Period{u(5, endAt(atMin(15))), u(25, nil)})
+	})
 }
 
 func TestTrackIsIdempotent(t *testing.T) {
