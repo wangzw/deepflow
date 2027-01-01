@@ -25,7 +25,10 @@ func fullEvidence() Evidence {
 }
 
 func fullFailedCheck() FailedCheck {
-	return FailedCheck{Name: "unit", Link: "http://x/1", Class: FailureTestOrCode, Retryable: true, Files: []string{"f.go"}, FilesKnown: true}
+	return FailedCheck{
+		Name: "unit", Test: "TestRace", Link: "http://x/1", Class: FailureTestOrCode, Retryable: true,
+		Files: []string{"f.go"}, FilesKnown: true,
+	}
 }
 
 func TestEventPayloadRoundTrip(t *testing.T) {

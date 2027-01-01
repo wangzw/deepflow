@@ -121,9 +121,11 @@ type Evidence struct {
 	NotRestored      bool
 }
 
-// FailedCheck is one failed check.
+// FailedCheck is one failed check. Test names the failed test, empty when
+// the failure names none.
 type FailedCheck struct {
-	Name, Link string
+	Name, Test string
+	Link       string
 	Class      FailureClass
 	Retryable  bool
 	Files      []string
