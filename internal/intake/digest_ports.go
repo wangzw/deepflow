@@ -110,7 +110,8 @@ type DigestControls interface {
 
 	// ControlChanges returns the control record changes positioned in
 	// (after, upTo], ascending, at most limit (positive), of every
-	// conversation and project.
+	// conversation and project, leaving out the records of tells and of
+	// conversation discards.
 	ControlChanges(ctx context.Context, tx *gorm.DB, after, upTo uint64, limit int) ([]ControlChange, error)
 }
 
