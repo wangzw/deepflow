@@ -140,15 +140,29 @@ func (e *Executor) record(ctx context.Context, tx *gorm.DB, id tenant.ID, r stor
 	}
 	now := e.cfg.Clock.Now()
 	waited := r.Status == string(core.StatusNoSandboxPlace)
-	r, o = applyOutcome(r, o, now, limit, e.backoff)
-	in, err := resultInput(r, o, now)
-	if err != nil {
-		return nil, err
+	before := r
+	r, o = applyOutcome(before, o, now, limit, e.backoff)
+	for attempt := 0; ; attempt++ {
+		in, err := resultInput(r, o, now)
+		if err != nil {
+			return nil, err
+		}
+		_, added, err := e.cfg.Repo.AddInput(ctx, tx, in)
+		if err != nil {
+			return nil, err
+		}
+		if added {
+			break
+		}
+		if attempt == 1 {
+			return nil, errResultTaken
+		}
+		// The identity of the try is taken: record a defect at the next one.
+		before.Tries++
+		class = defectResultTaken
+		r, o = applyOutcome(before, defectOutcome(class), now, limit, e.backoff)
 	}
 	if _, err := e.cfg.Repo.PutAction(ctx, tx, r); err != nil {
-		return nil, err
-	}
-	if _, _, err := e.cfg.Repo.AddInput(ctx, tx, in); err != nil {
 		return nil, err
 	}
 	kind := core.ActionKind(r.Kind)

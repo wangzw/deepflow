@@ -404,3 +404,41 @@ func TestReleaseGivenBack(t *testing.T) {
 		}
 	})
 }
+
+// TestResultInputTaken checks that an outcome whose result input already
+// exists is not dropped silently: the record takes the next ordinal with a
+// counted defect of its own class, and the line reads that one.
+func TestResultInputTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.handler(core.ActionCloseUnitIssue)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		taken := core.ActionResultInput{Action: a.Ref(), Outcome: rigDone, Try: 1}
+		payload, err := json.Marshal(taken)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+		err = r.store.Transact(r.ctx, func(ctx context.Context, tx *gorm.DB) error {
+			_, _, addErr := r.store.AddInput(ctx, tx, store.Input{
+				Project: rigProject, Kind: string(core.InputActionResult), Identity: taken.Identity(), Payload: payload, At: r.clock.Now(),
+			})
+			return addErr
+		})
+		if err != nil {
+			t.Fatalf("AddInput: %v", err)
+		}
+		r.start()
+
+		key := string(a.Key)
+		r.wantResults(key+"#1 done", key+"#2 failed handler defect: duplicate-input")
+		s := r.get(a.Key)
+		if s.Status != "failed" || s.Tries != 2 || s.Failures != 1 || s.Counted != 1 || s.LastError != "handler defect: duplicate-input" {
+			t.Errorf("record %+v; want failed at try 2, one counted failure, LastError naming duplicate-input", s)
+		}
+		recs := r.logs.records(t, "flow executor: recorded an action outcome")
+		if len(recs) != 1 || recs[0]["class"] != "duplicate-input" {
+			t.Errorf("records %v, want one with class duplicate-input", recs)
+		}
+	})
+}

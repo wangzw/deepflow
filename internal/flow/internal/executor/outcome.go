@@ -2,6 +2,7 @@ package executor
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,7 +19,12 @@ const (
 	defectHandlerError   = "handler-error"
 	defectPanic          = "panic"
 	defectNoHandler      = "no-handler"
+	defectResultTaken    = "duplicate-input"
 )
+
+// errResultTaken is returned when the result input of two consecutive tries
+// of an action already exists; the execution is tried again later.
+var errResultTaken = errors.New("flow executor: the result inputs of an action are taken")
 
 const maxLastError = 512
 
