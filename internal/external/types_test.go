@@ -80,6 +80,8 @@ func TestEnumTextValues(t *testing.T) {
 		{external.RefusedRepositoryUnreadable, "repository-unreadable"},
 		{external.RefusedDirectoryMismatch, "directory-mismatch"},
 		{external.RefusedCredentialUpdate, "credential-update"},
+		{external.RefusedDirectoryOverlap, "directory-overlap"},
+		{external.RefusedOutsideProjectRoots, "outside-project-roots"},
 	})
 	checkEnum(t, "Cause", []enumValue[external.Cause]{
 		{external.CauseTokenInvalid, "token-invalid"},
