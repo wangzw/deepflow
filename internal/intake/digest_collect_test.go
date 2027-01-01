@@ -38,7 +38,7 @@ func digestCollectIn(t *testing.T, ctx context.Context, h *gorm.DB, r digestTail
 }
 
 func digestCollectErr(ctx context.Context, h *gorm.DB, r digestTailRig, req intake.DigestRequest) error {
-	return h.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return db.Transact(ctx, h, func(ctx context.Context, tx *gorm.DB) error {
 		_, err := intake.DigestCollect(ctx, r.svc, tx, req)
 		return err
 	})

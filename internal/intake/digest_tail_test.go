@@ -120,8 +120,8 @@ func TestDigestTailTenantScoped(t *testing.T) {
 	if got := digestTailOf(t, ctxB, h, r).Entries; got != 1 {
 		t.Errorf("tenant B entries tail = %d, want 1", got)
 	}
-	err := h.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
-		_, err := intake.DigestTail(context.Background(), r.svc, tx)
+	err := db.Transact(context.Background(), h, func(ctx context.Context, tx *gorm.DB) error {
+		_, err := intake.DigestTail(ctx, r.svc, tx)
 		return err
 	})
 	if !errors.Is(err, tenant.ErrNoTenantInContext) {
@@ -143,7 +143,7 @@ func TestDigestTailFailureNamesModule(t *testing.T) {
 		default:
 			r.controls.fail(boom)
 		}
-		err := h.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := db.Transact(ctx, h, func(ctx context.Context, tx *gorm.DB) error {
 			_, err := intake.DigestTail(ctx, r.svc, tx)
 			return err
 		})
