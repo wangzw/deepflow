@@ -175,17 +175,22 @@ func TestWriteDispatchStops(t *testing.T) {
 
 // TestWriteControlResult checks that a control's result updates the record
 // created when the control was called, with its detail stored as
-// DecodeControlDetail reads it, that a control without a record is
-// ErrNotFound and that a reply the control cannot give is refused.
+// DecodeControlDetail reads it, that the step becomes resulted with the first
+// outcome that is not pending, that each change is logged as a control
+// record, that a control without a record is ErrNotFound and that a reply the control cannot give is refused.
 func TestWriteControlResult(t *testing.T) {
 	r := open(t)
 	applied := flow.ControlReply{Outcome: flow.OutcomeApplied, Detail: flow.SubmitRequirementDetail{Requirement: "req-a"}}
 	if err := r.write(core.ControlResultWrite{Control: "conv-a:submit", Reply: applied}, at(2)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("result of a control without a record: %v, want ErrNotFound", err)
 	}
+	request, err := flow.EncodeControl(flow.SubmitRequirement{Project: project, Statement: "add a page"})
+	if err != nil {
+		t.Fatalf("EncodeControl: %v", err)
+	}
 	created := store.ControlResult{
 		ID: "conv-a:submit", Project: project, Conversation: "conv-a", Words: "add a page",
-		Kind: string(flow.ControlSubmitRequirement), Request: json.RawMessage(`{}`), Step: "checking",
+		Kind: string(flow.ControlSubmitRequirement), Request: request, Step: records.StepRecorded,
 		Outcome: string(flow.OutcomePending), CreatedAt: at(1), UpdatedAt: at(1),
 	}
 	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
@@ -199,6 +204,9 @@ func TestWriteControlResult(t *testing.T) {
 		got, err := r.s.ControlResult(r.ctx, nil, created.ID)
 		want := created
 		want.Outcome, want.Final, want.UpdatedAt, want.Position = string(reply.Outcome), i == 1, at(i+2), got.Position
+		if i == 1 {
+			want.Step = records.StepResulted
+		}
 		if reply.Detail != nil {
 			want.Result = mustJSON(t, reply.Detail)
 		}
@@ -207,6 +215,10 @@ func TestWriteControlResult(t *testing.T) {
 			!reflect.DeepEqual(detail, reply.Detail) {
 			t.Errorf("stored detail reads back as %#v, %v; want %#v", detail, err, reply.Detail)
 		}
+	}
+	if logged := r.log(); len(logged) != 2 || logged[0].Kind != string(flow.ControlRecordRecorded) ||
+		logged[1].Kind != string(flow.ControlRecordResulted) || logged[1].Outcome != string(flow.OutcomeApplied) {
+		t.Errorf("control records = %+v, want a recorded one for the pending write and a resulted one for the applied write", logged)
 	}
 	other := flow.ControlReply{Outcome: flow.OutcomeApplied, Detail: flow.CancelDetail{}}
 	if err := r.write(core.ControlResultWrite{Control: created.ID, Reply: other}, at(4)); !errors.Is(err, core.ErrInvalid) {

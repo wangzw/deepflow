@@ -138,7 +138,13 @@ func (a *applier) controlResult(w core.ControlResultWrite) error {
 	}
 	c.Outcome, c.Reason = string(w.Reply.Outcome), w.Reply.Reason
 	c.Final, c.UpdatedAt = w.Reply.Outcome != flow.OutcomePending, a.at
-	_, err = a.repo.PutControlResult(a.ctx, a.tx, c)
+	if c.Final {
+		c.Step = StepResulted
+	}
+	if _, err = a.repo.PutControlResult(a.ctx, a.tx, c); err != nil {
+		return err
+	}
+	_, err = RecordControl(a.ctx, a.tx, a.repo, w.Control, a.at)
 	return err
 }
 
