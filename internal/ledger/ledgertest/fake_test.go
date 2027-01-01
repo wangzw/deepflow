@@ -1,0 +1,155 @@
+package ledgertest
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"sync"
+	"testing"
+
+	"github.com/vislake/speed/pkg/tenant"
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/ledger"
+)
+
+func tenantCtx(t *testing.T) context.Context {
+	t.Helper()
+	return tenanttest.Enter(t, context.Background(), tenant.ID("t1"))
+}
+
+func TestFakeScripted(t *testing.T) {
+	t.Parallel()
+	ctx := tenantCtx(t)
+	var f Fake
+	tx := &gorm.DB{}
+
+	var gotIn ledger.EventInput
+	f.RecordEventFunc = func(_ context.Context, gotTx *gorm.DB, in ledger.EventInput) (ledger.EventResult, error) {
+		if gotTx != tx {
+			t.Errorf("RecordEvent received tx %p, want %p", gotTx, tx)
+		}
+		gotIn = in
+		return ledger.EventResult{Event: "e1", Duplicate: true}, nil
+	}
+	var gotItems []ids.ItemID
+	f.WaitersFunc = func(_ context.Context, _ *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error) {
+		gotItems = items
+		return map[ids.ItemID][]ids.ItemID{"a": {"b"}}, nil
+	}
+
+	in := ledger.EventInput{Item: "u1", Payload: ledger.Started{}}
+	res, err := f.RecordEvent(ctx, tx, in)
+	if err != nil || res.Event != "e1" || !res.Duplicate {
+		t.Fatalf("RecordEvent = %+v, %v", res, err)
+	}
+	if !reflect.DeepEqual(gotIn, in) {
+		t.Fatalf("RecordEvent received %+v, want %+v", gotIn, in)
+	}
+	w, err := f.Waiters(ctx, tx, []ids.ItemID{"a"})
+	if err != nil || !reflect.DeepEqual(w, map[ids.ItemID][]ids.ItemID{"a": {"b"}}) {
+		t.Fatalf("Waiters = %v, %v", w, err)
+	}
+	if !reflect.DeepEqual(gotItems, []ids.ItemID{"a"}) {
+		t.Fatalf("Waiters received %v", gotItems)
+	}
+}
+
+func TestFakeUnscripted(t *testing.T) {
+	t.Parallel()
+	ctx := tenantCtx(t)
+	var f Fake
+
+	res, err := f.CreateItems(ctx, nil, ledger.CreateInput{})
+	if !errors.Is(err, ErrNotScripted) || !reflect.DeepEqual(res, ledger.CreateResult{}) {
+		t.Fatalf("CreateItems = %+v, %v", res, err)
+	}
+	items, err := f.Items(ctx, nil, nil)
+	if !errors.Is(err, ErrNotScripted) || items != nil {
+		t.Fatalf("Items = %v, %v", items, err)
+	}
+	if n, err := f.WaitChange(ctx, 1); !errors.Is(err, ErrNotScripted) || n != 0 {
+		t.Fatalf("WaitChange = %d, %v", n, err)
+	}
+	if n := f.ChangeSeq(); n != 0 {
+		t.Fatalf("ChangeSeq = %d, want 0", n)
+	}
+}
+
+func TestFakeRecordsCalls(t *testing.T) {
+	t.Parallel()
+	ctx := tenantCtx(t)
+	var f Fake
+	tx := &gorm.DB{}
+
+	_, _ = f.StartWait(ctx, nil, ledger.WaitInput{Unit: "u1", On: "u2"})
+	_, _ = f.Holds(ctx, tx, ledger.HoldFilter{})
+	_, _ = f.Change(ctx, tx, 9)
+
+	calls := f.Calls()
+	if len(calls) != 3 {
+		t.Fatalf("got %d calls, want 3", len(calls))
+	}
+	want := []struct {
+		method string
+		tx     *gorm.DB
+		args   []any
+	}{
+		{"StartWait", nil, []any{ledger.WaitInput{Unit: "u1", On: "u2"}}},
+		{"Holds", tx, []any{ledger.HoldFilter{}}},
+		{"Change", tx, []any{int64(9)}},
+	}
+	for i, w := range want {
+		c := calls[i]
+		if c.Method != w.method || c.Tx != w.tx || !reflect.DeepEqual(c.Args, w.args) {
+			t.Errorf("call %d = %+v, want %+v", i, c, w)
+		}
+	}
+}
+
+func TestFakeRequiresTenant(t *testing.T) {
+	t.Parallel()
+	var f Fake
+	called := false
+	f.ReleaseHoldFunc = func(context.Context, *gorm.DB, ledger.HoldReleaseInput) (ledger.Outcome, error) {
+		called = true
+		return ledger.Outcome{}, nil
+	}
+
+	_, err := f.ReleaseHold(context.Background(), nil, ledger.HoldReleaseInput{Hold: "h1"})
+	if !errors.Is(err, tenant.ErrNoTenantInContext) {
+		t.Fatalf("err = %v, want one wrapping tenant.ErrNoTenantInContext", err)
+	}
+	if called {
+		t.Fatal("the function field ran without a tenant")
+	}
+	if calls := f.Calls(); len(calls) != 1 || calls[0].Method != "ReleaseHold" {
+		t.Fatalf("the call was not recorded first: %+v", calls)
+	}
+}
+
+func TestFakeConcurrentUse(t *testing.T) {
+	t.Parallel()
+	ctx := tenantCtx(t)
+	var f Fake
+	f.DeleteEventFunc = func(context.Context, *gorm.DB, ledger.DeleteInput) (ledger.Outcome, error) {
+		return ledger.Outcome{Applied: true}, nil
+	}
+
+	const n = 20
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			if _, err := f.DeleteEvent(ctx, nil, ledger.DeleteInput{Event: "e1"}); err != nil {
+				t.Errorf("DeleteEvent: %v", err)
+			}
+			_ = f.Calls()
+		})
+	}
+	wg.Wait()
+	if got := len(f.Calls()); got != n {
+		t.Fatalf("recorded %d calls, want %d", got, n)
+	}
+}

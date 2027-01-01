@@ -17,6 +17,7 @@ internal/exec/internal/deliveryfake/*.go devflow-test
 internal/exec/exectest/*.go devflow-test
 internal/intake/intaketest/*.go devflow-test
 internal/flow/port/porttest/*.go devflow-test
+internal/ledger/ledgertest/*.go devflow-test
 
 # Test support for the result kinds: fixtures and helpers that are not tests.
 internal/agent/results/kinds/kindstest/*.go devflow-test
