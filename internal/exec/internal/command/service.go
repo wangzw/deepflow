@@ -223,11 +223,13 @@ func (s *Service) pause(ctx context.Context) bool {
 	}
 }
 
+// logFailure logs a failure with its class and the ids only. err's text stays out: it may carry the
+// sandbox module's words or host paths, and sessions can read the service log.
 func (s *Service) logFailure(ctx context.Context, what string, id ids.CommandID, err error) {
 	tid, _ := tenant.FromContext(ctx)
 	s.log.WarnContext(ctx, "command: "+what,
 		slog.String("tenant", string(tid)), slog.String("command", string(id)),
-		slog.String("class", className(err)), slog.String("error", err.Error()))
+		slog.String("class", className(err)))
 }
 
 var classes = []struct {

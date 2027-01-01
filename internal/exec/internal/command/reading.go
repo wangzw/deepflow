@@ -339,10 +339,12 @@ func (k *streamTask) closeWriter(ctx context.Context) {
 	k.w = nil
 }
 
+// logStream logs a failure of a stream's reading task as logFailure does: its class and the ids,
+// never err's text.
 func (s *Service) logStream(ctx context.Context, what string, k *streamTask, err error) {
 	s.log.WarnContext(ctx, "command: "+what,
 		slog.String("tenant", k.key.Tenant), slog.String("command", k.key.Command), slog.String("stream", k.key.Stream),
-		slog.String("class", className(err)), slog.String("error", err.Error()))
+		slog.String("class", className(err)))
 }
 
 // saved takes note of output saved for t's command: the last output time, written to the record at

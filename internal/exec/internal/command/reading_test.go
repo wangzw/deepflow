@@ -19,10 +19,11 @@ import (
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/exec"
+	"github.com/wangzw/deepflow/internal/exec/internal/sandboxfake"
 	"github.com/wangzw/deepflow/internal/exec/output"
 )
 
-// logSink keeps the message and the class of every log record.
+// logSink keeps the message, the class and the whole text of every log record.
 type logSink struct {
 	mu      sync.Mutex
 	entries []logEntry
@@ -30,22 +31,39 @@ type logSink struct {
 
 type logEntry struct {
 	msg, class string
+	// text is the message followed by every attribute as key=value.
+	text string
 }
 
 func (l *logSink) Enabled(context.Context, slog.Level) bool { return true }
 
 func (l *logSink) Handle(_ context.Context, rec slog.Record) error {
 	e := logEntry{msg: rec.Message}
+	var text strings.Builder
+	text.WriteString(rec.Message)
 	rec.Attrs(func(a slog.Attr) bool {
 		if a.Key == "class" {
 			e.class = a.Value.String()
 		}
+		fmt.Fprintf(&text, " %s=%s", a.Key, a.Value)
 		return true
 	})
+	e.text = text.String()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.entries = append(l.entries, e)
 	return nil
+}
+
+// all returns the text of every record, one per line.
+func (l *logSink) all() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out strings.Builder
+	for _, e := range l.entries {
+		out.WriteString(e.text + "\n")
+	}
+	return out.String()
 }
 
 func (l *logSink) WithAttrs([]slog.Attr) slog.Handler { return l }
@@ -427,6 +445,47 @@ func TestReaderCorruptStream(t *testing.T) {
 	}
 	if held := r.held(cmd.ID, sandbox.Stdout); held != "new" {
 		t.Fatalf("the sandbox module holds %q, want the output not read", held)
+	}
+}
+
+// TestLogsCarryNoErrorText checks that the service log records a failure by its class and the ids
+// only, never the failure's own text: neither the sandbox module's words for a refused start request
+// nor the host path of a stream file that is corrupt in the middle.
+func TestLogsCarryNoErrorText(t *testing.T) {
+	sink := &logSink{}
+	r := newRig(t, withLogger(sink))
+	const raw = "sandbox module detail /var/lib/sandboxes"
+	r.fake.FailNext(sandboxfake.MethodRun, fmt.Errorf("%s: %w", raw, sandbox.ErrInvalidRequest))
+	if _, err := r.svc.Start(r.ctx, r.req("refused")); err == nil {
+		t.Fatal("Start with a refused request: no error")
+	}
+
+	rec := r.interrupted(r.req("corrupt"), time.Now())
+	cmd, err := r.fake.Run(r.ctx, r.backend, sandbox.CommandSpec{IdempotencyKey: string(rec.ID), Argv: rec.Argv, Dir: rec.Dir, NoTimeout: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err = r.records.UpdateCommand(r.ctx, rec.ID, []exec.CommandState{exec.CommandStarting}, Update{
+		State: ptr(exec.CommandRunning), ConfirmedStarted: ptr(true), BackendCommandID: ptr(cmd.ID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.corruptStream(rec.ID, sandbox.Stdout, false)
+	r.svc.track(r.ctx, rec)
+	eventually(t, "opening the corrupt stream is logged", func() bool {
+		return sink.count("command: opening the output file", "corrupt output file") >= 1
+	})
+
+	if n := sink.count("command: start request refused", "invalid request"); n != 1 {
+		t.Errorf("the refused start request is logged with its class %d times, want 1", n)
+	}
+	logs := sink.all()
+	if strings.Contains(logs, raw) {
+		t.Errorf("the log carries the sandbox module's text:\n%s", logs)
+	}
+	if strings.Contains(logs, r.outDir) {
+		t.Errorf("the log carries the output directory's path:\n%s", logs)
 	}
 }
 
