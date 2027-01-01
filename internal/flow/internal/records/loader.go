@@ -51,7 +51,7 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 //     dependencies, waits and unreleased holds lead to, from one counterpart
 //     to the next, a task standing for its units that have not ended
 //     (design-flow "目标分支故障");
-//   - the tasks registered for each report held that are open or held;
+//   - every task registered for each report held, ended ones included;
 //   - every unit of project whose engineer counts as running (design-flow
 //     "单元从开工到批准"): agent has a run of its engineer that has not
 //     ended, or it has an unfinished action to start its engineer or to

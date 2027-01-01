@@ -21,6 +21,8 @@ type Ledger struct {
 	WaitersFunc         func(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error)
 	HoldsNamingFunc     func(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error)
 	ProjectPendingsFunc func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]port.PendingValue, error)
+	PendingFunc         func(ctx context.Context, tx *gorm.DB, id ids.PendingID) (port.PendingValue, error)
+	OriginTasksFunc     func(ctx context.Context, tx *gorm.DB, origin port.Origin) ([]port.ItemInfo, error)
 	CheckCycleFunc      func(ctx context.Context, tx *gorm.DB, p port.CycleProposal) (port.CycleResult, error)
 	ChangesFunc         func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, after int64, limit int) ([]port.LedgerChange, error)
 	ChangeFunc          func(ctx context.Context, tx *gorm.DB, number int64) (port.LedgerChange, error)
@@ -112,6 +114,24 @@ func (l *Ledger) ProjectPendings(ctx context.Context, tx *gorm.DB, project ids.P
 		return nil, err
 	}
 	return f(ctx, tx, project)
+}
+
+// Pending implements port.Ledger.
+func (l *Ledger) Pending(ctx context.Context, tx *gorm.DB, id ids.PendingID) (port.PendingValue, error) {
+	f := l.PendingFunc
+	if err := l.rec.enter(ctx, "Pending", tx, f != nil, id); err != nil {
+		return port.PendingValue{}, err
+	}
+	return f(ctx, tx, id)
+}
+
+// OriginTasks implements port.Ledger.
+func (l *Ledger) OriginTasks(ctx context.Context, tx *gorm.DB, origin port.Origin) ([]port.ItemInfo, error) {
+	f := l.OriginTasksFunc
+	if err := l.rec.enter(ctx, "OriginTasks", tx, f != nil, origin); err != nil {
+		return nil, err
+	}
+	return f(ctx, tx, origin)
 }
 
 // CheckCycle implements port.Ledger.

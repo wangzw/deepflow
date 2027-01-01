@@ -30,9 +30,9 @@ func constraint(kind port.ConstraintKind, waiting, counterpart ids.ItemID, of po
 }
 
 // TestLoadReports checks that a load holds each report of its scope as the
-// writer stores it, with the tasks registered for it among the project's
-// open items and the tasks the load holds, the run of its triage session in
-// the project and its unfinished advancing action, and no other report.
+// writer stores it, with every task registered for it, ended ones included,
+// each held by the load, the run of its triage session in the project and
+// its unfinished advancing action, and no other report.
 func TestLoadReports(t *testing.T) {
 	r := open(t)
 	accepted := core.ReportView{
@@ -66,7 +66,7 @@ func TestLoadReports(t *testing.T) {
 		open: []port.ItemInfo{taskInfo("task-r", port.StatusStarted), taskInfo("task-n", port.StatusStarted)},
 	}
 
-	s := r.load(l, agent, core.Scope{Reports: []ids.ReportID{"report-a", "report-b", "report-c"}, Tasks: []ids.ItemID{"task-e"}})
+	s := r.load(l, agent, core.Scope{Reports: []ids.ReportID{"report-a", "report-b", "report-c"}})
 	accepted.Tasks, accepted.Run = []ids.ItemID{"task-e", "task-r"}, flow.RunRunning
 	triaging.Run, other.Run = flow.RunStopRequested, flow.RunNone
 	triaging.Advancing = &core.ActionRef{

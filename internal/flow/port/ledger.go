@@ -53,6 +53,17 @@ type LedgerReader interface {
 	// itself, with no item, that are neither answered nor withdrawn.
 	ProjectPendings(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]PendingValue, error)
 
+	// Pending returns the pending item id with its subject, whether or not
+	// it is answered or withdrawn; one of another project is answered as
+	// well. An unknown id fails with *NotFoundError of kind
+	// RecordKindPending.
+	Pending(ctx context.Context, tx *gorm.DB, id ids.PendingID) (PendingValue, error)
+
+	// OriginTasks returns the tasks whose origin is origin, ended ones
+	// included, in ascending order of id; none when no task has it. An
+	// origin that sets neither or both of its fields fails with ErrInvalid.
+	OriginTasks(ctx context.Context, tx *gorm.DB, origin Origin) ([]ItemInfo, error)
+
 	// CheckCycle reports whether adding p would make items of any project
 	// wait on each other (design-ledger "检查成环"). It writes nothing.
 	CheckCycle(ctx context.Context, tx *gorm.DB, p CycleProposal) (CycleResult, error)

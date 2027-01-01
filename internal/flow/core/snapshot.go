@@ -349,8 +349,8 @@ type ReportView struct {
 	UserAnswer *flow.AnswerPending
 	// Progress is the report's progress (跨项目的报告).
 	Progress flow.ReportProgress
-	// Tasks are the tasks registered for the report (ledger Tasks, by
-	// origin).
+	// Tasks are the tasks registered for the report, ended ones included,
+	// in ascending order (ledger Tasks, by origin).
 	Tasks []ids.ItemID
 	// Completions is the number of completion notes delivered (跨项目的报告).
 	Completions int

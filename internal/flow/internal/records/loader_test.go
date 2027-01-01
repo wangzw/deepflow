@@ -33,6 +33,9 @@ type ledgerItems struct {
 }
 
 func (l ledgerItems) port() *porttest.Ledger {
+	task := func(id ids.ItemID, t port.TaskValues) port.ItemInfo {
+		return port.ItemInfo{ID: id, Kind: port.ItemKindTask, Project: t.Project, Task: id, Status: t.Status}
+	}
 	return &porttest.Ledger{
 		OpenItemsFunc: func(context.Context, *gorm.DB, ids.ProjectID) ([]port.ItemInfo, error) { return l.open, nil },
 		UnitsFunc: func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.UnitValues, error) {
@@ -41,13 +44,22 @@ func (l ledgerItems) port() *porttest.Ledger {
 		TasksFunc: func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.TaskValues, error) {
 			return lookup(l.tasks, list)
 		},
+		OriginTasksFunc: func(_ context.Context, _ *gorm.DB, origin port.Origin) ([]port.ItemInfo, error) {
+			var out []port.ItemInfo
+			for _, id := range slices.Sorted(maps.Keys(l.tasks)) {
+				if l.tasks[id].Origin == origin {
+					out = append(out, task(id, l.tasks[id]))
+				}
+			}
+			return out, nil
+		},
 		ItemsFunc: func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.ItemInfo, error) {
 			var out []port.ItemInfo
 			for _, id := range list {
 				if u, ok := l.units[id]; ok {
 					out = append(out, port.ItemInfo{ID: id, Kind: port.ItemKindUnit, Project: u.Project, Task: u.Task, Unit: id, Status: u.Status})
 				} else if t, ok := l.tasks[id]; ok {
-					out = append(out, port.ItemInfo{ID: id, Kind: port.ItemKindTask, Project: t.Project, Task: id, Status: t.Status})
+					out = append(out, task(id, t))
 				} else if w, ok := l.work[id]; ok {
 					out = append(out, w)
 				}

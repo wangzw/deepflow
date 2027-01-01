@@ -71,9 +71,8 @@ func (r *reading) whole(scope *core.Scope) error {
 }
 
 // reports holds the reports of scope, every report the project received for
-// a whole scope, each with the tasks registered for it (ledger Tasks, by
-// origin) that are open or held. The ledger lists no task by origin, so a
-// load that is not whole reads the project's open tasks to find them.
+// a whole scope, each with every task registered for it (ledger Tasks, by
+// origin), ended ones included, and holds those tasks.
 func (r *reading) reports(scope core.Scope) error {
 	if !scope.Whole && len(scope.Reports) == 0 {
 		return nil
@@ -82,42 +81,23 @@ func (r *reading) reports(scope core.Scope) error {
 	if err != nil || len(stored) == 0 {
 		return err
 	}
+	var tasks []ids.ItemID
 	for _, rep := range stored {
 		v, err := reportView(rep)
 		if err != nil {
 			return err
 		}
-		r.s.Reports[rep.ID] = v
-	}
-	if !scope.Whole {
-		open, err := r.ledger.OpenItems(r.ctx, r.tx, r.s.Project)
+		infos, err := r.ledger.OriginTasks(r.ctx, r.tx, port.Origin{Report: rep.ID})
 		if err != nil {
 			return err
 		}
-		var tasks []ids.ItemID
-		for _, in := range open {
-			if in.Kind == port.ItemKindTask {
-				tasks = append(tasks, in.ID)
-			}
+		for _, in := range infos {
+			v.Tasks = append(v.Tasks, in.ID)
 		}
-		if tasks = missing(tasks, r.s.Tasks); len(tasks) > 0 {
-			values, err := r.ledger.Tasks(r.ctx, r.tx, tasks)
-			if err != nil {
-				return err
-			}
-			for _, v := range values {
-				if r.s.Reports[v.Origin.Report] != nil {
-					r.s.Tasks[v.ID] = &core.TaskView{Ledger: v, Run: flow.RunNone}
-				}
-			}
-		}
+		tasks = append(tasks, v.Tasks...)
+		r.s.Reports[rep.ID] = v
 	}
-	for _, id := range keys(r.s.Tasks) {
-		if v := r.s.Reports[r.s.Tasks[id].Ledger.Origin.Report]; v != nil {
-			v.Tasks = append(v.Tasks, id)
-		}
-	}
-	return nil
+	return r.ledgerTasks(tasks)
 }
 
 // reportView is the inverse of the writer's report: the known items and the
