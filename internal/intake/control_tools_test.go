@@ -12,18 +12,6 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
-var firstGroupIDs = []string{
-	controlIDRegisterProject,
-	controlIDSetPolicy,
-	controlIDSubmitRequirement,
-	controlIDWithdrawRequirement,
-	controlIDAnswerPending,
-	controlIDGiveGrant,
-	controlIDRevokeGrant,
-	controlIDAddInstruction,
-	controlIDDeleteInstruction,
-}
-
 func TestControlToolsRegistered(t *testing.T) {
 	h := newControlHarness(ids.New[ids.ProjectID]())
 	ts := controlTools(h.deps)
@@ -35,10 +23,16 @@ func TestControlToolsRegistered(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := slices.Clone(firstGroupIDs)
+	var want []string
+	for _, s := range controlCatalog {
+		want = append(want, s.ID)
+	}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Fatalf("control tools %v, want %v", got, want)
+		t.Fatalf("control tools %v, want the %d catalogue IDs %v", got, len(want), want)
+	}
+	if dup := slices.Compact(slices.Clone(got)); len(dup) != len(got) {
+		t.Fatalf("a control tool is registered more than once: %v", got)
 	}
 	var r toolRegistry
 	if err := r.add(ts...); err != nil {
@@ -107,6 +101,12 @@ func TestControlToolsRejectNonAssistant(t *testing.T) {
 		if n := len(h.flow.flowCalls()); n != 0 {
 			t.Errorf("%s: flow was called %d times", c.name, n)
 		}
+		if n := len(h.items.itemCalls()); n != 0 {
+			t.Errorf("%s: the item controls were called %d times", c.name, n)
+		}
+		if n := len(h.reconcile.markKnownCalls()); n != 0 {
+			t.Errorf("%s: reconcile was called %d times", c.name, n)
+		}
 	}
 }
 
@@ -138,9 +138,16 @@ func TestAssistantBriefListsControls(t *testing.T) {
 	}
 
 	h := newControlHarness(ids.New[ids.ProjectID]())
+	registered := map[string]bool{}
 	for _, tl := range controlTools(h.deps) {
+		registered[tl.ID] = true
 		if _, ok := controlByID(tl.ID); !ok {
 			t.Errorf("registered tool %q is not in the catalogue", tl.ID)
+		}
+	}
+	for _, s := range controlCatalog {
+		if !registered[s.ID] {
+			t.Errorf("the catalogue entry %q has no registered tool", s.ID)
 		}
 	}
 }
