@@ -9,6 +9,8 @@ import (
 	"github.com/vislake/speed/pkg/config"
 	"github.com/vislake/speed/pkg/core"
 	"github.com/vislake/speed/pkg/sandbox/docker"
+
+	"github.com/wangzw/deepflow/internal/telemetry"
 )
 
 // wiringEntry brings one business module into the inner registry.
@@ -31,7 +33,9 @@ type wireInput struct {
 
 // wiring lists the business modules in the architecture's module order, from
 // top to bottom.
-var wiring = []wiringEntry{}
+var wiring = []wiringEntry{
+	{module: telemetry.ModuleName, build: wireTelemetry},
+}
 
 // wire returns the modules the entries build for in, each made to require the
 // bootstrap's capability. A module name used twice, or one in reserved, is an

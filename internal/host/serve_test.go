@@ -41,9 +41,9 @@ func (v *asmVerifier) issue(run string) string {
 }
 
 // serveEntries returns the production wiring list, the test verifier v, the
-// test tool and extra.
+// test tool, extra and the stand-ins asmStubs adds for them.
 func serveEntries(v *asmVerifier, extra ...wiringEntry) []wiringEntry {
-	return append(append(slices.Clone(wiring), asmVerifierWiring(v), asmToolWiring()), extra...)
+	return asmStubs(append(append(slices.Clone(wiring), asmVerifierWiring(v), asmToolWiring()), extra...))
 }
 
 // serveOpened is what serveWatch saw when the listeners-open signal arrived.

@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +23,9 @@ import (
 	"github.com/vislake/speed/pkg/core"
 	speedhttp "github.com/vislake/speed/pkg/http"
 	"github.com/vislake/speed/pkg/sandbox"
+
+	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/agent/agenttest"
 )
 
 const (
@@ -37,6 +42,9 @@ const (
 	asmToolName      = "asmtest-ping"
 	asmToolAnswerKey = "answer"
 	asmToolAnswer    = "pong"
+
+	asmStubEntry  = "asmtest-stubs"
+	asmStubPrefix = "asmtest.stub-"
 )
 
 // asmConfig returns a configuration under a new temporary directory with both
@@ -202,12 +210,109 @@ func asmEntry(module string, modules ...core.Module) wiringEntry {
 	}}
 }
 
+// asmDoubles makes, by business module, the test double that stands in for
+// the module while no wiring entry provides a capability of it that a wired
+// module requires. A module a new entry needs gets its double here.
+var asmDoubles = map[string]func() any{
+	agent.ModuleName: func() any { return agenttest.New() },
+}
+
+// asmStubs returns entries followed by an entry that stands in for the
+// business modules they need but do not wire. For every capability that a
+// module of entries requires, none provides and a business module's root
+// package declares, the entry's module asmtest.stub-<module> provides it, not
+// exclusively, with one new double from asmDoubles per business module; the
+// module's Start does nothing. A business module without a double, or a double
+// that does not implement the capability, fails the entry's build naming both.
+func asmStubs(entries []wiringEntry) []wiringEntry {
+	wired := slices.Clone(entries)
+	return append(slices.Clip(wired), wiringEntry{module: asmStubEntry, build: func(in wireInput) ([]core.Module, error) {
+		return asmStubModules(in, wired)
+	}})
+}
+
+func asmStubModules(in wireInput, entries []wiringEntry) ([]core.Module, error) {
+	provided := map[reflect.Type]bool{}
+	var required []core.Token
+	for _, e := range entries {
+		modules, err := e.build(in)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range modules {
+			for _, p := range m.Provides {
+				provided[reflect.TypeOf(p.Token)] = true
+			}
+			for _, r := range m.Requires {
+				if !r.Optional {
+					required = append(required, r.Token)
+				}
+			}
+		}
+	}
+	missing := map[string][]core.Provision{}
+	var order []string
+	for _, token := range required {
+		module, ok := asmBusinessModule(token)
+		if !ok || provided[reflect.TypeOf(token)] {
+			continue
+		}
+		provided[reflect.TypeOf(token)] = true
+		if _, seen := missing[module]; !seen {
+			order = append(order, module)
+		}
+		missing[module] = append(missing[module], core.Provision{Token: token})
+	}
+	var out []core.Module
+	for _, module := range order {
+		double, ok := asmDoubles[module]
+		if !ok {
+			return nil, fmt.Errorf("asmtest: no test double stands in for module %s, whose %s is required; add one to asmDoubles",
+				module, reflect.TypeOf(missing[module][0].Token).Elem())
+		}
+		instance := double()
+		for _, p := range missing[module] {
+			if want := reflect.TypeOf(p.Token).Elem(); !reflect.TypeOf(instance).Implements(want) {
+				return nil, fmt.Errorf("asmtest: the test double %T of module %s does not implement %s", instance, module, want)
+			}
+		}
+		out = append(out, core.Module{
+			Name:     asmStubPrefix + module,
+			Provides: missing[module],
+			New:      func(context.Context, *core.Registry) (any, error) { return instance, nil },
+			Start:    func(context.Context, *core.Registry, any) error { return nil },
+		})
+	}
+	return out, nil
+}
+
+// asmBusinessModule returns the module whose root package declares the
+// capability token designates, when that package is a business module's.
+func asmBusinessModule(token core.Token) (string, bool) {
+	t := reflect.TypeOf(token)
+	if t == nil || t.Kind() != reflect.Pointer {
+		return "", false
+	}
+	internal := path.Dir(reflect.TypeFor[Config]().PkgPath()) + "/"
+	module, ok := strings.CutPrefix(t.Elem().PkgPath(), internal)
+	if !ok {
+		return "", false
+	}
+	for _, b := range orderGraph {
+		if b.module == module {
+			return module, true
+		}
+	}
+	return "", false
+}
+
 // asmAssemble builds the assembly of cfg with the stub backend, the test
-// verifier, the test tool, the production wiring list and entries.
+// verifier, the test tool, the production wiring list, entries and the
+// stand-ins asmStubs adds for them.
 func asmAssemble(t *testing.T, cfg Config, entries ...wiringEntry) (*assembly, error) {
 	t.Helper()
 	all := append(slices.Clone(wiring), asmVerifierWiring(newAsmVerifier()), asmToolWiring())
-	return newAssembly(t.Context(), cfg, asmBackend(t), append(all, entries...), io.Discard)
+	return newAssembly(t.Context(), cfg, asmBackend(t), asmStubs(append(all, entries...)), io.Discard)
 }
 
 // asmStart builds the assembly of cfg as asmAssemble does and drives it to

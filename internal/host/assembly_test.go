@@ -44,7 +44,8 @@ func TestAssemblyModules(t *testing.T) {
 	catalogNeed := core.Requirement{Token: (*tenant.Catalog)(nil)}
 	own := core.Module{Name: "asmtest-a"}
 	glue := core.Module{Name: "host.asmtest-a-glue", Requires: []core.Requirement{catalogNeed}}
-	a, err := asmAssemble(t, asmConfig(t), asmEntry("asmtest-a", own, glue))
+	cfg := asmConfig(t)
+	a, err := asmAssemble(t, cfg, asmEntry("asmtest-a", own, glue))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +53,8 @@ func TestAssemblyModules(t *testing.T) {
 	var want []core.Module
 	want = append(want, speedModules(nil, asmBackend(t))...)
 	want = append(want, core.Module{Name: ModuleName}, core.Module{Name: asmVerifierModule}, core.Module{Name: asmToolModule}, own, glue)
-	for _, e := range wiring {
-		built, err := e.build(wireInput{})
+	for _, e := range asmStubs(wiring) {
+		built, err := e.build(wireInput{cfg: cfg})
 		if err != nil {
 			t.Fatal(err)
 		}
