@@ -71,7 +71,7 @@ const (
 	WaitDependency
 	// WaitHoldCounterpart is a hold that names a counterpart; Object is the counterpart item.
 	WaitHoldCounterpart
-	// WaitTrainOrder is the order of the merge train; Object is the item ahead in the queue.
+	// WaitTrainOrder is the order of the merge train; Object is the item ahead in the queue or the unit held in the base.
 	WaitTrainOrder
 	// WaitSessionQueue is the queue of a session; Object is the session.
 	WaitSessionQueue

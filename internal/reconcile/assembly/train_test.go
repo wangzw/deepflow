@@ -140,9 +140,10 @@ func trainObj(kind reconcile.ObjectKind, p ids.ProjectID, id string) reconcile.O
 
 // TestTrainEntries checks the entries of every confirmed project: the state,
 // the time it began, the unit and target, the queue order, the hold, the
-// waits of each kind including a building entry's blocked action, the last
-// ended entry of a unit, that waits with nothing in reconcile to point to
-// are left out, and that an unknown state or wait fails the read.
+// waits of each kind including the blocked action of a held or paused
+// entry, the last ended entry of a unit, that waits with nothing in
+// reconcile to point to (an unknown wait included) are left out, and that an
+// unknown state fails the read.
 func TestTrainEntries(t *testing.T) {
 	r := newTrainRig(t)
 	r.confirm(projA, "alpha")
@@ -228,9 +229,27 @@ func TestTrainEntries(t *testing.T) {
 		r := newTrainRig(t)
 		r.confirm(projA, "alpha")
 		e := entryView(ent1, unit1, train.EntryQueued, at(1))
+		e.Waits = []train.Wait{{On: "teleport"}, {On: train.WaitOnCheckCapacity}}
+		r.entries[projA] = []train.EntryView{e}
+		got := r.facts().Entries
+		if len(got) != 1 {
+			t.Fatalf("Entries = %+v, want the one entry read", got)
+		}
+		want := []reconcile.WaitFact{{Target: reconcile.WaitTarget{Kind: reconcile.WaitCheckCapacity}}}
+		if !reflect.DeepEqual(got[0].Waits, want) {
+			t.Errorf("Waits = %+v, want only the known wait %+v", got[0].Waits, want)
+		}
+	})
+	t.Run("unknown wait alone", func(t *testing.T) {
+		r := newTrainRig(t)
+		r.confirm(projA, "alpha")
+		e := entryView(ent1, unit1, train.EntryQueued, at(1))
 		e.Waits = []train.Wait{{On: "teleport"}}
 		r.entries[projA] = []train.EntryView{e}
-		r.refused("entry-1", "teleport")
+		got := r.facts().Entries
+		if len(got) != 1 || len(got[0].Waits) != 0 {
+			t.Errorf("Entries = %+v, want the entry with no wait, left for entry-unexplained", got)
+		}
 	})
 }
 

@@ -283,7 +283,8 @@ func trainObject(p ids.ProjectID, kind reconcile.ObjectKind, id string) reconcil
 
 // trainWaits converts the waits of waiter, an entry or a segment of project
 // p. A wait of the target branch not existing or of the project sandbox
-// being unusable points to nothing reconcile follows and is left out.
+// being unusable, or of a kind unknown here (train's set of waits is open),
+// points to nothing reconcile follows and is left out.
 func trainWaits(p ids.ProjectID, waiter reconcile.Object, ws []train.Wait) ([]reconcile.WaitFact, error) {
 	var out []reconcile.WaitFact
 	for _, w := range ws {
@@ -314,10 +315,8 @@ func trainWaits(p ids.ProjectID, waiter reconcile.Object, ws []train.Wait) ([]re
 			t = reconcile.WaitTarget{Kind: reconcile.WaitTargetBranchFault}
 		case train.WaitOnPaused:
 			t = reconcile.WaitTarget{Kind: reconcile.WaitUserPause}
-		case train.WaitOnTargetMissing, train.WaitOnProjectSandbox:
-			continue
 		default:
-			return nil, trainRefused(p, "%s %s: unknown wait %q", waiter.Kind, waiter.ID, w.On)
+			continue
 		}
 		out = append(out, reconcile.WaitFact{Target: t, Since: w.Since, Detail: detail})
 	}
