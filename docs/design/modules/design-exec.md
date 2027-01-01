@@ -361,7 +361,7 @@ stateDiagram-v2
 | `credential-helper` | 凭据模块投放进沙箱的助手程序，speed 的凭据模块按架构读取 |
 | `git`、`ssh`、平台的命令行工具和 CA 证书 | 由自带程序的构建脚本放入 |
 
-前五个文件都是 `CGO_ENABLED=0` 的静态构建，由 `make dist` 产出，`make dist-check` 核对。部署用的 systemd 用户服务样例和配置样例放在发布目录的 `deploy/` 里。
+`deepflow`、`deepflow-step`、`deepflow-check-result`、`supervisor` 和 `credential-helper` 都是 `CGO_ENABLED=0` 的静态构建，由 `make dist` 产出，`make dist-check` 核对。部署用的 systemd 用户服务样例和配置样例放在发布目录的 `deploy/` 里。
 
 `git` 和平台的命令行工具在每个沙箱里都排在 `PATH` 最前面，会话和脚本步骤用到的因此总是服务自带的。镜像里自带的不改动，排在后面。
 
