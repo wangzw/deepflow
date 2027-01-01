@@ -65,10 +65,10 @@ func (qs *queues) register(k queueKey, created time.Time, insert func(busy bool)
 	}
 }
 
-// place puts a command that is past its queue, a resend, into k's queue and reports whether it is the
-// head. A command already in the queue keeps its place. Otherwise it becomes the head of an empty
-// queue; in a queue with a head, which may be running, it goes behind the head and behind the other
-// commands created before it, ahead of the rest.
+// place puts a command that is past its queue, a resend or a command taken over, into k's queue and
+// reports whether it is the head. A command already in the queue keeps its place. Otherwise it
+// becomes the head of an empty queue; in a queue with a head, which may be running, it goes behind
+// the head and behind the other commands created before it, ahead of the rest.
 func (qs *queues) place(k queueKey, id ids.CommandID, created time.Time) bool {
 	q := qs.of(k)
 	q.mu.Lock()

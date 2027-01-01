@@ -338,13 +338,32 @@ func TestStartNeedsTenant(t *testing.T) {
 	}
 }
 
+// tracked checks a command that is tracked as a start whose outcome is not known, with the backend
+// command: its record is not confirmed started, and it stays starting while the sandbox module holds
+// the command running, or ends lost once the sandbox module holds it lost.
+func tracked(t *testing.T, r *rig, id ids.CommandID, backendCommand string) {
+	t.Helper()
+	cmd, err := r.fake.Command(r.ctx, backendCommand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, reason := exec.CommandStarting, exec.EndReason("")
+	if cmd.State == sandbox.CommandFinished {
+		state, reason = exec.CommandFinished, exec.EndLost
+		eventually(t, "the command is recorded lost", func() bool { return r.record(id).State == exec.CommandFinished })
+	}
+	if got := r.record(id); got.State != state || got.Reason != reason || got.BackendCommandID != backendCommand || got.ConfirmedStarted {
+		t.Fatalf("record %+v, want %s %s with backend command %s, not confirmed", got, state, reason, backendCommand)
+	}
+}
+
 // TestRelaunchLooksUpByKey checks the resend of a starting record without a backend command id: it
-// gets the command the sandbox module holds, an ended one as a start whose outcome is not known, and
-// for every answer that says it did not start (the sandbox record not running, a state conflict
-// without a command id, named credentials refused) it looks the command up by key first. Found, the
-// command is tracked as a start whose outcome is not known; not found, it did not start; the lookup
-// failing as unreachable, the record stays starting, a Start under its key does not request it again,
-// and the lookup is made again until it answers.
+// gets the command the sandbox module holds, an ended one as a start whose outcome is not known that
+// then ends lost, and for every answer that says it did not start (the sandbox record not running, a
+// state conflict without a command id, named credentials refused) it looks the command up by key
+// first. Found, the command is tracked as a start whose outcome is not known; not found, it did not
+// start; the lookup failing as unreachable, the record stays starting, a Start under its key does not
+// request it again, and the lookup is made again until it answers.
 func TestRelaunchLooksUpByKey(t *testing.T) {
 	missing := exec.MissingCredential{Name: "BUILD_TOKEN", Reason: exec.MissingUnreadable}
 	setup := func(t *testing.T) (*rig, Record) {
@@ -403,9 +422,7 @@ func TestRelaunchLooksUpByKey(t *testing.T) {
 		if err != nil || !res.Unknown || res.State != exec.CommandStarting || res.Cause == nil {
 			t.Fatalf("Relaunch: %+v, %v; want unknown, starting", res, err)
 		}
-		if got := r.record(rec.ID); got.State != exec.CommandStarting || got.BackendCommandID != cmd.ID || got.ConfirmedStarted {
-			t.Fatalf("record %+v, want starting with backend command %s, not confirmed", got, cmd.ID)
-		}
+		tracked(t, r, rec.ID, cmd.ID)
 	})
 
 	// Each answer that says the resend did not start is preceded by a lookup by key, since the
@@ -434,10 +451,7 @@ func TestRelaunchLooksUpByKey(t *testing.T) {
 			if err != nil || res.ID != rec.ID || !res.Unknown || res.State != exec.CommandStarting || res.Cause == nil {
 				t.Fatalf("Relaunch: %+v, %v; want %s unknown, starting", res, err, rec.ID)
 			}
-			got := r.record(rec.ID)
-			if got.State != exec.CommandStarting || got.BackendCommandID != cmd.ID || got.ConfirmedStarted {
-				t.Fatalf("record %+v, want starting with backend command %s, not confirmed", got, cmd.ID)
-			}
+			tracked(t, r, rec.ID, cmd.ID)
 		})
 
 		t.Run(a.name+"/not found", func(t *testing.T) {
@@ -481,9 +495,7 @@ func TestRelaunchLooksUpByKey(t *testing.T) {
 			}
 			r.sb.setLookupDown(false)
 			eventually(t, "the command found by key is recorded", func() bool { return r.record(rec.ID).BackendCommandID == cmd.ID })
-			if got := r.record(rec.ID); got.State != exec.CommandStarting || got.ConfirmedStarted {
-				t.Fatalf("record %+v, want starting, not confirmed", got)
-			}
+			tracked(t, r, rec.ID, cmd.ID)
 		})
 	}
 

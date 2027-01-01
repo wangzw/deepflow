@@ -21,8 +21,8 @@ import (
 
 // recordingSandboxes is the sandbox double with every Run spec kept, Env included, Run held back
 // while a gate is set, a Run interrupted after the command is recorded while cut is set, every
-// Commands call counted and failing as unreachable while lookupDown is set, and every Output call
-// kept with its outcome.
+// Commands call counted and failing as unreachable while lookupDown is set, every Output call kept
+// with its outcome, and the answers of Command changed per command.
 type recordingSandboxes struct {
 	*sandboxfake.Fake
 
@@ -33,6 +33,28 @@ type recordingSandboxes struct {
 	lookups    int
 	lookupDown bool
 	outputs    []outputCall
+	answers    map[string]func(*sandbox.Command)
+}
+
+func (r *recordingSandboxes) Command(ctx context.Context, id string) (sandbox.Command, error) {
+	cmd, err := r.Fake.Command(ctx, id)
+	r.mu.Lock()
+	change := r.answers[id]
+	r.mu.Unlock()
+	if err == nil && change != nil {
+		change(&cmd)
+	}
+	return cmd, err
+}
+
+// answer makes every later answer of Command about the command go through change.
+func (r *recordingSandboxes) answer(id string, change func(*sandbox.Command)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.answers == nil {
+		r.answers = map[string]func(*sandbox.Command){}
+	}
+	r.answers[id] = change
 }
 
 // outputCall is one Output call and whether it opened a reader.
@@ -255,6 +277,34 @@ type rig struct {
 	backend  string
 	// outDir is the root of the output store.
 	outDir string
+	// opened records the streams whose writer the service has opened.
+	opened *openedWriters
+}
+
+// openedWriters records the streams whose writer the service has opened.
+type openedWriters struct {
+	mu   sync.Mutex
+	keys map[output.Key]bool
+}
+
+// install records every writer the service opens from now on.
+func (o *openedWriters) install(svc *Service) {
+	open := svc.openWriter
+	svc.openWriter = func(k output.Key) (streamWriter, error) {
+		w, err := open(k)
+		if err == nil {
+			o.mu.Lock()
+			o.keys[k] = true
+			o.mu.Unlock()
+		}
+		return w, err
+	}
+}
+
+func (o *openedWriters) has(k output.Key) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.keys[k]
 }
 
 // newRig returns a rig; opts change the service's options before it is made.
@@ -303,6 +353,8 @@ func newRig(t *testing.T, opts ...func(*Options)) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.opened = &openedWriters{keys: map[output.Key]bool{}}
+	r.opened.install(r.svc)
 	t.Cleanup(func() {
 		if err := r.svc.Close(); err != nil {
 			t.Error(err)

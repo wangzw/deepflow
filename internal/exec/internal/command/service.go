@@ -130,8 +130,10 @@ func New(o Options) (*Service, error) {
 	return s, nil
 }
 
-// Close stops the work the service runs in the background and waits for it to end. Calls made
-// afterwards fail. It is safe to call more than once.
+// Close stops the work the service runs in the background, the reading tasks and the judgements of
+// commands' ends among it, and waits for it to end. Stream writers are closed without finishing, so a
+// follower of an unfinished stream gets an error, not io.EOF. Calls made afterwards fail. It is safe
+// to call more than once.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	if s.closed {

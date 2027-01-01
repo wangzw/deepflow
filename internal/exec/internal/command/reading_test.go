@@ -233,17 +233,14 @@ func TestReaderSavesOutput(t *testing.T) {
 		t.Fatal("the sandbox module still holds output that was saved")
 	}
 
+	last := r.lastOutput(id)
 	if err := r.fake.Exit(bc, 0); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "both streams end", func() bool {
-		return r.streamEnd(id, sandbox.Stdout) == streamEnded && r.streamEnd(id, sandbox.Stderr) == streamEnded
-	})
-	last := r.lastOutput(id)
-	eventually(t, "the record holds the last output time", func() bool {
-		at := r.record(id).LastOutputAt
-		return at != nil && at.Equal(last)
-	})
+	eventually(t, "the command is finished", func() bool { return r.record(id).State == exec.CommandFinished })
+	if at := r.record(id).LastOutputAt; at == nil || !at.Equal(last) {
+		t.Fatalf("the record holds the last output time %v, want %v", at, last)
+	}
 }
 
 // TestReaderRecordsGaps checks that output the sandbox module dropped or deleted is saved as gaps at
@@ -280,7 +277,7 @@ func TestReaderRecordsGaps(t *testing.T) {
 	// The end dropped up to the command's end.
 	_ = r.fake.DropOutput(bc, sandbox.Stdout, 5)
 	_ = r.fake.Exit(bc, 0)
-	eventually(t, "stdout ends", func() bool { return r.streamEnd(id, sandbox.Stdout) == streamEnded })
+	eventually(t, "the command is finished", func() bool { return r.record(id).State == exec.CommandFinished })
 	info, err := r.svc.output.Info(r.key(id, sandbox.Stdout))
 	if err != nil {
 		t.Fatal(err)

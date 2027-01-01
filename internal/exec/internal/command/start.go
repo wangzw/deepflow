@@ -151,6 +151,35 @@ func (s *Service) Relaunch(ctx context.Context, id ids.CommandID) (exec.StartRes
 	return s.request(ctx, rec, modeResend)
 }
 
+// TakeOver tracks again a command found unfinished at startup: a running record, or a starting one
+// with a backend command id. A record that names a main clone joins that clone's queue as Relaunch
+// places a record, so steps started later wait behind it; its reading tasks read on from the saved
+// end of each stream, and its end is recorded as for any tracked command. It fails with
+// exec.ErrNoSuchCommand, and with exec.ErrInvalidRequest for a record in any other state. A context
+// without a tenant fails with an error matching tenant.ErrNoTenantInContext.
+func (s *Service) TakeOver(ctx context.Context, id ids.CommandID) error {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok {
+		return fmt.Errorf("command: take over: %w", tenant.ErrNoTenantInContext)
+	}
+	if s.isClosed() {
+		return errClosed
+	}
+	rec, err := s.records.Command(ctx, id)
+	if err != nil {
+		return err
+	}
+	if rec.BackendCommandID == "" || (rec.State != exec.CommandRunning && rec.State != exec.CommandStarting) {
+		return fmt.Errorf("%w: command %s is %s with backend command %q, not running or starting with one",
+			exec.ErrInvalidRequest, id, rec.State, rec.BackendCommandID)
+	}
+	if rec.MainClone != "" {
+		s.queues.place(queueKey{tenant: tid, clone: rec.MainClone}, rec.ID, rec.CreatedAt)
+	}
+	s.track(ctx, rec)
+	return nil
+}
+
 func (s *Service) sandboxOf(ctx context.Context, ref exec.SandboxRef) (Sandbox, error) {
 	if ref.ID != "" {
 		return s.records.Sandbox(ctx, ref.ID)

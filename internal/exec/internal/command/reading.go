@@ -27,6 +27,7 @@ var streams = [...]sandbox.Stream{sandbox.Stdout, sandbox.Stderr}
 type streamWriter interface {
 	End() int64
 	Append(offset int64, data []byte) error
+	Finish() error
 	Close() error
 }
 
@@ -60,8 +61,19 @@ const (
 // tracker is what the service holds about a command whose streams it reads.
 type tracker struct {
 	key            trackKey
+	sandbox        ids.SandboxID
+	mainClone      string
 	backendSandbox string
 	backendCommand string
+
+	// changed wakes the watcher when a stream stops; again lets a stopped stream be read again.
+	changed chan struct{}
+	again   map[sandbox.Stream]chan struct{}
+	// over ends once the command's end is recorded, which finishes its streams.
+	over    context.Context
+	setOver context.CancelFunc
+	// tasks counts the reading tasks that have not returned.
+	tasks sync.WaitGroup
 
 	mu sync.Mutex
 	// confirmed says the record is known to be confirmed started, or the move to running is made.
@@ -80,10 +92,21 @@ func (t *tracker) setReachable(v bool) {
 	t.reachable = v
 }
 
+// stopped takes note that a stream stopped and wakes the watcher.
 func (t *tracker) stopped(name sandbox.Stream, how streamEnd) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.ended[name] = how
+	t.mu.Unlock()
+	select {
+	case t.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (t *tracker) isConfirmed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.confirmed
 }
 
 // trackers holds the commands the service reads, per tenant.
@@ -112,17 +135,32 @@ func (ts *trackers) get(k trackKey) *tracker {
 	return ts.m[k]
 }
 
+func (ts *trackers) remove(k trackKey) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	delete(ts.m, k)
+}
+
 // track starts following a command the sandbox module holds, with the backend ids in r: one reading
-// task per stream, whether or not anyone reads. A command tracked already is left as it is.
+// task per stream, whether or not anyone reads, and a watcher that records its end. A command tracked
+// already is left as it is.
 func (s *Service) track(ctx context.Context, r Record) {
 	tid, _ := tenant.FromContext(ctx)
 	t := &tracker{
 		key:            trackKey{tenant: tid, id: r.ID},
+		sandbox:        r.Sandbox,
+		mainClone:      r.MainClone,
 		backendSandbox: r.BackendSandboxID,
 		backendCommand: r.BackendCommandID,
+		changed:        make(chan struct{}, 1),
+		again:          map[sandbox.Stream]chan struct{}{},
 		confirmed:      r.ConfirmedStarted,
 		reachable:      true,
 		ended:          map[sandbox.Stream]streamEnd{},
+	}
+	t.over, t.setOver = context.WithCancel(context.Background())
+	for _, name := range streams {
+		t.again[name] = make(chan struct{}, 1)
 	}
 	if r.LastOutputAt != nil {
 		t.lastOutput, t.touched = *r.LastOutputAt, *r.LastOutputAt
@@ -130,12 +168,15 @@ func (s *Service) track(ctx context.Context, r Record) {
 	if !s.trackers.add(t) {
 		return
 	}
+	t.tasks.Add(len(streams))
 	for _, name := range streams {
 		s.spawn(ctx, func(bg context.Context) {
+			defer t.tasks.Done()
 			k := &streamTask{s: s, t: t, name: name, key: output.Key{Tenant: string(tid), Command: string(r.ID), Stream: string(name)}}
 			k.run(bg)
 		})
 	}
+	s.spawn(ctx, func(bg context.Context) { s.watch(bg, t) })
 }
 
 // streamTask is the reading task of one stream. Only its own goroutine uses its fields.
@@ -151,29 +192,46 @@ type streamTask struct {
 	heldAt int64
 }
 
-// run reads the stream until it ends or cannot be read further, and keeps its writer open until the
-// service closes.
+// run reads the stream until it ends or cannot be read further, then waits for the watcher: it reads
+// again when the watcher asks, and finishes the stream once the command's end is recorded. When the
+// service closes first, the writer is closed without finishing.
 func (k *streamTask) run(ctx context.Context) {
 	defer k.closeWriter(ctx)
-	for {
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(k.t.over, cancel)
+	defer stop()
+	for rctx.Err() == nil {
 		if k.ready(ctx) {
 			how, err := k.follow(ctx)
 			switch {
-			case ctx.Err() != nil:
-				return
+			case rctx.Err() != nil:
 			case how != 0:
 				k.s.touchLast(ctx, k.t)
 				k.t.stopped(k.name, how)
-				// TODO(#39): judge the command's end once both streams have ended or one cannot be read.
-				<-ctx.Done()
-				return
+				select {
+				case <-k.t.again[k.name]:
+				case <-rctx.Done():
+				}
 			case err != nil:
 				k.s.logStream(ctx, "reading output", k, err)
 			}
 		}
-		if !k.s.pause(ctx) {
-			return
-		}
+		k.s.pause(rctx)
+	}
+	if ctx.Err() == nil {
+		k.finish(ctx)
+	}
+}
+
+// finish marks the stream complete, after one more try to save a held piece.
+func (k *streamTask) finish(ctx context.Context) {
+	k.ready(ctx)
+	if k.w == nil {
+		return
+	}
+	if err := k.w.Finish(); err != nil {
+		k.s.logStream(ctx, "finishing the output file", k, err)
 	}
 }
 
@@ -217,15 +275,18 @@ func (k *streamTask) save(ctx context.Context, data []byte, start int64) bool {
 
 // follow reads the stream with follow from the saved end and saves each piece where it starts. It
 // returns how the stream stopped, or zero with the failure of a read; a failed append returns zero
-// and nil.
+// and nil. The read is broken off when ctx ends or the command's end is recorded.
 func (k *streamTask) follow(ctx context.Context) (streamEnd, error) {
 	rd, err := k.s.sandboxes.Output(ctx, k.t.backendCommand, sandbox.OutputQuery{Stream: k.name, Offset: k.w.End(), Follow: true})
 	if err != nil {
 		return k.broken(err)
 	}
-	stop := context.AfterFunc(ctx, func() { _ = rd.Close() })
+	closeReader := func() { _ = rd.Close() }
+	stop := context.AfterFunc(ctx, closeReader)
+	stopOver := context.AfterFunc(k.t.over, closeReader)
 	defer func() {
 		stop()
+		stopOver()
 		_ = rd.Close()
 	}()
 	buf := make([]byte, readSize)
