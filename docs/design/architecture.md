@@ -821,4 +821,4 @@ flowchart LR
 | [ledger](modules/design-ledger.md) | 部分实现 |
 | [train](modules/design-train.md) | 未实现 |
 | [exec](modules/design-exec.md) | 部分实现 |
-| [external](modules/design-external.md) | 未实现 |
+| [external](modules/design-external.md) | 部分实现 |
