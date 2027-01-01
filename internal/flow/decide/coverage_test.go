@@ -17,13 +17,14 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
 	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
+	"github.com/wangzw/deepflow/internal/flow/decide/unitwork"
 )
 
 const designFlow = "../../../docs/design/modules/design-flow.md"
 
 // complete lists the headings of the decision tables of design-flow whose
 // every cell and row has a rule in decide.Rules.
-var complete = []string{"评审中"}
+var complete = []string{"评审中", "待开工"}
 
 // registers are the functions of the decision units that decide.Rules calls.
 var registers = map[string]func(*core.Rules) error{
@@ -32,6 +33,7 @@ var registers = map[string]func(*core.Rules) error{
 	"projects": projects.Register,
 	"plans":    plans.Register,
 	"sessions": sessions.Register,
+	"unitwork": unitwork.Register,
 }
 
 // entries maps every cell of every registry of r, and every next-step row, to

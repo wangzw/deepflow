@@ -311,7 +311,8 @@ func TestAwaitingAnswers(t *testing.T) {
 // standard packages the core allows, which do no I/O, and the core's own
 // contracts.
 var allowedImports = []string{
-	"cmp", "slices", "sort", "strings", "time",
+	"cmp", "encoding/json", "slices", "sort", "strconv", "strings", "time",
+	"github.com/wangzw/deepflow/internal/agent/results/kinds",
 	"github.com/wangzw/deepflow/internal/base/ids",
 	"github.com/wangzw/deepflow/internal/flow",
 	"github.com/wangzw/deepflow/internal/flow/core",

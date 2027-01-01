@@ -7,6 +7,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
 	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
+	"github.com/wangzw/deepflow/internal/flow/decide/unitwork"
 )
 
 // Rules returns a new rule set holding the rules of every decision table of
@@ -23,6 +24,7 @@ func Rules() (*core.Rules, error) {
 		review.Register,
 		projects.Register,
 		plans.Register,
+		unitwork.Register,
 	} {
 		if err := register(r); err != nil {
 			return nil, err
