@@ -21,64 +21,6 @@ func forwardKey(g *Segment) ActionKey { return ActionKey(fmt.Sprintf("ff/%d", g.
 
 func tipKey(g *Segment) ActionKey { return ActionKey(fmt.Sprintf("tip/%d", g.ID)) }
 
-// startChecks is step 6 of a round. The platform offers no capacity here, so every segment that may start its
-// check starts it.
-func (d *decider) startChecks() {
-	for i := range d.state.Segments {
-		g := &d.state.Segments[i]
-		if g.Status != SegmentAwaitingCheck {
-			continue
-		}
-		e := d.state.entryBySequence(g.Entry)
-		if e == nil || e.Held || d.state.Paused || d.state.Branch.Broken && !g.Urgent {
-			continue
-		}
-		d.setSegmentStatus(g, SegmentChecking)
-		g.CheckKey = ActionKey(fmt.Sprintf("check/%d", g.ID))
-		d.actions = append(d.actions, StartCheck{keyed: keyed{g.CheckKey}, Branch: g.Branch, Tip: g.Tip})
-	}
-}
-
-// collectConclusions is step 3 of a round: read the conclusion of every checking segment that has a check
-// request and no read in flight. How often rounds run sets the polling interval.
-func (d *decider) collectConclusions() {
-	for i := range d.state.Segments {
-		g := &d.state.Segments[i]
-		if g.Status != SegmentChecking || g.CheckRequest == "" || g.CheckKey != "" {
-			continue
-		}
-		g.CheckKey = ActionKey(fmt.Sprintf("conclude/%d", g.ID))
-		d.actions = append(d.actions, ReadConclusion{keyed: keyed{g.CheckKey}, Request: g.CheckRequest})
-	}
-	d.expireFailures()
-}
-
-func (d *decider) checkStartDone(in CheckStartDone) {
-	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.CheckKey })
-	if g != nil && g.Status == SegmentVoided && g.CheckRequest == "" {
-		// The segment was voided while its check started: the request it got is closed.
-		g.CheckKey = ""
-		d.cleanup(in.Request, "")
-		return
-	}
-	if g == nil || g.Status != SegmentChecking || g.CheckRequest != "" {
-		return
-	}
-	g.CheckRequest, g.CheckRequestLink, g.CheckKey = in.Request, in.Link, ""
-}
-
-func (d *decider) checkConcluded(in CheckConcluded) {
-	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.CheckKey })
-	if g == nil || g.Status != SegmentChecking || g.CheckRequest == "" {
-		return
-	}
-	g.CheckKey = ""
-	if in.Conclusion == ConclusionPassed {
-		g.Checks = slices.Clone(in.Checks)
-		d.setSegmentStatus(g, SegmentPassed)
-	}
-}
-
 // landHead is step 5 of a round: record the landing intent of the head segment and fast-forward the target
 // branch when the conditions of "落地" hold.
 func (d *decider) landHead() {
