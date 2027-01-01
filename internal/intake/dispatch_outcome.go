@@ -187,8 +187,10 @@ func addressedTo(replies []AssistantReply, msg string) (string, bool) {
 
 // failed applies a run of c without a valid result: counted adds one to the
 // count, and at the limit the wish to report run is stored unless one stands
-// or c is being discarded, adding the reports owed to a. It returns whether
-// the next attempt may be planned.
+// or c is being discarded, adding the reports owed to a. While the withdrawal
+// of an earlier report is owed, that report's run stays stored and only the
+// withdrawal is owed; clearStuck reports the failure once it is made. It
+// returns whether the next attempt may be planned.
 func (d *assistantDispatcher) failed(ctx context.Context, tx *gorm.DB, c conversationRow, stuckRun ids.RunID,
 	session ids.SessionID, run ids.RunID, counted bool, a *applied,
 ) (bool, error) {
@@ -200,28 +202,37 @@ func (d *assistantDispatcher) failed(ctx context.Context, tx *gorm.DB, c convers
 	if err := setConversation(ctx, tx, conv, map[string]any{"failures": failures}); err != nil {
 		return false, err
 	}
-	limit := d.c.GlobalLimit
-	if c.ProjectID != "" {
-		p, err := d.c.Flow.AssistantPolicy(ctx, tx, ids.ProjectID(c.ProjectID))
-		if err != nil {
-			return false, fmt.Errorf("intake: read the assistant policy of %s: %w", c.ProjectID, err)
-		}
-		limit = p.Limit
+	limit, err := d.limitOf(ctx, tx, c)
+	if err != nil {
+		return false, err
 	}
-	if failures < limit {
+	switch {
+	case failures < limit:
 		return true, nil
-	}
-	if c.StuckRaised || discarding(c) {
+	case c.StuckRaised || discarding(c):
+		return false, nil
+	case stuckRun != "":
+		a.Clear = &StuckAssistant{Run: stuckRun, Session: session, Conversation: conv}
 		return false, nil
 	}
 	if err := setConversation(ctx, tx, conv, map[string]any{"stuck_raised": true, "stuck_run_id": string(run)}); err != nil {
 		return false, err
 	}
-	if stuckRun != "" && stuckRun != run {
-		a.Clear = &StuckAssistant{Run: stuckRun, Session: session, Conversation: conv}
-	}
 	a.Propose = &StuckAssistant{Run: run, Session: session, Conversation: conv}
 	return false, nil
+}
+
+// limitOf is the limit of runs without a valid result of c: its project's,
+// read in tx, or the global assistant's.
+func (d *assistantDispatcher) limitOf(ctx context.Context, tx *gorm.DB, c conversationRow) (int, error) {
+	if c.ProjectID == "" {
+		return d.c.GlobalLimit, nil
+	}
+	p, err := d.c.Flow.AssistantPolicy(ctx, tx, ids.ProjectID(c.ProjectID))
+	if err != nil {
+		return 0, fmt.Errorf("intake: read the assistant policy of %s: %w", c.ProjectID, err)
+	}
+	return p.Limit, nil
 }
 
 // applyNotStarted ends row key, whose start or resume did not start, inside

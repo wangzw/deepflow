@@ -1,6 +1,7 @@
 package intake_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -52,6 +53,72 @@ func TestStuckAssistantRaisedAndWithdrawn(t *testing.T) {
 		if got := r.flow.Proposals(); len(got) != 1 {
 			t.Errorf("proposals = %+v, want only the first", got)
 		}
+	})
+}
+
+// TestStuckRaiseWaitsForOwedWithdrawal checks that reaching the limit while
+// the withdrawal of an earlier report is owed keeps that report's run, makes
+// the withdrawal first and reports the new run only once it succeeded, at the
+// limit or at the next start.
+func TestStuckRaiseWaitsForOwedWithdrawal(t *testing.T) {
+	// owing reports run-1, withdraws it refused after run-2's valid result and
+	// lets run-3 fail again, with the clear refused while clearErr is set.
+	owing := func(t *testing.T, clearErr error) (*dispatchRig, context.Context, ids.ConversationID) {
+		t.Helper()
+		r := newDispatchLineRig(t, dispatchLimitOne)
+		ctx, conv := r.talking(t, "hello")
+		r.wake(t, conv)
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchInvalid())))
+		r.say(t, ctx, conv, "again")
+		r.wake(t, conv)
+		r.flow.ClearErr = errors.New("flow unavailable")
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-2", dispatchValid())))
+		dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "run-1")
+		r.say(t, ctx, conv, "and again")
+		r.wake(t, conv)
+		r.flow.ClearErr = clearErr
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-3", dispatchInvalid())))
+		return r, ctx, conv
+	}
+	t.Run("withdrawal refused again", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r, ctx, conv := owing(t, errors.New("flow unavailable"))
+			first := intake.StuckAssistant{Run: "run-1", Session: "session-1", Conversation: conv}
+			dispatchCheckStuck(t, ctx, r.h, conv, 1, false, "run-1")
+			if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{first}) {
+				t.Errorf("proposals = %+v, want only %+v while its withdrawal is owed", got, first)
+			}
+			if got := r.flow.Clears(); !slices.Equal(got, []intake.StuckAssistant{first, first}) {
+				t.Errorf("clears = %+v, want %+v twice", got, first)
+			}
+
+			r.flow.ClearErr = nil
+			r.stopDispatcher(t, r.d)
+			r.d = r.startDispatcher(t, dispatchLimitOne)
+			r.settle(t)
+			third := intake.StuckAssistant{Run: "run-3", Session: "session-1", Conversation: conv}
+			if got := r.flow.Clears(); !slices.Equal(got, []intake.StuckAssistant{first, first, first}) {
+				t.Errorf("clears after start = %+v, want %+v three times", got, first)
+			}
+			if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{first, third}) {
+				t.Errorf("proposals after start = %+v, want %+v, then %+v", got, first, third)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "run-3")
+		})
+	})
+	t.Run("withdrawal made at the limit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r, ctx, conv := owing(t, nil)
+			first := intake.StuckAssistant{Run: "run-1", Session: "session-1", Conversation: conv}
+			third := intake.StuckAssistant{Run: "run-3", Session: "session-1", Conversation: conv}
+			if got := r.flow.Clears(); !slices.Equal(got, []intake.StuckAssistant{first, first}) {
+				t.Errorf("clears = %+v, want %+v twice", got, first)
+			}
+			if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{first, third}) {
+				t.Errorf("proposals = %+v, want %+v, then %+v", got, first, third)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "run-3")
+		})
 	})
 }
 
