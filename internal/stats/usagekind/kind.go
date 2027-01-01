@@ -45,7 +45,8 @@ func (*kind) Descriptor() querykind.Descriptor {
 		Description: "Token usage and estimated cost of the service, one project, one task or one unit. " +
 			"The id names the scope: service, project:<project id>, task:<item id> or unit:<item id>; " +
 			"append @<from>..<to> (local dates, YYYY-MM-DD, both required) to count only runs that ended " +
-			"in that closed range. Costs are estimated integer micro-USD, not a bill. " +
+			"in that closed range. Costs are estimated, not a bill: cost_micro_usd is an integer number of micro-USD, except in " +
+			"average_per_ended_unit of a project, whose tokens and cost_micro_usd are floating-point averages. " +
 			"The top-level fields are the fields of the result; list returns the service and the confirmed " +
 			"projects, and task and unit ids come from the ledger kinds.",
 		Fields: []querykind.Field{
