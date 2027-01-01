@@ -1,0 +1,19 @@
+{
+  "url": "https://api.github.com/repos/probe-owner/probe-repo/branches/main/protection/required_status_checks",
+  "strict": false,
+  "contexts": [
+    "probe-required",
+    "probe-status"
+  ],
+  "contexts_url": "https://api.github.com/repos/probe-owner/probe-repo/branches/main/protection/required_status_checks/contexts",
+  "checks": [
+    {
+      "context": "probe-required",
+      "app_id": 15368
+    },
+    {
+      "context": "probe-status",
+      "app_id": null
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "name": "main",
+  "commit": {
+    "sha": "aa0d3e589e98cd8fb3fb6fcd79acfec26eb596d0",
+    "node_id": "C_kwDOWpuGhtoAKGFhMGQzZTU4OWU5OGNkOGZiM2ZiNmZjZDc5YWNmZWMyNmViNTk2ZDA",
+    "commit": {
+      "author": {
+        "name": "Probe Owner",
+        "email": "probe-owner@example.invalid",
+        "date": "2027-01-01T03:33:26Z"
+      },
+      "committer": {
+        "name": "GitHub",
+        "email": "noreply@github.com",
+        "date": "2027-01-01T03:33:26Z"
+      },
+      "message": "Initial commit",
+      "tree": {
+        "sha": "08302d257e3812806c6dd39a8986b004d40f5f3d",
+        "url": "https://api.github.com/repos/probe-owner/probe-repo/git/trees/08302d257e3812806c6dd39a8986b004d40f5f3d"
+      },
+      "url": "https://api.github.com/repos/probe-owner/probe-repo/git/commits/aa0d3e589e98cd8fb3fb6fcd79acfec26eb596d0",
+      "comment_count": 0,
+      "verification": {
+        "verified": true,
+        "reason": "valid",
+        "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJrNx6GCRC1aQ7uu5UhlAAAv+IQAKJv4y/u8B1JeMzOoWlqGSBm\nye9SknedTzXG77FtYGOReM/aRl7+aQ9Z0APOmFeVRWMHtXBpHNLXWwPhPoSUtR21\naLfCCd2X1D0hwTIXze32uth+CeyOYzXuHsM6UxTt4EO1LDHwWtZFnBXjToQHotuY\nC7MwFivvw3EBOisCb1+E56Kbwf8/jiwRlenIL+uZf4s8hl7BoX0wpBOy/ObpZ3db\n3c1p3SnCrW6TKdzPp8D1/wylK+o9zE/76705MroL5B6WQZSAQ3NaqsaPzqYvmkr1\nsuQAMoudh1hIWn+azoTxqKUn4QLxRr6nLEJWlQB7YqRzLCa7Ame+6Y79BtI/fDV+\ngr/B0ZPudYw+I3cI6r8f0+xKlL5KjLzQF13uXvxqZyH0j5StjcXMwv/q6f8UFm6Z\nCtCvsaJjMi0PZANR7sBGsLn//YWcomQ+3PIDc7j9C59NRPS/dysptAnQmpLULTxH\nj1P9dZAxFJt2QqzXi/REbWI5dk/ueXUOAkXqYCnAcpFqMi7Vi7S5b+tWPfkqVsel\nqrshiswJFdCC9O3zZF1AcI5T7pPPf0wg3iwzdiqvXGXGoVzCEG1XzR+lxn4ijioT\nEKELGHERUONVso15kE8y9fMaxsAcYP+q2wu5INauJVT6fWRRJbHmgjewWgtcDhc0\nppijFFtCMVwl3UQZh3/f\n=gcS0\n-----END PGP SIGNATURE-----\n",
+        "payload": "tree 08302d257e3812806c6dd39a8986b004d40f5f3d\nauthor Probe Owner <probe-owner@example.invalid> 1798774406 +0800\ncommitter GitHub <noreply@github.com> 1798774406 +0800\n\nInitial commit",
+        "verified_at": "2027-01-01T03:33:27Z"
+      }
+    },
+    "url": "https://api.github.com/repos/probe-owner/probe-repo/commits/aa0d3e589e98cd8fb3fb6fcd79acfec26eb596d0",
+    "html_url": "https://github.com/probe-owner/probe-repo/commit/aa0d3e589e98cd8fb3fb6fcd79acfec26eb596d0",
+    "comments_url": "https://api.github.com/repos/probe-owner/probe-repo/commits/aa0d3e589e98cd8fb3fb6fcd79acfec26eb596d0/comments",
+    "author": {
+      "login": "probe-owner",
+      "id": 10000001,
+      "node_id": "PROBE_OWNER_NODE_ID",
+      "avatar_url": "https://avatars.example.invalid/probe-owner",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/probe-owner",
+      "html_url": "https://github.com/probe-owner",
+      "followers_url": "https://api.github.com/users/probe-owner/followers",
+      "following_url": "https://api.github.com/users/probe-owner/following{/other_user}",
+      "gists_url": "https://api.github.com/users/probe-owner/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/probe-owner/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/probe-owner/subscriptions",
+      "organizations_url": "https://api.github.com/users/probe-owner/orgs",
+      "repos_url": "https://api.github.com/users/probe-owner/repos",
+      "events_url": "https://api.github.com/users/probe-owner/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/probe-owner/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "committer": {
+      "login": "web-flow",
+      "id": 19864447,
+      "node_id": "MDQ6VXNlcjE5ODY0NDQ3",
+      "avatar_url": "https://avatars.githubusercontent.com/u/19864447?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/web-flow",
+      "html_url": "https://github.com/web-flow",
+      "followers_url": "https://api.github.com/users/web-flow/followers",
+      "following_url": "https://api.github.com/users/web-flow/following{/other_user}",
+      "gists_url": "https://api.github.com/users/web-flow/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/web-flow/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/web-flow/subscriptions",
+      "organizations_url": "https://api.github.com/users/web-flow/orgs",
+      "repos_url": "https://api.github.com/users/web-flow/repos",
+      "events_url": "https://api.github.com/users/web-flow/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/web-flow/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "parents": []
+  },
+  "_links": {
+    "self": "https://api.github.com/repos/probe-owner/probe-repo/branches/main",
+    "html": "https://github.com/probe-owner/probe-repo/tree/main"
+  },
+  "protected": true,
+  "protection": {
+    "enabled": true,
+    "required_status_checks": {
+      "enforcement_level": "off",
+      "contexts": [],
+      "checks": []
+    }
+  },
+  "protection_url": "https://api.github.com/repos/probe-owner/probe-repo/branches/main/protection"
+}

@@ -1,0 +1,21 @@
+[
+  {
+    "type": "required_status_checks",
+    "parameters": {
+      "strict_required_status_checks_policy": false,
+      "do_not_enforce_on_create": false,
+      "required_status_checks": [
+        {
+          "context": "probe-required",
+          "integration_id": 15368
+        },
+        {
+          "context": "probe-ruleset-only"
+        }
+      ]
+    },
+    "ruleset_source_type": "Repository",
+    "ruleset_source": "probe-owner/probe-repo",
+    "ruleset_id": 31016490
+  }
+]
