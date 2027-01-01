@@ -24,8 +24,9 @@ const msgListenersOpen = "the listeners are open"
 
 // runService runs the service for a validated configuration with speed's
 // Docker sandbox backend and the production wiring list, until a stop signal.
-// It writes nothing to stdout and to stderr only the phase records the service
-// log cannot take; a failure is returned.
+// It writes nothing to stdout; to stderr it writes the phase records the
+// service log could not take, and only when one of them records a failure. A
+// failure is returned.
 func runService(ctx context.Context, cfg Config, _, stderr io.Writer) error {
 	backend, err := dockerBackend()
 	if err != nil {
@@ -39,7 +40,8 @@ func runService(ctx context.Context, cfg Config, _, stderr io.Writer) error {
 // signal gets the operating system's default handling. It returns nil after a
 // normal stop, also when the only failure is listeners whose requests outlived
 // the drain timeout, and after a stop signal that arrived before the listeners
-// opened. The phase records the service log cannot take go to stderr.
+// opened. The phase records the service log could not take go to stderr when
+// one of them records a failure.
 func serve(ctx context.Context, cfg Config, backend core.Module, entries []wiringEntry, stderr io.Writer) error {
 	ctx, stop := hostrun.SignalContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()

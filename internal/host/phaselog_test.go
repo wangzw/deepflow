@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -30,26 +31,65 @@ func phaseNames(t *testing.T, records []map[string]any) []string {
 
 // TestPhaseRecordsFollowDrive checks that a start and stop write one record
 // per module callback in the order the drive called them, through the service
-// log until the log module's Close begins and to stderr from then on.
+// log until the log module's Close begins, and that a normal run writes
+// nothing to stderr.
 func TestPhaseRecordsFollowDrive(t *testing.T) {
 	cfg := asmConfig(t)
 	var stderr bytes.Buffer
 	_, tr := orderStart(t, cfg, serveEntries(newAsmVerifier()), &stderr)
 	logged := asmHostRecords(t, cfg, msgPhaseEnded)
-	late := asmRecords(t, stderr.String(), msgPhaseEnded)
-	for _, r := range append(slices.Clone(logged), late...) {
+	for _, r := range logged {
 		if _, failed := r["error"]; failed {
 			t.Errorf("a phase record of a healthy start has an error: %v", r)
 		}
 	}
-	want := slices.DeleteFunc(slices.Clone(tr.events), func(e string) bool { return e == "Open "+orderListeners })
-	got := append(phaseNames(t, logged), phaseNames(t, late)...)
+	events := slices.DeleteFunc(slices.Clone(tr.events), func(e string) bool { return e == "Open "+orderListeners })
+	end := slices.Index(events, "Close "+log.ModuleName)
+	if end < 0 {
+		t.Fatalf("the drive never closed %s: %v", log.ModuleName, events)
+	}
+	want, got := events[:end], phaseNames(t, logged)
 	if !slices.Equal(got, want) {
-		t.Errorf("phase records:\n%s\nwant the callbacks:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Errorf("phase records:\n%s\nwant the callbacks before the Close of %s:\n%s", strings.Join(got, "\n"), log.ModuleName, strings.Join(want, "\n"))
 	}
-	if names := phaseNames(t, late); len(names) == 0 || names[0] != "Close "+log.ModuleName {
-		t.Errorf("phase records on stderr %v, want those from the Close of %s on", names, log.ModuleName)
+	if stderr.Len() != 0 {
+		t.Errorf("stderr of a normal run:\n%s", stderr.String())
 	}
+}
+
+// TestPhaseRecordsAfterLogClose checks that records still held when the log
+// module's Close has begun go to the writer only when one of them records a
+// failure, and are dropped otherwise.
+func TestPhaseRecordsAfterLogClose(t *testing.T) {
+	ended := func(module string, phase core.Phase, err error) core.PhaseEvent {
+		return core.PhaseEvent{Module: module, Phase: phase, Done: true, Err: err}
+	}
+	run := func(events ...core.PhaseEvent) string {
+		p := &phaseLog{reg: core.New()}
+		p.observe(core.PhaseEvent{Module: log.ModuleName, Phase: core.PhaseClose})
+		for _, e := range events {
+			p.observe(e)
+		}
+		var w bytes.Buffer
+		p.flush(&w)
+		return w.String()
+	}
+	t.Run("healthy", func(t *testing.T) {
+		text := run(ended(log.ModuleName, core.PhaseClose, nil), ended("asmtest.late", core.PhaseClose, nil))
+		if text != "" {
+			t.Errorf("records of healthy phases after the Close of %s were written:\n%s", log.ModuleName, text)
+		}
+	})
+	t.Run("failure", func(t *testing.T) {
+		text := run(ended(log.ModuleName, core.PhaseClose, nil), ended("asmtest.late", core.PhaseClose, errors.New("asmtest: closing")))
+		records := asmRecords(t, text, msgPhaseEnded)
+		if len(records) != 2 {
+			t.Fatalf("records written after a failure after the Close of %s:\n%s", log.ModuleName, text)
+		}
+		if last := records[1]; last["phase-module"] != "asmtest.late" || last["error"] != phaseFailed {
+			t.Errorf("the failing phase is recorded as %v, want module asmtest.late with class %s", last, phaseFailed)
+		}
+	})
 }
 
 // TestPhaseRecordOfFailure checks that a failed callback gets one record with

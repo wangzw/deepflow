@@ -246,8 +246,8 @@ func TestNormalStopRecordedOnlyOnSignal(t *testing.T) {
 		if got := asmKinds(t, cfg); !slices.Equal(got, stopped) {
 			t.Errorf("lifecycle rows %v, want %v", got, stopped)
 		}
-		if text := child.stderr(t); len(asmRecords(t, text, msgPhaseEnded)) != strings.Count(text, "\n") {
-			t.Errorf("stderr of a normal run holds more than phase records:\n%s", text)
+		if text := child.stderr(t); text != "" {
+			t.Errorf("stderr of a normal run:\n%s", text)
 		}
 		asmHealthy(t, cfg)
 	})
@@ -298,8 +298,8 @@ func TestNormalStopRecordedOnlyOnSignal(t *testing.T) {
 		if log := string(dbReadFile(t, ServiceLogFile(cfg.Paths.DataDir))); strings.Contains(log, "an HTTP listener is listening") {
 			t.Errorf("a listener opened:\n%s", log)
 		}
-		if text := child.stderr(t); len(asmRecords(t, text, msgPhaseEnded)) != strings.Count(text, "\n") {
-			t.Errorf("stderr of a stop during startup holds more than phase records:\n%s", text)
+		if text := child.stderr(t); text != "" {
+			t.Errorf("stderr of a stop during startup:\n%s", text)
 		}
 		if stopping := serveRecord(t, cfg, msgStopping); stopping["reason"] != stopReasonStartup {
 			t.Errorf("stop logged as %v, want the reason %q", stopping, stopReasonStartup)

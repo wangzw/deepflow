@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 
 	"github.com/vislake/speed/pkg/core"
 	"github.com/vislake/speed/pkg/log"
@@ -24,7 +25,7 @@ const (
 // callback that ends, held until log.NamedFor answers and then written through
 // the service log, oldest first. Records of callbacks that end once the log
 // module's Close has begun, and records still held when the drive returns, are
-// left for flush.
+// left for flush, which writes them only when one of them records a failure.
 type phaseLog struct {
 	reg     *core.Registry
 	logger  *slog.Logger
@@ -55,8 +56,13 @@ func (p *phaseLog) observe(e core.PhaseEvent) {
 	phaseRecord(p.logger, e)
 }
 
-// flush writes the records left after the drive to w as JSON lines.
+// flush writes the records left after the drive to w as JSON lines when at
+// least one of them records a failure, and drops them otherwise, so that a
+// normal run writes nothing.
 func (p *phaseLog) flush(w io.Writer) {
+	if !slices.ContainsFunc(p.pending, func(e core.PhaseEvent) bool { return e.Err != nil }) {
+		return
+	}
 	logger := slog.New(slog.NewJSONHandler(w, nil)).With(slog.String("module", ModuleName))
 	for _, e := range p.pending {
 		phaseRecord(logger, e)
