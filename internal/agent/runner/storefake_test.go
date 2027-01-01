@@ -147,7 +147,7 @@ func (f *storeFake) RunState(ctx context.Context, run ids.RunID) (port.RunState,
 	return port.RunState{
 		Run: fakeCloneRun(r.rec), Session: fakeCloneSession(s.rec), Launch: s.launch, BriefVersion: s.brief,
 		Message: r.message, CommandLine: slices.Clone(r.cmdLine), Messages: slices.Clone(r.messages),
-		FreshTranscript: r.fresh,
+		FreshTranscript: r.fresh, EndedArchitect: r.ended,
 	}, nil
 }
 
@@ -167,8 +167,8 @@ func fakeRunnable(s *storeSession, mode agent.EndedArchitectMode) error {
 	return nil
 }
 
-func fakeKeyConflict(key ids.IdempotencyKey) error {
-	return fmt.Errorf("%w: key %q is recorded for another session or operation", agent.ErrKeyConflict, key)
+func fakeKeyConflict(key ids.IdempotencyKey, session ids.SessionID, run ids.RunID) error {
+	return &agent.KeyConflictError{Key: key, Session: session, Run: run}
 }
 
 func (f *storeFake) BeginRun(ctx context.Context, in port.BeginRun) (port.BegunRun, error) {
@@ -181,11 +181,11 @@ func (f *storeFake) BeginRun(ctx context.Context, in port.BeginRun) (port.BegunR
 		r := f.runs[id]
 		startKey := f.sessions[r.rec.Session].startKey == in.Key
 		if startKey != (in.New != nil) || (!startKey && r.rec.Session != in.Session) {
-			return port.BegunRun{}, fakeKeyConflict(in.Key)
+			return port.BegunRun{}, fakeKeyConflict(in.Key, r.rec.Session, r.rec.ID)
 		}
 		return port.BegunRun{
 			Session: r.rec.Session, Run: r.rec.ID, Existing: true,
-			Message: r.message, CommandLine: slices.Clone(r.cmdLine), CommandID: r.rec.CommandID,
+			Message: r.message, CommandLine: slices.Clone(r.cmdLine), CommandID: r.rec.CommandID, UnknownReason: r.unknown,
 		}, nil
 	}
 	if _, ok := f.runs[in.Run]; ok {
@@ -211,7 +211,7 @@ func (f *storeFake) BeginRun(ctx context.Context, in port.BeginRun) (port.BegunR
 			return port.BegunRun{}, err
 		}
 	case hasCreated:
-		return port.BegunRun{}, fakeKeyConflict(in.Key)
+		return port.BegunRun{}, fakeKeyConflict(in.Key, created, "")
 	default:
 		var err error
 		if s, err = f.session(in.Session); err != nil {
@@ -230,7 +230,7 @@ func (f *storeFake) BeginRun(ctx context.Context, in port.BeginRun) (port.BegunR
 			AllowedKinds: slices.Clone(in.AllowedKinds), Credentials: slices.Clone(in.Credentials), StartedAt: f.tick(),
 		},
 		key: in.Key, message: in.Message, cmdLine: slices.Clone(in.CommandLine), fresh: in.FreshTranscript,
-		ended: mode, firstInput: in.FirstInput,
+		ended: mode, firstInput: in.FirstInput, digest: in.TokenDigest,
 	}
 	if in.FirstInput != "" {
 		r.messages = []port.MessageState{{Message: port.Message{ID: in.FirstInput, Purpose: agent.PurposeFirstInput}}}
@@ -496,4 +496,14 @@ func (f *storeFake) runOf(run ids.RunID) (storeRun, bool) {
 	c := *r
 	c.rec, c.cmdLine, c.messages = fakeCloneRun(r.rec), slices.Clone(r.cmdLine), slices.Clone(r.messages)
 	return c, true
+}
+
+// digestOf returns the token digest stored with run.
+func (f *storeFake) digestOf(run ids.RunID) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r, ok := f.runs[run]; ok {
+		return r.digest
+	}
+	return ""
 }

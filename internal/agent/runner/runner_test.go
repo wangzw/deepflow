@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/vislake/speed/pkg/tenant"
@@ -30,7 +31,7 @@ func TestNewRejectsMissingDependencies(t *testing.T) {
 	if !errors.Is(err, agent.ErrInvalidRequest) {
 		t.Errorf("error %v does not wrap agent.ErrInvalidRequest", err)
 	}
-	for _, name := range []string{"Store", "Exec", "Credentials", "Clock"} {
+	for _, name := range []string{"Store", "Exec", "External", "Briefs", "Results", "Records", "Credentials", "Tokens", "Clock"} {
 		if !strings.Contains(err.Error(), name+" is nil") {
 			t.Errorf("error %q does not name %s", err, name)
 		}
@@ -415,6 +416,77 @@ func TestFakesFollowContract(t *testing.T) {
 		}
 	})
 
+	t.Run("external, briefs, results, tokens and records", func(t *testing.T) {
+		g := newRig(t)
+		p := ids.New[ids.ProjectID]()
+		g.external.addProject(p, port.ProjectDirs{Root: "/work/p", Memory: "/mem/p"}, "platform text")
+		if d, err := g.external.ProjectDirs(g.ctx, p); err != nil || d.Root != "/work/p" || d.Memory != "/mem/p" {
+			t.Errorf("ProjectDirs = %+v, %v", d, err)
+		}
+		if _, err := g.external.ProjectDirs(g.ctx, ids.New[ids.ProjectID]()); !errors.Is(err, port.ErrUnknownProject) {
+			t.Errorf("ProjectDirs of an unknown project = %v; want port.ErrUnknownProject", err)
+		}
+		g.external.fail("PlatformSection", errBoom)
+		if _, err := g.external.PlatformSection(g.ctx, p); !errors.Is(err, errBoom) {
+			t.Errorf("scripted PlatformSection error = %v", err)
+		}
+		if s, err := g.external.PlatformSection(g.ctx, p); err != nil || s != "platform text" {
+			t.Errorf("PlatformSection = %q, %v", s, err)
+		}
+
+		first, _ := g.briefs.RoleBrief(agent.KindEngineer, "platform text")
+		g.briefs.setVersion("brief-v2")
+		second, _ := g.briefs.RoleBrief(agent.KindEngineer, "platform text")
+		if first.Version != "brief-v1" || second.Version != "brief-v2" || first.Text == second.Text {
+			t.Errorf("role briefs %+v and %+v; want the version to change between calls", first, second)
+		}
+		in := port.MessageFileInput{Kind: agent.KindEngineer, Message: "do it", RunDir: "/work/p/run", AllowedKinds: []string{"work-item-report"}}
+		if data, err := g.briefs.MessageFile(in); err != nil || !strings.Contains(string(data), "do it") {
+			t.Errorf("MessageFile = %q, %v", data, err)
+		}
+		if c := g.briefs.callsOf("MessageFile"); len(c) != 1 || c[0].Args[0].(port.MessageFileInput).RunDir != "/work/p/run" {
+			t.Errorf("MessageFile calls = %+v; want the input recorded", c)
+		}
+
+		g.results.refuse("nonsense")
+		if _, err := g.results.Expect([]string{"work-item-report", "nonsense"}); !errors.Is(err, agent.ErrInvalidRequest) {
+			t.Errorf("Expect with a refused kind = %v; want agent.ErrInvalidRequest", err)
+		}
+		if data, err := g.results.Expect([]string{"work-item-report"}); err != nil || !strings.Contains(string(data), "work-item-report") {
+			t.Errorf("Expect = %q, %v", data, err)
+		}
+		g.results.scriptValidations(validation{result: agent.Result{Kind: "work-item-report"}}, validation{problems: []string{"bad"}})
+		if r, pr, err := g.results.Validate([]string{"work-item-report"}, []byte("{}")); err != nil || len(pr) != 0 || r.Kind != "work-item-report" {
+			t.Errorf("Validate = %+v, %v, %v", r, pr, err)
+		}
+		if _, pr, _ := g.results.Validate(nil, nil); !slices.Equal(pr, []string{"bad"}) {
+			t.Errorf("second Validate problems = %v", pr)
+		}
+
+		v1, d1, err := g.tokens.Issue()
+		v2, d2, _ := g.tokens.Issue()
+		if err != nil || v1 == "" || d1 == "" || v1 == v2 || d1 == d2 || !slices.Equal(g.tokens.values(), []string{v1, v2}) {
+			t.Errorf("Issue = %q, %q, %v; then %q, %q", v1, d1, err, v2, d2)
+		}
+		g.tokens.fail("Issue", errBoom)
+		if _, _, err = g.tokens.Issue(); !errors.Is(err, errBoom) {
+			t.Errorf("scripted Issue error = %v", err)
+		}
+
+		g.files["sessions/s1/a.jsonl"] = &fstest.MapFile{Data: []byte("{}\n")}
+		rc, err := g.records.ReadSessionRecord(g.ctx, "sessions/s1/a.jsonl")
+		if err != nil {
+			t.Fatalf("ReadSessionRecord: %v", err)
+		}
+		if data, _ := io.ReadAll(rc); string(data) != "{}\n" {
+			t.Errorf("record = %q", data)
+		}
+		_ = rc.Close()
+		if _, err := g.records.ReadSessionRecord(g.ctx, "sessions/absent"); !errors.Is(err, port.ErrFileNotFound) {
+			t.Errorf("record of an absent file = %v; want port.ErrFileNotFound", err)
+		}
+	})
+
 	t.Run("store", func(t *testing.T) {
 		g := newRig(t)
 		b := g.beginRun(t)
@@ -445,6 +517,108 @@ func TestFakesFollowContract(t *testing.T) {
 		_, _, _ = g.store.AnswerQuestion(g.ctx, q, kept)
 		if a, had, _ := g.store.AnswerQuestion(g.ctx, q, agent.Answer{Text: "second", Source: agent.AnswerFromUser}); !had || a != kept {
 			t.Errorf("second answer = %+v, %v; want the first kept", a, had)
+		}
+	})
+}
+
+// TestStoreFakeFollowsStore checks the storeFake against the contract of
+// port.Store the launch and the outcome rely on: the token digest written at
+// BeginRun and kept on a repeat, the unknown reason on a repeat, the
+// ended-architect mode in RunState, and conflicts that name their holder.
+func TestStoreFakeFollowsStore(t *testing.T) {
+	newSession := func(g *rig, key ids.IdempotencyKey, digest string) port.BegunRun {
+		t.Helper()
+		b, err := g.store.BeginRun(g.ctx, port.BeginRun{
+			Key: key, Session: ids.New[ids.SessionID](), New: &port.NewSession{Kind: agent.KindArchitect},
+			Run: ids.New[ids.RunID](), TokenDigest: digest,
+		})
+		if err != nil {
+			t.Fatalf("BeginRun %s: %v", key, err)
+		}
+		return b
+	}
+
+	t.Run("digest and unknown reason", func(t *testing.T) {
+		g := newRig(t)
+		b := newSession(g, "k1", "digest-1")
+		if got := g.store.digestOf(b.Run); got != "digest-1" {
+			t.Errorf("digest after BeginRun = %q; want digest-1", got)
+		}
+		if err := g.store.RecordCommand(g.ctx, b.Run, "cmd-1", "no_reply"); err != nil {
+			t.Fatalf("RecordCommand: %v", err)
+		}
+		again, err := g.store.BeginRun(g.ctx, port.BeginRun{
+			Key: "k1", Session: ids.New[ids.SessionID](), New: &port.NewSession{Kind: agent.KindArchitect},
+			Run: ids.New[ids.RunID](), TokenDigest: "digest-2",
+		})
+		if err != nil || !again.Existing || again.Run != b.Run {
+			t.Fatalf("repeat = %+v, %v; want the same run", again, err)
+		}
+		if again.CommandID != "cmd-1" || again.UnknownReason != "no_reply" {
+			t.Errorf("repeat carries command %q, reason %q; want cmd-1 and no_reply", again.CommandID, again.UnknownReason)
+		}
+		if got := g.store.digestOf(b.Run); got != "digest-1" {
+			t.Errorf("digest after a repeat = %q; want digest-1 kept", got)
+		}
+	})
+
+	t.Run("ended architect", func(t *testing.T) {
+		g := newRig(t)
+		b := newSession(g, "k1", "")
+		st, err := g.store.RunState(g.ctx, b.Run)
+		if err != nil || st.EndedArchitect != "" {
+			t.Errorf("RunState of a first run = %q, %v; want no mode", st.EndedArchitect, err)
+		}
+		out := port.OutcomeInput{Run: b.Run, Outcome: agent.Outcome{Kind: agent.OutcomeNoResult}, SessionAfter: agent.SessionIdle}
+		if err = g.store.RecordOutcome(g.ctx, out); err != nil {
+			t.Fatalf("RecordOutcome: %v", err)
+		}
+		if _, err = g.store.EndSession(g.ctx, b.Session, g.clock.Now()); err != nil {
+			t.Fatalf("EndSession: %v", err)
+		}
+		resume := func(key ids.IdempotencyKey, mode agent.EndedArchitectMode) (port.BegunRun, error) {
+			return g.store.BeginRun(g.ctx, port.BeginRun{
+				Key: key, Session: b.Session, Run: ids.New[ids.RunID](), EndedArchitect: mode,
+			})
+		}
+		if _, err = resume("k2", ""); !errors.Is(err, agent.ErrSessionEnded) || !errors.Is(err, agent.ErrInvalidRequest) {
+			t.Fatalf("resume of an ended architect without a mode = %v; want ErrSessionEnded and ErrInvalidRequest", err)
+		}
+		r, err := resume("k2", agent.EndedReplyOnly)
+		if err != nil {
+			t.Fatalf("resume reply only: %v", err)
+		}
+		if st, err = g.store.RunState(g.ctx, r.Run); err != nil || st.EndedArchitect != agent.EndedReplyOnly {
+			t.Errorf("RunState of the reply-only run = %q, %v; want reply_only", st.EndedArchitect, err)
+		}
+		if s, _ := g.store.Session(g.ctx, nil, b.Session); s.State != agent.SessionRunning || !s.EndedAt.IsZero() {
+			t.Errorf("session of the resumed run = %s ended at %v; want running and not ended", s.State, s.EndedAt)
+		}
+	})
+
+	t.Run("conflicts name their holder", func(t *testing.T) {
+		g := newRig(t)
+		a, b := newSession(g, "k-a", ""), newSession(g, "k-b", "")
+		var ke *agent.KeyConflictError
+
+		_, err := g.store.BeginRun(g.ctx, port.BeginRun{Key: "k-a", Session: b.Session, Run: ids.New[ids.RunID]()})
+		if !errors.Is(err, agent.ErrKeyConflict) || !errors.As(err, &ke) || ke.Session != a.Session || ke.Run != a.Run || ke.Key != "k-a" {
+			t.Errorf("resume of another session with a held key = %v; want the conflict naming session %s and run %s", err, a.Session, a.Run)
+		}
+
+		_, err = g.store.BeginRun(g.ctx, port.BeginRun{
+			Key: "k-b", Session: ids.New[ids.SessionID](), New: &port.NewSession{Kind: agent.KindArchitect}, Run: ids.New[ids.RunID](),
+		})
+		if err != nil {
+			t.Fatalf("repeat of a start: %v", err)
+		}
+		if err = g.store.RecordNotStarted(g.ctx, b.Run, agent.NotStartedNoCapacity, nil, ""); err != nil {
+			t.Fatalf("RecordNotStarted: %v", err)
+		}
+		ke = nil
+		_, err = g.store.BeginRun(g.ctx, port.BeginRun{Key: "k-b", Session: b.Session, Run: ids.New[ids.RunID]()})
+		if !errors.Is(err, agent.ErrKeyConflict) || !errors.As(err, &ke) || ke.Session != b.Session || ke.Run != "" {
+			t.Errorf("resume with a released start key = %v; want the conflict naming session %s and no run", err, b.Session)
 		}
 	})
 }

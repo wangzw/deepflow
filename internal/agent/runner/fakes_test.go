@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"gorm.io/gorm"
@@ -21,6 +23,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/agent/agenttest"
 	"github.com/wangzw/deepflow/internal/agent/port"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
@@ -840,6 +843,193 @@ func (f *credFake) names(t tenant.ID) []string {
 	return out
 }
 
+// externalFake answers ProjectDirs and PlatformSection from its maps.
+type externalFake struct {
+	recorder
+	dirs     map[ids.ProjectID]port.ProjectDirs
+	platform map[ids.ProjectID]string
+}
+
+var _ port.External = (*externalFake)(nil)
+
+func newExternalFake() *externalFake {
+	f := &externalFake{dirs: map[ids.ProjectID]port.ProjectDirs{}, platform: map[ids.ProjectID]string{}}
+	f.init()
+	return f
+}
+
+// addProject makes p known with the given directories and platform section.
+func (f *externalFake) addProject(p ids.ProjectID, dirs port.ProjectDirs, platform string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dirs[p], f.platform[p] = dirs, platform
+}
+
+func (f *externalFake) ProjectDirs(ctx context.Context, p ids.ProjectID) (port.ProjectDirs, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(ctx, "ProjectDirs", p); err != nil {
+		return port.ProjectDirs{}, err
+	}
+	d, ok := f.dirs[p]
+	if !ok {
+		return port.ProjectDirs{}, port.ErrUnknownProject
+	}
+	return d, nil
+}
+
+func (f *externalFake) PlatformSection(ctx context.Context, p ids.ProjectID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(ctx, "PlatformSection", p); err != nil {
+		return "", err
+	}
+	if _, ok := f.dirs[p]; !ok {
+		return "", port.ErrUnknownProject
+	}
+	return f.platform[p], nil
+}
+
+// briefsFake renders a role brief and a message file from their inputs; the
+// brief's version can change between calls.
+type briefsFake struct {
+	recorder
+	version string
+}
+
+var _ port.Briefs = (*briefsFake)(nil)
+
+func newBriefsFake() *briefsFake {
+	f := &briefsFake{version: "brief-v1"}
+	f.init()
+	return f
+}
+
+// setVersion makes the next role briefs carry version.
+func (f *briefsFake) setVersion(version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.version = version
+}
+
+func (f *briefsFake) RoleBrief(kind agent.SessionKind, platform string) (port.RoleBrief, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(context.Background(), "RoleBrief", kind, platform); err != nil {
+		return port.RoleBrief{}, err
+	}
+	return port.RoleBrief{Text: fmt.Sprintf("brief of %s %s\n%s", kind, f.version, platform), Version: f.version}, nil
+}
+
+func (f *briefsFake) MessageFile(in port.MessageFileInput) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	in.AllowedKinds = slices.Clone(in.AllowedKinds)
+	if err := f.record(context.Background(), "MessageFile", in); err != nil {
+		return nil, err
+	}
+	return fmt.Appendf(nil, "message for %s in %s (%s)\n%s", in.Kind, in.RunDir, strings.Join(in.AllowedKinds, ","), in.Message), nil
+}
+
+type validation struct {
+	result   agent.Result
+	problems []string
+	err      error
+}
+
+// resultsFake answers Validate from its script, and without one reports the
+// result unchecked; Expect lists the allowed kinds as JSON and refuses the
+// kinds scripted with refuse.
+type resultsFake struct {
+	recorder
+	script  []validation
+	refused map[string]bool
+}
+
+var _ port.ResultCheck = (*resultsFake)(nil)
+
+func newResultsFake() *resultsFake {
+	f := &resultsFake{refused: map[string]bool{}}
+	f.init()
+	return f
+}
+
+func (f *resultsFake) Validate(allowed []string, data []byte) (agent.Result, []string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(context.Background(), "Validate", slices.Clone(allowed), string(data)); err != nil {
+		return agent.Result{}, nil, err
+	}
+	if len(f.script) == 0 {
+		return agent.Result{}, []string{"the results fake has no scripted validation"}, nil
+	}
+	v := f.script[0]
+	f.script = f.script[1:]
+	return v.result, v.problems, v.err
+}
+
+func (f *resultsFake) Expect(allowed []string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(context.Background(), "Expect", slices.Clone(allowed)); err != nil {
+		return nil, err
+	}
+	for _, k := range allowed {
+		if f.refused[k] {
+			return nil, fmt.Errorf("%w: result kind %q is not known", agent.ErrInvalidRequest, k)
+		}
+	}
+	return json.Marshal(map[string][]string{"kinds": allowed})
+}
+
+func (f *resultsFake) scriptValidations(vs ...validation) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.script = append(f.script, vs...)
+}
+
+// refuse makes Expect refuse every list holding one of kinds.
+func (f *resultsFake) refuse(kinds ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, k := range kinds {
+		f.refused[k] = true
+	}
+}
+
+// tokensFake issues numbered token values with matching digests.
+type tokensFake struct {
+	recorder
+	issued []string
+}
+
+var _ Tokens = (*tokensFake)(nil)
+
+func newTokensFake() *tokensFake {
+	f := &tokensFake{}
+	f.init()
+	return f
+}
+
+func (f *tokensFake) Issue() (string, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(context.Background(), "Issue"); err != nil {
+		return "", "", err
+	}
+	n := len(f.issued) + 1
+	value := fmt.Sprintf("fake-run-token-value-%d", n)
+	f.issued = append(f.issued, value)
+	return value, fmt.Sprintf("fake-digest-%d", n), nil
+}
+
+// values lists the token values issued so far.
+func (f *tokensFake) values() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.issued)
+}
+
 // syncBuffer is a bytes.Buffer safe for the logger and the test at once.
 type syncBuffer struct {
 	mu  sync.Mutex
@@ -860,13 +1050,21 @@ func (b *syncBuffer) String() string {
 
 // rig is a Runner over fresh fakes; ctx carries testTenant.
 type rig struct {
-	ctx   context.Context
-	exec  *execFake
-	store *storeFake
-	creds *credFake
-	clock *clocktest.Manual
-	logs  *syncBuffer
-	r     *Runner
+	ctx      context.Context
+	exec     *execFake
+	store    *storeFake
+	creds    *credFake
+	external *externalFake
+	briefs   *briefsFake
+	results  *resultsFake
+	tokens   *tokensFake
+	// files is the session-record tree records reads; fill it before the
+	// runner reads it.
+	files   fstest.MapFS
+	records *agenttest.SessionRecords
+	clock   *clocktest.Manual
+	logs    *syncBuffer
+	r       *Runner
 }
 
 func testSettings() Settings {
@@ -885,13 +1083,19 @@ func testSettings() Settings {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	g := &rig{
-		ctx:   tenanttest.Enter(t, context.Background(), testTenant),
-		exec:  newExecFake(),
-		store: newStoreFake(),
-		creds: newCredFake(),
-		clock: clocktest.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
-		logs:  &syncBuffer{},
+		ctx:      tenanttest.Enter(t, context.Background(), testTenant),
+		exec:     newExecFake(),
+		store:    newStoreFake(),
+		creds:    newCredFake(),
+		external: newExternalFake(),
+		briefs:   newBriefsFake(),
+		results:  newResultsFake(),
+		tokens:   newTokensFake(),
+		files:    fstest.MapFS{},
+		clock:    clocktest.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+		logs:     &syncBuffer{},
 	}
+	g.records = agenttest.NewSessionRecords(g.files)
 	r, err := New(g.config())
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -907,7 +1111,8 @@ func newRig(t *testing.T) *rig {
 
 func (g *rig) config() Config {
 	return Config{
-		Store: g.store, Exec: g.exec, Credentials: g.creds, Clock: g.clock,
+		Store: g.store, Exec: g.exec, External: g.external, Briefs: g.briefs, Results: g.results, Records: g.records,
+		Credentials: g.creds, Tokens: g.tokens, Clock: g.clock,
 		Logger:   slog.New(slog.NewTextHandler(g.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Settings: testSettings(),
 	}
