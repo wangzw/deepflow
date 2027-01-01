@@ -1,6 +1,3 @@
-// Package observe observes the projects of external: one round reads the
-// issue and comment lists from their read positions and the target branches,
-// and records the result and the differences.
 package observe
 
 import (
