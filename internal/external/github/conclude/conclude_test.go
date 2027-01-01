@@ -516,40 +516,77 @@ func TestConcludeEvidenceOnlyWhenFailed(t *testing.T) {
 	}
 }
 
-// TestConcludeDeterministicOrder checks that runs and evidence are sorted by name, then URL, whatever the input order.
+// TestConcludeDeterministicOrder checks that runs and evidence are sorted by name, then URL, and that the conclusion is
+// the same with the workflow runs, check runs and statuses reversed, with several workflow runs in one suite, statuses
+// created at the same time and a check run started when a status of the same required check was created.
 func TestConcludeDeterministicOrder(t *testing.T) {
-	in := Input{
+	counted := Input{
 		Scope: ScopeSegment,
 		Runs: []WorkflowRun{
 			{ID: 1, SuiteID: 100, Path: "a.yml", Event: "push", Status: "completed", Conclusion: "failure"},
 			{ID: 2, SuiteID: 200, Path: "b.yml", Event: "push", Status: "completed", Conclusion: "failure"},
+			// Runs 3 and 4 share suite 300; run 4, of d.yml, owns check run 4, which check run 6 replaces.
+			{ID: 3, SuiteID: 300, Path: "c.yml", Event: "pull_request", Status: "completed", Conclusion: "failure"},
+			{ID: 4, SuiteID: 300, Path: "d.yml", Event: "pull_request", Status: "completed", Conclusion: "failure"},
+			{ID: 5, SuiteID: 400, Path: "d.yml", Event: "pull_request", Status: "completed", Conclusion: "success"},
 		},
 		CheckRuns: []CheckRun{
 			{ID: 1, Name: "zeta", SuiteID: 100, Status: "completed", Conclusion: "failure", URL: "https://ci/z"},
 			{ID: 2, Name: "alpha", SuiteID: 100, Status: "completed", Conclusion: "failure", URL: "https://ci/a/2"},
 			{ID: 3, Name: "alpha", SuiteID: 200, Status: "completed", Conclusion: "failure", URL: "https://ci/a/1"},
+			{ID: 4, Name: "omega", SuiteID: 300, Status: "completed", Conclusion: "failure", URL: "https://ci/o/4"},
+			{ID: 6, Name: "omega", SuiteID: 400, Status: "completed", Conclusion: "success", URL: "https://ci/o/6"},
 		},
-		Statuses: []Status{{ID: 1, Context: "mid", State: "failure", URL: "https://s/m"}},
+		Statuses: []Status{
+			{ID: 1, Context: "mid", State: "success", URL: "https://s/m/1", Created: at(1)},
+			{ID: 2, Context: "mid", State: "failure", URL: "https://s/m/2", Created: at(1)},
+		},
 	}
-	got := mustConclude(t, in)
-	wantURLs := []string{"https://ci/a/1", "https://ci/a/2", "https://s/m", "https://ci/z"}
-	var runURLs, evURLs []string
-	for _, r := range got.Runs {
-		runURLs = append(runURLs, r.URL)
+	required := Input{
+		Scope:    ScopeSegment,
+		Required: Required{Checks: []RequiredCheck{{Context: "gate"}}},
+		CheckRuns: []CheckRun{{
+			ID: 7, Name: "gate", Status: "completed", Conclusion: "success", URL: "https://ci/g",
+			Started: at(9), Completed: at(10),
+		}},
+		Statuses: []Status{{ID: 8, Context: "gate", State: "failure", URL: "https://s/g", Created: at(9)}},
 	}
-	for _, e := range got.Evidence {
-		evURLs = append(evURLs, e.LogURL)
+	cases := []struct {
+		name    string
+		in      Input
+		state   external.ConclusionState
+		runURLs []string
+		evURLs  []string
+	}{
+		{
+			"counted", counted, external.ConclusionFailed,
+			[]string{"https://ci/a/1", "https://ci/a/2", "https://s/m/2", "https://ci/o/6", "https://ci/z"},
+			[]string{"https://ci/a/1", "https://ci/a/2", "https://s/m/2", "https://ci/z"},
+		},
+		{"required", required, external.ConclusionPassed, []string{"https://ci/g"}, nil},
 	}
-	if !slices.Equal(runURLs, wantURLs) || !slices.Equal(evURLs, wantURLs) {
-		t.Errorf("runs %v, evidence %v, want both %v", runURLs, evURLs, wantURLs)
-	}
+	for _, tc := range cases {
+		got := mustConclude(t, tc.in)
+		var runURLs, evURLs []string
+		for _, r := range got.Runs {
+			runURLs = append(runURLs, r.URL)
+		}
+		for _, e := range got.Evidence {
+			evURLs = append(evURLs, e.LogURL)
+		}
+		if got.State != tc.state || !slices.Equal(runURLs, tc.runURLs) || !slices.Equal(evURLs, tc.evURLs) {
+			t.Errorf("%s: state %s, runs %v, evidence %v; want %s, runs %v, evidence %v",
+				tc.name, got.State, runURLs, evURLs, tc.state, tc.runURLs, tc.evURLs)
+		}
 
-	rev := in
-	rev.Runs, rev.CheckRuns, rev.Statuses = slices.Clone(in.Runs), slices.Clone(in.CheckRuns), slices.Clone(in.Statuses)
-	slices.Reverse(rev.Runs)
-	slices.Reverse(rev.CheckRuns)
-	if again := mustConclude(t, rev); !reflect.DeepEqual(again, got) {
-		t.Errorf("reversed input: got %+v, want %+v", again, got)
+		rev := tc.in
+		rev.Runs, rev.CheckRuns, rev.Statuses = slices.Clone(tc.in.Runs), slices.Clone(tc.in.CheckRuns), slices.Clone(tc.in.Statuses)
+		slices.Reverse(rev.Runs)
+		slices.Reverse(rev.CheckRuns)
+		slices.Reverse(rev.Statuses)
+		if again := mustConclude(t, rev); !reflect.DeepEqual(again, got) {
+			t.Errorf("%s, reversed input: got %+v, want %+v", tc.name, again, got)
+		}
 	}
 }
 
