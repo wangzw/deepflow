@@ -136,6 +136,9 @@ func checkEvent(what string, e ledger.EventRecord) error {
 	if len(e.Corrections) > 0 {
 		return invalid("%s: a new event has no Corrections", what)
 	}
+	if err := needRemovalTime(what, "Deleted", (*ledger.Removal)(e.Deleted)); err != nil {
+		return err
+	}
 	return needRegistrant(what, "By.Registrant", e.By.Registrant)
 }
 
@@ -188,10 +191,10 @@ func (p *persister) deletions(w model.Writes) error {
 		if err := needRegistrant(what, "Deletion.By", d.Deletion.By); err != nil {
 			return err
 		}
-		del := newRemoval((*ledger.Removal)(&d.Deletion))
-		if del.At == nil {
-			return invalid("%s: Deletion.At is zero", what)
+		if err := needRemovalTime(what, "Deletion", (*ledger.Removal)(&d.Deletion)); err != nil {
+			return err
 		}
+		del := newRemoval((*ledger.Removal)(&d.Deletion))
 		res := p.tx.Model(&eventRow{}).Where("id = ? AND deleted_at IS NULL", d.Event).
 			Select("deleted_at", "deleted_by", "deleted_reason").Updates(eventRow{Deleted: del})
 		if res.Error != nil {
@@ -280,6 +283,9 @@ func checkConstraint(what string, c ledger.ConstraintRecord) error {
 	if err := checkKey(what, "Key", c.Key); err != nil {
 		return err
 	}
+	if err := needRemovalTime(what, "Removed", c.Removed); err != nil {
+		return err
+	}
 	return needRegistrant(what, "RegisteredBy", c.RegisteredBy)
 }
 
@@ -338,10 +344,10 @@ func (p *persister) constraintRemovals(w model.Writes) error {
 		if err := needRegistrant(what, "Removal.By", r.Removal.By); err != nil {
 			return err
 		}
-		removed := newRemoval(&r.Removal)
-		if removed.At == nil {
-			return invalid("%s: Removal.At is zero", what)
+		if err := needRemovalTime(what, "Removal", &r.Removal); err != nil {
+			return err
 		}
+		removed := newRemoval(&r.Removal)
 		res := p.tx.Model(&constraintRow{}).Where(liveKey, keyArgs(r.Key)...).
 			Select("removed_at", "removed_by", "removed_reason").Updates(constraintRow{Removed: removed})
 		if res.Error != nil {
@@ -368,6 +374,9 @@ func (p *persister) holds(w model.Writes) error {
 			return err
 		}
 		if err := needRegistrant(what, "PlacedBy", h.PlacedBy); err != nil {
+			return err
+		}
+		if err := needRemovalTime(what, "Released", h.Released); err != nil {
 			return err
 		}
 		project, err := p.projectOf(h.Item)
@@ -411,10 +420,10 @@ func (p *persister) holdReleases(w model.Writes) error {
 		if err := needRegistrant(what, "Removal.By", r.Removal.By); err != nil {
 			return err
 		}
-		released := newRemoval(&r.Removal)
-		if released.At == nil {
-			return invalid("%s: Removal.At is zero", what)
+		if err := needRemovalTime(what, "Removal", &r.Removal); err != nil {
+			return err
 		}
+		released := newRemoval(&r.Removal)
 		res := p.tx.Model(&holdRow{}).Where("id = ? AND released_at IS NULL", r.Hold).
 			Select("released_at", "released_by", "released_reason").Updates(holdRow{Released: released})
 		if res.Error != nil {

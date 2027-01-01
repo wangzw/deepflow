@@ -612,6 +612,62 @@ func TestPersistRefusesPayloadEnumerations(t *testing.T) {
 	}
 }
 
+// TestPersistRefusesRemovalsWithoutTime checks that a removal, release,
+// withdrawal or deletion without a time is refused with ErrInvalid both when
+// it comes with a new record and when it updates a row, and that the refused
+// writes leave the rows as they were.
+func TestPersistRefusesRemovalsWithoutTime(t *testing.T) {
+	tn := openLoadTenants(t)
+	w := newPersistWorld()
+	base := w.structure()
+	pending := w.pending(ledger.PendingSubject{})
+	base.Pendings = []ledger.PendingRecord{pending}
+	mustPersist(t, tn, base)
+
+	untimed := ledger.Removal{By: ledger.Registrant{Kind: ledger.RegistrantKindEngine}, Reason: "no time"}
+	deleted := w.event(w.u2, 9, ledger.EventStarted, ledger.Started{}, ledger.Cause{})
+	deleted.Deleted = (*ledger.Deletion)(&untimed)
+	removed := w.dependency(w.wi, w.u1)
+	removed.Removed = &untimed
+	released := w.hold(w.u2, "")
+	released.Released = &untimed
+	cases := []struct {
+		name  string
+		write model.Writes
+		field string
+	}{
+		{"a new event deleted", model.Writes{Events: []ledger.EventRecord{deleted}}, "Deleted.At"},
+		{"a new constraint removed", model.Writes{Constraints: []ledger.ConstraintRecord{removed}}, "Removed.At"},
+		{"a new hold released", model.Writes{Holds: []ledger.HoldRecord{released}}, "Released.At"},
+		{"a deletion", model.Writes{Deletions: []model.EventDeletion{{
+			Event: base.Events[0].ID, Deletion: ledger.Deletion(untimed),
+		}}}, "Deletion.At"},
+		{"a removal", model.Writes{ConstraintRemovals: []model.ConstraintRemoval{{
+			Key: base.Constraints[0].Key, Removal: untimed,
+		}}}, "Removal.At"},
+		{"a release", model.Writes{HoldReleases: []model.HoldRelease{{Hold: base.Holds[0].ID, Removal: untimed}}}, "Removal.At"},
+		{"a withdrawal", model.Writes{PendingWithdrawals: []model.PendingWithdrawal{{
+			Pending: pending.ID, Removal: untimed,
+		}}}, "Removal.At"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if err := persist(tn, c.write); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.field) {
+				t.Errorf("error %v, want ErrInvalid naming %s", err, c.field)
+			}
+		})
+	}
+
+	got, want := loadItems(t, tn, w.all()...), modelOf(base)
+	checkEqual(t, "Events after the refusals", got.Events, want.Events)
+	checkEqual(t, "Constraints after the refusals", got.Constraints,
+		[]ledger.ConstraintRecord{base.Constraints[1], base.Constraints[0]})
+	checkEqual(t, "Holds after the refusals", got.Holds, want.Holds)
+	if p := loadWords(t, tn, model.Scope{Pendings: []ids.PendingID{pending.ID}}).Pendings[pending.ID]; p.Withdrawn != nil {
+		t.Errorf("pending item after the refusals = %+v, want it not withdrawn", p)
+	}
+}
+
 // TestPersistRollsBackWholeWrite checks that an error in the middle of a
 // Writes, returned from the transaction function, leaves none of its rows.
 func TestPersistRollsBackWholeWrite(t *testing.T) {

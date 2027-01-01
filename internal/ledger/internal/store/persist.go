@@ -139,6 +139,15 @@ func needValid[E interface {
 	return nil
 }
 
+// needRemovalTime refuses a removal, release, withdrawal or deletion without a
+// time, which its columns would hold as none.
+func needRemovalTime(what, field string, r *ledger.Removal) error {
+	if r != nil && r.At.IsZero() {
+		return invalid("%s: %s.At is zero", what, field)
+	}
+	return nil
+}
+
 func needRegistrant(what, field string, r ledger.Registrant) error {
 	if !r.Kind.Valid() {
 		return invalid("%s: %s has registrant kind %q", what, field, r.Kind)

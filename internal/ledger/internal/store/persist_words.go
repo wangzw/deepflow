@@ -144,10 +144,10 @@ func (p *persister) pendingWithdrawals(w model.Writes) error {
 		if err := needRegistrant(what, "Removal.By", wd.Removal.By); err != nil {
 			return err
 		}
-		gone := newRemoval(&wd.Removal)
-		if gone.At == nil {
-			return invalid("%s: Removal.At is zero", what)
+		if err := needRemovalTime(what, "Removal", &wd.Removal); err != nil {
+			return err
 		}
+		gone := newRemoval(&wd.Removal)
 		res := p.tx.Model(&pendingRow{}).Where("id = ? AND withdrawn_at IS NULL", wd.Pending).
 			Select("withdrawn_at", "withdrawn_by", "withdrawn_reason").Updates(pendingRow{Withdrawn: gone})
 		if res.Error != nil {
