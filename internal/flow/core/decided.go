@@ -174,10 +174,10 @@ func (d *decision) result() Decided {
 	return out
 }
 
-// touched is the touched table: the objects whose records a flow write
-// changes, as class 1 names objects, and whether it changes the project's
-// own state instead. A type without a case counts as changing the project's
-// state.
+// touched is the touched table: the objects whose next step reads the records
+// a flow write changes, as class 1 names objects, and whether it changes the
+// project's own state instead. A type without a case counts as changing the
+// project's state.
 func touched(w FlowWrite) ([]ObjectRef, bool) {
 	unit := func(id ids.ItemID) []ObjectRef { return []ObjectRef{{Kind: ObjectUnit, ID: string(id)}} }
 	task := func(id ids.ItemID) []ObjectRef { return []ObjectRef{{Kind: ObjectTask, ID: string(id)}} }
@@ -203,8 +203,17 @@ func touched(w FlowWrite) ([]ObjectRef, bool) {
 		return objs, !slices.ContainsFunc(objs, func(o ObjectRef) bool { return o.Kind == ObjectUnit || o.Kind == ObjectTask })
 	case ReportWrite:
 		return []ObjectRef{{Kind: ObjectReport, ID: string(w.Record.ID)}}, false
-	case DispatcherWrite, BatchWrite:
+	case DispatcherWrite:
 		return []ObjectRef{{Kind: ObjectProject}}, false
+	case BatchWrite:
+		objs := []ObjectRef{{Kind: ObjectProject}}
+		if w.Batch.Task != "" {
+			objs = append(objs, task(w.Batch.Task)...)
+		}
+		for _, m := range w.Batch.Members {
+			objs = append(objs, unit(m.Unit)...)
+		}
+		return objs, false
 	case ControlResultWrite, GrantWrite, InstructionWrite, DeliveryWrite:
 		return nil, false
 	case PauseWrite, DispatchStopWrite, PolicyWrite, FaultWrite, RequirementWrite:

@@ -101,7 +101,8 @@ func TestDecidedObjectAndChanged(t *testing.T) {
 	})
 
 	state := coretest.NewSnapshot(testProject, stateNow,
-		coretest.WithUnit(decA, flow.UnitImplementing), coretest.WithTask(decTask, flow.TaskDecomposing))
+		coretest.WithUnit(decA, flow.UnitImplementing), coretest.WithUnit(decB, flow.UnitPlanPending),
+		coretest.WithTask(decTask, flow.TaskDecomposing))
 	for _, c := range []struct {
 		write      core.FlowWrite
 		items      []ids.ItemID
@@ -119,7 +120,11 @@ func TestDecidedObjectAndChanged(t *testing.T) {
 		{write: core.StallWrite{Object: unitRef(decA), Affected: []core.ObjectRef{taskRef(decTask)}}, items: []ids.ItemID{decA, decTask}},
 		{write: core.ReportWrite{Record: core.ReportView{ID: decR1}}, reports: []ids.ReportID{decR1}},
 		{write: core.DispatcherWrite{}, dispatcher: true},
-		{write: core.BatchWrite{}, dispatcher: true},
+		{
+			write:      core.BatchWrite{Batch: core.Batch{Task: decTask, Members: []flow.BatchUnit{{Unit: decA}, {Unit: decB}}, Failed: []ids.ItemID{decA}}},
+			items:      []ids.ItemID{decA, decB, decTask},
+			dispatcher: true,
+		},
 		{write: core.GrantWrite{}},
 		{write: core.ControlResultWrite{}},
 		{write: core.InstructionWrite{}},
