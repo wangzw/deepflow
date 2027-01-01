@@ -347,3 +347,18 @@ func TestReportDeadlineVoids(t *testing.T) {
 	}
 	wantEntry(t, h.entry(1), EntryQueued, 1)
 }
+
+// TestVoidCancelsRetryInFlight checks that voiding a failed segment whose check retry is in flight cancels its
+// checks, as voiding a checking segment does.
+func TestVoidCancelsRetryInFlight(t *testing.T) {
+	h := newHarness(t, reported(ReasonCheckFailedUnclear, Evidence{Base: "T0", Retryable: true}))
+	h.apply(RetryAnswer{Report: 1})
+	retry := find[RetryCheck](t, h.round())
+	if g := h.segment(1); g.Status != SegmentFailed || g.CheckKey != retry.Key() {
+		t.Fatalf("segment %+v, want failed with the retry in flight", g)
+	}
+	d := h.apply(Alight{Unit: "U"})
+	if c := find[CancelCheck](t, d); c.CheckRequest != "cr1" {
+		t.Fatalf("cancel %+v", c)
+	}
+}

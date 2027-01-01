@@ -50,8 +50,9 @@ func (d *decider) voidTrain(reason VoidReason) {
 	}
 }
 
+// voidOne voids v. Its checks are cancelled while they run, a retry of a failed segment in flight included.
 func (d *decider) voidOne(v *Segment, reason VoidReason, next VoidNext) {
-	if v.Status == SegmentChecking && v.CheckRequest != "" {
+	if v.Status == SegmentChecking && v.CheckRequest != "" || v.Status == SegmentFailed && v.CheckKey != "" {
 		d.actions = append(d.actions, CancelCheck{
 			keyed: keyed{ActionKey(fmt.Sprintf("cancel/%d", v.ID))}, CheckRequest: v.CheckRequest,
 		})
