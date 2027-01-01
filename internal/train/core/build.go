@@ -109,7 +109,7 @@ func (d *decider) newBuild(e *BoardingEntry, urgent bool) {
 	if urgent {
 		base = d.state.Branch.RecordedTip
 	}
-	e.Build = &Build{Segment: d.state.NextSegment, Base: base, Urgent: urgent, CompareFetchedTip: d.state.headSegment() == nil}
+	e.Build = &Build{Segment: d.state.NextSegment, Base: base, Urgent: urgent, CompareFetchedTip: urgent || d.state.headSegment() == nil}
 	d.state.NextSegment++
 }
 

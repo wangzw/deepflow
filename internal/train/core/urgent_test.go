@@ -112,6 +112,25 @@ func TestUrgentBuildDuringBreakage(t *testing.T) {
 		}
 		wantUrgentBuild(t, h, d, 2, "U", "T0", true)
 	})
+	t.Run("a fetch away from the recorded tip sends it back to the queue until the observation", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		boardSubmits(t, h, submit("U"))
+		h.apply(submit("X", markUrgent))
+		breakTip(t, h)
+		fetch := wantUrgentBuild(t, h, h.round(), 2, "X", "T0", true)
+		if d := h.apply(FetchDone{Key: fetch.Key(), Tip: "T9"}); len(find0[Replay](d)) != 0 {
+			t.Fatalf("replayed after a fetch away from the recorded tip: %+v", d)
+		}
+		wantEntry(t, h.entry(2), EntryQueued, 2)
+		if b := h.state.Branch; b.FetchedTip != "T9" || b.FetchedAgainst != "T0" {
+			t.Fatalf("branch %+v", b)
+		}
+		if d := h.round(); len(find0[Fetch](d)) != 0 {
+			t.Fatalf("the urgent build started again before the observation: %+v", d)
+		}
+		h.apply(readResult(h, "T9", []CommitRef{"T0"}))
+		wantUrgentBuild(t, h, h.round(), 2, "X", "T9", true)
+	})
 	t.Run("a paused project starts none", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("X", markUrgent))

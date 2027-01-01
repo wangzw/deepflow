@@ -164,13 +164,18 @@ func (s *State) buildMayStart() bool {
 		return false
 	}
 	count, failed := s.segmentCount()
-	tipMismatch := s.Branch.FetchedTip != "" && s.Branch.FetchedAgainst == s.Branch.RecordedTip
-	return count < s.Params.MaxSegments && !failed && (count > 0 || !tipMismatch)
+	return count < s.Params.MaxSegments && !failed && (count > 0 || !s.fetchedTipDiffers())
+}
+
+// fetchedTipDiffers tells that a fetch found the target branch away from the recorded tip and no observation has
+// settled it since.
+func (s *State) fetchedTipDiffers() bool {
+	return s.Branch.FetchedTip != "" && s.Branch.FetchedAgainst == s.Branch.RecordedTip
 }
 
 // urgentMayStart reports the conditions for starting an urgent build that do not depend on the entry.
 func (s *State) urgentMayStart() bool {
-	return s.Branch.Broken && !s.Branch.Missing && !s.Paused
+	return s.Branch.Broken && !s.Branch.Missing && !s.Paused && !s.fetchedTipDiffers()
 }
 
 func (d *decider) reject(err error) {
