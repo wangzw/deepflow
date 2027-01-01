@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -157,22 +156,4 @@ func requireTenant(ctx context.Context) error {
 		return tenant.ErrNoTenantInContext
 	}
 	return nil
-}
-
-var errNotImplemented = errors.New("service: not implemented")
-
-// ProposeStall proposes that run is stalled in situation sit; not implemented yet.
-func (s *Service) ProposeStall(ctx context.Context, run ids.RunID, sit flow.Situation) error {
-	if err := requireTenant(ctx); err != nil {
-		return err
-	}
-	return errNotImplemented
-}
-
-// ClearStall says that situation sit of run has passed; not implemented yet.
-func (s *Service) ClearStall(ctx context.Context, run ids.RunID, sit flow.Situation) error {
-	if err := requireTenant(ctx); err != nil {
-		return err
-	}
-	return errNotImplemented
 }

@@ -1736,5 +1736,5 @@ architect 对报告的答复与引擎的操作对应如下：
 | 跨项目的依赖和提问 | 未实现 | — |
 | 跨项目的报告和受理 | 未实现 | — |
 | 上限和策略参数 | 部分实现 | `internal/flow/decide/loops`：从记录数出循环的轮数，到上限时的搁置、队列里的事和第二次起的待定事项。其余各循环的计数和策略参数的设定待实现 |
-| 给 `intake` 的控制和查询，提出停住的运行的操作 | 部分实现 | `internal/flow`、`internal/flow/flowtest`：控制、流、停住的运行和状态查询的类型及替身；需求、报告、授权和指示的记录查询待实现 |
+| 给 `intake` 的控制和查询，提出停住的运行的操作 | 部分实现 | `internal/flow`、`internal/flow/flowtest`：控制、流、停住的运行和状态查询的类型及替身；`internal/flow/internal/service`：执行控制，按位置读控制的结果和答复，提出和撤掉停住的运行，等变化。状态查询、记录查询和各表的查询种类待实现 |
 | 脚本步骤 | 已实现 | `internal/flow/steps`：十个子命令、它们的命令行和结果的两端；`cmd/deepflow-step` 的子命令表；`internal/flow/internal/steprun`：恢复专用沙箱，经 `exec` 启动步骤，等它结束，读出结果，归入“执行和结局”里的各种结局 |
