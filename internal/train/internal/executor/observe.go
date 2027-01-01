@@ -17,8 +17,9 @@ const landedPageMin = 10
 
 // observe runs a try of r, one observation of the target branch. A missing branch is read no further. The
 // candidates are answered when the read tip is not the recorded tip or the branch was found missing before, the
-// read tip itself on the branch without a call; the segment branches missing or at another tip are listed; the
-// checks of the payload's commit give the conclusion. A call that fails keeps r running and names its kind as the
+// read tip itself on the branch and an empty candidate, the recorded tip of a new target, not on it, both without a
+// call; the segment branches missing or at another tip are listed; the checks of the payload's commit give the
+// conclusion, not read when the payload names none. A call that fails keeps r running and names its kind as the
 // failing call.
 func (e *Executor) observe(ctx context.Context, r store.ActionRecord, p tipReadPayload) result {
 	target := string(p.Target)
@@ -34,7 +35,7 @@ func (e *Executor) observe(ctx context.Context, r store.ActionRecord, p tipReadP
 	if in.Tip != p.Recorded || p.Missing {
 		for _, c := range p.Candidates {
 			on := c == in.Tip
-			if !on {
+			if !on && c != "" {
 				if on, err = e.external.ContainsCommit(ctx, r.Project, target, train.Commit(c)); err != nil {
 					return callFailed(err, train.ActionCheckContains)
 				}
@@ -54,6 +55,9 @@ func (e *Executor) observe(ctx context.Context, r store.ActionRecord, p tipReadP
 		if at != b.Tip {
 			in.Branches = append(in.Branches, core.BranchTip{Branch: b.Branch, Tip: at})
 		}
+	}
+	if p.ChecksOf == "" {
+		return result{input: in}
 	}
 	c, err := e.external.TipConclusion(ctx, r.Project, target, train.Commit(p.ChecksOf))
 	if err != nil {

@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -32,20 +33,30 @@ func callLines(calls []porttest.Call) []string {
 // TestObservationMapping checks one observation of the target branch: an unchanged tip answers no candidate and
 // makes no containment call; a moved tip answers every candidate, the read tip itself without a call; a missing
 // branch reads nothing else; a branch back at the recorded tip after it was missing answers the candidates; a
-// segment branch gone or moved is listed; the tip's checks passed, failed or pending; a failing call keeps the record
-// running with its kind in Step; and a result for a key the core no longer waits for is delivered and discarded.
+// segment branch gone or moved is listed; the tip's checks passed, failed or pending; a new target's first
+// observation, without a recorded tip, answers the empty candidate not on the branch and reads no conclusion, with
+// no call for either; a failing call keeps the record running with its kind in Step; and a result for a key the core
+// no longer waits for is delivered and discarded.
 func TestObservationMapping(t *testing.T) {
 	env := newPlatformEnv(t)
 	tips := map[string]port.Tip{}
 	fails := map[string]error{}
 	var conclusion port.Conclusion
+	// The platform refuses an empty commit, as external does.
+	errEmpty := errors.New("empty commit")
 	env.ext.BranchTipFunc = func(_ context.Context, _ ids.ProjectID, branch string) (port.Tip, error) {
 		return tips[branch], fails["BranchTip "+branch]
 	}
 	env.ext.ContainsCommitFunc = func(_ context.Context, _ ids.ProjectID, _ string, c train.Commit) (bool, error) {
+		if c == "" {
+			return false, errEmpty
+		}
 		return c == "c0", fails["ContainsCommit"]
 	}
-	env.ext.TipConclusionFunc = func(context.Context, ids.ProjectID, string, train.Commit) (port.Conclusion, error) {
+	env.ext.TipConclusionFunc = func(_ context.Context, _ ids.ProjectID, _ string, c train.Commit) (port.Conclusion, error) {
+		if c == "" {
+			return port.Conclusion{}, errEmpty
+		}
 		return conclusion, fails["TipConclusion"]
 	}
 	payload := tipReadPayload{
@@ -95,6 +106,13 @@ func TestObservationMapping(t *testing.T) {
 		if got := callLines(calls); !reflect.DeepEqual(res.input, want) || res.failure != nil || !slices.Equal(got, c.calls) {
 			t.Errorf("%s: %+v after %q; want %#v after %q", c.what, res, got, want, c.calls)
 		}
+	}
+
+	tips["main"] = tipAt("c0")
+	fresh, res, calls := env.try(t, train.ActionReadTip, tipReadPayload{Target: "main", Candidates: []core.CommitRef{""}})
+	first := core.TipReadDone{Key: core.ActionKey(fresh.Key), Tip: "c0", Exists: true, Commits: []core.CommitOnBranch{{Commit: ""}}}
+	if got := callLines(calls); !reflect.DeepEqual(res.input, first) || res.failure != nil || !slices.Equal(got, []string{"BranchTip main"}) {
+		t.Errorf("first observation of a new target: %+v after %q; want %#v after the target's tip read alone", res, got, first)
 	}
 
 	tips["main"], tips["train/7"], tips["train/8"], payload.Missing = tipAt("c1"), tipAt("c1"), tipAt("c2"), false
