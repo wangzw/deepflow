@@ -584,7 +584,8 @@ func yieldedIn(events []Event, cause YieldCause) bool {
 // left out, since it only ever hands out one not in use. Ended segments are written only while a result in flight
 // can still reach them (keptSegments), and, in a scenario that gives NoChange, what it reads of the voided ones
 // (voidedTips). The actions in flight and the pushed branches are written as multisets.
-// keyRules lists the fields left out or reduced; a report's times are reduced to its expiry, a segment's poll time
+// keyRules lists the fields left out or reduced; a report's times are reduced to its expiry and whether its failure
+// deadline stands still, a segment's poll time
 // to whether a read is due, and the branch's check usage to the usage a claim gets from it.
 func (sc *scenario) key(w world, buf []byte) []byte {
 	k := sc.keyWriter(buf)
@@ -598,23 +599,15 @@ func (sc *scenario) keyWriter(buf []byte) keyWriter {
 }
 
 // expiry abstracts the times of report r to what the failure deadline reads of them: 0 when the deadline no
-// longer applies (the report is answered or its entry ended), 1 before the deadline, 2 once past it. Time counts
-// only while the entry is not held, so a report past the deadline stays past it; a time advance moves the clock
-// past the deadline, so no other elapsed time is reachable.
+// longer applies (the report is answered or its entry ended), 1 before the deadline, 2 once past it. The clock only
+// moves forward, so a report past the deadline stays past it; a time advance moves a running clock past the
+// deadline, so no other running time is reachable.
 func expiry(w *world, r *TrainReport) byte {
 	e := w.State.entryBySequence(r.Entry)
 	if r.Answer != nil || e == nil || !e.unfinished() {
 		return 0
 	}
-	elapsed := w.Now.Sub(r.IssuedAt) - r.Stopped
-	if e.Held {
-		from := e.HeldAt
-		if r.IssuedAt.After(from) {
-			from = r.IssuedAt
-		}
-		elapsed -= w.Now.Sub(from)
-	}
-	if elapsed >= w.State.Params.FailureDeadline {
+	if r.runningFor(w.Now) >= w.State.Params.FailureDeadline {
 		return 2
 	}
 	return 1
@@ -655,6 +648,7 @@ var keyRules = map[keyField]keyRule{
 	fieldOf[Check]("Finished"):              keySkip,
 	fieldOf[TrainReport]("IssuedAt"):        keySkip,
 	fieldOf[TrainReport]("Stopped"):         keySkip,
+	fieldOf[TrainReport]("StoppedSince"):    keyPresence,
 }
 
 // keyWriter appends a canonical key; labels holds the segment identifiers met so far, in order of appearance.
@@ -1042,6 +1036,7 @@ func (k *keyWriter) report(r *TrainReport) {
 		k.fixed(a.Fix)
 		k.waiver(a.Waiver)
 	}
+	k.time(r.StoppedSince)
 }
 
 // action writes an action in flight: its key, its kind and its fields.

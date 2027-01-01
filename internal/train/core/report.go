@@ -49,23 +49,3 @@ func (d *decider) replayConflict(in ReplayConflict) {
 	d.issueReport(e, ReasonReplayConflict, Evidence{Base: base, ConflictCommits: in.Commits, ConflictFiles: in.Files})
 	d.stepEnded(e)
 }
-
-// expireFailures is the end of step 3 of a round: a failed segment on the train whose report is unanswered past
-// the failure deadline is voided with the segments behind it; its entry keeps waiting and the report stays valid.
-func (d *decider) expireFailures() {
-	for _, i := range d.state.trainOrder() {
-		g := &d.state.Segments[i]
-		if g.Status != SegmentFailed {
-			continue
-		}
-		e := d.state.entryBySequence(g.Entry)
-		if e == nil || e.Status != EntryAwaitingAnswer || e.Held {
-			continue
-		}
-		r := d.state.reportByNumber(e.Report)
-		if r == nil || r.Answer != nil || d.now.Sub(r.IssuedAt)-r.Stopped < d.state.Params.FailureDeadline {
-			continue
-		}
-		d.voidFrom(g, VoidDeadline, NextAwaitAnswer)
-	}
-}

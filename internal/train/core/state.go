@@ -454,8 +454,10 @@ type TrainReport struct {
 	Answer *Answer
 	// IssuedAt is when the report was issued.
 	IssuedAt time.Time
-	// Stopped is how long the failure deadline has stopped counting.
+	// Stopped is how long the failure deadline has stopped counting, up to StoppedSince.
 	Stopped time.Duration
+	// StoppedSince is when the failure deadline stopped counting; zero while it counts.
+	StoppedSince time.Time
 }
 
 // Evidence is what a train report carries to explain it.
