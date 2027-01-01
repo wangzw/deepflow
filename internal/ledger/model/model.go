@@ -90,11 +90,9 @@ type EventDeletion struct {
 	Deletion ledger.Deletion
 }
 
-// SizeWrite sets the change size of a landed event; Old is nil when none was
-// recorded.
+// SizeWrite records the change size of a landed event that has none.
 type SizeWrite struct {
 	Event ids.EventID
-	Old   *ledger.ChangeSize
 	New   ledger.ChangeSize
 }
 

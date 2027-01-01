@@ -148,7 +148,6 @@ type ConstraintFilter struct {
 // IncludeReleased adds released holds.
 type HoldFilter struct {
 	Items           []ids.ItemID
-	Counterparts    []ids.ItemID
 	Project         ids.ProjectID
 	IncludeReleased bool
 }
