@@ -36,68 +36,118 @@ type scanResult struct {
 	validSize int64
 }
 
+// Reasons a record is invalid.
+const (
+	flawIncomplete = "incomplete record"
+	flawHeader     = "invalid header"
+	flawChecksum   = "checksum mismatch"
+)
+
+// tailStart returns the first file position at which a record of a file of
+// the given size can start and still be its torn tail: a record occupies at
+// most headerSize+MaxSegment bytes.
+func tailStart(size int64) int64 { return max(0, size-(headerSize+MaxSegment)) }
+
 // scan reads the records of a file of the given size from the start.
 //
-// A file ending inside a record, or whose last record (the one ending exactly
-// at the end of the file) fails its checksum, has a torn tail: the result
-// stops before it and validSize is below size. Anything else invalid, such as
-// a bad header or a record starting below the previous end, is ErrCorrupt
+// The writer syncs each record before it writes the next, so a power loss
+// leaves at most one torn record, the last in the file, and any part of it
+// may be missing or zero. The first invalid record (incomplete, with an
+// invalid header, or failing its checksum) is therefore a torn tail when it
+// starts at or after tailStart and no complete valid record starts after it:
+// the result stops before it and validSize is below size. Any other invalid
+// record, and a valid record starting below the previous end, is ErrCorrupt
 // naming the file position.
 //
-// Scanning reads headers and seeks over data. The checksum is verified for
-// the last record; verifyAll also verifies every earlier record, which reads
-// the whole file once.
+// Scanning reads headers and seeks over data. It verifies the checksum of
+// every record starting at or after tailStart; verifyAll also verifies every
+// earlier record, which reads the whole file once.
 func scan(r io.ReaderAt, name string, size int64, verifyAll bool) (scanResult, error) {
 	var res scanResult
 	corrupt := func(pos int64, what string) error {
 		return fmt.Errorf("%w: %s at position %d of %s", ErrCorrupt, what, pos, name)
 	}
+	tail := tailStart(size)
 	header := make([]byte, headerSize)
 	var prevEnd, pos int64
 	for pos < size {
-		if size-pos < headerSize {
-			break
+		e, flaw, err := readRecord(r, header, pos, size, verifyAll || pos >= tail)
+		if err == nil && flaw != "" && pos >= tail {
+			var torn bool
+			if torn, err = nothingValidAfter(r, pos, size); err == nil && torn {
+				break
+			}
 		}
-		if _, err := r.ReadAt(header, pos); err != nil {
+		if err != nil {
 			return scanResult{}, fmt.Errorf("read %s: %w", name, err)
 		}
-		offset, length, crc, err := decodeHeader(header)
-		if err != nil {
-			return scanResult{}, corrupt(pos, "invalid header")
+		if flaw != "" {
+			return scanResult{}, corrupt(pos, flaw)
 		}
-		recEnd := pos + headerSize + int64(length)
-		if recEnd > size {
-			break
-		}
-		if offset < prevEnd || offset > math.MaxInt64-int64(length) {
+		if e.offset < prevEnd || e.offset > math.MaxInt64-int64(e.length) {
 			return scanResult{}, corrupt(pos, "offset out of order")
 		}
-		last := recEnd == size
-		if last || verifyAll {
-			rec := make([]byte, recEnd-pos)
-			if _, err := r.ReadAt(rec, pos); err != nil {
-				return scanResult{}, fmt.Errorf("read %s: %w", name, err)
-			}
-			if recordChecksum(rec) != crc {
-				if last {
-					break
-				}
-				return scanResult{}, corrupt(pos, "checksum mismatch")
-			}
-		}
-		e := entry{offset: offset, length: length, pos: pos}
 		res.entries = append(res.entries, e)
 		prevEnd = e.end()
-		pos = recEnd
+		pos += headerSize + int64(e.length)
 	}
 	res.end = prevEnd
 	res.validSize = pos
 	return res, nil
 }
 
+// readRecord reads the record at file position pos of a file of the given
+// size and returns its entry and, when it is invalid, the reason. It verifies
+// the checksum only when verify is set.
+func readRecord(r io.ReaderAt, header []byte, pos, size int64, verify bool) (entry, string, error) {
+	if size-pos < headerSize {
+		return entry{}, flawIncomplete, nil
+	}
+	if _, err := r.ReadAt(header, pos); err != nil {
+		return entry{}, "", err
+	}
+	offset, length, _, err := decodeHeader(header)
+	if err != nil {
+		return entry{}, flawHeader, nil
+	}
+	e := entry{offset: offset, length: length, pos: pos}
+	if pos+headerSize+int64(length) > size {
+		return e, flawIncomplete, nil
+	}
+	if verify {
+		rec := make([]byte, headerSize+length)
+		if _, err := r.ReadAt(rec, pos); err != nil {
+			return entry{}, "", err
+		}
+		if _, _, _, err := decodeRecord(rec); err != nil {
+			return e, flawChecksum, nil
+		}
+	}
+	return e, "", nil
+}
+
+// nothingValidAfter reports whether no complete valid record starts after
+// file position p of a file of the given size. The caller keeps p at or
+// after tailStart(size), so it reads at most headerSize+MaxSegment bytes.
+func nothingValidAfter(r io.ReaderAt, p, size int64) (bool, error) {
+	if size-p <= headerSize {
+		return true, nil
+	}
+	buf := make([]byte, size-p-1)
+	if _, err := r.ReadAt(buf, p+1); err != nil {
+		return false, err
+	}
+	for q := range len(buf) - headerSize + 1 {
+		if _, _, _, err := decodeRecord(buf[q:]); err == nil {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // recoverFile scans an open stream file for the writer side: it verifies
 // every record, cuts off a torn tail, syncs the file and returns the index.
-// A file with mid-file corruption is left unchanged and gives ErrCorrupt.
+// Any other invalid record leaves the file unchanged and gives ErrCorrupt.
 func recoverFile(f *os.File) (scanResult, Recovery, error) {
 	info, err := f.Stat()
 	if err != nil {
@@ -121,7 +171,7 @@ func recoverFile(f *os.File) (scanResult, Recovery, error) {
 }
 
 // scanPath scans the file at path for a reader. It never writes: a torn
-// tail is ignored. A missing file is ErrNotExist.
+// tail is left out of the result. A missing file is ErrNotExist.
 func scanPath(path string) (scanResult, error) {
 	f, err := os.Open(path) //nolint:gosec // path comes from a validated Key
 	if errors.Is(err, os.ErrNotExist) {

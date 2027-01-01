@@ -324,3 +324,99 @@ func TestCreatedModes(t *testing.T) {
 	}
 	_ = w
 }
+
+func TestWriterRecoversTornTail(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range threeRecords[:2] {
+		if err = w.Append(r.offset, r.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := testKey.path(s.root)
+	saved := readAll(t, p)
+	// The last record reached the disk without its header page.
+	torn := encodeRecord(threeRecords[2].offset, threeRecords[2].data)
+	clear(torn[:headerSize])
+	if err = os.WriteFile(p, append(bytes.Clone(saved), torn...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err = s.Writer(testKey)
+	if err != nil {
+		t.Fatalf("reopen with a torn tail: %v", err)
+	}
+	if got := w.Recovery().TruncatedBytes; got != int64(len(torn)) {
+		t.Fatalf("TruncatedBytes = %d, want %d", got, len(torn))
+	}
+	if w.End() != 20 {
+		t.Fatalf("End = %d, want 20", w.End())
+	}
+	if err = w.Append(threeRecords[2].offset, threeRecords[2].data); err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s2, err := NewStore(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w2, err := s2.Writer(testKey)
+	if err != nil {
+		t.Fatalf("second reopen: %v", err)
+	}
+	defer func() { _ = w2.Close() }()
+	if w2.End() != 30 || w2.Recovery().TruncatedBytes != 0 {
+		t.Fatalf("second reopen: End %d, recovery %+v", w2.End(), w2.Recovery())
+	}
+	if got := readAll(t, p); !bytes.Equal(got, buildFile(threeRecords)) {
+		t.Fatal("file bytes differ from the three records")
+	}
+}
+
+func TestWriterCorruptKeepsKeyFree(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range threeRecords {
+		if err = w.Append(r.offset, r.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := testKey.path(s.root)
+	good := readAll(t, p)
+	bad := bytes.Clone(good)
+	bad[len(buildFile(threeRecords[:1]))+headerSize] ^= 0x01
+	if err = os.WriteFile(p, bad, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err = s.Writer(testKey); !errors.Is(err, ErrCorrupt) {
+			t.Fatalf("err = %v, want ErrCorrupt", err)
+		}
+	}
+	if got := readAll(t, p); !bytes.Equal(got, bad) {
+		t.Fatal("file changed")
+	}
+	if err = os.WriteFile(p, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err = s.Writer(testKey)
+	if err != nil {
+		t.Fatalf("after repair: %v", err)
+	}
+	_ = w.Close()
+}

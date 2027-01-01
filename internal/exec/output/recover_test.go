@@ -198,3 +198,70 @@ func TestScanReadOnlyDoesNotTruncate(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotExist", err)
 	}
 }
+
+// zeroed returns content with bytes [from, to) set to zero.
+func zeroed(content []byte, from, to int) []byte {
+	out := bytes.Clone(content)
+	clear(out[from:to])
+	return out
+}
+
+func TestTornTailRule(t *testing.T) {
+	whole := buildFile(threeRecords)
+	first := len(buildFile(threeRecords[:1]))
+	prefix := len(buildFile(threeRecords[:2]))
+	flipped := func(content []byte, at int) []byte {
+		out := bytes.Clone(content)
+		out[at] ^= 0x01
+		return out
+	}
+	maxRecord := headerSize + MaxSegment
+	withZeros := func(content []byte, n int) []byte {
+		return append(bytes.Clone(content), make([]byte, n)...)
+	}
+	single := buildFile(threeRecords[:1])
+
+	cases := []struct {
+		name    string
+		content []byte
+		// keep is the file size after recovery, -1 for ErrCorrupt.
+		keep int
+	}{
+		{"zeroed header of the last record", zeroed(whole, prefix, prefix+headerSize), prefix},
+		{"zeroed last record", zeroed(whole, prefix, len(whole)), prefix},
+		{"last record fails its checksum", flipped(whole, len(whole)-1), prefix},
+		{"zero bytes after the last record", withZeros(whole, 20), len(whole)},
+		{"bad checksum followed by a valid record", flipped(whole, first+headerSize), -1},
+		{"zeroed header followed by a valid record", zeroed(whole, first, first+headerSize), -1},
+		{"bad record further than one record from the end", withZeros(flipped(single, len(single)-1), maxRecord), -1},
+		{"invalid record one record from the end", withZeros(single, maxRecord), len(single)},
+		{"invalid record one byte further", withZeros(single, maxRecord+1), -1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path := writeTemp(t, c.content)
+			res, rec, err := recoverPath(t, path)
+			if c.keep < 0 {
+				if !errors.Is(err, ErrCorrupt) {
+					t.Fatalf("err = %v, want ErrCorrupt", err)
+				}
+				if got := readAll(t, path); !bytes.Equal(got, c.content) {
+					t.Fatal("file changed")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.validSize != int64(c.keep) || rec.TruncatedBytes != int64(len(c.content)-c.keep) {
+				t.Fatalf("validSize %d, truncated %d, want %d and %d", res.validSize, rec.TruncatedBytes, c.keep, len(c.content)-c.keep)
+			}
+			if got := readAll(t, path); !bytes.Equal(got, c.content[:c.keep]) {
+				t.Fatalf("file has %d bytes, want the first %d", len(got), c.keep)
+			}
+			if _, rec, err = recoverPath(t, path); err != nil || rec.TruncatedBytes != 0 {
+				t.Fatalf("second recovery truncated %d, err %v", rec.TruncatedBytes, err)
+			}
+		})
+	}
+}
