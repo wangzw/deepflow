@@ -453,9 +453,9 @@ func TestRegisterTwice(t *testing.T) {
 	if err := review.Register(r); !errors.Is(err, core.ErrDuplicate) {
 		t.Errorf("second Register = %v, want ErrDuplicate", err)
 	}
-	// 9 of the review's conclusion, 8 of the re-review's and 9 of the
-	// collation's.
-	if n := len(r.Units.Cells()); n != 26 {
-		t.Errorf("%d cells registered, want 26", n)
+	// 9 of the review's conclusion, 8 of the re-review's, 9 of the
+	// collation's and 19 of the look and its timer.
+	if n := len(r.Units.Cells()); n != 45 {
+		t.Errorf("%d cells registered, want 45", n)
 	}
 }

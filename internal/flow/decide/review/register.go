@@ -66,6 +66,9 @@ func Register(r *core.Rules) error {
 	if err := registerCollation(r); err != nil {
 		return err
 	}
+	if err := registerRevisit(r); err != nil {
+		return err
+	}
 	return registerNext(r)
 }
 
