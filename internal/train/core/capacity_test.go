@@ -30,7 +30,7 @@ func awaitingState(name BranchRef, entries ...awaiting) State {
 		})
 		s.Segments = append(s.Segments, Segment{
 			ID: id, Entry: a.seq, Position: i + 1, Tip: CommitRef(fmt.Sprintf("tip%d", a.seq)),
-			Branch: segmentBranch(name, id), Status: SegmentAwaitingCheck, Urgent: a.urgent,
+			Branch: segmentBranch(id), Status: SegmentAwaitingCheck, Urgent: a.urgent,
 		})
 		s.NextSequence = max(s.NextSequence, a.seq+1)
 	}
