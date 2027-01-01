@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"slices"
 	"strings"
@@ -103,14 +104,19 @@ func TestExternalWired(t *testing.T) {
 	if slices.Contains(participants, asmStubPrefix+external.ModuleName) {
 		t.Errorf("participants %v hold a stand-in for external", participants)
 	}
-	var found bool
+	var started bool
 	for line := range strings.Lines(string(dbReadFile(t, ServiceLogFile(cfg.Paths.DataDir)))) {
-		if strings.Contains(line, `"module":"external"`) {
-			found = true
+		var record struct {
+			Module string `json:"module"`
+			Msg    string `json:"msg"`
 		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("a service log line is not JSON: %v", err)
+		}
+		started = started || record.Module == external.ModuleName && record.Msg == "external started"
 	}
-	if !found {
-		t.Error("the service log holds no record of module external")
+	if !started {
+		t.Error("the service log holds no start record of module external")
 	}
 	asmHealthy(t, cfg)
 }
