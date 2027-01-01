@@ -1,5 +1,7 @@
 package core
 
+import "time"
+
 // firstSegment returns the segment of the entry nearest the front of the train, nil when it has none on the train.
 func (s *State) firstSegment(seq SequenceNumber) *Segment {
 	for _, i := range s.trainOrder() {
@@ -31,6 +33,7 @@ func (d *decider) alight(in Alight) {
 		d.voidFrom(g, VoidAlight, NextEnd)
 	}
 	e.Status, e.Since = EntryAlighted, d.now
+	e.Held, e.HeldAt, e.BlockingSince = false, time.Time{}, time.Time{}
 	if e.Build == nil || e.Build.StepKey == "" {
 		d.finishAlight(e)
 	}
@@ -48,6 +51,7 @@ func (s *State) landingIn(seq SequenceNumber) bool {
 // finishAlight runs once no script step of the train runs on the alighted entry's build location: it deletes a
 // pushed branch and appends the entry's last event.
 func (d *decider) finishAlight(e *BoardingEntry) {
+	e.HoldYieldPending = false
 	if e.Build != nil {
 		if e.Build.Branch != "" {
 			d.cleanup("", e.Build.Branch)

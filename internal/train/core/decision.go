@@ -79,10 +79,11 @@ type YieldCause string
 // Yield causes.
 const (
 	YieldAlight YieldCause = "alight"
+	YieldHold   YieldCause = "hold"
 )
 
 // Yielded is appended when no script step of the train runs on the build location any more after a
-// boarding entry alighted; it is the entry's last event.
+// boarding entry alighted or was put on hold; after an alight it is the entry's last event.
 type Yielded struct {
 	Unit     UnitRef
 	Approval ApprovalRef

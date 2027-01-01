@@ -23,14 +23,25 @@ func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 // advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build.
 func (d *decider) advanceBuilding() {
 	for i := range d.state.Entries {
-		if e := &d.state.Entries[i]; e.Build != nil {
-			// An alighted entry's step still runs on its build location: nothing else starts meanwhile.
-			if e.Status == EntryBuilding {
-				d.advanceBuild(e)
-			}
+		e := &d.state.Entries[i]
+		if e.Build == nil {
+			continue
+		}
+		// An alighted entry's step still runs on its build location: nothing else starts meanwhile.
+		if e.Status != EntryBuilding {
 			return
 		}
+		if !e.Held {
+			d.advanceBuild(e)
+			return
+		}
+		if !d.yieldsSlot(e) {
+			return
+		}
+		d.requeueBuild(e)
+		break
 	}
+	d.yieldTrain()
 	d.startBuild()
 }
 
@@ -91,7 +102,7 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 func (d *decider) board(e *BoardingEntry) {
 	b := e.Build
 	s := &d.state
-	if b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken || e.Held || s.Paused {
+	if b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken || s.Paused {
 		e.Status, e.Since, e.Build = EntryQueued, d.now, nil
 		d.cleanup("", b.Branch)
 		return
@@ -129,9 +140,7 @@ func (d *decider) stepDone(key ActionKey, record func(*Build)) bool {
 	}
 	record(e.Build)
 	e.Build.StepKey = ""
-	if e.Status == EntryAlighted {
-		d.finishAlight(e)
-	}
+	d.stepEnded(e)
 	return true
 }
 

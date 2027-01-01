@@ -230,6 +230,9 @@ type BoardingEntry struct {
 	Held bool
 	// HeldAt is when the current hold began; zero when not held.
 	HeldAt time.Time
+	// HoldYieldPending tells that the hold waits for the script step on the build location to end before its
+	// yield is appended.
+	HoldYieldPending bool
 	// BlockingSince is when the held entry began blocking the train; zero when it does not block.
 	BlockingSince time.Time
 	// Fix is the fixed segment from the last answer with a fix; nil when none.

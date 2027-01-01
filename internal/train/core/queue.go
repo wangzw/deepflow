@@ -115,8 +115,8 @@ func (s *State) dependenciesMet(e *BoardingEntry) bool {
 	return !slices.ContainsFunc(e.Dependencies, func(dep Dependency) bool { return !s.dependencyMet(dep) })
 }
 
-// queueHead returns the queued entry whose dependencies are met: priority before regular, then the lowest
-// sequence number.
+// queueHead returns the queued entry whose dependencies are met: priority before regular and, among priority
+// entries, those not held first, then the lowest sequence number.
 func (s *State) queueHead() *BoardingEntry {
 	var head *BoardingEntry
 	for i := range s.Entries {
@@ -124,12 +124,23 @@ func (s *State) queueHead() *BoardingEntry {
 		if e.Status != EntryQueued || !s.dependenciesMet(e) {
 			continue
 		}
-		if head == nil || e.Priority == PriorityHigh && head.Priority != PriorityHigh ||
-			e.Priority == head.Priority && e.Sequence < head.Sequence {
+		if head == nil || headRank(e) < headRank(head) || headRank(e) == headRank(head) && e.Sequence < head.Sequence {
 			head = e
 		}
 	}
 	return head
+}
+
+// headRank orders the candidates for the queue head: priority entries that are not held, then held priority
+// entries, then regular ones.
+func headRank(e *BoardingEntry) int {
+	switch {
+	case e.Priority != PriorityHigh:
+		return 2
+	case e.Held:
+		return 1
+	}
+	return 0
 }
 
 // buildMayStart reports the conditions for starting a build that do not depend on the entry.

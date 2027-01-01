@@ -115,7 +115,19 @@ type RebuildAnswer struct {
 	Report ReportNumber
 }
 
+// Hold puts the unit's boarding entry on hold. It is an operation.
+type Hold struct {
+	Unit UnitRef
+}
+
+// Release lifts the hold of the unit's boarding entry. It is an operation.
+type Release struct {
+	Unit UnitRef
+}
+
 func (Submit) input()          {}
+func (Hold) input()            {}
+func (Release) input()         {}
 func (ReplayConflict) input()  {}
 func (CheckFailed) input()     {}
 func (Alight) input()          {}

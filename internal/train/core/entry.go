@@ -31,6 +31,10 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.checkFailed(in)
 	case Alight:
 		d.alight(in)
+	case Hold:
+		d.hold(in)
+	case Release:
+		d.release(in)
 	case FixAnswer:
 		d.answer(in.Report, Answer{Kind: AnswerFix, Fix: &in.Fix})
 	case RebuildAnswer:
@@ -72,5 +76,3 @@ func (d *decider) readTip() {}
 func (d *decider) verifySegmentBranches() {}
 
 func (d *decider) watchBreakage() {}
-
-func (d *decider) markBlocking() {}

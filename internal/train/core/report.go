@@ -43,12 +43,13 @@ func (d *decider) replayConflict(in ReplayConflict) {
 	}
 	e.Build.StepKey = ""
 	if e.Status == EntryAlighted {
-		d.finishAlight(e)
+		d.stepEnded(e)
 		return
 	}
 	base := e.Build.Base
 	e.Build = nil
 	d.issueReport(e, ReasonReplayConflict, Evidence{Base: base, ConflictCommits: in.Commits, ConflictFiles: in.Files})
+	d.stepEnded(e)
 }
 
 // checkFailed applies rows 4 and 5 of the table of "合并段失败": a failed item in a file the segment changes needs
@@ -83,7 +84,7 @@ func (d *decider) expireFailures() {
 			continue
 		}
 		e := d.state.entryBySequence(g.Entry)
-		if e == nil || e.Status != EntryAwaitingAnswer {
+		if e == nil || e.Status != EntryAwaitingAnswer || e.Held {
 			continue
 		}
 		r := d.state.reportByNumber(e.Report)
@@ -133,6 +134,15 @@ func (d *decider) answer(number ReportNumber, a Answer) {
 	d.reply = &Reply{}
 	a.Fix = clonePtr(a.Fix, FixedSegment.clone)
 	r.Answer = &a
+	if e.Held {
+		// Its effect waits for the release; the entry holds the place its segments give it.
+		e.Status, e.Since = EntryQueued, d.now
+		if d.state.hasSegmentOnTrain(e.Sequence) {
+			e.Status = EntryOnTrain
+		}
+		d.markBlocking()
+		return
+	}
 	e.Report = 0
 	if a.Fix != nil {
 		e.Fix = clonePtr(a.Fix, FixedSegment.clone)

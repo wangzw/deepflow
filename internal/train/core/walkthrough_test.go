@@ -235,15 +235,26 @@ func TestBoardingRechecks(t *testing.T) {
 		h.state.ForeignLanded["F"] = false
 		requeued(t, h)
 	})
-	t.Run("breakage, hold and pause", func(t *testing.T) {
+	t.Run("breakage and pause", func(t *testing.T) {
 		for _, set := range []func(*State){
 			func(s *State) { s.Branch.Broken = true },
-			func(s *State) { s.Entries[0].Held = true },
 			func(s *State) { s.Paused = true },
 		} {
 			h := pushed(t, submit("U"))
 			set(&h.state)
 			requeued(t, h)
 		}
+	})
+	t.Run("a held entry does not board until it is released", func(t *testing.T) {
+		h := pushed(t, submit("U"))
+		h.apply(Hold{Unit: "U"})
+		if d := h.round(); len(d.Actions) != 0 || len(d.Events) != 0 || h.entry(1).Status != EntryBuilding {
+			t.Fatalf("decision %+v", d)
+		}
+		h.apply(Release{Unit: "U"})
+		if d := h.round(); len(d.Events) != 1 {
+			t.Fatalf("decision %+v", d)
+		}
+		wantEntry(t, h.entry(1), EntryOnTrain, 1)
 	})
 }
