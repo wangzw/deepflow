@@ -29,12 +29,10 @@ const (
 // Event is one telemetry event of a run. Fields that do not apply to its kind stay zero.
 type Event struct {
 	// Sequence identifies the event within its run.
-	Sequence int64
-	Kind     EventKind
-	Time     time.Time
-	Executor telemetry.Executor
-	// Parent is the executor that started Executor.
-	Parent       telemetry.Executor
+	Sequence     int64
+	Kind         EventKind
+	Time         time.Time
+	Executor     telemetry.Executor
 	Model        string
 	Tokens       telemetry.Tokens
 	CostMicroUSD money.MicroUSD
