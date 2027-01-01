@@ -307,9 +307,10 @@ func TestLoadRevisit(t *testing.T) {
 }
 
 // TestLoadTaskRecords checks that a task's view holds its ledger values,
-// whether its requirement is withdrawn, whether the architect returned, the
-// architect's queue and mailbox entries not settled, its run, its
-// unfinished advancing action and its deliveries.
+// whether its requirement is withdrawn, whether the architect returned,
+// whether flow holds its engine record, the architect's queue and mailbox
+// entries not settled, its run, its unfinished advancing action and its
+// deliveries; a task without an engine record shows none.
 func TestLoadTaskRecords(t *testing.T) {
 	r := open(t)
 	spec := &flow.SubmitRequirement{Project: project, Statement: "a page", TargetBranch: "main"}
@@ -336,15 +337,18 @@ func TestLoadTaskRecords(t *testing.T) {
 
 	tv := taskValues("task-a", project)
 	tv.Origin = port.Origin{Requirement: "req-a"}
-	l := ledgerItems{tasks: map[ids.ItemID]port.TaskValues{"task-a": tv}}
+	l := ledgerItems{tasks: map[ids.ItemID]port.TaskValues{"task-a": tv, "task-b": taskValues("task-b", project)}}
 	agent := agentRuns(run("run-t", "session-t", port.SessionKindArchitect, project, "task-a", 2))
-	s := r.load(l, agent, core.Scope{Tasks: []ids.ItemID{"task-a"}})
+	s := r.load(l, agent, core.Scope{Tasks: []ids.ItemID{"task-a", "task-b"}})
 	sameJSON(t, "task view", s.Tasks["task-a"], &core.TaskView{
-		Ledger: tv, RequirementWithdrawn: true, ArchitectReturned: true, Queue: []core.QueueEntry{asked, never},
+		Ledger: tv, RequirementWithdrawn: true, ArchitectReturned: true, Recorded: true, Queue: []core.QueueEntry{asked, never},
 		Mailbox: []core.MailboxEntry{mail}, Run: flow.RunRunning,
 		Advancing:  &core.ActionRef{Kind: core.ActionStartArchitect, Key: "start-architect:task-a", Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}},
 		Deliveries: []core.Delivery{question},
 	})
+	if s.Tasks["task-b"].Recorded {
+		t.Error("task-b, which has no engine record, shows one")
+	}
 }
 
 // TestLoadRunState checks that an item's run is running while agent has a

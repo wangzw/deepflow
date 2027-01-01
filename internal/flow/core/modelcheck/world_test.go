@@ -226,10 +226,12 @@ func TestApplyFlowWrites(t *testing.T) {
 		}},
 		{core.TaskRecordWrite{}, []core.FlowWrite{core.TaskRecordWrite{Task: task}}, func(t *testing.T, w *modelcheck.World) {
 			equal(t, "architect returned", k(w).ArchitectReturned, false)
+			equal(t, "recorded", k(w).Recorded, true)
 			apply(t, w, core.TaskRecordWrite{Task: task, ArchitectReturned: true})
 			equal(t, "architect returned", k(w).ArchitectReturned, true)
 			apply(t, w, core.TaskRecordWrite{Task: task, ArchitectReturned: true, Ended: true})
 			equal(t, "architect returned after the end", k(w).ArchitectReturned, false)
+			equal(t, "recorded after the end", k(w).Recorded, false)
 		}},
 		{
 			core.TrainRecordWrite{},

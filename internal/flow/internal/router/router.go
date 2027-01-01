@@ -118,7 +118,9 @@ func (v resolver) Collating(unit ids.ItemID) (bool, error) {
 }
 
 // Objects gives the units whose close-out is unfinished as those with a
-// worktree, engine or train record, as the loader's whole scope does.
+// worktree, engine or train record, as the loader's whole scope does, and the
+// tasks whose close-out is unfinished as those with a task record, which the
+// loader shows as core.TaskView.Recorded.
 func (v resolver) Objects() (units, tasks []ids.ItemID, err error) {
 	open, err := v.ledger.OpenItems(v.ctx, v.tx, v.project)
 	if err != nil {
@@ -154,7 +156,14 @@ func (v resolver) Objects() (units, tasks []ids.ItemID, err error) {
 	for _, t := range trains {
 		units = append(units, t.Unit)
 	}
-	return slices.Compact(slices.Sorted(slices.Values(units))), tasks, nil
+	taskRecs, err := v.repo.TaskRecords(v.ctx, v.tx, store.TaskFilter{Projects: []ids.ProjectID{v.project}})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, rec := range taskRecs {
+		tasks = append(tasks, rec.Task)
+	}
+	return slices.Compact(slices.Sorted(slices.Values(units))), slices.Compact(slices.Sorted(slices.Values(tasks))), nil
 }
 
 func (v resolver) Reports() ([]core.ReportRef, error) {

@@ -19,6 +19,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/internal/line"
 	"github.com/wangzw/deepflow/internal/flow/internal/line/linetest"
+	"github.com/wangzw/deepflow/internal/flow/internal/records"
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
 	"github.com/wangzw/deepflow/internal/flow/internal/store/storefake"
 	"github.com/wangzw/deepflow/internal/flow/port"
@@ -528,6 +529,88 @@ func TestStepArmsSandboxIdleTimer(t *testing.T) {
 				t.Errorf("timers %+v, want %s about the project due at %v", timers, core.SandboxIdleTimerKey, stepAt.Add(idle))
 			}
 		})
+	}
+}
+
+// TestStepSessionResultDecidesOwner checks, with the records loader, that
+// the first load of an input holds the session a route names, built from its
+// runs, so that the result of ending a reviewer session re-decides the
+// session's unit although no route names the unit and nothing else loads it
+// (core.DecidedSet).
+func TestStepSessionResultDecidesOwner(t *testing.T) {
+	s := newStepRig(t)
+	s.mustStep(t)
+	end := core.EndSessionAction(project, session)
+	ref := core.ActionRef{Kind: end.Kind, Key: end.Key, Object: end.Object}
+	in := coretest.ActionResult(project, at(50), ref, core.ActionOutcome{Status: core.StatusDone})
+	routes, err := core.RouteInput(in, nil)
+	if err != nil {
+		t.Fatalf("RouteInput: %v", err)
+	}
+	for _, r := range routes {
+		if r.Object.Kind != core.ObjectSession {
+			t.Fatalf("route %+v, want only routes to the session", r)
+		}
+		if err := s.rules.Other.Add(r.Input, row, planRule(core.Plan{Row: row, Verdict: core.VerdictApply})); err != nil {
+			t.Fatalf("Other.Add: %v", err)
+		}
+	}
+	s.addInputs(t, in)
+	s.router.Func = func(context.Context, *gorm.DB, core.Input) ([]core.Route, error) { return routes, nil }
+
+	owner := port.ItemInfo{ID: unit, Kind: port.ItemKindUnit, Project: project, Parent: task, Task: task, Unit: unit, Status: port.StatusStarted}
+	s.ledger.ItemsFunc = func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.ItemInfo, error) {
+		if slices.Contains(list, unit) {
+			return []port.ItemInfo{owner}, nil
+		}
+		return nil, nil
+	}
+	s.ledger.UnitsFunc = func(context.Context, *gorm.DB, []ids.ItemID) ([]port.UnitValues, error) {
+		return []port.UnitValues{{ID: unit, Project: project, Task: task, Title: "unit", Priority: port.PriorityNormal, Status: port.StatusStarted}}, nil
+	}
+	s.ledger.TasksFunc = func(context.Context, *gorm.DB, []ids.ItemID) ([]port.TaskValues, error) {
+		return []port.TaskValues{{ID: task, Project: project, Title: "task", Status: port.StatusStarted, Units: []port.ItemInfo{owner}}}, nil
+	}
+	review := port.RunInfo{
+		ID: run, Session: session, Kind: port.SessionKindReviewer, Owner: port.Owner{Project: project, Item: unit},
+		StartedAt: at(10), EndedAt: at(20), Outcome: &port.Outcome{Kind: port.OutcomeNoResult},
+	}
+	s.agent.RunsFunc = func(_ context.Context, _ *gorm.DB, q port.RunQuery) ([]port.RunInfo, error) {
+		match := (len(q.Sessions) == 0 || slices.Contains(q.Sessions, session)) &&
+			(len(q.Items) == 0 || slices.Contains(q.Items, unit)) &&
+			(len(q.Kinds) == 0 || slices.Contains(q.Kinds, port.SessionKindReviewer))
+		if match && q.Ended {
+			return []port.RunInfo{review}, nil
+		}
+		return nil, nil
+	}
+	s.agent.SessionFunc = func(_ context.Context, _ *gorm.DB, id ids.SessionID) (port.SessionInfo, error) {
+		return port.SessionInfo{ID: id, State: port.SessionStateEnded}, nil
+	}
+	s.train.TargetBranchesFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.TargetBranchState, error) {
+		return nil, nil
+	}
+	s.loader.Func = records.NewLoader(s.store, s.ledger, s.agent, s.train, clocktest.New(stepAt)).Load
+	s.decide = line.Decide(s.ledger)
+	got := s.nextRows(t, flow.UnitImplementing)
+	first := len(s.loader.Loads())
+	s.ln = nil
+	s.mustStep(t)
+
+	loads := s.loader.Loads()
+	held := &core.SessionView{Role: port.SessionKindReviewer, Object: unitRef, Ended: true, Latest: run, InvalidRuns: 1}
+	if len(loads) <= first {
+		t.Fatalf("%d loads, want the step's after the first %d", len(loads), first)
+	}
+	if got := loads[first].Snapshot.Sessions[session]; !reflect.DeepEqual(got, held) {
+		t.Errorf("the first load holds the session the result is routed to as %+v, want %+v", got, held)
+	}
+	var objects []core.ObjectRef
+	for _, x := range *got {
+		objects = append(objects, x.Object)
+	}
+	if want := []core.ObjectRef{unitRef}; !slices.Equal(objects, want) {
+		t.Errorf("decided %v, want %v: the ended session's unit", objects, want)
 	}
 }
 

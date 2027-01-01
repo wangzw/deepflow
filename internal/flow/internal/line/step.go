@@ -277,8 +277,8 @@ func (p *processor) wake(ctx context.Context, out applied) error {
 }
 
 // scopeOf returns the scope that holds the objects of routes: their units,
-// tasks, reports and target branches, and the dispatcher queue for a route
-// of its table.
+// tasks, reports, target branches and sessions, and the dispatcher queue for
+// a route of its table.
 func scopeOf(routes []core.Route) core.Scope {
 	var s core.Scope
 	for _, r := range routes {
@@ -291,6 +291,8 @@ func scopeOf(routes []core.Route) core.Scope {
 			s.Reports = appendNew(s.Reports, ids.ReportID(id))
 		case core.ObjectTargetBranch:
 			s.Branches = appendNew(s.Branches, id)
+		case core.ObjectSession:
+			s.Sessions = appendNew(s.Sessions, ids.SessionID(id))
 		}
 		s.Dispatcher = s.Dispatcher || r.Table == core.TableDispatcher
 	}

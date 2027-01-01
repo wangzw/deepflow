@@ -138,7 +138,8 @@ func (r *reading) taskRecords() error {
 		return err
 	}
 	for _, rec := range recs {
-		r.s.Tasks[rec.Task].ArchitectReturned = rec.ArchitectReturned
+		t := r.s.Tasks[rec.Task]
+		t.ArchitectReturned, t.Recorded = rec.ArchitectReturned, true
 	}
 	reqs := []ids.RequirementID{}
 	for _, t := range r.s.Tasks {
@@ -245,16 +246,12 @@ func deliveryView(d store.Delivery) (core.Delivery, error) {
 // held and of the project, and the project's other unfinished actions about
 // the project in the order they were recorded.
 func (r *reading) advancing() error {
-	objects := append(slices.Clone(r.objects), store.Object{Kind: string(flow.ObjectProject)})
-	for id := range r.s.Reports {
-		objects = append(objects, store.Object{Kind: string(flow.ObjectReport), ID: string(id)})
-	}
-	actions, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{Objects: objects, Unfinished: true})
+	actions, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{Objects: r.advanceObjects(), Unfinished: true})
 	if err != nil {
 		return err
 	}
 	for _, a := range actions {
-		id, ref := a.Object.ID, &core.ActionRef{
+		ref := &core.ActionRef{
 			Kind: core.ActionKind(a.Kind), Key: a.Key, Object: core.ObjectRef{Kind: core.ObjectKind(a.Object.Kind), ID: a.Object.ID},
 		}
 		if !a.Advancing {
@@ -263,23 +260,8 @@ func (r *reading) advancing() error {
 			}
 			continue
 		}
-		switch own := a.Project == r.s.Project; ref.Object.Kind {
-		case core.ObjectUnit:
-			if u := r.s.Units[ids.ItemID(id)]; u != nil {
-				u.Flow.Advancing = ref
-			}
-		case core.ObjectTask:
-			if t := r.s.Tasks[ids.ItemID(id)]; t != nil {
-				t.Advancing = ref
-			}
-		case core.ObjectReport:
-			if v := r.s.Reports[ids.ReportID(id)]; v != nil && own {
-				v.Advancing = ref
-			}
-		case core.ObjectProject:
-			if own {
-				r.s.ProjectView.Advancing = ref
-			}
+		if at, _ := r.advanceOf(a.Project, a.Object); at != nil {
+			*at = ref
 		}
 	}
 	return nil

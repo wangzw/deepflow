@@ -244,7 +244,7 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 			w.markUrgent(x.Unit, u)
 		})
 	case core.TaskRecordWrite:
-		return w.onTask(x.Task, func(t *core.TaskView) { t.ArchitectReturned = x.ArchitectReturned && !x.Ended })
+		return w.onTask(x.Task, func(t *core.TaskView) { t.ArchitectReturned, t.Recorded = x.ArchitectReturned && !x.Ended, !x.Ended })
 	case core.TrainRecordWrite:
 		return w.onUnit(x.Unit, func(u *core.UnitView) { u.Flow.Train = &x.Record })
 	case core.ActionWrite:

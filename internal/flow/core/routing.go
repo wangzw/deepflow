@@ -36,8 +36,8 @@ type Resolver interface {
 	// dispatcher session is working on.
 	Collating(unit ids.ItemID) (bool, error)
 	// Objects returns the units and tasks an input about the whole project
-	// reaches: the open units and the ended ones whose close-out is
-	// unfinished, and the open tasks.
+	// reaches: the open ones and the ended ones whose close-out is
+	// unfinished, for a task those whose TaskView.Recorded holds.
 	Objects() (units, tasks []ids.ItemID, err error)
 	// Reports returns every report the project received.
 	Reports() ([]ReportRef, error)

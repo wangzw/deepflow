@@ -8,7 +8,10 @@ import "github.com/wangzw/deepflow/internal/base/ids"
 // project; otherwise the listed units, tasks, reports and target branches,
 // and the dispatcher queue with Dispatcher. Sessions, Runs and Actions are
 // the records the registration stage reads about the input (Names); they
-// are empty in a scope the engine decides again.
+// are empty in a scope the engine decides again. Sessions are read, not
+// decided again: the snapshot holds each listed session that has a run,
+// such as the session an action result is routed to, even when its owner
+// is not held.
 type Scope struct {
 	Whole      bool
 	Units      []ids.ItemID

@@ -60,15 +60,21 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 //     ended, or it has an unfinished action to start its engineer or to
 //     prepare its worktree;
 //   - the project's own state and train's target branches of project,
-//     whatever the scope.
+//     whatever the scope;
+//   - the number of advancing actions ever recorded about each unit, task
+//     and report held and about the project;
+//   - the sessions of the units, tasks and reports held, of the open entries
+//     of the dispatcher queue and of scope, each with all its runs, a session
+//     of scope without a run left out, and the project's open stall records.
 //
 // For the service level, whose project is empty, it holds the policy alone.
 // At both levels it also holds the action records that scope.Actions names
 // and the store holds. It returns the errors of the reads wrapped.
 func (l *Loader) Load(ctx context.Context, tx *gorm.DB, project ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
-	r := &reading{Loader: l, ctx: ctx, tx: tx, s: &core.Snapshot{
+	r := &reading{Loader: l, ctx: ctx, tx: tx, named: scope.Sessions, s: &core.Snapshot{
 		Project: project, Now: now, Units: map[ids.ItemID]*core.UnitView{}, Tasks: map[ids.ItemID]*core.TaskView{},
 		Reports: map[ids.ReportID]*core.ReportView{}, Branches: map[string]port.TargetBranchState{},
+		Sessions: map[ids.SessionID]*core.SessionView{}, Runs: map[ids.RunID]*core.RunView{},
 	}}
 	if err := r.load(scope); err != nil {
 		return nil, fmt.Errorf("records: load: %w", err)
@@ -96,14 +102,15 @@ func (l *Loader) RecheckSnapshot(ctx context.Context, tx *gorm.DB, a core.Action
 	return l.Load(ctx, tx, a.Project, scope, clock.NowUTC(l.clock))
 }
 
-// reading is one call of Load. units, tasks, items and objects list the
-// units and tasks held once the ledger's values are read, objects the units
-// first.
+// reading is one call of Load. named are the sessions of its scope; units,
+// tasks, items and objects list the units and tasks held once the ledger's
+// values are read, objects the units first.
 type reading struct {
 	*Loader
 	ctx     context.Context
 	tx      *gorm.DB
 	s       *core.Snapshot
+	named   []ids.SessionID
 	units   []ids.ItemID
 	tasks   []ids.ItemID
 	items   []ids.ItemID
@@ -112,7 +119,8 @@ type reading struct {
 
 // load reads the policy and, for a project, the ledger's values of the items
 // and the reports Load holds, then flow's records and the runs of everything
-// held, the project's own state and train's target branches.
+// held, the project's own state and train's target branches, and last the
+// sessions, which read the dispatcher queue of the project's state.
 func (r *reading) load(scope core.Scope) error {
 	if err := r.policy(); err != nil {
 		return err
@@ -184,10 +192,11 @@ func (r *reading) load(scope core.Scope) error {
 	for _, id := range r.tasks {
 		r.objects = append(r.objects, object(flow.ObjectTask, id))
 	}
-	reads := []func() error{r.projectView, r.branches, r.advancing, r.runs}
+	reads := []func() error{r.projectView, r.branches, r.advancing, r.sequences, r.runs}
 	if len(r.items) > 0 {
 		reads = append(reads, r.unitRecords, r.trainRecords, r.taskRecords, r.queues, r.deliveries)
 	}
+	reads = append(reads, r.sessions)
 	for _, read := range reads {
 		if err := read(); err != nil {
 			return err

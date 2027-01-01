@@ -363,6 +363,27 @@ func TestRouterReads(t *testing.T) {
 	}
 }
 
+// TestRouterEndedTaskWithRecord checks that an input about the whole project
+// also reaches an ended task whose task record remains, whose close-out is
+// unfinished, and each task once.
+func TestRouterEndedTaskWithRecord(t *testing.T) {
+	const paused = "暂停和恢复项目"
+	endedTask := ids.ItemID(uid(23))
+	r := open(t)
+	r.write(project, core.TaskRecordWrite{Task: endedTask}, core.TaskRecordWrite{Task: openTask, ArchitectReturned: true})
+	got, err := r.route(control(flow.ResumeProject{Project: project}))
+	var tasks []core.Route
+	for _, rt := range got {
+		if rt.Table == core.TableTasks {
+			tasks = append(tasks, rt)
+		}
+	}
+	want := []core.Route{to(core.TableTasks, paused, core.ObjectTask, string(openTask)), to(core.TableTasks, paused, core.ObjectTask, string(endedTask))}
+	if err != nil || !reflect.DeepEqual(tasks, want) {
+		t.Errorf("task routes of a resume = %+v, %v\nwant %+v", tasks, err, want)
+	}
+}
+
 // TestRouterMissing checks that a report nobody stored, a train report the
 // project did not receive, a dispatcher looking into no fault, an action not
 // recorded and a task the ledger does not know are errors.

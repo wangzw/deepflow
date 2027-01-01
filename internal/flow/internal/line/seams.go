@@ -29,7 +29,9 @@ type Loader interface {
 	// pre DecideFunc gets: it must also hold, as they are before
 	// registration, every unit that the flow writes and actions registered
 	// on it name, since core.DecidedSet reads whether such a unit counts as
-	// a running engineer.
+	// a running engineer, and the session an action result is routed to,
+	// built from its runs whether or not its owner is held, since
+	// core.DecidedSet decides that session's owner again.
 	Load(ctx context.Context, tx *gorm.DB, project ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error)
 }
 

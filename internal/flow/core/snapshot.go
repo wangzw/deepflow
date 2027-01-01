@@ -74,9 +74,14 @@ type SessionView struct {
 	// running or ended; empty when there is none (agent Runs).
 	Latest ids.RunID
 	// InvalidRuns is the number of the session's latest runs in a row
-	// without a valid result, counted from its runs by CountInvalidRuns
-	// (agent Runs).
+	// without a valid result, counted by CountInvalidRuns over its runs
+	// ended after the latest clearing of a no-valid-result stall record of
+	// one of them, so the user's retry starts it again (agent Runs, 停滞记录).
 	InvalidRuns int
+	// PlanVersion is the plan version the session was started with, echoed
+	// by the start action's result (SessionStarted.PlanVersion); 0 when no
+	// recorded start names the session or the start recorded none (动作记录).
+	PlanVersion int
 }
 
 // RunView is one run as a decision reads it.
@@ -402,6 +407,9 @@ type TaskView struct {
 	// was registered or last reopened; a result that only replies does not
 	// count (任务的引擎记录).
 	ArchitectReturned bool
+	// Recorded says flow holds the task's engine record; an ended task whose
+	// record remains has an unfinished close-out (任务的引擎记录).
+	Recorded bool
 	// Queue is the architect's queue in the order the entries were queued
 	// (会话的队列和信箱).
 	Queue []QueueEntry
