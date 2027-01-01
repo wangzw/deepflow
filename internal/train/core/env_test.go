@@ -1468,8 +1468,7 @@ func keptSegments(s *State, flights []Action) []int {
 }
 
 // noChangeTips writes what NoChange reads of the voided segments: the tips of each unfinished entry's, in order, which it
-// checks on the target branch, and whether one has the recorded tip as its tip, which tells whether that base holds a
-// segment not yet landed. The rules read nothing else of them: the environment never finds such a tip on the target
+// checks on the target branch. The rules read nothing else of them: the environment never finds such a tip on the target
 // branch, since the branch holds a unit's content only after one of the unit's entries landed, and a unit with an
 // unfinished entry has none that landed.
 func (k *keyWriter) noChangeTips(s *State) {
@@ -1486,9 +1485,6 @@ func (k *keyWriter) noChangeTips(s *State) {
 		}
 		k.commits(tips)
 	}
-	k.bool(slices.ContainsFunc(s.Segments, func(g Segment) bool {
-		return g.Status == SegmentVoided && g.Tip == s.Branch.RecordedTip
-	}))
 }
 
 func (k *keyWriter) segmentRecord(g *Segment, rank int) {

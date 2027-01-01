@@ -203,6 +203,20 @@ func TestContentOnBase(t *testing.T) {
 		judgement(t, h.apply(NoChange{Key: only[Replay](t, h.round()).Key()}), 1, "V", Evidence{Base: "U1"})
 	})
 
+	t.Run("a voided segment pushed onto the target branch is not a segment not yet landed", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.build("U1")
+		h.apply(Alight{Unit: "U"})
+		h.apply(readResult(h, "U1", []CommitRef{"T0"}))
+		if g := h.segment(1); g.Status != SegmentVoided || h.state.Branch.RecordedTip != "U1" {
+			t.Fatalf("segment %+v, recorded tip %q", g, h.state.Branch.RecordedTip)
+		}
+		h.apply(submit("V"))
+		h.fetched(find[Fetch](t, h.round()).Key())
+		judgement(t, h.apply(NoChange{Key: find[Replay](t, h.round()).Key()}), 1, "V", Evidence{Base: "U1"})
+	})
+
 	t.Run("an alighted entry's replay that changed nothing ends the alight only", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))

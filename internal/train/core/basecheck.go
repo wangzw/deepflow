@@ -129,7 +129,7 @@ func (d *decider) containsChecked(in ContainsChecked) {
 
 func (d *decider) reportContentOnBase(e *BoardingEntry) {
 	base := e.Build.Base
-	unlanded := slices.ContainsFunc(d.state.Segments, func(g Segment) bool { return g.Tip == base && g.Status != SegmentLanded })
+	unlanded := slices.ContainsFunc(d.state.Segments, func(g Segment) bool { return g.Tip == base && onTrain(g.Status) })
 	d.reportBuild(e, ReasonContentOnBase, Evidence{Base: base, UnlandedInBase: unlanded})
 }
 
