@@ -60,6 +60,46 @@ type TargetRecord struct {
 	WaiveRefused bool
 	// TipReadKey is the key of the tip read in flight, empty when none.
 	TipReadKey ids.IdempotencyKey
+	// TipUpdates counts the updates of Tip.
+	TipUpdates int64
+	// RollbackWalk is the rollback walk in progress, nil when none.
+	RollbackWalk *RollbackWalk
+}
+
+// RollbackWalk is the check, after the recorded tip was found no longer on
+// the target branch, of which landed boarding entries lost their landed tips
+// (design-train "目标分支被外部改动"). Start, Below and First are numbers of
+// updates of the recorded tip.
+type RollbackWalk struct {
+	// From is the recorded tip before the rollback was read.
+	From train.Commit
+	// Tip is the tip read, which the landed tips are checked against.
+	Tip train.Commit
+	// Start is the update at which the walk started.
+	Start int64
+	// Below is where the next page starts: the entries recorded landed at
+	// updates below it are not checked yet.
+	Below int64
+	// First is the update at which the first walk of a chain of restarted
+	// walks started.
+	First int64
+	// Gone are the entries found no longer on Tip and not reported before, in
+	// the order found.
+	Gone []GoneUnit
+}
+
+// GoneUnit is a landed boarding entry a rollback walk found no longer on the
+// tip it read.
+type GoneUnit struct {
+	// Entry is the entry's sequence number.
+	Entry    int64
+	Unit     ids.ItemID
+	Approval ids.ApprovalID
+	// LandedTip is the tip of the entry's landed segment, or the base it
+	// ended as landed on.
+	LandedTip train.Commit
+	// AsLanded says the entry ended as landed without a segment.
+	AsLanded bool
 }
 
 // EntryRecord is a boarding entry's row with its dependencies.
@@ -102,6 +142,9 @@ type EntryRecord struct {
 	SubmittedAt  time.Time
 	// EndedAt is zero while the entry is unfinished.
 	EndedAt time.Time
+	// LandedTipUpdate is the update of the target branch's recorded tip at
+	// which the entry was recorded landed, 0 unless it landed.
+	LandedTipUpdate int64
 	// Dependencies is a set: no two have the same unit and their order is
 	// not kept.
 	Dependencies []train.Dependency
@@ -156,8 +199,13 @@ type SegmentRecord struct {
 	WaitingForAhead bool
 	// LandingKey is the key of the landing intent, empty when none.
 	LandingKey ids.IdempotencyKey
+	// LandingUnknown says the fast-forward of the landing intent came back
+	// without a known outcome.
+	LandingUnknown bool
 	// CheckKey is the key of the check action in flight, empty when none.
-	CheckKey   ids.IdempotencyKey
+	CheckKey ids.IdempotencyKey
+	// VoidReason is why the segment was voided; a voided segment later found
+	// landed keeps it.
 	VoidReason train.VoidReason
 	StateTimes StateTimes
 	// BuildStartedAt is when the segment's build started.

@@ -162,13 +162,13 @@ func TestMigrationSchema(t *testing.T) {
 		}, []string{"tenant_id", "project_id"}, nil, nil},
 		{&targetRow{}, "train_targets", []string{
 			"tenant_id", "project_id", "target", "tip", "target_exists", "broken", "failing_commit",
-			"last_passing_commit", "tip_check_retries", "waive_refused", "tip_read_key",
+			"last_passing_commit", "tip_check_retries", "waive_refused", "tip_read_key", "tip_updates", "rollback_walk",
 		}, []string{"tenant_id", "project_id", "target"}, nil, nil},
 		{&entryRow{}, "train_entries", []string{
 			"tenant_id", "project_id", "seq", "unit_id", "approval_id", "target", "urgent", "priority", "range_from",
 			"range_to", "location", "state", "state_since", "held", "held_at", "hold_yield_pending", "blocking_since",
 			"fix", "report_number", "land_as_landed_base", "build", "local_failures", "gone_reported", "submitted_at",
-			"ended_at",
+			"ended_at", "landed_tip_update",
 		}, []string{"tenant_id", "project_id", "seq"}, []indexSpec{
 			{Name: "train_entries_target_state", Columns: []string{"tenant_id", "project_id", "target", "state", "seq"}},
 			{Name: "train_entries_unfinished_unit", Unique: true, Columns: []string{"tenant_id", "project_id", "unit_id"}, Where: "ended_at IS NULL"},
@@ -186,7 +186,7 @@ func TestMigrationSchema(t *testing.T) {
 			"tenant_id", "project_id", "number", "entry_seq", "target", "position", "base", "tip", "branch",
 			"branch_link", "state", "urgent", "check_request_ref", "check_request_link", "retries", "waiver_reason",
 			"waiver_by", "waiver_report", "waiting_for_ahead", "landing_key", "check_key", "void_reason",
-			"state_times", "build_started_at",
+			"state_times", "build_started_at", "landing_unknown",
 		}, []string{"tenant_id", "project_id", "number"}, []indexSpec{
 			{Name: "train_segments_entry", Columns: []string{"tenant_id", "project_id", "entry_seq"}},
 			{Name: "train_segments_target_state", Columns: []string{"tenant_id", "project_id", "target", "state", "position"}},

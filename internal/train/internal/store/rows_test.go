@@ -171,8 +171,16 @@ func TestRowsRoundTrip(t *testing.T) {
 			{
 				Project: project, Target: "main", Tip: commit('c'), TargetExists: true, Broken: true,
 				FailingCommit: commit('d'), LastPassingCommit: commit('e'), TipCheckRetries: 2, WaiveRefused: true,
-				TipReadKey: "read-tip-1",
+				TipReadKey: "read-tip-1", TipUpdates: 5,
+				RollbackWalk: &RollbackWalk{
+					From: commit('c'), Tip: commit('b'), Start: 5, Below: 3, First: 4,
+					Gone: []GoneUnit{
+						{Entry: 4, Unit: "unit-z", Approval: "approval-z", LandedTip: commit('9')},
+						{Entry: 2, Unit: "unit-a", Approval: "approval-a", LandedTip: commit('8'), AsLanded: true},
+					},
+				},
 			},
+			{Project: project, Target: "next", Tip: commit('f'), RollbackWalk: &RollbackWalk{Gone: []GoneUnit{}}},
 		}
 		checkRoundTrip(t, handle, "tip", records, records, newTargetRow, targetRow.record)
 	})
@@ -190,7 +198,7 @@ func TestRowsRoundTrip(t *testing.T) {
 		full.Fix = &FixedSegment{Base: commit('3'), Tip: commit('4'), Fixes: []train.Commit{commit('6'), commit('5')}}
 		full.Report, full.LandAsLandedBase = 4, commit('7')
 		full.Build = &Build{Segment: 9, Base: commit('8'), Step: train.ActionReplay, StepKey: "replay-9", Tip: commit('9'), Branch: "train/main/9"}
-		full.LocalFailures, full.GoneReported, full.EndedAt = 2, true, at(5)
+		full.LocalFailures, full.GoneReported, full.EndedAt, full.LandedTipUpdate = 2, true, at(5), 6
 		full.Dependencies = []train.Dependency{{Unit: "unit-z", Until: train.StepLanded}, {Unit: "unit-m", Until: train.StepBoarded}}
 		empty := base
 		empty.Seq, empty.Unit, empty.Approval = 3, "unit-c", "approval-c"
@@ -236,7 +244,7 @@ func TestRowsRoundTrip(t *testing.T) {
 		full.State, full.Urgent = train.SegmentLanded, true
 		full.CheckRequestRef, full.CheckRequestLink, full.Retries = "check-9", "https://forge/check-9", 2
 		full.WaiverReason, full.WaiverBy, full.WaiverReport = "flaky", "run-1", 4
-		full.WaitingForAhead, full.LandingKey, full.CheckKey = true, "land-2", "check-2"
+		full.WaitingForAhead, full.LandingKey, full.CheckKey, full.LandingUnknown = true, "land-2", "check-2", true
 		full.VoidReason = train.VoidCascaded
 		full.StateTimes = StateTimes{train.SegmentAwaitingCheck: at(2), train.SegmentChecking: at(3), train.SegmentLanded: at(4)}
 		full.Checks = []train.CheckRun{

@@ -44,6 +44,8 @@ type targetRow struct {
 	TipCheckRetries   int
 	WaiveRefused      bool
 	TipReadKey        ids.IdempotencyKey
+	TipUpdates        int64
+	RollbackWalk      *RollbackWalk `gorm:"serializer:json"`
 }
 
 func (targetRow) TableName() string { return tableTargets }
@@ -74,6 +76,7 @@ type entryRow struct {
 	GoneReported     bool
 	SubmittedAt      time.Time
 	EndedAt          *time.Time
+	LandedTipUpdate  int64
 }
 
 func (entryRow) TableName() string { return tableEntries }
@@ -113,6 +116,7 @@ type segmentRow struct {
 	VoidReason       train.VoidReason
 	StateTimes       StateTimes `gorm:"serializer:json"`
 	BuildStartedAt   time.Time
+	LandingUnknown   bool
 }
 
 func (segmentRow) TableName() string { return tableSegments }
@@ -267,6 +271,8 @@ func newTargetRow(t TargetRecord) targetRow {
 		TipCheckRetries:   t.TipCheckRetries,
 		WaiveRefused:      t.WaiveRefused,
 		TipReadKey:        t.TipReadKey,
+		TipUpdates:        t.TipUpdates,
+		RollbackWalk:      t.RollbackWalk,
 	}
 }
 
@@ -282,6 +288,8 @@ func (r targetRow) record() TargetRecord {
 		TipCheckRetries:   r.TipCheckRetries,
 		WaiveRefused:      r.WaiveRefused,
 		TipReadKey:        r.TipReadKey,
+		TipUpdates:        r.TipUpdates,
+		RollbackWalk:      r.RollbackWalk,
 	}
 }
 
@@ -311,6 +319,7 @@ func newEntryRow(e EntryRecord) entryRow {
 		GoneReported:     e.GoneReported,
 		SubmittedAt:      e.SubmittedAt,
 		EndedAt:          nullTime(e.EndedAt),
+		LandedTipUpdate:  e.LandedTipUpdate,
 	}
 }
 
@@ -346,6 +355,7 @@ func (r entryRow) record() EntryRecord {
 		GoneReported:     r.GoneReported,
 		SubmittedAt:      r.SubmittedAt,
 		EndedAt:          timeOf(r.EndedAt),
+		LandedTipUpdate:  r.LandedTipUpdate,
 	}
 }
 
@@ -377,6 +387,7 @@ func newSegmentRow(s SegmentRecord) segmentRow {
 		CheckKey:         s.CheckKey,
 		VoidReason:       s.VoidReason,
 		BuildStartedAt:   s.BuildStartedAt,
+		LandingUnknown:   s.LandingUnknown,
 	}
 	if len(s.StateTimes) > 0 {
 		row.StateTimes = s.StateTimes
@@ -427,6 +438,7 @@ func (r segmentRow) record() SegmentRecord {
 		VoidReason:       r.VoidReason,
 		StateTimes:       r.StateTimes,
 		BuildStartedAt:   r.BuildStartedAt,
+		LandingUnknown:   r.LandingUnknown,
 	}
 }
 
