@@ -190,7 +190,9 @@ type Deletion struct {
 }
 
 // EventFix holds the correctable fields of an event: its reason, its cause and
-// the texts of returned issues keyed by issue ID. A nil member is unchanged.
+// the texts of returned issues keyed by issue ID. A nil member is unchanged; a
+// non-nil Cause that is the zero Cause clears the event's cause, and a non-zero
+// one is accepted only for an event the engine registered.
 type EventFix struct {
 	Reason     *string
 	Cause      *Cause
@@ -198,7 +200,9 @@ type EventFix struct {
 }
 
 // DecisionFix holds the correctable fields of a decision, its texts. A nil
-// member is unchanged. Rejected issues and the source are not correctable.
+// member is unchanged. Rejected issues and the source are not correctable. A
+// non-nil Basis that is the zero Basis clears the basis, and non-nil Options,
+// even empty, replace the options.
 type DecisionFix struct {
 	Question  *string
 	Options   []string

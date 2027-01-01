@@ -39,7 +39,12 @@ type Book struct {
 	Projects map[ids.ProjectID]bool
 }
 
-// Scope names what a Mutation needs in its Book.
+// Scope names what a Mutation needs in its Book. A record named by its
+// identifier brings more than itself: a named event its item, a named hold its
+// item and its counterpart, a named submission its unit, a named decision its
+// item, and a named pending item its subject item, each such item with what an
+// item of Items comes with. The decisions of SessionRuns come without their
+// items.
 type Scope struct {
 	Items []ids.ItemID
 	// Closure adds the objects a write can affect (design-ledger "一次写入",

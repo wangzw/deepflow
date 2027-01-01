@@ -44,12 +44,12 @@ type Writer interface {
 	// live dependency again only updates its reason.
 	UpdateItem(ctx context.Context, tx *gorm.DB, in UpdateInput) (Outcome, error)
 
-	// StartWait registers a unit's wait on another item. A unit has at most
+	// StartWait registers a unit's wait on another unit. A unit has at most
 	// one live wait per counterpart; starting it again only updates the
 	// reason.
 	StartWait(ctx context.Context, tx *gorm.DB, in WaitInput) (Outcome, error)
 
-	// CancelWait cancels a unit's wait on another item. Cancelling a wait
+	// CancelWait cancels a unit's wait on another unit. Cancelling a wait
 	// already cancelled succeeds and changes nothing.
 	CancelWait(ctx context.Context, tx *gorm.DB, in WaitInput) (Outcome, error)
 

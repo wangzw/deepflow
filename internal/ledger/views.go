@@ -32,7 +32,9 @@ type ItemAttributes struct {
 	Urgent       bool
 	Theme        bool
 	IntroducedBy *IntroducedBy
-	// Dependencies are the item's live dependencies.
+	// Dependencies are the item's live dependencies, in the order of
+	// Reader.Constraints: by waiting item, counterpart, kind, until and
+	// blocks, then by registration time.
 	Dependencies []DependencySpec
 }
 
