@@ -1,6 +1,8 @@
 package conclude
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -71,6 +73,66 @@ func TestSelectRequiredUnstartedRunIsNewest(t *testing.T) {
 	picked, _ := selectRequired(in)
 	if picked[0].run == nil {
 		t.Fatalf("picked %+v, want the unstarted check run", picked[0])
+	}
+}
+
+func permutations(n int) [][]int {
+	if n == 0 {
+		return [][]int{{}}
+	}
+	var out [][]int
+	for _, p := range permutations(n - 1) {
+		for i := 0; i <= len(p); i++ {
+			out = append(out, slices.Insert(slices.Clone(p), i, n-1))
+		}
+	}
+	return out
+}
+
+func label(c check) string {
+	if c.run != nil {
+		return fmt.Sprintf("check run %d", c.run.ID)
+	}
+	return fmt.Sprintf("status %d", c.status.ID)
+}
+
+// TestNewestOrderIndependent checks that the deciding candidate is the same in every order of the candidates.
+func TestNewestOrderIndependent(t *testing.T) {
+	cases := []struct {
+		name  string
+		cands []check
+		want  string
+	}{
+		{
+			"check run started when the status was created",
+			[]check{{run: &CheckRun{ID: 1, Started: at(5)}}, {status: &Status{ID: 2, Created: at(5)}}},
+			"check run 1",
+		},
+		{
+			"status created after the check run with the highest id started",
+			[]check{
+				{run: &CheckRun{ID: 5, Started: at(1)}},
+				{run: &CheckRun{ID: 3, Started: at(4)}},
+				{status: &Status{ID: 1, Created: at(2)}},
+			},
+			"status 1",
+		},
+		{
+			"unstarted check run",
+			[]check{{run: &CheckRun{ID: 1}}, {status: &Status{ID: 2, Created: at(5)}}, {status: &Status{ID: 3, Created: at(5)}}},
+			"check run 1",
+		},
+	}
+	for _, tc := range cases {
+		for _, p := range permutations(len(tc.cands)) {
+			cands := make([]check, len(p))
+			for i, j := range p {
+				cands[i] = tc.cands[j]
+			}
+			if got, ok := newest(cands); !ok || label(got) != tc.want {
+				t.Errorf("%s, order %v: newest = %s, want %s", tc.name, p, label(got), tc.want)
+			}
+		}
 	}
 }
 

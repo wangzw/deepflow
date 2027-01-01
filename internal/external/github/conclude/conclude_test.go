@@ -551,6 +551,31 @@ func TestConcludeDeterministicOrder(t *testing.T) {
 	}
 }
 
+// TestConcludeOrderTies checks that runs with the same name and URL are ordered by start, and evidence with the same
+// name and log link by class, whatever the input order.
+func TestConcludeOrderTies(t *testing.T) {
+	failed := done(1, "dup", 0, "failure")
+	failed.AppID, failed.URL = 5, "https://ci/dup"
+	cancelled := done(2, "dup", 0, "cancelled")
+	cancelled.AppID, cancelled.URL = 6, "https://ci/dup"
+	wantRuns := []external.Run{
+		{Name: "dup", URL: "https://ci/dup", Started: at(1), Ended: at(2)},
+		{Name: "dup", URL: "https://ci/dup", Started: at(2), Ended: at(3)},
+	}
+	wantClasses := []external.FailureClass{external.FailureCancelled, external.FailureCode}
+	for _, checkRuns := range [][]CheckRun{{failed, cancelled}, {cancelled, failed}} {
+		got := mustConclude(t, Input{Scope: ScopeSegment, CheckRuns: checkRuns})
+		var classes []external.FailureClass
+		for _, e := range got.Evidence {
+			classes = append(classes, e.Class)
+		}
+		if !reflect.DeepEqual(got.Runs, wantRuns) || !slices.Equal(classes, wantClasses) {
+			t.Errorf("check runs %d, %d: runs %+v, classes %v; want runs %+v, classes %v",
+				checkRuns[0].ID, checkRuns[1].ID, got.Runs, classes, wantRuns, wantClasses)
+		}
+	}
+}
+
 // TestConcludeInvalidScope checks that an unknown scope is an invalid argument, reported before unreadable rules.
 func TestConcludeInvalidScope(t *testing.T) {
 	for _, s := range []Scope{"", "merge"} {

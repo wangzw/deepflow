@@ -116,9 +116,9 @@ func stateOf(failed, pending bool) external.ConclusionState {
 }
 
 // Conclude judges the conclusion of the checks on the commit in, with the runs of the counted checks and, when the
-// conclusion is failed, the evidence of each failed one. Runs and Evidence are sorted by name, then URL. It returns an
-// error wrapping external.ErrInvalid for an unknown scope, and a *external.RejectedError when the required checks are
-// unreadable.
+// conclusion is failed, the evidence of each failed one. Runs are sorted by name, URL, start and end, and Evidence by
+// name, log link and class. It returns an error wrapping external.ErrInvalid for an unknown scope, and a
+// *external.RejectedError when the required checks are unreadable.
 func Conclude(in Input) (external.Conclusion, error) {
 	j, err := judge(in)
 	if err != nil {
@@ -142,10 +142,11 @@ func Conclude(in Input) (external.Conclusion, error) {
 		}
 	}
 	slices.SortStableFunc(out.Runs, func(a, b external.Run) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.URL, b.URL))
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.URL, b.URL), a.Started.Compare(b.Started),
+			a.Ended.Compare(b.Ended))
 	})
 	slices.SortStableFunc(out.Evidence, func(a, b external.Evidence) int {
-		return cmp.Or(cmp.Compare(a.Check, b.Check), cmp.Compare(a.LogURL, b.LogURL))
+		return cmp.Or(cmp.Compare(a.Check, b.Check), cmp.Compare(a.LogURL, b.LogURL), cmp.Compare(a.Class, b.Class))
 	})
 	return out, nil
 }

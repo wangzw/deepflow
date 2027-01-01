@@ -30,7 +30,8 @@ func (c check) finished() bool {
 	return c.status.State != statusPending
 }
 
-// newerThan reports whether c is newer than o.
+// newerThan reports whether c is newer than o. Between a check run and a status started and created at the same time,
+// the check run is newer.
 func (c check) newerThan(o check) bool {
 	switch {
 	case c.run != nil && o.run != nil:
@@ -41,21 +42,33 @@ func (c check) newerThan(o check) bool {
 		}
 		return c.status.ID > o.status.ID
 	case c.run != nil:
-		return c.run.Started.IsZero() || c.run.Started.After(o.status.Created)
+		return c.run.Started.IsZero() || !c.run.Started.Before(o.status.Created)
 	default:
 		return !o.run.Started.IsZero() && c.status.Created.After(o.run.Started)
 	}
 }
 
+// newest returns the newer of the newest check run and the newest status in cs. Comparing within each kind first
+// keeps the result independent of the order of cs, which comparing across kinds alone does not.
 func newest(cs []check) (check, bool) {
-	var best check
-	found := false
+	var run, status check
+	hasRun, hasStatus := false, false
 	for _, c := range cs {
-		if !found || c.newerThan(best) {
-			best, found = c, true
+		if c.run != nil {
+			if !hasRun || c.newerThan(run) {
+				run, hasRun = c, true
+			}
+		} else if !hasStatus || c.newerThan(status) {
+			status, hasStatus = c, true
 		}
 	}
-	return best, found
+	switch {
+	case hasRun && hasStatus && status.newerThan(run):
+		return status, true
+	case hasRun:
+		return run, true
+	}
+	return status, hasStatus
 }
 
 // workflowsBySuite maps a suite id to the workflow run in it with the highest id.
