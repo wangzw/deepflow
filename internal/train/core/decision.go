@@ -27,6 +27,102 @@ type Action interface {
 	Key() ActionKey
 }
 
+// Boarded is appended when a segment is built and put on the train.
+type Boarded struct {
+	Unit     UnitRef
+	Approval ApprovalRef
+	Segment  SegmentID
+	Base     CommitRef
+	Tip      CommitRef
+	Branch   BranchRef
+}
+
+// Landed is appended when a segment enters the target branch.
+type Landed struct {
+	Unit             UnitRef
+	Approval         ApprovalRef
+	Segment          SegmentID
+	Base             CommitRef
+	Tip              CommitRef
+	CheckRequest     CheckRequestRef
+	CheckRequestLink string
+	Checks           []Check
+}
+
+func (Boarded) event() {}
+func (Landed) event()  {}
+
+type keyed struct{ key ActionKey }
+
+func (k keyed) Key() ActionKey { return k.key }
+func (keyed) action()          {}
+
+// Fetch fetches the target branch into the main clone.
+type Fetch struct {
+	keyed
+	Location BuildLocationRef
+	Target   BranchRef
+}
+
+// Replay replays the approved commits onto Base.
+type Replay struct {
+	keyed
+	Location BuildLocationRef
+	Base     CommitRef
+	Commits  CommitRange
+}
+
+// RunBasicCheck runs the basic check on Tip.
+type RunBasicCheck struct {
+	keyed
+	Location    BuildLocationRef
+	Tip         CommitRef
+	Command     string
+	Credentials []string
+}
+
+// Push pushes Tip to Branch.
+type Push struct {
+	keyed
+	Location BuildLocationRef
+	Tip      CommitRef
+	Branch   BranchRef
+}
+
+// StartCheck starts a check request for Branch.
+type StartCheck struct {
+	keyed
+	Branch BranchRef
+	Tip    CommitRef
+}
+
+// ReadConclusion reads the conclusion of a check request.
+type ReadConclusion struct {
+	keyed
+	Request CheckRequestRef
+}
+
+// FastForward moves Target from From to To.
+type FastForward struct {
+	keyed
+	Target BranchRef
+	From   CommitRef
+	To     CommitRef
+}
+
+// ReadTip reads the tip of Target.
+type ReadTip struct {
+	keyed
+	Target BranchRef
+}
+
+// Cleanup closes a check request and deletes a branch; either may be empty.
+type Cleanup struct {
+	keyed
+	CheckRequest CheckRequestRef
+	Branch       BranchRef
+}
+
 // ActionKey is derived from the state that emits an action. It is the base of the action's idempotency key, and
 // the result of the action carries it back so the core can tell whether the state still waits for that result.
 type ActionKey string

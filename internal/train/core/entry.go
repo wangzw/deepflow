@@ -6,7 +6,25 @@ import "time"
 // result whose ActionKey s no longer waits for leaves the state unchanged and yields at most cleanup actions.
 func Apply(s State, in Input, now time.Time) Decision {
 	d := &decider{state: s.Clone(), now: now}
-	switch in.(type) {
+	switch in := in.(type) {
+	case Submit:
+		d.submit(in)
+	case FetchDone:
+		d.stepDone(in.Key, func(*Build) {})
+	case ReplayDone:
+		d.stepDone(in.Key, func(b *Build) { b.Tip = in.Tip })
+	case BasicCheckDone:
+		d.stepDone(in.Key, func(*Build) {})
+	case PushDone:
+		d.pushDone(in)
+	case CheckStartDone:
+		d.checkStartDone(in)
+	case CheckConcluded:
+		d.checkConcluded(in)
+	case FastForwardDone:
+		d.fastForwardDone(in)
+	case TipReadDone:
+		d.tipReadDone(in)
 	}
 	return d.decision()
 }
@@ -43,14 +61,6 @@ func (d *decider) readTip() {}
 
 func (d *decider) verifySegmentBranches() {}
 
-func (d *decider) collectConclusions() {}
-
 func (d *decider) watchBreakage() {}
-
-func (d *decider) landHead() {}
-
-func (d *decider) startChecks() {}
-
-func (d *decider) advanceBuilding() {}
 
 func (d *decider) markBlocking() {}

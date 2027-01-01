@@ -5,3 +5,91 @@ package core
 type Input interface {
 	input()
 }
+
+// Submit hands one approved unit to the train. It is an operation.
+type Submit struct {
+	Unit         UnitRef
+	Approval     ApprovalRef
+	Urgent       bool
+	Priority     Priority
+	Commits      CommitRange
+	Dependencies []Dependency
+	Location     BuildLocationRef
+}
+
+// FetchDone is the success of a Fetch action.
+type FetchDone struct {
+	Key ActionKey
+}
+
+// ReplayDone is the success of a Replay action; Tip is the tip the replay produced.
+type ReplayDone struct {
+	Key ActionKey
+	Tip CommitRef
+}
+
+// BasicCheckDone is the success of a RunBasicCheck action.
+type BasicCheckDone struct {
+	Key ActionKey
+}
+
+// PushDone is the success of a Push action; Branch is the branch that was pushed.
+type PushDone struct {
+	Key    ActionKey
+	Branch BranchRef
+}
+
+// CheckStartDone is the success of a StartCheck action.
+type CheckStartDone struct {
+	Key     ActionKey
+	Request CheckRequestRef
+	Link    string
+}
+
+// Conclusion is what a ReadConclusion action found.
+type Conclusion string
+
+// Conclusions a result of ReadConclusion carries.
+const (
+	ConclusionPending Conclusion = "pending"
+	ConclusionPassed  Conclusion = "passed"
+)
+
+// CheckConcluded is the result of a ReadConclusion action. Checks are the checks of the check request, taken
+// over when the conclusion is passed.
+type CheckConcluded struct {
+	Key        ActionKey
+	Conclusion Conclusion
+	Checks     []Check
+}
+
+// FastForwardOutcome is the outcome of a FastForward action this package handles.
+type FastForwardOutcome string
+
+// Fast-forward outcomes.
+const (
+	FastForwardSucceeded FastForwardOutcome = "succeeded"
+	FastForwardUnknown   FastForwardOutcome = "unknown"
+)
+
+// FastForwardDone is the result of a FastForward action.
+type FastForwardDone struct {
+	Key     ActionKey
+	Outcome FastForwardOutcome
+}
+
+// TipReadDone is the result of a ReadTip action.
+type TipReadDone struct {
+	Key ActionKey
+	Tip CommitRef
+}
+
+func (Submit) input()          {}
+func (FetchDone) input()       {}
+func (ReplayDone) input()      {}
+func (BasicCheckDone) input()  {}
+func (PushDone) input()        {}
+func (CheckStartDone) input()  {}
+func (CheckConcluded) input()  {}
+func (FastForwardDone) input() {}
+func (TipReadDone) input()     {}

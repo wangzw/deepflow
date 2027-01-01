@@ -1,0 +1,173 @@
+package core
+
+import "slices"
+
+func (e *BoardingEntry) unfinished() bool {
+	switch e.Status {
+	case EntryQueued, EntryBuilding, EntryOnTrain, EntryAwaitingAnswer:
+		return true
+	}
+	return false
+}
+
+func onTrain(st SegmentStatus) bool {
+	switch st {
+	case SegmentAwaitingCheck, SegmentChecking, SegmentPassed, SegmentFailed:
+		return true
+	}
+	return false
+}
+
+func (s *State) entryBySequence(seq SequenceNumber) *BoardingEntry {
+	for i := range s.Entries {
+		if s.Entries[i].Sequence == seq {
+			return &s.Entries[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) latestEntry(unit UnitRef) *BoardingEntry {
+	var latest *BoardingEntry
+	for i := range s.Entries {
+		if e := &s.Entries[i]; e.Unit == unit && (latest == nil || e.Sequence > latest.Sequence) {
+			latest = e
+		}
+	}
+	return latest
+}
+
+func (s *State) unfinishedEntry(unit UnitRef) *BoardingEntry {
+	for i := range s.Entries {
+		if e := &s.Entries[i]; e.Unit == unit && e.unfinished() {
+			return e
+		}
+	}
+	return nil
+}
+
+// headSegment returns the segment at the front of the train, nil when the train is empty.
+func (s *State) headSegment() *Segment {
+	var head *Segment
+	for i := range s.Segments {
+		if g := &s.Segments[i]; onTrain(g.Status) && (head == nil || g.Position < head.Position) {
+			head = g
+		}
+	}
+	return head
+}
+
+// nextBase is the base of the next regular segment: the tip of the last segment on the train, or the recorded
+// tip of the target branch when the train is empty.
+func (s *State) nextBase() CommitRef {
+	var tail *Segment
+	for i := range s.Segments {
+		if g := &s.Segments[i]; onTrain(g.Status) && (tail == nil || g.Position > tail.Position) {
+			tail = g
+		}
+	}
+	if tail == nil {
+		return s.Branch.RecordedTip
+	}
+	return tail.Tip
+}
+
+func (s *State) nextPosition() int {
+	next := 1
+	for i := range s.Segments {
+		next = max(next, s.Segments[i].Position+1)
+	}
+	return next
+}
+
+func (s *State) segmentCount() (onTheTrain int, failed bool) {
+	for i := range s.Segments {
+		if onTrain(s.Segments[i].Status) {
+			onTheTrain++
+		}
+		if s.Segments[i].Status == SegmentFailed {
+			failed = true
+		}
+	}
+	return onTheTrain, failed
+}
+
+func (s *State) hasSegmentOnTrain(seq SequenceNumber) bool {
+	return slices.ContainsFunc(s.Segments, func(g Segment) bool { return g.Entry == seq && onTrain(g.Status) })
+}
+
+// dependencyMet applies the table of "上车队列": a target on another target branch counts only when landed.
+func (s *State) dependencyMet(dep Dependency) bool {
+	if s.ForeignLanded[dep.Unit] {
+		return true
+	}
+	target := s.latestEntry(dep.Unit)
+	if target == nil {
+		return false
+	}
+	if target.Status == EntryLanded {
+		return true
+	}
+	return dep.Step == DependencyBoarded && s.hasSegmentOnTrain(target.Sequence)
+}
+
+func (s *State) dependenciesMet(e *BoardingEntry) bool {
+	return !slices.ContainsFunc(e.Dependencies, func(dep Dependency) bool { return !s.dependencyMet(dep) })
+}
+
+// queueHead returns the queued entry whose dependencies are met: priority before regular, then the lowest
+// sequence number.
+func (s *State) queueHead() *BoardingEntry {
+	var head *BoardingEntry
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		if e.Status != EntryQueued || !s.dependenciesMet(e) {
+			continue
+		}
+		if head == nil || e.Priority == PriorityHigh && head.Priority != PriorityHigh ||
+			e.Priority == head.Priority && e.Sequence < head.Sequence {
+			head = e
+		}
+	}
+	return head
+}
+
+// buildMayStart reports the conditions for starting a build that do not depend on the entry.
+func (s *State) buildMayStart() bool {
+	if s.Paused || s.Branch.Broken {
+		return false
+	}
+	count, failed := s.segmentCount()
+	return count < s.Params.MaxSegments && !failed
+}
+
+func (d *decider) reject(err error) {
+	d.reply = &Reply{Err: err}
+}
+
+func (d *decider) submit(in Submit) {
+	if in.Commits.To == "" || in.Commits.From == in.Commits.To {
+		d.reject(ErrEmptyCommitRange)
+		return
+	}
+	d.reply = &Reply{}
+	if e := d.state.unfinishedEntry(in.Unit); e != nil {
+		if e.Approval != in.Approval {
+			d.reject(ErrOtherUnfinishedEntry)
+		}
+		return
+	}
+	d.state.Entries = append(d.state.Entries, BoardingEntry{
+		Sequence:     d.state.NextSequence,
+		Unit:         in.Unit,
+		Approval:     in.Approval,
+		Urgent:       in.Urgent,
+		Priority:     in.Priority,
+		Commits:      in.Commits,
+		Dependencies: slices.Clone(in.Dependencies),
+		Location:     in.Location,
+		Status:       EntryQueued,
+		Since:        d.now,
+	})
+	d.state.NextSequence++
+}

@@ -1,0 +1,324 @@
+package core
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+)
+
+var epoch = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func baseState() State {
+	return State{
+		Branch:       TargetBranch{Name: "main", RecordedTip: "T0"},
+		Params:       TrainParams{MaxSegments: 3, BasicCheckCommand: "make check"},
+		NextSequence: 1,
+		NextSegment:  1,
+	}
+}
+
+// harness drives Apply and Round and checks, on every call, that two clones of the state give deep-equal
+// decisions and that the argument is left unchanged.
+type harness struct {
+	t       *testing.T
+	state   State
+	now     time.Time
+	checked int
+	last    Decision
+}
+
+func newHarness(t *testing.T, s State) *harness {
+	return &harness{t: t, state: s, now: epoch}
+}
+
+func (h *harness) run(call func(State) Decision) Decision {
+	h.t.Helper()
+	h.now = h.now.Add(time.Second)
+	before := h.state.Clone()
+	a, b := call(h.state.Clone()), call(h.state.Clone())
+	if !sameDecision(a, b) {
+		h.t.Fatalf("decisions differ between two runs:\n%+v\n%+v", a, b)
+	}
+	if got := call(h.state); !sameDecision(got, a) {
+		h.t.Fatalf("decision differs when run on the original argument")
+	}
+	if !reflect.DeepEqual(h.state, before) {
+		h.t.Fatalf("the argument state was modified")
+	}
+	h.checked++
+	h.state, h.last = a.State, a
+	return a
+}
+
+func sameDecision(a, b Decision) bool {
+	if !reflect.DeepEqual(a.State, b.State) || !reflect.DeepEqual(a.Events, b.Events) || !reflect.DeepEqual(a.Actions, b.Actions) {
+		return false
+	}
+	if a.Reply == nil || b.Reply == nil {
+		return a.Reply == b.Reply
+	}
+	return errors.Is(a.Reply.Err, b.Reply.Err) && errors.Is(b.Reply.Err, a.Reply.Err) && a.Reply.Outcome == b.Reply.Outcome
+}
+
+func (h *harness) apply(in Input) Decision {
+	h.t.Helper()
+	return h.run(func(s State) Decision { return Apply(s, in, h.now) })
+}
+
+func (h *harness) round() Decision {
+	h.t.Helper()
+	return h.run(func(s State) Decision { return Round(s, h.now) })
+}
+
+func (h *harness) entry(seq SequenceNumber) BoardingEntry {
+	h.t.Helper()
+	e := h.state.entryBySequence(seq)
+	if e == nil {
+		h.t.Fatalf("no entry %d", seq)
+	}
+	return *e
+}
+
+func (h *harness) segment(id SegmentID) Segment {
+	h.t.Helper()
+	for _, g := range h.state.Segments {
+		if g.ID == id {
+			return g
+		}
+	}
+	h.t.Fatalf("no segment %d", id)
+	return Segment{}
+}
+
+func only[T Action](t *testing.T, d Decision) T {
+	t.Helper()
+	if len(d.Actions) != 1 {
+		t.Fatalf("want exactly one action, got %+v", d.Actions)
+	}
+	a, ok := d.Actions[0].(T)
+	if !ok {
+		t.Fatalf("action is %T, want %T", d.Actions[0], a)
+	}
+	return a
+}
+
+func submit(unit UnitRef, opts ...func(*Submit)) Submit {
+	in := Submit{
+		Unit: unit, Approval: ApprovalRef("ap-" + string(unit)), Priority: PriorityRegular,
+		Commits: CommitRange{From: "base", To: CommitRef(unit) + "-head"}, Location: BuildLocationRef("loc-" + string(unit)),
+	}
+	for _, o := range opts {
+		o(&in)
+	}
+	return in
+}
+
+func priority(in *Submit) { in.Priority = PriorityHigh }
+
+func dependsOn(unit UnitRef, step DependencyStep) func(*Submit) {
+	return func(in *Submit) { in.Dependencies = append(in.Dependencies, Dependency{Unit: unit, Step: step}) }
+}
+
+// build runs the build of the queue head from the first round to boarding, replaying onto the tip reported
+// for the replay, and returns the segment identifier.
+func (h *harness) build(tip CommitRef) SegmentID {
+	h.t.Helper()
+	fetch := only[Fetch](h.t, h.round())
+	h.apply(FetchDone{Key: fetch.Key()})
+	replay := only[Replay](h.t, h.round())
+	h.apply(ReplayDone{Key: replay.Key(), Tip: tip})
+	check := only[RunBasicCheck](h.t, h.round())
+	h.apply(BasicCheckDone{Key: check.Key()})
+	push := only[Push](h.t, h.round())
+	h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
+	d := h.round()
+	if len(d.Events) != 1 {
+		h.t.Fatalf("boarding events: %+v", d.Events)
+	}
+	ev, ok := d.Events[0].(Boarded)
+	if !ok {
+		h.t.Fatalf("event is %T", d.Events[0])
+	}
+	return ev.Segment
+}
+
+func TestDecisionIsDeterministic(t *testing.T) {
+	h := newHarness(t, baseState())
+	if r := h.apply(submit("U")).Reply; r == nil || r.Err != nil {
+		t.Fatalf("submit reply %+v", r)
+	}
+	seg := h.build("U1")
+	start := only[StartCheck](t, h.round())
+	h.apply(CheckStartDone{Key: start.Key(), Request: "cr1", Link: "link1"})
+	poll := only[ReadConclusion](t, h.round())
+	h.apply(CheckConcluded{Key: poll.Key(), Conclusion: ConclusionPassed})
+	ff := only[FastForward](t, h.round())
+	h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardUnknown})
+	h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "T0"})
+	h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardSucceeded})
+	if h.segment(seg).Status != SegmentLanded {
+		t.Fatalf("segment %+v", h.segment(seg))
+	}
+	if h.checked < 15 {
+		t.Fatalf("only %d decisions were checked", h.checked)
+	}
+}
+
+func TestStaleResultsDiscarded(t *testing.T) {
+	h := newHarness(t, baseState())
+	h.apply(submit("U"))
+	fetch := only[Fetch](t, h.round())
+	h.apply(FetchDone{Key: fetch.Key()})
+	replay := only[Replay](t, h.round())
+
+	cases := []struct {
+		name string
+		in   Input
+	}{
+		{"replay with an outdated key", ReplayDone{Key: "replay/1/0", Tip: "X"}},
+		{"replay with an empty key", ReplayDone{Tip: "X"}},
+		{"conclusion for a segment not checking", CheckConcluded{Key: "conclude/1", Conclusion: ConclusionPassed}},
+		{"fast-forward without intent", FastForwardDone{Key: "ff/1", Outcome: FastForwardSucceeded}},
+		{"tip read nobody waits for", TipReadDone{Key: "tip/1", Tip: "U1"}},
+		{"check start nobody waits for", CheckStartDone{Key: "check/1", Request: "cr"}},
+	}
+	for _, c := range cases {
+		before := h.state.Clone()
+		d := h.apply(c.in)
+		if !reflect.DeepEqual(d.State, before) || len(d.Actions) != 0 || len(d.Events) != 0 {
+			t.Errorf("%s changed something: %+v", c.name, d)
+		}
+	}
+	if h.entry(1).Build.StepKey != replay.Key() {
+		t.Fatalf("the build no longer waits for its replay")
+	}
+
+	// A push result for an abandoned build deletes the pushed branch and nothing else.
+	d := h.apply(PushDone{Key: "push/9/9", Branch: "train/main/9"})
+	c := only[Cleanup](t, d)
+	if c.Branch != "train/main/9" || !reflect.DeepEqual(d.State, h.state) {
+		t.Fatalf("cleanup %+v", c)
+	}
+}
+
+func TestQueueHeadPriorityAndDependencies(t *testing.T) {
+	head := func(t *testing.T, s State) SequenceNumber {
+		t.Helper()
+		c := s.Clone()
+		e := c.queueHead()
+		if e == nil {
+			return 0
+		}
+		return e.Sequence
+	}
+	submitAll := func(t *testing.T, s State, ins ...Submit) State {
+		t.Helper()
+		h := newHarness(t, s)
+		for _, in := range ins {
+			h.apply(in)
+		}
+		return h.state
+	}
+
+	t.Run("priority before regular, then sequence", func(t *testing.T) {
+		s := submitAll(t, baseState(), submit("A"), submit("B", priority), submit("C", priority), submit("D"))
+		if got := head(t, s); got != 2 {
+			t.Fatalf("head %d, want 2", got)
+		}
+		s.Entries[1].Status = EntryOnTrain
+		if got := head(t, s); got != 3 {
+			t.Fatalf("head %d, want 3", got)
+		}
+		s.Entries[2].Status = EntryOnTrain
+		if got := head(t, s); got != 1 {
+			t.Fatalf("head %d, want 1", got)
+		}
+	})
+
+	t.Run("boarded dependency on the same branch", func(t *testing.T) {
+		s := submitAll(t, baseState(), submit("A", dependsOn("B", DependencyBoarded)), submit("B"))
+		if got := head(t, s); got != 2 {
+			t.Fatalf("head %d, want 2: A waits for B", got)
+		}
+		s.Entries[1].Status = EntryOnTrain
+		if got := head(t, s); got != 0 {
+			t.Fatalf("head %d, want none: an entry on the train without a segment has not boarded", got)
+		}
+		s.Segments = []Segment{{ID: 1, Entry: 2, Position: 1, Status: SegmentChecking}}
+		if got := head(t, s); got != 1 {
+			t.Fatalf("head %d, want 1: B is on the train", got)
+		}
+	})
+
+	t.Run("landed dependency on the same branch", func(t *testing.T) {
+		s := submitAll(t, baseState(), submit("A", dependsOn("B", DependencyLanded)), submit("B"))
+		s.Entries[1].Status = EntryOnTrain
+		s.Segments = []Segment{{ID: 1, Entry: 2, Position: 1, Status: SegmentPassed}}
+		if got := head(t, s); got != 0 {
+			t.Fatalf("head %d, want none: B is not landed", got)
+		}
+		s.Entries[1].Status = EntryLanded
+		s.Segments[0].Status = SegmentLanded
+		if got := head(t, s); got != 1 {
+			t.Fatalf("head %d, want 1", got)
+		}
+	})
+
+	t.Run("dependency on another target branch counts only when landed", func(t *testing.T) {
+		s := submitAll(t, baseState(), submit("A", dependsOn("F", DependencyBoarded)))
+		if got := head(t, s); got != 0 {
+			t.Fatalf("head %d, want none", got)
+		}
+		s.ForeignLanded = map[UnitRef]bool{"F": false}
+		if got := head(t, s); got != 0 {
+			t.Fatalf("head %d, want none: F has not landed", got)
+		}
+		s.ForeignLanded["F"] = true
+		if got := head(t, s); got != 1 {
+			t.Fatalf("head %d, want 1", got)
+		}
+	})
+
+	t.Run("dependency on a unit never submitted is unmet", func(t *testing.T) {
+		s := submitAll(t, baseState(), submit("A", dependsOn("Z", DependencyLanded)), submit("B", priority, dependsOn("Z", DependencyBoarded)))
+		if got := head(t, s); got != 0 {
+			t.Fatalf("head %d, want none", got)
+		}
+	})
+
+	t.Run("an unmet head does not let a later entry build past the start conditions", func(t *testing.T) {
+		s := submitAll(t, baseState(), submit("A"))
+		s.Paused = true
+		h := newHarness(t, s)
+		if d := h.round(); len(d.Actions) != 0 || h.entry(1).Status != EntryQueued {
+			t.Fatalf("a paused project started a build: %+v", d)
+		}
+	})
+}
+
+func TestSubmitRules(t *testing.T) {
+	h := newHarness(t, baseState())
+	for _, r := range []CommitRange{{From: "a", To: "a"}, {From: "a", To: ""}} {
+		in := submit("U")
+		in.Commits = r
+		d := h.apply(in)
+		if d.Reply == nil || !errors.Is(d.Reply.Err, ErrEmptyCommitRange) || len(h.state.Entries) != 0 || h.state.NextSequence != 1 {
+			t.Fatalf("empty range %+v: %+v", r, d)
+		}
+	}
+	h.apply(submit("U"))
+	before := h.state.Clone()
+	if d := h.apply(submit("U")); d.Reply == nil || d.Reply.Err != nil || !reflect.DeepEqual(d.State, before) {
+		t.Fatalf("repeat of the same approval: %+v", d)
+	}
+	other := submit("U")
+	other.Approval = "ap-other"
+	if d := h.apply(other); d.Reply == nil || !errors.Is(d.Reply.Err, ErrOtherUnfinishedEntry) || !reflect.DeepEqual(d.State, before) {
+		t.Fatalf("another approval: %+v", d)
+	}
+	h.apply(submit("V"))
+	if e := h.entry(2); e.Sequence != 2 || h.state.NextSequence != 3 {
+		t.Fatalf("second entry %+v, next %d", e, h.state.NextSequence)
+	}
+}
