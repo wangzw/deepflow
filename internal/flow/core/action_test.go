@@ -209,6 +209,15 @@ func TestActionKindProperties(t *testing.T) {
 		}
 	})
 
+	t.Run("check-credentials", func(t *testing.T) {
+		// design-flow "输入的清单", row 动作的结果: the credential directory
+		// read again after the user answered that the credentials are placed.
+		want := core.ActionProps{Object: core.ObjectProject}
+		if got := core.ActionCheckCredentials.Props(); got != want {
+			t.Errorf("check-credentials %+v, want %+v", got, want)
+		}
+	})
+
 	t.Run("texts", func(t *testing.T) {
 		checkTexts(t, kinds, core.ParseActionKind)
 		checkTexts(t, core.ActionStatus("").Values(), core.ParseActionStatus)
@@ -338,6 +347,9 @@ func TestHandlersRegistry(t *testing.T) {
 	}
 	if got := hs.Missing(); len(got) != 0 {
 		t.Fatalf("full registry: Missing %v", got)
+	}
+	if _, ok := hs.Lookup(core.ActionCheckCredentials); !ok {
+		t.Error("full registry: no handler for check-credentials")
 	}
 }
 

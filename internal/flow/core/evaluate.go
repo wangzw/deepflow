@@ -89,14 +89,34 @@ func (r *Rules) cell(s *Snapshot, route Route) (string, RuleEntry, bool, error) 
 // NextStep returns the next step of object on s (design-flow "单元的下一步",
 // "任务的判定表"). For the project it is the step of the dispatcher queue's
 // rule, returned whole; see projectNext. For a unit or a task it is the step
-// of the first row of its state, in position order, whose rule holds; when
-// that step has an advancing action, the precondition is asked about it and
-// NextStep returns what Next.Applied returns for the answer. It returns false
-// for an object of another kind, for the project when no rule is registered
-// and when no row holds; ErrInvalid for a step that fails Next.Validate,
-// naming the row, and for a step with an action when no precondition is
-// registered; and the errors of the state functions.
+// Proposed returns; when that step has an advancing action, the precondition
+// is asked about it and NextStep returns what Next.Applied returns for the
+// answer. It returns false for an object of another kind, for the project
+// when no rule is registered and when no row holds; ErrInvalid for a step
+// that fails Next.Validate, naming the row, and for a step with an action
+// when no precondition is registered; and the errors of the state functions.
 func (r *Rules) NextStep(s *Snapshot, object ObjectRef) (Next, bool, error) {
+	if object.Kind == ObjectProject {
+		return r.projectNext(s, object)
+	}
+	n, found, err := r.Proposed(s, object)
+	if err != nil || !found || n.Action == nil {
+		return n, found, err
+	}
+	if r.precondition == nil {
+		return Next{}, false, invalid("no precondition for action %s of row %s", n.Action.Kind, n.Row)
+	}
+	return n.Applied(r.precondition(s, n.Action.Object, n.Action.Kind)), true, nil
+}
+
+// Proposed returns the step of the first row of object's state, in position
+// order, whose rule holds, whole: the precondition is not asked about its
+// action. It returns false for an object of another kind and when no row
+// holds; for the project it returns what NextStep returns, the dispatcher
+// queue's step, which asks the precondition itself; ErrInvalid for a step
+// that fails Next.Validate, naming the row; and the errors of the state
+// functions.
+func (r *Rules) Proposed(s *Snapshot, object ObjectRef) (Next, bool, error) {
 	var rows []NextRowEntry
 	switch object.Kind {
 	case ObjectUnit:
@@ -124,13 +144,7 @@ func (r *Rules) NextStep(s *Snapshot, object ObjectRef) (Next, bool, error) {
 		if err := n.Validate(); err != nil {
 			return Next{}, false, invalid("next step of row %s: %v", row.Row, err)
 		}
-		if n.Action == nil {
-			return n, true, nil
-		}
-		if r.precondition == nil {
-			return Next{}, false, invalid("no precondition for action %s of row %s", n.Action.Kind, row.Row)
-		}
-		return n.Applied(r.precondition(s, n.Action.Object, n.Action.Kind)), true, nil
+		return n, true, nil
 	}
 	return Next{}, false, nil
 }

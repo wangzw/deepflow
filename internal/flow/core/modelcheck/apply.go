@@ -197,7 +197,8 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 			p.DispatchStops = slices.Delete(p.DispatchStops, i, i+1)
 		case x.End != nil:
 		case i >= 0:
-			p.DispatchStops[i].RetryAt = x.Stop.RetryAt
+			d := &p.DispatchStops[i]
+			d.RetryAt, d.ResetAt, d.Detail, d.Trial, d.TrialAt = x.Stop.RetryAt, x.Stop.ResetAt, x.Stop.Detail, x.Stop.Trial, x.Stop.TrialAt
 		default:
 			p.DispatchStops = append(p.DispatchStops, x.Stop)
 		}

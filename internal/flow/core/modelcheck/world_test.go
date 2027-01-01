@@ -150,6 +150,13 @@ func TestApplyFlowWrites(t *testing.T) {
 		}, func(t *testing.T, w *modelcheck.World) {
 			equal(t, "dispatch stops", pv(w).DispatchStops,
 				[]core.DispatchStop{{Reason: flow.DispatchStopLoginExpired, Since: t0, RetryAt: &t2}})
+			trial := core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
+			apply(t, w, core.DispatchStopWrite{Stop: core.DispatchStop{
+				Reason: flow.DispatchStopLoginExpired, RetryAt: &t1, ResetAt: &t2, Detail: "limit", Trial: &trial, TrialAt: &t0,
+			}})
+			equal(t, "dispatch stops after a retry", pv(w).DispatchStops, []core.DispatchStop{{
+				Reason: flow.DispatchStopLoginExpired, Since: t0, RetryAt: &t1, ResetAt: &t2, Detail: "limit", Trial: &trial, TrialAt: &t0,
+			}})
 		}},
 		{core.QueueWrite{}, []core.FlowWrite{
 			core.QueueWrite{Task: task, Entry: core.QueueEntry{No: 1}},

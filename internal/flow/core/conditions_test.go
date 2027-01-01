@@ -186,6 +186,47 @@ func TestDispatchAllows(t *testing.T) {
 	}
 }
 
+// TestDispatchAllowsTrial checks that the object a retry dispatched passes
+// for the kinds that start a session while the stop that named it is in
+// force, and that no other object does.
+func TestDispatchAllowsTrial(t *testing.T) {
+	trialAt := cdNow
+	withTrial := func(trial *core.ObjectRef) coretest.Option {
+		return coretest.WithProjectView(func(p *core.ProjectView) {
+			at := cdNow
+			p.DispatchStops = []core.DispatchStop{
+				{Reason: flow.DispatchStopLoginExpired, Since: cdNow},
+				{Reason: flow.DispatchStopUsageLimit, Since: cdNow, Trial: trial, TrialAt: &trialAt, RetryAt: &at},
+			}
+		})
+	}
+	snap := func(trial *core.ObjectRef) *core.Snapshot {
+		return coretest.NewSnapshot(cdProject, cdNow, withTrial(trial),
+			coretest.WithUnit(cdUnit, flow.UnitImplementing), coretest.WithTask(cdTask, flow.TaskAwaitingUnits))
+	}
+	otherUnit := core.ObjectRef{Kind: core.ObjectUnit, ID: "0190a0b2-0000-7000-8000-000000000c09"}
+	for _, k := range core.ActionKind("").Values() {
+		if !k.Props().StartsSession {
+			continue
+		}
+		if got := core.DispatchAllows(snap(&cdUnitRef), cdUnitRef, k); !got {
+			t.Errorf("trial unit: DispatchAllows(%s) = false", k)
+		}
+		if got := core.DispatchAllows(snap(&cdUnitRef), otherUnit, k); got {
+			t.Errorf("another unit: DispatchAllows(%s) = true", k)
+		}
+		if got := core.DispatchAllows(snap(&cdUnitRef), cdTaskRef, k); got {
+			t.Errorf("the unit's task: DispatchAllows(%s) = true", k)
+		}
+		if got := core.DispatchAllows(snap(nil), cdUnitRef, k); got {
+			t.Errorf("no trial: DispatchAllows(%s) = true", k)
+		}
+	}
+	if core.DispatchAllows(snap(&cdUnitRef), otherUnit, core.ActionStartEngineer) {
+		t.Error("another unit may start an engineer during the trial")
+	}
+}
+
 // TestRunShouldStop checks each reason per object kind, and that a stop of
 // dispatch alone never stops a run.
 func TestRunShouldStop(t *testing.T) {

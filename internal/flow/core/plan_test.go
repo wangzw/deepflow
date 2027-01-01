@@ -120,6 +120,30 @@ func TestPlanValidate(t *testing.T) {
 		{"stall write naming a session", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}, Run: testRun, Session: testSession}}
 		}), false},
+		{"dispatch stop with its trial", with(apply(), func(p *core.Plan) {
+			trial, at := core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}, inputAt
+			p.Flow = []core.FlowWrite{core.DispatchStopWrite{Stop: core.DispatchStop{
+				Reason: flow.DispatchStopLoginExpired, Trial: &trial, TrialAt: &at,
+			}}}
+		}), true},
+		{"dispatch stop with a trial and no time", with(apply(), func(p *core.Plan) {
+			trial := core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}
+			p.Flow = []core.FlowWrite{core.DispatchStopWrite{Stop: core.DispatchStop{Reason: flow.DispatchStopLoginExpired, Trial: &trial}}}
+		}), false},
+		{"dispatch stop with a trial time and no trial", with(apply(), func(p *core.Plan) {
+			at := inputAt
+			p.Flow = []core.FlowWrite{core.DispatchStopWrite{Stop: core.DispatchStop{Reason: flow.DispatchStopLoginExpired, TrialAt: &at}}}
+		}), false},
+		{"withheld credentials of a plan version", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.EngineRecordWrite{Unit: planUnitA, Record: core.EngineRecord{
+				Withheld: core.WithheldCredentials{Version: 2, Names: []string{"registry"}},
+			}}}
+		}), true},
+		{"withheld credential names without a version", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.EngineRecordWrite{Unit: planUnitA, Record: core.EngineRecord{
+				Withheld: core.WithheldCredentials{Names: []string{"registry"}},
+			}}}
+		}), false},
 		{"bare discard", core.Plan{Row: planRow, Verdict: core.VerdictDiscard}, true},
 		{"discard with a flow write", with(apply(), func(p *core.Plan) {
 			p.Verdict, p.Flow = core.VerdictDiscard, []core.FlowWrite{core.PolicyWrite{}}

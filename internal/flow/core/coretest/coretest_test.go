@@ -257,6 +257,25 @@ func TestWithSessionRun(t *testing.T) {
 	coretest.WithSessionRun(session, run)(coretest.NewSnapshot(project, now))
 }
 
+// TestWithAction checks that an action record is added under its key, that a
+// later one with the same key replaces it, and that a snapshot built without
+// one has an empty map.
+func TestWithAction(t *testing.T) {
+	key := ids.IdempotencyKey("start-engineer/unit-1/1")
+	ref := core.ActionRef{Kind: core.ActionStartEngineer, Key: key, Object: unitRef}
+	if s := coretest.NewSnapshot(project, now); s.Actions == nil || len(s.Actions) != 0 {
+		t.Errorf("actions of a bare snapshot = %#v", s.Actions)
+	}
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithAction(core.ActionView{Ref: ref, For: "plan-2"}),
+		coretest.WithAction(core.ActionView{Ref: ref, For: "plan-3", Status: core.StatusDone, Finished: true}),
+	)
+	want := &core.ActionView{Ref: ref, For: "plan-3", Status: core.StatusDone, Finished: true}
+	if got := s.Actions[key]; got == nil || *got != *want {
+		t.Errorf("action = %+v, want %+v", got, want)
+	}
+}
+
 // TestWithStall checks that a stall is added to the project's records, with
 // the session taken from its run when the snapshot has it.
 func TestWithStall(t *testing.T) {

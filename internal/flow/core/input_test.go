@@ -165,6 +165,8 @@ var inputList = map[string]map[string]reach{
 		"启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知": act(
 			core.ActionStartEngineer, core.ActionStartReview, core.ActionStartArchitect,
 			core.ActionStartDispatcher, core.ActionStartTriage, core.ActionEndSession),
+		"用户答复凭证已经放好之后再读一次凭证目录": act(core.ActionCheckCredentials),
+		"因沙箱后端连不上而没有执行的动作":     act(backendKinds()...),
 		"交来单元":   act(core.ActionHandOver),
 		"更新单元":   act(core.ActionUpdateHandedUnit),
 		"答复报告":   act(core.ActionAnswerReport),
@@ -898,4 +900,16 @@ func TestInputValidateChecksPrepared(t *testing.T) {
 	wantErr(t, in.Validate(), core.ErrInvalid, "invalid preparation")
 	reg := core.Registration{Input: in}
 	wantErr(t, reg.Validate(), core.ErrInvalid, "registration of an invalid preparation")
+}
+
+// backendKinds are the action kinds that can fail because the sandbox
+// backend is unreachable: those that start a session or use the sandbox.
+func backendKinds() []core.ActionKind {
+	var ks []core.ActionKind
+	for _, k := range core.ActionKind("").Values() {
+		if p := k.Props(); p.StartsSession || p.NeedsSandbox {
+			ks = append(ks, k)
+		}
+	}
+	return ks
 }

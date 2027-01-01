@@ -135,6 +135,7 @@ const (
 	ActionResumeProjectSandbox     ActionKind = "resume-project-sandbox"
 	ActionSuspendProjectSandbox    ActionKind = "suspend-project-sandbox"
 	ActionRebuildProjectSandbox    ActionKind = "rebuild-project-sandbox"
+	ActionCheckCredentials         ActionKind = "check-credentials" //nolint:gosec // G101: an action kind name, not a credential
 )
 
 // ActionProps are the properties of an action kind that the engine and
@@ -220,6 +221,7 @@ var actionTable = []struct {
 	{ActionResumeProjectSandbox, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
 	{ActionSuspendProjectSandbox, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
 	{ActionRebuildProjectSandbox, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
+	{ActionCheckCredentials, ActionProps{Object: ObjectProject}},
 }
 
 var (

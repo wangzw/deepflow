@@ -43,6 +43,22 @@ type Snapshot struct {
 	Sessions map[ids.SessionID]*SessionView
 	// Runs holds the runs of those sessions, by identifier (agent Runs).
 	Runs map[ids.RunID]*RunView
+	// Actions holds the action records the input names, by idempotency key
+	// (动作记录); empty unless the registration stage read them.
+	Actions map[ids.IdempotencyKey]*ActionView
+}
+
+// ActionView is one recorded action as a decision reads it.
+type ActionView struct {
+	// Ref is the action's kind, key and object (动作记录).
+	Ref ActionRef
+	// For is what the action is for, the action's For (动作记录).
+	For string
+	// Status is the status of the latest recorded outcome, empty before the
+	// first (动作记录).
+	Status ActionStatus
+	// Finished says the action no longer counts as unfinished (动作记录).
+	Finished bool
 }
 
 // SessionView is one session as a decision reads it.
@@ -176,6 +192,20 @@ type EngineRecord struct {
 	// UrgentBranch is the target branch an urgent unit boards urgently on,
 	// empty for a unit that is not urgent (单元的引擎记录).
 	UrgentBranch string
+	// Withheld is the credentials the plan names that were not handed to the
+	// engineer and that the architect's mailbox already holds (单元的引擎记录).
+	Withheld WithheldCredentials
+}
+
+// WithheldCredentials are the credential names of one plan version that were
+// put into the architect's mailbox. Names only; a credential's value is never
+// recorded.
+type WithheldCredentials struct {
+	// Version is the plan version the names come from, 0 when none were put
+	// into the mailbox (单元的引擎记录).
+	Version int
+	// Names are the credential names (单元的引擎记录).
+	Names []string
 }
 
 // PendingReturn is a return of the engineer waiting for its check.
@@ -217,6 +247,10 @@ type HoldMark struct {
 	// Loop is the loop of an iteration-limit hold, empty for every other hold
 	// (单元的引擎记录).
 	Loop LoopKind
+	// Credentials are the credentials a hold placed because a credential
+	// could not be obtained waits for, by name; empty for every other hold
+	// (单元的引擎记录).
+	Credentials []string
 }
 
 // EngineerItem is one thing to hand a unit's engineer or judging session
@@ -249,6 +283,9 @@ type Delivery struct {
 	// HeldFor is the plan change text a held answer waits for, a
 	// PlanChanges text; empty when the delivery is not held (投递状态).
 	HeldFor string
+	// DeliveredRun is the run the words reached, empty when they have not
+	// been delivered or Kind is not DeliveryWords (投递状态).
+	DeliveredRun ids.RunID
 }
 
 // TrainRecord is a unit's side of the merge train (design-flow "核心数据结构",
@@ -460,6 +497,9 @@ type ProjectView struct {
 	Urgent map[string][]ids.ItemID
 	// Stalls are the open stall records of the project (停滞记录).
 	Stalls []StallView
+	// Pendings are the pending items about the project itself that are not
+	// withdrawn (ledger ProjectPendings).
+	Pendings []port.PendingValue
 }
 
 // DispatchStop is one reason why dispatch stops in a project.
@@ -471,6 +511,17 @@ type DispatchStop struct {
 	// RetryAt is when dispatch is tried again, nil when the stop waits for a
 	// report instead (停止派发).
 	RetryAt *time.Time
+	// ResetAt is the time the provider's error said the limit resets, nil
+	// when it gave none (停止派发).
+	ResetAt *time.Time
+	// Detail is the error's class in words, empty when there is none
+	// (停止派发).
+	Detail string
+	// Trial is the object the latest retry dispatched, nil before the first
+	// retry (停止派发).
+	Trial *ObjectRef
+	// TrialAt is when Trial was dispatched, set with Trial (停止派发).
+	TrialAt *time.Time
 }
 
 // DispatcherEntry is one entry of the dispatcher queue: a fault to

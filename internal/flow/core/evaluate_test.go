@@ -351,6 +351,53 @@ func TestNextStepPrecondition(t *testing.T) {
 	}
 }
 
+// TestProposedBeforePrecondition checks that Proposed returns the step of the
+// first row that holds whole, without asking the precondition, for a step
+// the precondition refuses, and that NextStep applies Applied(false) to that
+// step; a step without an action, or for the project, is the same in both.
+func TestProposedBeforePrecondition(t *testing.T) {
+	const stepRow = "design-flow#单元的下一步|待开工/条件齐备"
+	start := objectAction(core.ActionStartEngineer, unitObject)
+	n := core.Next{
+		Object: unitObject, Row: stepRow, Action: &start,
+		Ledger: []port.LedgerWrite{port.RecordEvent{Item: planUnitA, Payload: port.Started{}}},
+		Queue:  []core.QueueWrite{{Task: seamTask}},
+	}
+	asked := 0
+	var rules core.Rules
+	mustAdd(t,
+		rules.UnitNext.Add(flow.UnitImplementing, 1, stepRow, func(*core.Snapshot, core.ObjectRef) (core.Next, bool) { return n, true }),
+		rules.SetPrecondition(func(*core.Snapshot, core.ObjectRef, core.ActionKind) bool { asked++; return false }),
+	)
+	s := evalSnapshot()
+	got, ok, err := rules.Proposed(s, unitObject)
+	if err != nil || !ok {
+		t.Fatalf("Proposed: %v, %v", ok, err)
+	}
+	if !reflect.DeepEqual(got, n) {
+		t.Errorf("Proposed = %+v, want the step whole, %+v", got, n)
+	}
+	if asked != 0 {
+		t.Errorf("Proposed asked the precondition %d times", asked)
+	}
+	next, ok, err := rules.NextStep(s, unitObject)
+	if err != nil || !ok {
+		t.Fatalf("NextStep: %v, %v", ok, err)
+	}
+	if want := got.Applied(false); !reflect.DeepEqual(next, want) {
+		t.Errorf("NextStep = %+v, want Proposed applied with a refusal, %+v", next, want)
+	}
+
+	var bare core.Rules
+	mustAdd(t, bare.UnitNext.Add(flow.UnitImplementing, 1, stepRow, func(*core.Snapshot, core.ObjectRef) (core.Next, bool) { return n, true }))
+	if got, ok, err := bare.Proposed(s, unitObject); err != nil || !ok || got.Action == nil {
+		t.Errorf("Proposed with no precondition registered = %+v, %v, %v; want the step", got, ok, err)
+	}
+	if got, ok, err := rules.Proposed(s, reportObject); err != nil || ok {
+		t.Errorf("Proposed of a report = %+v, %v, %v; want no step", got, ok, err)
+	}
+}
+
 // TestNextStepDispatcherQueue checks the project's next step: the rule's step
 // is returned whole, the rule's allowed answers as the precondition about
 // the project object, and a step whose action has no precondition or is

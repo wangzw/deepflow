@@ -16,7 +16,7 @@
 //   - WithBranch(name, state) adds a target branch's state.
 //   - WithSession(id, role, object, edits...), WithSessionRun(session, run,
 //     edits...) and WithStall(v) add a session, a run of it and a stall
-//     record.
+//     record; WithAction(v) adds an action record.
 //
 // The input constructors, one per source, are Control, Run, Question,
 // ActionResult, Train, Ledger, External, Situation, AssistantRunEnded,
@@ -70,6 +70,7 @@ func NewSnapshot(project ids.ProjectID, now time.Time, opts ...Option) *core.Sna
 		Branches: map[string]port.TargetBranchState{},
 		Sessions: map[ids.SessionID]*core.SessionView{},
 		Runs:     map[ids.RunID]*core.RunView{},
+		Actions:  map[ids.IdempotencyKey]*core.ActionView{},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -404,6 +405,12 @@ func WithSessionRun(session ids.SessionID, run ids.RunID, edits ...func(*core.Ru
 		s.Runs[run] = v
 		sv.Latest = run
 	}
+}
+
+// WithAction adds the action record v under its key; a later one with the
+// same key replaces it.
+func WithAction(v core.ActionView) Option {
+	return func(s *core.Snapshot) { s.Actions[v.Ref.Key] = &v }
 }
 
 // WithStall adds the stall record to the project's. A stall about a run whose

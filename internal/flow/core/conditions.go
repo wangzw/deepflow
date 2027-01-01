@@ -1,6 +1,8 @@
 package core
 
 import (
+	"slices"
+
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/port"
@@ -71,14 +73,16 @@ func userPauseOpen(holds []port.Hold) bool {
 
 // DispatchAllows reports whether no stop of dispatch holds back an action of
 // kind k about object: while any stop is in force it is false for a kind that
-// starts or resumes a session, export-and-check-fix included, and for
+// starts or resumes a session, export-and-check-fix included, except about
+// the object a retry dispatched (the trial of a stop), and for
 // prepare-worktree about a unit awaiting its start.
 func DispatchAllows(s *Snapshot, object ObjectRef, k ActionKind) bool {
-	if len(s.ProjectView.DispatchStops) == 0 {
+	stops := s.ProjectView.DispatchStops
+	if len(stops) == 0 {
 		return true
 	}
 	if k.Props().StartsSession {
-		return false
+		return slices.ContainsFunc(stops, func(d DispatchStop) bool { return d.Trial != nil && *d.Trial == object })
 	}
 	if k == ActionPrepareWorktree && object.Kind == ObjectUnit {
 		state, err := s.UnitState(ids.ItemID(object.ID))

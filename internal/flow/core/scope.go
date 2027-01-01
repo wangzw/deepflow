@@ -6,7 +6,9 @@ import "github.com/wangzw/deepflow/internal/base/ids"
 // what the snapshot of the next-step stage holds (design-flow "处理一条输入"):
 // with Whole, every open item, every report and the dispatcher queue of the
 // project; otherwise the listed units, tasks, reports and target branches,
-// and the dispatcher queue with Dispatcher.
+// and the dispatcher queue with Dispatcher. Sessions, Runs and Actions are
+// the records the registration stage reads about the input (Names); they
+// are empty in a scope the engine decides again.
 type Scope struct {
 	Whole      bool
 	Units      []ids.ItemID
@@ -14,6 +16,9 @@ type Scope struct {
 	Reports    []ids.ReportID
 	Dispatcher bool
 	Branches   []string
+	Sessions   []ids.SessionID
+	Runs       []ids.RunID
+	Actions    []ids.IdempotencyKey
 }
 
 // Registration is what the registration stage did with one input, from

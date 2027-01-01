@@ -136,6 +136,14 @@ func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
 			if err := w.Validate(); err != nil {
 				return err
 			}
+		case DispatchStopWrite:
+			if (w.Stop.Trial == nil) != (w.Stop.TrialAt == nil) {
+				return invalid("dispatch stop write %d, reason %s, sets only one of its trial and its time", i, w.Stop.Reason)
+			}
+		case EngineRecordWrite:
+			if wh := w.Record.Withheld; wh.Version <= 0 && len(wh.Names) > 0 {
+				return invalid("engine record write %d names withheld credentials of plan version %d", i, wh.Version)
+			}
 		case RequirementWrite:
 			if w.Spec != nil && w.Control == "" {
 				return invalid("requirement write %d registers %s without its control", i, w.Requirement)
@@ -225,8 +233,9 @@ type PauseWrite struct {
 	Control ids.IdempotencyKey
 }
 
-// DispatchStopWrite starts the stop of Stop.Reason or updates its retry time,
-// or with End set ends it at End (row 停止派发).
+// DispatchStopWrite starts the stop of Stop.Reason, or updates an open stop's
+// retry time, reset time, detail and trial, or with End set ends it at End
+// (row 停止派发). Trial and TrialAt are set together.
 type DispatchStopWrite struct {
 	Stop DispatchStop
 	End  *time.Time
