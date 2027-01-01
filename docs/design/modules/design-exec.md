@@ -352,24 +352,29 @@ stateDiagram-v2
 |---|---|
 | `deepflow-step` | 全部脚本步骤共用的程序。每个脚本步骤是它的一个子命令，由发起这个步骤的 `flow` 或 `train` 提供，参数写在命令行上 |
 | `deepflow-check-result` | 会话在沙箱里运行的校验命令，见 [agent 的沙箱里的校验命令](design-agent.md#沙箱里的校验命令) |
+| `deepflow-otel-headers` | 给遥测的请求加上运行的令牌的程序，Claude Code 第一次导出遥测之前运行它，见 [agent 的运行的令牌](design-agent.md#运行的令牌) |
 | `git`、`ssh` | 会话和脚本步骤用的 git 和 ssh |
 | 平台的命令行工具 | 一层包装，每次调用先取令牌，再启动真正的工具，见[平台的令牌](#平台的令牌) |
 
 `deepflow-step` 的子命令共用一张退出码表：重放有冲突、内容已在基点上、检查不通过和步骤自身出错各有一个退出码。调用方把表里没有的非零退出码都当作步骤自身出错，程序崩溃时的退出码也在内。子命令里的 git 命令都经同一段代码执行，由它落实[脚本步骤](#脚本步骤)一节对 git 的要求。
 
-发布时每种架构产出一个完整的程序目录 `dist/<架构>/`，架构名取 Go 的 `GOARCH` 值，例如 `amd64`、`arm64`。部署时取与主机同架构的那个目录作为服务的程序目录，目录里有：
+发布时每种架构产出一个完整的程序目录 `dist/<架构>/`，架构名取 Go 的 `GOARCH` 值，例如 `amd64`、`arm64`。部署时取与主机同架构的那个目录作为服务的程序目录。沙箱里运行的自带程序都在它的 `bin/` 下，在沙箱里就是 `/opt/deepflow/bin` 下的同名文件。目录里有：
 
-| 文件 | 内容 |
+| 位置 | 内容 |
 |---|---|
 | `deepflow` | 服务本身 |
-| `deepflow-step`、`deepflow-check-result` | 脚本步骤共用的程序和校验会话结果的命令 |
 | `supervisor` | 沙箱里的监督程序，speed 的沙箱模块按架构读取 |
 | `credential-helper` | 凭据模块投放进沙箱的助手程序，speed 的凭据模块按架构读取 |
-| `git`、`ssh`、平台的命令行工具和 CA 证书 | 由自带程序的构建脚本放入 |
+| `bin/` | `deepflow-step`、`deepflow-check-result`、`deepflow-otel-headers`、`git`、`ssh`，以及平台的命令行工具的包装，每种工具一份，与工具同名 |
+| `libexec/` | 真正的平台命令行工具，与包装同名；自带的 `git` 用的 shell，以及 `git-core/` 下它的其他程序 |
+| `share/git-core/` | 自带的 `git` 用的模板 |
+| `etc/ca-certificates.crt` | 自带的 CA 证书 |
 
-`deepflow`、`deepflow-step`、`deepflow-check-result`、`supervisor` 和 `credential-helper` 都是 `CGO_ENABLED=0` 的静态构建，由 `make dist` 产出，`make dist-check` 核对。部署用的 systemd 用户服务样例和配置样例放在发布目录的 `deploy/` 里。
+`deepflow` 在主机上运行。`supervisor` 由沙箱模块在主机上读取后放进沙箱，`credential-helper` 由凭据模块在主机上读取后投放进沙箱。这三个文件都不从挂载进沙箱的程序目录里运行，所以不在 `bin/` 下。
 
-自带程序经准备步骤的链接放进 /usr/local/bin。
+`make dist` 以 `CGO_ENABLED=0` 静态构建 `deepflow`、`supervisor`、`credential-helper` 和 `bin/` 下的 `deepflow-step`、`deepflow-check-result`、`deepflow-otel-headers`。`bin/` 下的 `git`、`ssh` 和平台的命令行工具的包装，以及 `libexec/`、`share/` 和 `etc/` 下的内容，由自带程序的构建脚本在这种架构的容器里构建，同样是静态的。构建脚本只往空目录里写，所以先放入它的产物，再运行 `make dist`。`make dist-check` 核对整个程序目录：Go 程序是这种架构的静态构建，构建脚本放入的程序存在并且能执行，CA 证书是不为空的文件。构建的输入都固定了版本：Go 的工具链和依赖的模块由仓库里记下的版本决定，自带程序的源码和构建用的镜像按摘要核对。部署用的 systemd 用户服务样例和配置样例放在发布目录的 `deploy/` 里。
+
+`git`、`ssh` 和平台的命令行工具经准备步骤在 `/usr/local/bin` 下放的链接调用；`bin/` 下的其他自带程序用 `/opt/deepflow/bin` 下的绝对路径启动。
 
 建立沙箱时，`exec` 在声明里写明下列内容，沙箱建成之后才在里面启动调用方的命令：
 
@@ -755,7 +760,7 @@ sequenceDiagram
 | 标准输入 | 未实现 | — |
 | 取消和超时 | 未实现 | — |
 | 主克隆的串行 | 未实现 | — |
-| 自带程序和它们所需的环境 | 部分实现 | `internal/exec/internal/tools`、`tools/bundle.sh`：声明里的用户条目、符号链接和证书的变量，自带程序的静态构建；建立沙箱时带上它们在沙箱生命周期中接上 |
+| 自带程序和它们所需的环境 | 部分实现 | `internal/exec/internal/tools`、`tools/bundle.sh`、`Makefile` 的 `dist`：声明里的用户条目、符号链接和证书的变量，自带程序的静态构建和发布时的程序目录；建立沙箱时带上它们在沙箱生命周期中接上 |
 | 脚本步骤的程序入口和 git 调用的安全规矩 | 已实现 | `cmd/deepflow-step` 的 `main`；`internal/stepkit` 的 `Main`、`Git` |
 | 投放计划的准备、应用、同步和撤掉 | 已实现 | `internal/exec/internal/cred` |
 | `git` 和平台的命令行工具使用平台的令牌 | 已实现 | `internal/exec/internal/cred`：`git` 的凭证助手、每家平台给包装用的助手程序和包装的配置；`internal/exec/cliwrap`、`cmd/deepflow-cli-wrapper`：平台的命令行工具的包装 |

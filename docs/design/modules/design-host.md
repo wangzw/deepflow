@@ -357,7 +357,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 - 数据目录的路径里不能有 `?`，否则数据库的定位符解析会出错。
 - 服务不是以 root 运行。
 - 由用户备好的目录存在，权限够用：存放项目的目录和 Claude Code 的配置目录，运行服务的用户能读、能写、能进入；凭证目录能读、能进入。服务自己的目录，即数据目录、服务一级的固定目录和记忆目录的上级目录，可以还没有，还没有的要能在它已有的上级目录里建出来。
-- 程序目录里的自带程序齐全，各架构的监督程序和助手程序的文件存在并且可读。
+- 程序目录里的自带程序齐全：[自带程序](design-exec.md#自带程序)里列出的程序都在程序目录的 `bin/` 下，是运行服务的用户能执行的普通文件；CA 证书 `etc/ca-certificates.crt` 是这个用户能读、不为空的普通文件。缺了或不合要求的，各是一个问题，写明它在程序目录里的路径。各架构的监督程序和助手程序的文件存在并且可读。
 - 挂载源符合[挂载源](#挂载源)一节的要求。
 - 允许使用的镜像的每一项都合规定，缺省的镜像在这个列表之内。
 
@@ -453,7 +453,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 能力 | 状态 | 代码 |
 |---|---|---|
 | 命令行 | 部分实现 | `cmd/deepflow/main.go`；`internal/host/cli.go` `Main` |
-| 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go` |
+| 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go`：程序目录里还不核对平台的命令行工具的包装，要等 `external` 在打开数据库之前给得出各家平台的工具名 |
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
 | 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：业务模块还没有接入 |
