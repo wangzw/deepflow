@@ -153,3 +153,36 @@ func (s *Store) release(st *stream) {
 		delete(s.live, st.path)
 	}
 }
+
+// view is a consistent picture of a stream: the records saved so far and the
+// end they reach. Records are only ever appended, so the slice stays valid
+// while the writer goes on.
+type view struct {
+	path     string
+	entries  []entry
+	end      int64
+	finished bool
+}
+
+// snapshot returns the saved state of the stream of key: the live writer's
+// index when there is one, otherwise a read-only scan of the file. A missing
+// stream is ErrNotExist.
+func (s *Store) snapshot(key Key) (view, error) {
+	path, err := key.path(s.root)
+	if err != nil {
+		return view{}, err
+	}
+	s.mu.Lock()
+	st := s.live[path]
+	s.mu.Unlock()
+	if st != nil {
+		st.mu.RLock()
+		defer st.mu.RUnlock()
+		return view{path: path, entries: st.entries[:len(st.entries):len(st.entries)], end: st.end, finished: st.finished}, nil
+	}
+	res, err := scanPath(path)
+	if err != nil {
+		return view{}, err
+	}
+	return view{path: path, entries: res.entries, end: res.end}, nil
+}
