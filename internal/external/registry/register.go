@@ -146,7 +146,7 @@ func (r *Registry) readRepo(ctx context.Context, f forge.Forge, repo forge.Repo)
 
 // save checks the repository and dir against the registered projects and
 // saves the pending registration, as one step with respect to other
-// registrations.
+// registrations and to confirmations.
 func (r *Registry) save(ctx context.Context, dir, remote, forgeURL string, info forge.RepoInfo) (external.PendingRegistration, error) {
 	r.registerMu.Lock()
 	defer r.registerMu.Unlock()

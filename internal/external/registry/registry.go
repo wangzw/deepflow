@@ -51,8 +51,10 @@ type Options struct {
 // returned unchanged. Safe for concurrent use.
 type Registry struct {
 	o Options
-	// registerMu makes Register's directory checks and its SavePending one
-	// step with respect to other registrations.
+	// registerMu is held by Register from its ProjectByRepo to its
+	// SavePending and by Confirm throughout, so that neither another
+	// registration nor a confirmation of a pending first registration comes
+	// between Register's checks and its save.
 	registerMu sync.Mutex
 }
 
@@ -140,6 +142,8 @@ func (r *Registry) Confirm(ctx context.Context, project ids.ProjectID) error {
 	if err := needTenant(ctx); err != nil {
 		return err
 	}
+	r.registerMu.Lock()
+	defer r.registerMu.Unlock()
 	p, err := r.o.Store.Project(ctx, nil, project)
 	if err != nil {
 		return err
