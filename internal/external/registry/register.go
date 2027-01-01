@@ -64,15 +64,16 @@ func (r *Registry) readClone(dir string) (mainClone, error) {
 			return readUnder(projectRoot, rel)
 		}
 	}
-	return mainClone{}, refuse(external.RefusedOutsideProjectRoots, nil,
-		"%s does not lie inside any of the project roots %s", dir, strings.Join(r.o.ProjectRoots, ", "))
+	return mainClone{}, refuse(external.RefusedOutsideProjectRoots, nil, "%s does not lie inside any configured project root", dir)
 }
 
+// readUnder reads the main clone at rel in projectRoot; its refusals name the
+// project root by role only.
 func readUnder(projectRoot, rel string) (mainClone, error) {
 	root, err := os.OpenRoot(projectRoot)
 	if err != nil {
-		return mainClone{}, refuse(external.RefusedNotRepositoryRoot, err,
-			"%s cannot be opened: the project root %s cannot be opened", filepath.Join(projectRoot, rel), projectRoot)
+		return mainClone{}, refuse(external.RefusedNotRepositoryRoot, withoutPath(err, "project root"),
+			"%s cannot be read: the project root containing it cannot be opened", filepath.Join(projectRoot, rel))
 	}
 	defer func() { _ = root.Close() }()
 	return readMainClone(root, rel)

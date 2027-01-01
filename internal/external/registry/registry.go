@@ -5,7 +5,9 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,27 +144,39 @@ func (r *Registry) Confirm(ctx context.Context, project ids.ProjectID) error {
 	if err != nil {
 		return err
 	}
-	if err = r.makeMemoryDir(p.MemoryDir); err != nil {
+	if err = r.makeMemoryDir(p); err != nil {
 		return err
 	}
 	_, err = r.o.Store.Confirm(ctx, project, clock.NowUTC(r.o.Clock))
 	return err
 }
 
-func (r *Registry) makeMemoryDir(dir string) error {
-	rel, err := filepath.Rel(r.o.MemoryRoot, dir)
+// makeMemoryDir creates the memory directory of p; its errors name p and the
+// directories by role.
+func (r *Registry) makeMemoryDir(p external.Project) error {
+	rel, err := filepath.Rel(r.o.MemoryRoot, p.MemoryDir)
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return fmt.Errorf("registry: memory directory %q is not inside the memory root %s", dir, r.o.MemoryRoot)
+		return fmt.Errorf("registry: the memory directory of project %s is not inside the memory root", p.Name)
 	}
 	root, err := os.OpenRoot(r.o.MemoryRoot)
 	if err != nil {
-		return fmt.Errorf("registry: open the memory root: %w", err)
+		return fmt.Errorf("registry: create the memory directory of project %s: %w", p.Name, withoutPath(err, "memory root"))
 	}
 	defer func() { _ = root.Close() }()
 	if err = root.MkdirAll(rel, 0o700); err != nil {
-		return fmt.Errorf("registry: create the memory directory %s: %w", dir, err)
+		return fmt.Errorf("registry: create the memory directory of project %s: %w", p.Name, withoutPath(err, "memory directory"))
 	}
 	return nil
+}
+
+// withoutPath returns err, a *fs.PathError as os.OpenRoot and os.Root's
+// methods return, with its path replaced by role, so that its text names no
+// configured directory while errors.Is and errors.As match as before.
+func withoutPath(err error, role string) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return &fs.PathError{Op: pe.Op, Path: role, Err: pe.Err}
+	}
+	return err
 }
 
 // Withdraw drops the pending registration of project, if any.
