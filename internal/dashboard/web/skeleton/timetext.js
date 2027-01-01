@@ -7,7 +7,7 @@ import { fill } from "./i18n.js";
 
 const RELATIVE = {
   en: { ago: "{d} ago", since: "for {d}", until: "in {d}" },
-  zh: { ago: "{d}前", since: "已 {d}", until: "{d}后" },
+  zh: { ago: "{d}前", since: "已过 {d}", until: "{d}后" },
 };
 
 /**
