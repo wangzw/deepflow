@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/sandbox"
 	"github.com/vislake/speed/pkg/tenant"
 
@@ -73,6 +74,7 @@ type Service struct {
 	life     context.Context
 	stop     context.CancelFunc
 	keys     keyLocks
+	stdin    stdinLocks
 	queues   queues
 	lookups  lookups
 	trackers trackers
@@ -174,15 +176,15 @@ func (s *Service) detach(ctx context.Context) (context.Context, context.CancelFu
 	}
 }
 
-// spawn runs fn in the background with a context detached from ctx; Close waits for it. After Close
-// it does nothing.
+// spawn runs fn in the background with a context detached from ctx that carries the service's logger
+// for what fn calls; Close waits for it. After Close it does nothing.
 func (s *Service) spawn(ctx context.Context, fn func(context.Context)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return
 	}
-	bg, cancel := s.detach(ctx)
+	bg, cancel := s.detach(log.WithLogger(ctx, s.log))
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
