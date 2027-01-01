@@ -30,7 +30,8 @@ type ControlInput struct {
 }
 
 // RunInput is how one run of a session the engine manages ended. Its identity
-// is the run, or for a review session's run the submission it judged.
+// is the run, so each run of a review session that judged one submission,
+// the re-review included, is an input of its own.
 type RunInput struct {
 	Run     ids.RunID
 	Session ids.SessionID
@@ -173,13 +174,8 @@ func (TimerInput) Source() Source { return SourceTimer }
 // Identity returns the control call's identifier.
 func (p ControlInput) Identity() string { return string(p.Request.ID) }
 
-// Identity returns the submission when set, otherwise the run.
-func (p RunInput) Identity() string {
-	if p.Submission != "" {
-		return string(p.Submission)
-	}
-	return string(p.Run)
-}
+// Identity returns the run.
+func (p RunInput) Identity() string { return string(p.Run) }
 
 // Identity returns the question's identifier.
 func (p QuestionInput) Identity() string { return string(p.Question.ID) }

@@ -529,6 +529,21 @@ func validInputs() map[string]core.Input {
 	}
 }
 
+// TestRunInputIdentity checks that two runs of review sessions that judged
+// the same submission are two inputs: a review stopped and the one
+// dispatched again, or a review and the re-review, each have their verdict.
+func TestRunInputIdentity(t *testing.T) {
+	first := core.RunInput{Run: testRun, Session: testSession, Submission: testSubmission}
+	second := first
+	second.Run = "0190a0b2-0000-7000-8000-000000000009"
+	if first.Identity() == second.Identity() {
+		t.Errorf("runs %s and %s of submission %s share the identity %q", first.Run, second.Run, testSubmission, first.Identity())
+	}
+	if got := first.Identity(); got != string(testRun) {
+		t.Errorf("identity %q, want the run %q", got, testRun)
+	}
+}
+
 // TestInputValidate checks that Validate accepts a valid input of every
 // source and refuses each missing or inconsistent field with ErrInvalid.
 func TestInputValidate(t *testing.T) {
@@ -547,8 +562,8 @@ func TestInputValidate(t *testing.T) {
 			t.Errorf("no valid input of source %s", s)
 		}
 	}
-	if got, want := valid["review run"].Identity, string(testSubmission); got != want {
-		t.Errorf("identity of a review run %q, want the submission %q", got, want)
+	if got, want := valid["review run"].Identity, string(testRun); got != want {
+		t.Errorf("identity of a review run %q, want the run %q", got, want)
 	}
 	if got := valid["train report"].Identity; got != "12" {
 		t.Errorf("identity of a train report %q, want the report number", got)

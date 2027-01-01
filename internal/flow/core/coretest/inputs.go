@@ -29,9 +29,10 @@ func Control(project ids.ProjectID, at time.Time, id ids.IdempotencyKey, c flow.
 }
 
 // Run returns the input of a run that ended with the result; a nil result
-// stands for a run that was stopped without one.
-func Run(project ids.ProjectID, at time.Time, run ids.RunID, session ids.SessionID, result kinds.Result) core.Input {
-	p := core.RunInput{Run: run, Session: session, Outcome: port.Outcome{Kind: port.OutcomeStopped}}
+// stands for a run that was stopped without one. submission is the
+// submission a review session's run judged, empty for every other run.
+func Run(project ids.ProjectID, at time.Time, run ids.RunID, session ids.SessionID, submission ids.SubmissionID, result kinds.Result) core.Input {
+	p := core.RunInput{Run: run, Session: session, Submission: submission, Outcome: port.Outcome{Kind: port.OutcomeStopped}}
 	if result != nil {
 		raw, err := json.Marshal(result)
 		if err != nil {

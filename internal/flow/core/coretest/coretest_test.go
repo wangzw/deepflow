@@ -119,8 +119,9 @@ func TestBuiltInputsValid(t *testing.T) {
 	cases := map[string]core.Input{
 		"control": coretest.Control(project, now, "conversation-1:pause", flow.PauseProject{Project: project}),
 		"discard": coretest.Control("", now, "page-1", flow.DiscardConversation{Conversation: coretest.Conversation, Session: session}),
-		"run":     coretest.Run(project, now, run, session, &kinds.EngineerWait{}),
-		"stopped": coretest.Run(project, now, run, session, nil),
+		"run":     coretest.Run(project, now, run, session, "", &kinds.EngineerWait{}),
+		"stopped": coretest.Run(project, now, run, session, "", nil),
+		"review":  coretest.Run(project, now, run, session, coretest.Submission, &kinds.ReviewerApprove{}),
 		"asked":   coretest.Question(project, now, question),
 		"answer":  coretest.Question(project, now, answered),
 		"action": coretest.ActionResult(project, now,
@@ -162,6 +163,9 @@ func TestBuiltInputsValid(t *testing.T) {
 	}
 	if got := cases["stopped"].Payload.(core.RunInput).Outcome.Kind; got != port.OutcomeStopped {
 		t.Errorf("outcome of a run without result %s", got)
+	}
+	if in := cases["review"]; in.Payload.(core.RunInput).Submission != coretest.Submission || in.Identity != string(run) {
+		t.Errorf("review run: submission %q, identity %q; want %q and the run", in.Payload.(core.RunInput).Submission, in.Identity, coretest.Submission)
 	}
 	if got := cases["train"].Payload.(core.TrainInput).Event.Project; got != project {
 		t.Errorf("event project %q, want the input's", got)
