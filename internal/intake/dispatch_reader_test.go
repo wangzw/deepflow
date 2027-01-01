@@ -432,3 +432,52 @@ func TestReaderDefectLogsClassOfError(t *testing.T) {
 		t.Errorf("log lacks the class outcome-unknown:\n%s", logs.String())
 	}
 }
+
+// TestReaderLoopRecordCarriesNoErrorText checks that what the reader's read
+// returns to the loop, and so the loop's record of a failed run, has the class
+// of the error and not its text.
+func TestReaderLoopRecordCarriesNoErrorText(t *testing.T) {
+	lower := fmt.Errorf("open %s: disk I/O error", dispatchLeakPath)
+	check := func(t *testing.T, r *dispatchRig) {
+		t.Helper()
+		var found bool
+		for line := range strings.Lines(r.logs.String()) {
+			if !strings.Contains(line, "loop: a run failed") {
+				continue
+			}
+			found = true
+			if strings.Contains(line, dispatchLeakPath) {
+				t.Errorf("record = %s, want no text of a lower error", line)
+			}
+		}
+		if !found {
+			t.Errorf("log lacks the loop's record of a failed run:\n%s", r.logs)
+		}
+	}
+	t.Run("tenant list", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchRig(t)
+			r.logs = &dispatchLogs{}
+			r.d = r.startDispatcher(t, func(c *intake.DispatchConfig) {
+				c.Tenants = &dispatchFakeRoster{T: t, ListErr: lower}
+			})
+			check(t, r)
+		})
+	})
+	t.Run("tenant read", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchRig(t)
+			r.logs = &dispatchLogs{}
+			err := r.h.Callback().Query().After("gorm:query").Register("test:fail-position", func(tx *gorm.DB) {
+				if strings.Contains(tx.Statement.SQL.String(), "intake_positions") {
+					_ = tx.AddError(lower)
+				}
+			})
+			if err != nil {
+				t.Fatalf("register callback: %v", err)
+			}
+			r.d = r.startDispatcher(t)
+			check(t, r)
+		})
+	})
+}

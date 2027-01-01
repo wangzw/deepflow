@@ -119,7 +119,7 @@ func (r dispatchReader) stop(ctx context.Context) error {
 func (d *assistantDispatcher) read(ctx context.Context) error {
 	tenants, err := d.c.Tenants.List(ctx)
 	if err != nil {
-		return fmt.Errorf("intake: list the tenants to read agent's assistant stream for: %w", err)
+		return fmt.Errorf("intake: list the tenants to read agent's assistant stream for: %s", errclass.Of(err))
 	}
 	var (
 		errs  []error
@@ -132,7 +132,7 @@ func (d *assistantDispatcher) read(ctx context.Context) error {
 		}
 		w, readErr := d.readTenant(tctx, t.ID)
 		if readErr != nil {
-			errs = append(errs, fmt.Errorf("tenant %s: %w", t.ID, readErr))
+			errs = append(errs, fmt.Errorf("tenant %s: %s", t.ID, errclass.Of(readErr)))
 		}
 		if w != nil {
 			waits = append(waits, *w)
