@@ -2,12 +2,17 @@ module github.com/wangzw/deepflow
 
 go 1.27.4
 
-require github.com/vislake/speed/pkg v0.0.0
+require (
+	github.com/vislake/speed/pkg v0.0.0
+	gorm.io/gorm v1.31.2
+)
 
 require (
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/jinzhu/inflection v1.0.0 // indirect
+	github.com/jinzhu/now v1.1.5 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
 	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
