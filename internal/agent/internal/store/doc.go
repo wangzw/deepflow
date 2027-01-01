@@ -16,6 +16,8 @@
 //     calls no exec function and touches no file.
 //   - A read goes through dbtx.ReadOnly: in the caller's transaction when one
 //     is given, in a read-only transaction of its own otherwise.
+//   - A time column holds UTC text, which the selections by time window compare
+//     as text; writers store times in UTC.
 //   - No column holds a credential value, command output or a run token in
 //     clear.
 package store
