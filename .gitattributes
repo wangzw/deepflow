@@ -3,6 +3,9 @@
 # - Test code whose file name and directory do not follow common test naming
 #   is marked `devflow-test`; the entry lands together with the file.
 
+# In-memory test double of the external contract.
+internal/external/externaltest/*.go devflow-test
+
 # OpenAPI fragments that modules generate with speed's generator.
 **/openapi/*.json linguist-generated
 
