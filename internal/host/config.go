@@ -114,8 +114,8 @@ type LogConfig struct {
 	MaxFiles  int    // log.max-files, default 10
 }
 
-// LoadConfig reads the configuration file at path and decodes and validates
-// it. Every problem found is returned in one *ConfigError; a file that cannot
+// LoadConfig reads the configuration file at path, decodes and validates it
+// and checks the host against it. Every problem found is returned in one *ConfigError; a file that cannot
 // be read is a *ConfigError with one problem wrapping the cause, so
 // errors.Is(err, fs.ErrNotExist) holds for a missing file. Settings come only
 // from the file: no environment variable is read, except that HOME gives the
@@ -130,7 +130,8 @@ func LoadConfig(ctx context.Context, path string) (Config, error) {
 	if err != nil {
 		return Config{}, newConfigError(file, []ConfigProblem{fileProblem(err)})
 	}
-	cfg, problems := decodeConfig(ctx, data)
+	cfg, problems, bad := decodeConfig(ctx, data)
+	problems = append(problems, runHostChecks(&cfg, bad)...)
 	if len(problems) > 0 {
 		return Config{}, newConfigError(file, problems)
 	}
@@ -142,7 +143,7 @@ func LoadConfig(ctx context.Context, path string) (Config, error) {
 // does after reading the file, and returns its problems in one *ConfigError
 // whose File is empty.
 func DecodeConfig(ctx context.Context, data []byte) (Config, error) {
-	cfg, problems := decodeConfig(ctx, data)
+	cfg, problems, _ := decodeConfig(ctx, data)
 	if len(problems) > 0 {
 		return Config{}, newConfigError("", problems)
 	}
@@ -239,6 +240,7 @@ const (
 
 const (
 	requireAbsolutePath     = "an absolute path"
+	requireNoQuestionMark   = "an absolute path without '?' (it would break the database locator)"
 	requireHomeDirectory    = "an absolute path; the default lies in the home directory, which is not known"
 	requireProjectRootName  = "a name of 1 to 32 lowercase letters, digits and hyphens, starting with a letter or a digit"
 	requireSSHAgentName     = "lowercase letters, digits and hyphens, starting with a letter or a digit"
@@ -457,14 +459,16 @@ func parseDocument(data []byte) (map[string]any, error) {
 	return nil, errors.New("the speed YAML module delivers no config.Format")
 }
 
-func decodeConfig(ctx context.Context, data []byte) (Config, []ConfigProblem) {
+// decodeConfig decodes the document and returns the problems of its values and
+// the keys that have one.
+func decodeConfig(ctx context.Context, data []byte) (Config, []ConfigProblem, map[string]bool) {
 	tree, err := parseDocument(data)
 	if err != nil {
-		return Config{}, []ConfigProblem{{Requirement: "valid YAML: " + err.Error(), cause: err}}
+		return Config{}, []ConfigProblem{{Requirement: "valid YAML: " + err.Error(), cause: err}}, nil
 	}
 	reader, err := loadDocument(ctx, data)
 	if err != nil {
-		return Config{}, []ConfigProblem{errorProblem(tree, err)}
+		return Config{}, []ConfigProblem{errorProblem(tree, err)}, nil
 	}
 	d := &configDecoder{tree: tree, reader: reader, bad: map[string]bool{}}
 	carrier := defaultCarrier()
@@ -478,7 +482,7 @@ func decodeConfig(ctx context.Context, data []byte) (Config, []ConfigProblem) {
 			d.add(errorProblem(tree, member))
 		}
 	}
-	return d.build(&carrier), d.problems
+	return d.build(&carrier), d.problems, d.bad
 }
 
 // errorProblem turns a failure speed reports into a problem; a *config.KeyError
@@ -648,7 +652,7 @@ func (d *configDecoder) build(c *configCarrier) Config {
 
 func (d *configDecoder) buildPaths(c *pathsCarrier) PathsConfig {
 	p := PathsConfig{
-		DataDir:         d.absolute(keyDataDir, c.DataDir),
+		DataDir:         d.dataDir(c.DataDir),
 		ProgramDir:      d.absolute(keyProgramDir, c.ProgramDir),
 		ProjectRoots:    d.projectRoots(c.ProjectRoots),
 		ServiceDir:      d.absolute(keyServiceDir, c.ServiceDir),
@@ -670,6 +674,12 @@ func (d *configDecoder) buildPaths(c *pathsCarrier) PathsConfig {
 func (d *configDecoder) absolute(key, value string) string {
 	d.check(key, filepath.IsAbs(value), requireAbsolutePath)
 	return filepath.Clean(value)
+}
+
+func (d *configDecoder) dataDir(value string) string {
+	dir := d.absolute(keyDataDir, value)
+	d.check(keyDataDir, !strings.Contains(dir, "?"), requireNoQuestionMark)
+	return dir
 }
 
 func (d *configDecoder) homeDefault(key, value string, elem ...string) string {

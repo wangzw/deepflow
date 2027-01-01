@@ -165,6 +165,7 @@ func assertConfig(t *testing.T, got, want Config) {
 // problem only for the keys whose default needs it.
 func TestConfigDecodesDefaults(t *testing.T) {
 	ctx := context.Background()
+	withoutHostChecks(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	tree := requiredSettings()
@@ -239,6 +240,8 @@ func invalidSettings() []invalidSetting {
 	long := strings.Repeat("a", 33)
 	return []invalidSetting{
 		{"data-dir relative", keyDataDir, keyDataDir, "data", keyDataDir, "data", requireAbsolutePath},
+		{"data-dir question mark", keyDataDir, keyDataDir, "/srv/deepflow?x", keyDataDir, "/srv/deepflow?x", requireNoQuestionMark},
+		{"data-dir question mark in a directory", keyDataDir, keyDataDir, "/srv/a?b/data", keyDataDir, "/srv/a?b/data", requireNoQuestionMark},
 		{"data-dir mapping", keyDataDir, keyDataDir, map[string]any{"a": "b"}, keyDataDir, "mapping", "a string"},
 		{"data-dir null", keyDataDir, keyDataDir, nil, keyDataDir, "(not set)", "required"},
 		{"program-dir relative", keyProgramDir, keyProgramDir, "bin", keyProgramDir, "bin", requireAbsolutePath},
@@ -389,6 +392,7 @@ func TestConfigListsAllProblems(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	t.Run("value errors and host checks", func(t *testing.T) {
+		withoutHostChecks(t)
 		tree := requiredSettings()
 		setting(tree, keyMemoryRoot, removed{})
 		setting(tree, keyLogMaxFiles, "many")
@@ -589,6 +593,7 @@ func TestConfigFileErrors(t *testing.T) {
 	})
 
 	t.Run("not YAML", func(t *testing.T) {
+		withoutHostChecks(t)
 		path := writeConfig(t, []byte("paths: [unclosed\n"))
 		_, err := LoadConfig(ctx, path)
 		single(t, err, path, "valid YAML: ")
