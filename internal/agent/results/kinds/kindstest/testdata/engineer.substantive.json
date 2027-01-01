@@ -1,0 +1,5 @@
+{
+  "kind": "engineer.substantive",
+  "report": 5,
+  "reason": "The conflict changes the behaviour of the merged module."
+}

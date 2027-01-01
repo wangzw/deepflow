@@ -1,0 +1,5 @@
+{
+  "kind": "engineer.report",
+  "report": "docs/reports/probe-result.md",
+  "evidence": "docs/reports/probe-evidence.md"
+}

@@ -1,0 +1,6 @@
+{
+  "kind": "engineer.mechanical_fix",
+  "report": 4,
+  "segment": {"base": "3f786850e387550fdab836ed7e6dc881de23001b", "head": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"},
+  "fixes": []
+}
