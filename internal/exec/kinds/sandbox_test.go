@@ -208,8 +208,11 @@ func TestSandboxKindListGet(t *testing.T) {
 
 	kind := NewSandboxKind(fx.db)
 	s := fx.boxes[0]
-	for id, at := range map[string]time.Duration{"first": time.Hour, "second": 2 * time.Hour} {
-		if err := store.SetBackend(fx.first, fx.db, s.ID, "backend-"+id, epoch.Add(at)); err != nil {
+	for _, b := range []struct {
+		id string
+		at time.Duration
+	}{{"first", time.Hour}, {"second", 2 * time.Hour}} {
+		if err := store.SetBackend(fx.first, fx.db, s.ID, "backend-"+b.id, epoch.Add(b.at)); err != nil {
 			t.Fatal(err)
 		}
 	}
