@@ -57,6 +57,9 @@ func timedFlowExclusion(a FlowAction) Exclusion {
 // timedJudgeNotDone judges action a, which flow recorded and has not done
 // and which is neither running nor retrying.
 func timedJudgeNotDone(res *TimedResult, s Snapshot, el Elapsed, waits map[string][]WaitFact, a FlowAction) error {
+	if a.CreatedAt.IsZero() {
+		return invalidKey("flow action %q has a zero CreatedAt", a.ID)
+	}
 	if timedWaitsForUser(a.Cause, a.Item.Project, s.Ledger.Pending) {
 		return nil
 	}
@@ -77,6 +80,9 @@ func timedJudgeNotDone(res *TimedResult, s Snapshot, el Elapsed, waits map[strin
 // timedJudgeRetrying judges action a, which retries without counting its
 // retries.
 func timedJudgeRetrying(res *TimedResult, s Snapshot, el Elapsed, waits map[string][]WaitFact, a FlowAction) error {
+	if a.FirstFailureAt.IsZero() {
+		return invalidKey("flow action %q has a zero FirstFailureAt", a.ID)
+	}
 	if timedWaitsForUser(a.Cause, a.Item.Project, s.Ledger.Pending) {
 		return nil
 	}

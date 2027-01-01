@@ -25,6 +25,14 @@ func timedJudgePlatform(s Snapshot, el Elapsed) (TimedResult, error) {
 		if f.LastRoundOK || f.Failure == PlatformTokenInvalid {
 			continue
 		}
+		if !f.Failure.Valid() {
+			errs = append(errs, invalidKey("external project %q has an unknown failure %d", f.Project, int(f.Failure)))
+			continue
+		}
+		if f.LastSuccessAt != nil && f.LastSuccessAt.IsZero() {
+			errs = append(errs, invalidKey("external project %q has a zero LastSuccessAt", f.Project))
+			continue
+		}
 		start, ok := timedPlatformStart(s.Periods, f)
 		if !ok {
 			continue

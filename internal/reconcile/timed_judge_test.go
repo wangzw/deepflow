@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -111,6 +112,54 @@ func TestJudgeTimedFailsOnBadFact(t *testing.T) {
 			t.Errorf("result with an error = %+v, want empty", res)
 		}
 	})
+
+	// Each case breaks one fact that a row needs; the error matches
+	// ErrInvalidCauseKey and names the fact and what is wrong with it.
+	zero := time.Time{}
+	bad := []struct {
+		name  string
+		mut   func(*Snapshot)
+		names []string
+	}{
+		{"zero start of a run", func(s *Snapshot) { s.Agent.Runs[0].StartedAt = zero }, []string{"r1", "StartedAt"}},
+		{"zero last output of a run", func(s *Snapshot) { s.Agent.Runs[1].LastOutputAt = &zero }, []string{"r2", "LastOutputAt"}},
+		{"zero stop of a run", func(s *Snapshot) { s.Agent.Runs[1].StopSentAt = &zero }, []string{"r2", "StopSentAt"}},
+		{"zero start of a building entry", func(s *Snapshot) { s.Train.Entries[0].Since = zero }, []string{"e1", "Since"}},
+		{"unknown state of an entry", func(s *Snapshot) { s.Train.Entries[1].State = EntryStateUnknown }, []string{"e2", "state"}},
+		{"checking segment without its start", func(s *Snapshot) { s.Train.Segments[0].CheckStartedAt = nil }, []string{"sg1", "CheckStartedAt"}},
+		{"checking segment with a zero start", func(s *Snapshot) { s.Train.Segments[0].CheckStartedAt = &zero }, []string{"sg1", "CheckStartedAt"}},
+		{"unknown state of a segment", func(s *Snapshot) { s.Train.Segments[0].State = SegmentStateUnknown }, []string{"sg1", "state"}},
+		{"zero first failure of a blocked action", func(s *Snapshot) { s.Train.Blocked[0].FirstFailureAt = zero }, []string{"b1", "FirstFailureAt"}},
+		{"unknown step of a blocked action", func(s *Snapshot) { s.Train.Blocked[0].Step = BlockedStepUnknown }, []string{"b1", "step"}},
+		{"zero creation of an action not done", func(s *Snapshot) { s.Flow.Actions[0].CreatedAt = zero }, []string{"a1", "CreatedAt"}},
+		{"zero first failure of a retrying action", func(s *Snapshot) { s.Flow.Actions[1].FirstFailureAt = zero }, []string{"a2", "FirstFailureAt"}},
+		{"zero change of a mismatched unit", func(s *Snapshot) { s.Flow.Items[2].Since = zero }, []string{"u3", "Since"}},
+		{"zero change of an entry of a mismatched unit", func(s *Snapshot) {
+			s.Train.Entries = append(s.Train.Entries, TrainEntryFact{
+				Object: Object{Project: "p", Kind: ObjectTrainEntry, ID: "e3"}, Unit: "u3", State: EntryLanded,
+			})
+		}, []string{"e3", "Since"}},
+		{"zero last success of a project", func(s *Snapshot) { s.External.Projects[0].LastSuccessAt = &zero }, []string{`"p"`, "LastSuccessAt"}},
+		{"unknown platform failure", func(s *Snapshot) { s.External.Projects[0].Failure = PlatformFailure(99) }, []string{`"p"`, "failure"}},
+	}
+	for _, c := range bad {
+		t.Run(c.name, func(t *testing.T) {
+			s := timedJudgeSnapshot()
+			c.mut(&s)
+			res, err := JudgeTimed(s, NewElapsed(s.Now, nil))
+			if !errors.Is(err, ErrInvalidCauseKey) {
+				t.Fatalf("err = %v, want an ErrInvalidCauseKey error", err)
+			}
+			for _, n := range c.names {
+				if !strings.Contains(err.Error(), n) {
+					t.Errorf("err = %v, want it to name %s", err, n)
+				}
+			}
+			if len(res.Found)+len(res.Candidates)+len(res.Propose)+len(res.Clear) != 0 {
+				t.Errorf("result with an error = %+v, want empty", res)
+			}
+		})
+	}
 
 	t.Run("unresolved limit and bad fact are both reported", func(t *testing.T) {
 		s := timedJudgeSnapshot()

@@ -16,6 +16,10 @@ type timedUnitEntries struct {
 	open bool
 	// project is the project of the unit's first entry that has not ended.
 	project ids.ProjectID
+	// zeroSince is the first of the unit's entries whose Since is zero;
+	// hasZeroSince reports whether there is one.
+	zeroSince    Object
+	hasZeroSince bool
 }
 
 // timedJudgeMismatch judges the row 单元和上车项对不上 of design-reconcile
@@ -37,6 +41,9 @@ func timedJudgeMismatch(s Snapshot, el Elapsed) (TimedResult, error) {
 	}
 	entries := make(map[ids.ItemID]*timedUnitEntries)
 	for _, e := range s.Train.Entries {
+		if !e.State.Valid() {
+			errs = append(errs, invalidKey("train entry %q of project %q has an unknown state", e.Object.ID, e.Object.Project))
+		}
 		u := entries[e.Unit]
 		if u == nil {
 			u = &timedUnitEntries{}
@@ -44,6 +51,9 @@ func timedJudgeMismatch(s Snapshot, el Elapsed) (TimedResult, error) {
 		}
 		if e.Since.After(u.latest) {
 			u.latest = e.Since
+		}
+		if e.Since.IsZero() && !u.hasZeroSince {
+			u.zeroSince, u.hasZeroSince = e.Object, true
 		}
 		if !u.open && !e.State.Ended() {
 			u.open, u.project = true, e.Object.Project
@@ -86,6 +96,12 @@ func timedJudgeMismatch(s Snapshot, el Elapsed) (TimedResult, error) {
 // the unit's flow item when inFlow; ents is nil when the unit has no entry.
 // Ended entries count for the start of the wait.
 func timedJudgeUnit(res *TimedResult, s Snapshot, el Elapsed, unit ids.ItemID, it FlowItem, inFlow bool, ents *timedUnitEntries) error {
+	if inFlow && it.Since.IsZero() {
+		return invalidKey("unit %q of project %q has a zero Since", unit, it.Object.Project)
+	}
+	if ents != nil && ents.hasZeroSince {
+		return invalidKey("train entry %q of project %q has a zero Since", ents.zeroSince.ID, ents.zeroSince.Project)
+	}
 	var since time.Time
 	var a Affected
 	if ents != nil {

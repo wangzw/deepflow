@@ -68,11 +68,14 @@ func timedJudgeSilent(res *TimedResult, s Snapshot, el Elapsed, recorded map[Cau
 	if isRecorded && rec.Since.IsZero() {
 		return invalidKey("stall record %q of run %q has a zero Since", key, r.ID)
 	}
-	ex := timedExclusion(r.Project, "", "", PeriodSandboxBackendUnreachable)
-	last := r.StartedAt
+	last, field := r.StartedAt, "StartedAt"
 	if r.LastOutputAt != nil {
-		last = *r.LastOutputAt
+		last, field = *r.LastOutputAt, "LastOutputAt"
 	}
+	if last.IsZero() {
+		return invalidKey("run %q has a zero %s", r.ID, field)
+	}
+	ex := timedExclusion(r.Project, "", "", PeriodSandboxBackendUnreachable)
 	since := el.SilentSince(last, ex)
 	passed := r.LastOutputAt != nil && r.LastOutputAt.After(rec.Since)
 	timedRunVerdict(res, RunStall{
@@ -91,6 +94,9 @@ func timedJudgeNotStopping(res *TimedResult, s Snapshot, el Elapsed, recorded ma
 	key, err := RunNotStoppingKey(r.ID)
 	if err != nil {
 		return err
+	}
+	if r.StopSentAt.IsZero() {
+		return invalidKey("run %q has a zero StopSentAt", r.ID)
 	}
 	_, isRecorded := recorded[key]
 	ex := timedExclusion(r.Project, "", "", PeriodSandboxBackendUnreachable)

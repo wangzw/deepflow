@@ -19,6 +19,10 @@ func timedJudgeTrain(s Snapshot, el Elapsed) (TimedResult, error) {
 	}
 
 	for _, e := range s.Train.Entries {
+		if !e.State.Valid() {
+			errs = append(errs, invalidKey("train entry %q of project %q has an unknown state", e.Object.ID, e.Object.Project))
+			continue
+		}
 		if e.State != EntryBuilding || blocked[e.Object.ID] {
 			continue
 		}
@@ -27,7 +31,11 @@ func timedJudgeTrain(s Snapshot, el Elapsed) (TimedResult, error) {
 		}
 	}
 	for _, sg := range s.Train.Segments {
-		if sg.State != SegmentChecking || sg.CheckStartedAt == nil {
+		if !sg.State.Valid() {
+			errs = append(errs, invalidKey("merge segment %q of project %q has an unknown state", sg.Object.ID, sg.Object.Project))
+			continue
+		}
+		if sg.State != SegmentChecking {
 			continue
 		}
 		if err := timedJudgeCheck(&res, s, el, entries, sg); err != nil {
@@ -50,6 +58,9 @@ func timedJudgeTrain(s Snapshot, el Elapsed) (TimedResult, error) {
 // state building and has no blocked action of its own.
 func timedJudgeBuild(res *TimedResult, s Snapshot, el Elapsed, e TrainEntryFact) error {
 	project := e.Object.Project
+	if e.Since.IsZero() {
+		return invalidKey("train entry %q of project %q has a zero Since", e.Object.ID, project)
+	}
 	limit, err := timedLimit(s.Limits, project, timedLimitSegmentBuild)
 	if err != nil {
 		return err
@@ -70,9 +81,15 @@ func timedJudgeBuild(res *TimedResult, s Snapshot, el Elapsed, e TrainEntryFact)
 }
 
 // timedJudgeCheck judges the check of segment sg, which is in state checking
-// and has started.
+// and so must have started.
 func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[string]TrainEntryFact, sg SegmentFact) error {
 	project := sg.Object.Project
+	if sg.CheckStartedAt == nil {
+		return invalidKey("merge segment %q of project %q is checking without CheckStartedAt", sg.Object.ID, project)
+	}
+	if sg.CheckStartedAt.IsZero() {
+		return invalidKey("merge segment %q of project %q has a zero CheckStartedAt", sg.Object.ID, project)
+	}
 	limit, err := timedLimit(s.Limits, project, timedLimitSegmentCheck)
 	if err != nil {
 		return err
@@ -96,6 +113,12 @@ func timedJudgeCheck(res *TimedResult, s Snapshot, el Elapsed, entries map[strin
 // exclusions that need the entry do not apply.
 func timedJudgeBlocked(res *TimedResult, s Snapshot, el Elapsed, entries map[string]TrainEntryFact, b BlockedActionFact) error {
 	project := b.Entry.Project
+	if !b.Step.Valid() {
+		return invalidKey("blocked action %q of train entry %q has an unknown step", b.ID, b.Entry.ID)
+	}
+	if b.FirstFailureAt.IsZero() {
+		return invalidKey("blocked action %q of train entry %q has a zero FirstFailureAt", b.ID, b.Entry.ID)
+	}
 	if timedWaitsForUser(b.Cause, project, s.Ledger.Pending) {
 		return nil
 	}

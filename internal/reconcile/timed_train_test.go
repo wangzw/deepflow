@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -223,8 +224,10 @@ func TestJudgeSegment(t *testing.T) {
 		{name: "hold of the entry's unit is not counted", period: PeriodHold},
 		{name: "backend unreachable is still counted", period: PeriodSandboxBackendUnreachable, found: true},
 		{name: "branch fault is still counted", period: PeriodTargetBranchFault, found: true},
-		{name: "not started is not judged", mut: func(sg *SegmentFact) { sg.CheckStartedAt = nil }},
 		{name: "not checking is not judged", mut: func(sg *SegmentFact) { sg.State = SegmentAwaitingCheck }},
+		{name: "not checking and not started is not judged", mut: func(sg *SegmentFact) {
+			sg.State, sg.CheckStartedAt = SegmentAwaitingCheck, nil
+		}},
 		{name: "entry missing still judged", found: true, mut: func(sg *SegmentFact) { sg.Entry.ID = "gone" }},
 	}
 	for _, tc := range checkCases {
@@ -241,6 +244,15 @@ func TestJudgeSegment(t *testing.T) {
 			timedTrainWant(t, res, want, nil)
 		})
 	}
+
+	t.Run("check/checking without a start is an error", func(t *testing.T) {
+		s := checkSnap(func(sg *SegmentFact) { sg.CheckStartedAt = nil })
+		res, err := timedJudgeTrain(s, timedTrainElapsed{now: s.Now})
+		if !errors.Is(err, ErrInvalidCauseKey) || !strings.Contains(err.Error(), "s1") ||
+			!strings.Contains(err.Error(), "CheckStartedAt") || len(res.Found) != 0 {
+			t.Errorf("res = %+v, err = %v; want an ErrInvalidCauseKey error naming s1 and CheckStartedAt", res, err)
+		}
+	})
 
 	t.Run("check/entry missing keeps the hold time", func(t *testing.T) {
 		// Without the entry the unit is unknown, so its hold cannot be subtracted.
