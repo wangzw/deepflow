@@ -166,7 +166,7 @@ func (h *hostChecker) creatable(key, path, requirement string) {
 			return
 		}
 		ancestor = parent
-		info, err := os.Stat(ancestor) //nolint:gosec // G703: paths the deployer configured are checked as written
+		info, err := os.Stat(ancestor) //nolint:gosec // G703: ancestors of a path the deployer configured
 		if err == nil {
 			if !info.IsDir() {
 				h.fail(key, path, requirement, ancestor+" is not a directory")
