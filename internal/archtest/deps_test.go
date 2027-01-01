@@ -14,6 +14,8 @@ import (
 const (
 	modulePath = "github.com/wangzw/deepflow"
 	speedPath  = "github.com/vislake/speed/pkg"
+	// tenanttestPath writes a tenant into a context without the roster's checks, so only test files may import it.
+	tenanttestPath = speedPath + "/tenant/tenanttest"
 )
 
 // modules lists the business modules from the top of the dependency order to the bottom.
@@ -114,6 +116,11 @@ func moduleViolations(pkgs []listedPackage) []string {
 				if hasPathPrefix(imp, speedPath+"/"+r.family) && !slices.Contains(r.allowed, importerModule) {
 					add(p.ImportPath, imp, fmt.Sprintf("speed %s packages may be imported only by %s", r.family, strings.Join(r.allowed, ", ")))
 				}
+			}
+		}
+		for _, imp := range p.Imports {
+			if hasPathPrefix(imp, tenanttestPath) {
+				add(p.ImportPath, imp, "speed's tenanttest may be imported only by test files")
 			}
 		}
 	}
@@ -263,8 +270,18 @@ func TestModuleDependencyViolations(t *testing.T) {
 			want: []string{mod("ledger") + " imports " + speed("audit") + ": speed audit packages may be imported only by exec, host"},
 		},
 		{
+			name: "non-test file imports speed tenanttest",
+			pkgs: []listedPackage{pkg("internal/stats/statstest", speed("tenant/tenanttest"))},
+			want: []string{mod("stats/statstest") + " imports " + speed("tenant/tenanttest") + ": speed's tenanttest may be imported only by test files"},
+		},
+		{
+			name: "program outside internal imports speed tenanttest",
+			pkgs: []listedPackage{pkg("cmd/deepflow-step", speed("tenant/tenanttest"))},
+			want: []string{modulePath + "/cmd/deepflow-step imports " + speed("tenant/tenanttest") + ": speed's tenanttest may be imported only by test files"},
+		},
+		{
 			name: "speed path matched on whole segments",
-			pkgs: []listedPackage{pkg("internal/agent", speed("sandboxes"), speed("credentialed/x"))},
+			pkgs: []listedPackage{pkg("internal/agent", speed("sandboxes"), speed("credentialed/x"), speed("tenant/tenanttests"))},
 		},
 		{
 			name: "host imports every module",
@@ -285,6 +302,14 @@ func TestModuleDependencyViolations(t *testing.T) {
 		{
 			name: "external imports speed credential",
 			pkgs: []listedPackage{pkg("internal/external", speed("credential/helper"))},
+		},
+		{
+			name: "test files import speed tenanttest",
+			pkgs: []listedPackage{{ImportPath: mod("stats/statstest"), TestImports: []string{speed("tenant/tenanttest")}, XTestImports: []string{speed("tenant/tenanttest")}}},
+		},
+		{
+			name: "module imports speed tenant",
+			pkgs: []listedPackage{pkg("internal/ledger", speed("tenant"))},
 		},
 		{
 			name: "cmd/deepflow imports host and the standard library",
