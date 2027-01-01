@@ -1,0 +1,344 @@
+package executor_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/internal/executor"
+	"github.com/wangzw/deepflow/internal/flow/internal/store"
+)
+
+var rigDone = core.ActionOutcome{Status: core.StatusDone}
+
+// sortedKeys returns keys sorted, as the order of concurrent executions is
+// not fixed.
+func sortedKeys(keys ...ids.IdempotencyKey) []ids.IdempotencyKey {
+	return slices.Sorted(slices.Values(keys))
+}
+
+// TestExecuteDoneWritesRecordAndInput checks that an execution marks the
+// record started while the handler runs, records the outcome on the record
+// and its input in one transaction, and wakes the project's line after the
+// commit.
+func TestExecuteDoneWritesRecordAndInput(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionCloseUnitIssue)
+		h.gate = make(chan core.ActionOutcome)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		started := r.clock.Now()
+		r.start()
+
+		if got := r.get(a.Key); got.StartedAt == nil || !got.StartedAt.Equal(started) || got.Tries != 0 {
+			t.Errorf("record while the handler runs: StartedAt %v, Tries %d; want %v and 0", got.StartedAt, got.Tries, started)
+		}
+		r.clock.Advance(time.Second)
+		h.gate <- core.ActionOutcome{Status: core.StatusDone, Data: json.RawMessage(`{"closed":true}`)}
+		synctest.Wait()
+		got := r.get(a.Key)
+		if got.Status != "done" || got.Tries != 1 || got.StartedAt != nil || got.NextTryAt != nil ||
+			got.FinishedAt != nil || string(got.Result) != `{"closed":true}` {
+			t.Errorf("record after the outcome: %+v; want done, Tries 1 and Result, not started, no retry, unfinished", got)
+		}
+		r.wantResults(string(a.Key) + "#1 done")
+		if got := r.lines.got(); !slices.Equal(got, []string{rigWake(1)}) {
+			t.Errorf("wakes: %q, want one after the input is committed", got)
+		}
+
+		b := rigAction(core.ActionCloseUnitIssue, "unit-2")
+		r.record(r.ctx, b)
+		r.repo.Fail("AddInput", errors.New("disk I/O error"), 1)
+		r.exec.Wake()
+		synctest.Wait()
+		h.gate <- rigDone
+		synctest.Wait()
+		if got := r.get(b.Key); got.Status != "pending" || got.Tries != 0 || got.StartedAt == nil {
+			t.Errorf("record after a failed AddInput: %+v; want it as started, with no outcome", got)
+		}
+		r.wantResults(string(a.Key) + "#1 done")
+		if got := r.lines.got(); len(got) != 1 {
+			t.Errorf("wakes after a failed AddInput: %q, want none more", got)
+		}
+	})
+}
+
+// TestRecheckNotExecuted checks that a session start found no longer due by
+// its re-check is recorded as not executed, with its input, without calling
+// Execute.
+func TestRecheckNotExecuted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionStartEngineer)
+		h.notDue = true
+		a := rigAction(core.ActionStartEngineer, "unit-1")
+		r.record(r.ctx, a)
+		r.start()
+
+		got := r.get(a.Key)
+		if got.Status != "not-executed" || got.Tries != 1 || got.StartedAt != nil || got.NextTryAt != nil || got.FinishedAt != nil {
+			t.Errorf("record: %+v; want not-executed, Tries 1, not started, no retry, unfinished", got)
+		}
+		if calls, re, loads := h.called(), h.rechecked(), r.loader.loaded(); len(calls) != 0 ||
+			!slices.Equal(re, []ids.IdempotencyKey{a.Key}) || !slices.Equal(loads, re) {
+			t.Errorf("calls %v, rechecks %v, snapshots %v; want no call and one re-check on a snapshot", calls, re, loads)
+		}
+		r.wantResults(string(a.Key) + "#1 not-executed")
+		if got := r.lines.got(); !slices.Equal(got, []string{rigWake(1)}) {
+			t.Errorf("wakes: %q, want one", got)
+		}
+	})
+}
+
+// TestNonSessionKindsNotRechecked checks that actions that start no session
+// are executed without a re-check.
+func TestNonSessionKindsNotRechecked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		var hs []*rigHandler
+		for _, kind := range []core.ActionKind{core.ActionHoldOnTrain, core.ActionCloseUnitIssue, core.ActionCheckSubmission} {
+			hs = append(hs, r.handler(kind))
+			r.record(r.ctx, rigAction(kind, "unit-1"))
+		}
+		r.start()
+
+		for _, h := range hs {
+			if calls, re := h.called(), h.rechecked(); len(calls) != 1 || len(re) != 0 {
+				t.Errorf("%s: %d calls, re-checks %v; want one call and no re-check", h.kind, len(calls), re)
+			}
+		}
+		if loads := r.loader.loaded(); len(loads) != 0 {
+			t.Errorf("snapshots loaded for %v, want none", loads)
+		}
+	})
+}
+
+// TestRecheckSkippedOnResend checks that a session start under way at a
+// crash, or whose start is unknown, is executed again without a re-check.
+func TestRecheckSkippedOnResend(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionStartEngineer)
+		crashed := rigAction(core.ActionStartEngineer, "unit-1")
+		unknown := rigAction(core.ActionStartEngineer, "unit-2")
+		fresh := rigAction(core.ActionStartEngineer, "unit-3")
+		r.record(r.ctx, crashed, unknown, fresh)
+		now := r.clock.Now()
+		earlier := now.Add(-time.Minute)
+		r.put(crashed.Key, func(s *store.Action) { s.StartedAt = &earlier })
+		r.put(unknown.Key, func(s *store.Action) { s.Status, s.Tries, s.NextTryAt = string(core.StatusStartUnknown), 1, &now })
+		r.start()
+
+		if got, want := sortedKeys(h.keys()...), sortedKeys(crashed.Key, unknown.Key, fresh.Key); !slices.Equal(got, want) {
+			t.Errorf("executed %v, want %v", got, want)
+		}
+		if re, loads := h.rechecked(), r.loader.loaded(); !slices.Equal(re, []ids.IdempotencyKey{fresh.Key}) || !slices.Equal(loads, re) {
+			t.Errorf("re-checks %v on snapshots %v, want only %s", re, loads, fresh.Key)
+		}
+	})
+}
+
+// TestExecKeyAcrossCrashAndFailure checks that the key a handler gets is
+// the same after a crash and after a wait, and new after each recorded
+// failure, counted or not.
+func TestExecKeyAcrossCrashAndFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionCloseUnitIssue)
+		h.outcomes = []core.ActionOutcome{
+			{Status: core.StatusCredentialsMissing}, {Status: core.StatusFailed}, {Status: core.StatusFailed, Uncounted: true}, rigDone,
+		}
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		earlier := r.clock.Now().Add(-time.Minute)
+		r.put(a.Key, func(s *store.Action) { s.StartedAt = &earlier })
+		r.start()
+		r.at(a.Key)
+		r.at(a.Key)
+		r.at(a.Key)
+
+		var got []string
+		for _, c := range h.called() {
+			got = append(got, c.execKey)
+		}
+		k := func(failures int) string { return string(executor.ExecKey(a.Key, failures)) }
+		if want := []string{k(0), k(0), k(1), k(2)}; !slices.Equal(got, want) {
+			t.Errorf("execution keys %q, want %q", got, want)
+		}
+		key := string(a.Key)
+		r.wantResults(key+"#1 credentials-missing", key+"#2 failed", key+"#3 failed", key+"#4 done")
+		if s := r.get(a.Key); s.Failures != 2 || s.Counted != 1 {
+			t.Errorf("Failures %d, Counted %d; want 2 and 1", s.Failures, s.Counted)
+		}
+	})
+}
+
+// TestHandlerDefects checks that a handler error, a re-check error, a panic,
+// a missing handler and an invalid outcome each become a counted failure
+// with a fixed detail, logged with its class and nothing of the handler's
+// text.
+func TestHandlerDefects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.handler(core.ActionCloseUnitIssue).err = errors.New("open /home/someone/secret: permission denied")
+		r.handler(core.ActionReopenUnitIssue).panics = true
+		r.handler(core.ActionStartEngineer).recheckErr = errors.New("read /home/someone/secret: no such file")
+		r.handler(core.ActionUnlinkUnitIssue).outcomes = []core.ActionOutcome{{Status: core.StatusRetryLimit, Detail: "/home/someone/secret"}}
+		classes := map[ids.IdempotencyKey]string{}
+		for kind, class := range map[core.ActionKind]string{
+			core.ActionCloseUnitIssue: "handler-error", core.ActionStartEngineer: "handler-error", core.ActionReopenUnitIssue: "panic",
+			core.ActionLinkUnitIssue: "no-handler", core.ActionUnlinkUnitIssue: "invalid-outcome",
+		} {
+			a := rigAction(kind, "unit-1")
+			r.record(r.ctx, a)
+			classes[a.Key] = class
+		}
+		r.start()
+
+		var want []string
+		for key, class := range classes {
+			s := r.get(key)
+			if s.Status != "failed" || s.Failures != 1 || s.Counted != 1 || s.LastError != "handler defect: "+class {
+				t.Errorf("record of %s: %+v; want failed, counted, LastError naming %s", key, s, class)
+			}
+			want = append(want, string(key)+"#1 failed handler defect: "+class)
+		}
+		if got := r.results(); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+			t.Errorf("results %q, want %q", got, want)
+		}
+		logged := map[ids.IdempotencyKey]string{}
+		for _, rec := range r.logs.records(t, "flow executor: recorded an action outcome") {
+			logged[ids.IdempotencyKey(rec["key"].(string))], _ = rec["class"].(string)
+		}
+		if len(logged) != len(classes) {
+			t.Errorf("classes logged %v, want %v", logged, classes)
+		}
+		for key, class := range classes {
+			if logged[key] != class {
+				t.Errorf("class logged for %s: %q, want %q", key, logged[key], class)
+			}
+		}
+		if logs := r.logs.String(); strings.Contains(logs, "/home/someone") {
+			t.Errorf("the log carries the handler's text:\n%s", logs)
+		}
+	})
+}
+
+// TestOwnTransactionFailureRetried checks that a failed transaction recording
+// an outcome leaves the record and adds no input, and that the action runs
+// again RetryMin later under the same key.
+func TestOwnTransactionFailureRetried(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionCloseUnitIssue)
+		h.gate = make(chan core.ActionOutcome)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		r.start()
+		const injected = "write /var/lib/deepflow/flow.db: no space left on device"
+		r.repo.Fail("PutAction", errors.New(injected), 1)
+		h.gate <- rigDone
+		synctest.Wait()
+
+		r.wantResults()
+		if s := r.get(a.Key); s.Status != "pending" || s.Tries != 0 || s.StartedAt == nil {
+			t.Errorf("record after the failed transaction: %+v; want it as started, with no outcome", s)
+		}
+		recs := r.logs.records(t, "flow executor: an execution failed; it is tried again later")
+		if len(recs) != 1 || recs[0]["class"] != "failed" || recs[0]["key"] != string(a.Key) {
+			t.Errorf("failure records %v, want one with class failed and the key", recs)
+		}
+		if logs := r.logs.String(); strings.Contains(logs, "/var/lib") {
+			t.Errorf("the log carries the store's text:\n%s", logs)
+		}
+		r.clock.Advance(rigRetryMin - time.Nanosecond)
+		synctest.Wait()
+		if n := len(h.called()); n != 1 {
+			t.Fatalf("executions before RetryMin passed: %d, want 1", n)
+		}
+		r.clock.Advance(time.Nanosecond)
+		synctest.Wait()
+		h.gate <- rigDone
+		synctest.Wait()
+		if calls := h.called(); len(calls) != 2 || calls[1].execKey != calls[0].execKey {
+			t.Errorf("executions %+v, want a second one under the same key", calls)
+		}
+		r.wantResults(string(a.Key) + "#1 done")
+	})
+}
+
+// TestStopRecordsNothing checks that an execution cancelled by Stop records
+// nothing and leaves the record marked as started.
+func TestStopRecordsNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionCloseUnitIssue)
+		h.gate = make(chan core.ActionOutcome)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		r.start()
+
+		if err := r.exec.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if s := r.get(a.Key); s.Status != "pending" || s.Tries != 0 || s.StartedAt == nil {
+			t.Errorf("record after Stop: %+v; want it as started, with no outcome", s)
+		}
+		r.wantResults()
+		if n, wakes := len(h.called()), r.lines.got(); n != 1 || len(wakes) != 0 {
+			t.Errorf("%d executions, wakes %q; want one execution and no wake", n, wakes)
+		}
+	})
+}
+
+// staleActions is a store.Repository whose first Actions call returns the
+// list it holds, when set, as a run of the loop reads it before an execution
+// of the same action commits.
+type staleActions struct {
+	store.Repository
+	list []store.Action
+}
+
+func (s *staleActions) Actions(ctx context.Context, tx *gorm.DB, f store.ActionFilter) ([]store.Action, error) {
+	if list := s.list; list != nil {
+		s.list = nil
+		return list, nil
+	}
+	return s.Repository.Actions(ctx, tx, f)
+}
+
+// TestStaleRecordNotExecutedAgain checks that a run that read an action's
+// record before an execution recorded its failure, and launches it after that
+// execution ended, does not execute it again before its NextTryAt.
+func TestStaleRecordNotExecutedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stale := &staleActions{}
+		r := newRig(t, func(c *executor.Config) { stale.Repository, c.Repo = c.Repo, stale })
+		h := r.handler(core.ActionCloseUnitIssue)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		stale.list = []store.Action{r.get(a.Key)}
+		later := r.clock.Now().Add(time.Hour)
+		r.put(a.Key, func(s *store.Action) {
+			s.Status, s.Tries, s.Failures, s.Counted, s.NextTryAt = string(core.StatusFailed), 1, 1, 1, &later
+		})
+		r.start()
+
+		if got := h.called(); len(got) != 0 {
+			t.Errorf("handler called %d times before NextTryAt, want none: %v", len(got), got)
+		}
+		if s := r.get(a.Key); s.Tries != 1 || s.Failures != 1 {
+			t.Errorf("record %+v, want the failure recorded once", s)
+		}
+	})
+}
