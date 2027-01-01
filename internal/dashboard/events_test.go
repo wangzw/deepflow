@@ -27,8 +27,9 @@ func encodedBlocks(t *testing.T, names ...BlockName) map[BlockName]json.RawMessa
 }
 
 // TestEncodeEvents checks that every event encodes under its name as one JSON
-// object with the members of its type, and that a nil event, an update without
-// blocks and a snapshot lacking a block or carrying a bad one are refused.
+// object with the members of its type on one line, reply text with line breaks
+// included, and that a nil event, an update without blocks and a snapshot
+// lacking a block or carrying a bad one are refused.
 func TestEncodeEvents(t *testing.T) {
 	now := time.Date(2027, 1, 1, 9, 30, 0, 0, time.UTC)
 	entry := ConversationEntry{No: 9, Kind: EntryUser, Time: now, Text: "go on", User: &UserWords{Key: "k1", Delivery: DeliveryReceived}}
@@ -84,6 +85,21 @@ func TestEncodeEvents(t *testing.T) {
 
 	if _, data, _ := Encode(PingEvent{}); string(data) != "{}" {
 		t.Errorf("Encode(ping) data = %s, want {}", data)
+	}
+
+	for _, text := range []string{"one\ntwo", "one\r\ntwo\r\n", "\r\n\n"} {
+		_, data, err := Encode(ReplyEvent{Conversation: "c1", Run: "r1", From: 7, Text: text})
+		if err != nil {
+			t.Errorf("Encode(reply %q) = %v", text, err)
+			continue
+		}
+		if bytes.ContainsAny(data, "\r\n") {
+			t.Errorf("Encode(reply %q) data has a raw line break: %q", text, data)
+		}
+		var back ReplyEvent
+		if err := json.Unmarshal(data, &back); err != nil || back.Text != text {
+			t.Errorf("Encode(reply %q) data %s decodes to %q, %v", text, data, back.Text, err)
+		}
 	}
 
 	missing := encodedBlocks(t, BlockNames()...)
