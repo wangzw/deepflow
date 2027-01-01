@@ -574,7 +574,7 @@ func TestOutcomeLimitMarksStuck(t *testing.T) {
 
 // TestOutcomeValidClearsStuck checks that the next valid result drops the
 // wish and owes flow the clear of the reported run, which stays stored until
-// the clear is made; a new report still goes with a clear owed.
+// the clear is made, also when the limit is reached again before it.
 func TestOutcomeValidClearsStuck(t *testing.T) {
 	r := newDispatchRig(t)
 	ctx := inTenant(t, tenantA)
@@ -609,11 +609,10 @@ func TestOutcomeValidClearsStuck(t *testing.T) {
 
 	r.say(t, ctx, conv, "more")
 	a = fail(5, 7)
-	report := intake.StuckAssistant{Run: "run-7", Session: dispatchSession, Conversation: conv}
-	if a.Propose == nil || *a.Propose != report || a.Clear == nil || *a.Clear != cleared {
-		t.Errorf("limit with a clear owed: applied %+v, want report %+v and clear %+v", a, report, cleared)
+	if a.Clear == nil || *a.Clear != cleared || a.Propose != nil || a.Dispatch {
+		t.Errorf("limit with a clear owed: applied %+v, want the clear %+v only", a, cleared)
 	}
-	dispatchCheckStuck(t, ctx, r.h, conv, 3, true, "run-7")
+	dispatchCheckStuck(t, ctx, r.h, conv, 3, false, "run-3")
 	dispatchCheckNoCallsOut(t, r)
 }
 

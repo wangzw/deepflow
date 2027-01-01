@@ -49,25 +49,84 @@ func (d *assistantDispatcher) proposeStuck(ctx context.Context, s StuckAssistant
 
 // clearStuck withdraws the report made for s.Run, then empties stuck_run_id of
 // s's conversation while it still names that run and no wish to report
-// stands.
+// stands. When the conversation is then at its limit and not being
+// discarded, the same transaction stores the wish to report its latest run
+// that has ended, which is reported after the commit.
 func (d *assistantDispatcher) clearStuck(ctx context.Context, s StuckAssistant) error {
+	var raise *StuckAssistant
 	err := d.c.Flow.ClearStuck(ctx, s)
 	if err == nil {
 		err = d.write(ctx, func(ctx context.Context, tx *gorm.DB) (bool, error) {
+			raise = nil
 			res := tx.WithContext(ctx).Model(&conversationRow{}).
 				Where("id = ? AND stuck_run_id = ? AND stuck_raised = ?", string(s.Conversation), string(s.Run), false).
 				Updates(map[string]any{"stuck_run_id": ""})
 			if res.Error != nil {
 				return false, fmt.Errorf("intake: empty stuck_run_id of %s: %w", s.Conversation, res.Error)
 			}
-			return res.RowsAffected > 0, nil
+			if res.RowsAffected == 0 {
+				return false, nil
+			}
+			var raiseErr error
+			raise, raiseErr = d.raiseOwed(ctx, tx, s.Conversation)
+			return true, raiseErr
 		})
 	}
 	if err != nil {
 		logLine(ctx, slog.LevelWarn, "intake: the withdrawal of a stuck report did not complete", s.Conversation, err,
 			slog.String("run", string(s.Run)))
+		return err
 	}
-	return err
+	if raise != nil {
+		return d.proposeStuck(ctx, *raise)
+	}
+	return nil
+}
+
+// raiseOwed stores, in tx, the wish to report the latest ended run of conv
+// when conv has no report, is at its limit and is not being discarded, and
+// returns the report owed, nil when none is.
+func (d *assistantDispatcher) raiseOwed(ctx context.Context, tx *gorm.DB, conv ids.ConversationID) (*StuckAssistant, error) {
+	c, stuckRun, err := conversationOf(ctx, tx, conv)
+	if err != nil || c.StuckRaised || stuckRun != "" || discarding(c) {
+		return nil, err
+	}
+	limit, err := d.limitOf(ctx, tx, c)
+	if err != nil || c.Failures < limit {
+		return nil, err
+	}
+	run, err := latestEndedRun(ctx, tx, conv)
+	if err != nil {
+		return nil, err
+	}
+	if err = setConversation(ctx, tx, conv, map[string]any{"stuck_raised": true, "stuck_run_id": string(run)}); err != nil {
+		return nil, err
+	}
+	return &StuckAssistant{Run: run, Session: ids.SessionID(c.SessionID), Conversation: conv}, nil
+}
+
+// latestEndedRun returns the run of the ended row of conv with the highest
+// attempt number among those that name a run, empty when none does.
+func latestEndedRun(ctx context.Context, tx *gorm.DB, conv ids.ConversationID) (ids.RunID, error) {
+	var rows []runRow
+	if err := tx.WithContext(ctx).Where("conversation_id = ? AND outcome <> '' AND run_id <> ''", string(conv)).
+		Find(&rows).Error; err != nil {
+		return "", fmt.Errorf("intake: read the ended runs of %s: %w", conv, err)
+	}
+	var (
+		run    ids.RunID
+		latest int
+	)
+	for _, row := range rows {
+		_, n, err := parseRunKey(ids.IdempotencyKey(row.Key))
+		if err != nil {
+			return "", err
+		}
+		if n > latest {
+			run, latest = ids.RunID(row.RunID), n
+		}
+	}
+	return run, nil
 }
 
 // stuckAtStart makes again, for every conversation of the tenant of ctx, the
