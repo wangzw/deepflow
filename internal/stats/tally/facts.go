@@ -91,9 +91,9 @@ type RunFact struct {
 	// Provisional is set for running runs only: telemetry's total so far, nil
 	// when telemetry has nothing.
 	Provisional *Amount
-	// Subagents is set for finished engineer runs only: telemetry's usage of
-	// the run's subagents, nil when telemetry's detail is missing, not final or
-	// possibly incomplete.
+	// Subagents is set for finished engineer and reviewer runs: telemetry's
+	// usage of the run's subagents. Nil when telemetry's detail is missing, not
+	// final or possibly incomplete, which makes the unit's split incomplete.
 	Subagents *Amount
 }
 
