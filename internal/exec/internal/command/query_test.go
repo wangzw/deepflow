@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/clock/clocktest"
 	"github.com/vislake/speed/pkg/sandbox"
 	"github.com/vislake/speed/pkg/tenant"
 
@@ -42,13 +43,14 @@ func withTouchInterval(d time.Duration) func(*Options) {
 // TestGetCommandInfo checks what Get reports: the record, its fetch records, the saved end and gaps
 // of each stream, the later of the recorded and the in-memory last output time, and reachability.
 func TestGetCommandInfo(t *testing.T) {
-	r := newRig(t, withTouchInterval(time.Hour))
+	clock := clocktest.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	r := newRig(t, withTouchInterval(time.Hour), func(o *Options) { o.Now = clock.Now })
 	req := r.req("k")
 	req.Env = map[string]string{"A": "1"}
 	req.Timeout = time.Minute
 	res := r.start(req)
 	id, bc := res.ID, r.record(res.ID).BackendCommandID
-	fetchAt := time.Now().UTC().Truncate(time.Second)
+	fetchAt := clock.Now()
 	r.records.SeedFetch(r.ctx, id, Fetch{At: fetchAt, Names: []string{"tok"}, OK: true})
 
 	info, err := r.svc.Get(r.ctx, id)
@@ -70,7 +72,7 @@ func TestGetCommandInfo(t *testing.T) {
 	r.write(bc, sandbox.Stdout, "abcd")
 	eventually(t, "the output is recorded", func() bool { return r.record(id).LastOutputAt != nil })
 	persisted := *r.record(id).LastOutputAt
-	time.Sleep(3 * time.Millisecond)
+	clock.Advance(time.Second)
 	if derr := r.fake.DropOutput(bc, sandbox.Stdout, 4); derr != nil {
 		t.Fatal(derr)
 	}
