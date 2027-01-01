@@ -17,8 +17,8 @@ import (
 const sessionKindName = agent.ModuleName + ".session"
 
 var (
-	sessionKindValues  = []string{"architect", "engineer", "reviewer", "triager", "dispatcher", "assistant"}
-	sessionStateValues = []string{"idle", "running", "ended"}
+	sessionKindValues  = texts(agent.SessionKinds())
+	sessionStateValues = texts(agent.SessionStates())
 )
 
 // sessionKind is the kind over agent_sessions.
@@ -34,7 +34,7 @@ func (sessionKind) Descriptor() querykind.Descriptor {
 			{Name: "kind", Type: querykind.FieldString, Description: "session kind"},
 			{Name: "owner", Type: querykind.FieldObject, Description: "what the session belongs to: project, item, submission, report, conversation"},
 			{Name: "layer", Type: querykind.FieldString, Description: "level of the work the session belongs to"},
-			{Name: "state", Type: querykind.FieldString, Description: "idle, running or ended"},
+			{Name: "state", Type: querykind.FieldString, Description: "session state"},
 			{Name: "sandbox", Type: querykind.FieldID, Description: "sandbox the session runs in"},
 			{Name: "brief_version", Type: querykind.FieldString, Description: "version of the role brief the session started with"},
 			{Name: "launch", Type: querykind.FieldObject, Description: "launch configuration: image, mounts, working directory, memory directory, environment"},

@@ -16,10 +16,7 @@ const (
 	runningStatus = "running"
 )
 
-var outcomeKindValues = []string{
-	"not_started", "stopped", "lost", "login_expired", "rate_limited",
-	"server_error", "no_result", "invalid_result", "valid_result",
-}
+var outcomeKindValues = texts(agent.OutcomeKinds())
 
 // runKind is the kind over agent_runs and agent_run_model_usage.
 type runKind struct{}

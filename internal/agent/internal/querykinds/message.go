@@ -14,7 +14,7 @@ import (
 
 const messageKindName = agent.ModuleName + ".message"
 
-var messagePurposeValues = []string{"first_input", "user", "stop"}
+var messagePurposeValues = texts(agent.MessagePurposes())
 
 // messageKind is the kind over agent_input_messages. A message is unique only
 // within its run, so its identifier is "<run>:<message>".
@@ -29,7 +29,7 @@ func (messageKind) Descriptor() querykind.Descriptor {
 			{Name: "id", Type: querykind.FieldID, Description: "run identifier and message identifier joined by a colon"},
 			{Name: "run", Type: querykind.FieldID, Description: "run the message was sent into"},
 			{Name: "message", Type: querykind.FieldID, Description: "message identifier within the run"},
-			{Name: "purpose", Type: querykind.FieldString, Description: "first_input, user or stop"},
+			{Name: "purpose", Type: querykind.FieldString, Description: "purpose of the message"},
 			{Name: "text", Type: querykind.FieldText, Description: "the message"},
 			{Name: "written_at", Type: querykind.FieldTime, Description: "time it was written into the run, null before"},
 			{Name: "confirmed_at", Type: querykind.FieldTime, Description: "time the run confirmed it, null before"},

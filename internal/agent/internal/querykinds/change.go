@@ -15,7 +15,7 @@ import (
 
 const changeKindName = agent.ModuleName + ".change"
 
-var changeKindValues = []string{"outcome", "question_asked", "question_answered", "message_confirmed", "session_ended"}
+var changeKindValues = texts(agent.ChangeKinds())
 
 // changeKind is the kind over agent_run_changes. A record is unique by its
 // stream and position, so its identifier is "<stream>/<position>".

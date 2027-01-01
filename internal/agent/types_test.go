@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,5 +182,27 @@ func TestAgentIdentifiersParse(t *testing.T) {
 	}
 	if m, _ := ParseMessageID("m-1"); m != "m-1" {
 		t.Errorf("ParseMessageID = %q", m)
+	}
+}
+
+func TestEnumValuesListEveryConstant(t *testing.T) {
+	checkValues(t, "SessionKinds", SessionKinds, KindArchitect, KindEngineer, KindReviewer, KindTriager, KindDispatcher, KindAssistant)
+	checkValues(t, "SessionStates", SessionStates, SessionIdle, SessionRunning, SessionEnded)
+	checkValues(t, "OutcomeKinds", OutcomeKinds, OutcomeNotStarted, OutcomeStopped, OutcomeLost, OutcomeLoginExpired,
+		OutcomeRateLimited, OutcomeServerError, OutcomeNoResult, OutcomeInvalidResult, OutcomeValidResult)
+	checkValues(t, "MessagePurposes", MessagePurposes, PurposeFirstInput, PurposeUser, PurposeStop)
+	checkValues(t, "ChangeKinds", ChangeKinds, ChangeOutcome, ChangeQuestionAsked, ChangeQuestionAnswered,
+		ChangeMessageConfirmed, ChangeSessionEnded)
+}
+
+func checkValues[T enum](t *testing.T, name string, values func() []T, want ...T) {
+	t.Helper()
+	got := values()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s = %q, want %q", name, got, want)
+	}
+	got[0] = "mutated"
+	if again := values(); !slices.Equal(again, want) {
+		t.Errorf("%s after the caller changed a result = %q, want %q", name, again, want)
 	}
 }

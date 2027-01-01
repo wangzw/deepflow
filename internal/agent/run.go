@@ -29,6 +29,9 @@ var outcomeKinds = []OutcomeKind{
 	OutcomeServerError, OutcomeNoResult, OutcomeInvalidResult, OutcomeValidResult,
 }
 
+// OutcomeKinds returns every OutcomeKind constant in a new slice.
+func OutcomeKinds() []OutcomeKind { return slices.Clone(outcomeKinds) }
+
 // Valid reports whether k is one of the constants.
 func (k OutcomeKind) Valid() bool { return slices.Contains(outcomeKinds, k) }
 
@@ -192,6 +195,9 @@ const (
 )
 
 var messagePurposes = []MessagePurpose{PurposeFirstInput, PurposeUser, PurposeStop}
+
+// MessagePurposes returns every MessagePurpose constant in a new slice.
+func MessagePurposes() []MessagePurpose { return slices.Clone(messagePurposes) }
 
 // Valid reports whether p is one of the constants.
 func (p MessagePurpose) Valid() bool { return slices.Contains(messagePurposes, p) }

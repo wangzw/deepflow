@@ -121,3 +121,12 @@ func ownerObject(o agent.Owner) map[string]any {
 	}
 	return out
 }
+
+// texts returns the text of each value of an enumeration.
+func texts[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}

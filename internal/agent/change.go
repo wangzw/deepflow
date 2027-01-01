@@ -25,6 +25,9 @@ var changeKinds = []ChangeKind{
 	ChangeOutcome, ChangeQuestionAsked, ChangeQuestionAnswered, ChangeMessageConfirmed, ChangeSessionEnded,
 }
 
+// ChangeKinds returns every ChangeKind constant in a new slice.
+func ChangeKinds() []ChangeKind { return slices.Clone(changeKinds) }
+
 // Valid reports whether k is one of the constants.
 func (k ChangeKind) Valid() bool { return slices.Contains(changeKinds, k) }
 

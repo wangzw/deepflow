@@ -56,6 +56,9 @@ const (
 
 var sessionKinds = []SessionKind{KindArchitect, KindEngineer, KindReviewer, KindTriager, KindDispatcher, KindAssistant}
 
+// SessionKinds returns every SessionKind constant in a new slice.
+func SessionKinds() []SessionKind { return slices.Clone(sessionKinds) }
+
 // Valid reports whether k is one of the constants.
 func (k SessionKind) Valid() bool { return slices.Contains(sessionKinds, k) }
 
@@ -75,6 +78,9 @@ const (
 )
 
 var sessionStates = []SessionState{SessionIdle, SessionRunning, SessionEnded}
+
+// SessionStates returns every SessionState constant in a new slice.
+func SessionStates() []SessionState { return slices.Clone(sessionStates) }
 
 // Valid reports whether s is one of the constants.
 func (s SessionState) Valid() bool { return slices.Contains(sessionStates, s) }
