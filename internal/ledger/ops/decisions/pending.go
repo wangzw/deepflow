@@ -36,7 +36,7 @@ func (m raisePending) Apply(b *model.Book, env model.Env) (model.Writes, error) 
 	}
 	for _, check := range []func() error{
 		func() error { return checkPendingContent(in) },
-		func() error { return checkBy(in.By) },
+		func() error { return checkBy("By", in.By) },
 		func() error { return checkCause(b, in.By.Cause) },
 		func() error { return checkPendingTexts(in) },
 	} {
@@ -155,7 +155,7 @@ func checkPendingCall(b *model.Book, id ids.PendingID, by ledger.By, required er
 	if required != nil {
 		return ledger.PendingRecord{}, required
 	}
-	if err := checkBy(by); err != nil {
+	if err := checkBy("By", by); err != nil {
 		return ledger.PendingRecord{}, err
 	}
 	if err := checkCause(b, by.Cause); err != nil {

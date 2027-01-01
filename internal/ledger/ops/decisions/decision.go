@@ -77,7 +77,7 @@ func checkNewDecision(b *model.Book, d ledger.DecisionRecord) error {
 	}
 	for _, check := range []func() error{
 		func() error { return checkDecisionContent("DecisionInput.", d) },
-		func() error { return checkBy(d.By) },
+		func() error { return checkBy("By", d.By) },
 		func() error { return checkBasis(b, d.Basis) },
 		func() error { return checkCause(b, d.By.Cause) },
 		func() error { return checkDecisionTexts("DecisionInput.", d) },

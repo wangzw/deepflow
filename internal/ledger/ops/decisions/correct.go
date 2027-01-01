@@ -93,12 +93,9 @@ func correctEvent(b *model.Book, in ledger.CorrectionInput) (model.CorrectionWri
 
 // checkNewCause returns a form error unless c, an event's new cause, is zero
 // or has a known kind with exactly the field of that kind set; the error
-// names the field as checkBy does, after "EventFix: ".
+// names the field under CorrectionInput.EventFix.Cause.
 func checkNewCause(c ledger.Cause) error {
-	if err := checkBy(ledger.By{Registrant: ledger.Registrant{Kind: ledger.RegistrantKindEngine}, Cause: c}); err != nil {
-		return fmt.Errorf("EventFix: %w", err)
-	}
-	return nil
+	return checkBy("CorrectionInput.EventFix", ledger.By{Registrant: ledger.Registrant{Kind: ledger.RegistrantKindEngine}, Cause: c})
 }
 
 // issueTexts returns the current text of each issue texts names, or a form
@@ -263,7 +260,7 @@ func checkAmendBy(by ledger.By) error {
 	if err := requireText("By.Reason", by.Reason); err != nil {
 		return err
 	}
-	return checkBy(by)
+	return checkBy("By", by)
 }
 
 // firstError runs checks in order and returns the first error.

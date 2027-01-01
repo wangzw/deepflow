@@ -170,8 +170,9 @@ func TestCorrectEventCause(t *testing.T) {
 		}
 	}
 	_, err := applyMutation(t, b, eventCorrection(unitStarted, ledger.EventFix{Cause: &ledger.Cause{Kind: ledger.CauseKindEvent}}))
-	if !isForm(err, "By.Cause.Event") || !strings.HasPrefix(err.Error(), "EventFix: ") {
-		t.Errorf("Apply(cause without its event) = %v, want ErrForm on EventFix naming By.Cause.Event", err)
+	if want := ledger.ErrForm.Error() + ": CorrectionInput.EventFix.Cause.Event: "; !errors.Is(err, ledger.ErrForm) ||
+		!strings.HasPrefix(err.Error(), want) {
+		t.Errorf("Apply(cause without its event) = %v, want ErrForm naming CorrectionInput.EventFix.Cause.Event", err)
 	}
 
 	old := ledger.Cause{Kind: ledger.CauseKindRun, Run: "run-q"}

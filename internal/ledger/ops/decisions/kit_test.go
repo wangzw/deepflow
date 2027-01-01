@@ -30,7 +30,8 @@ func TestCountingIDsReverseTextOrder(t *testing.T) {
 
 // TestRegistrantAndCauseForm checks which shapes of By are well formed: a
 // known registrant kind with exactly the field of its kind, and a cause that
-// is zero or has exactly the field of its kind.
+// is zero or has exactly the field of its kind; and that the field a form
+// error names is under the given path.
 func TestRegistrantAndCauseForm(t *testing.T) {
 	engineWith := func(c ledger.Cause) ledger.By { return ledger.By{Registrant: testEngine, Cause: c} }
 	tests := []struct {
@@ -68,7 +69,7 @@ func TestRegistrantAndCauseForm(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := checkBy(tt.by)
+			err := checkBy("By", tt.by)
 			if tt.field == "" {
 				if err != nil {
 					t.Fatalf("checkBy() = %v, want nil", err)
@@ -79,6 +80,18 @@ func TestRegistrantAndCauseForm(t *testing.T) {
 				t.Fatalf("checkBy() = %v, want ErrForm naming %s", err, tt.field)
 			}
 		})
+	}
+	for _, tt := range []struct {
+		by    ledger.By
+		field string
+	}{
+		{ledger.By{Registrant: ledger.Registrant{Kind: ledger.RegistrantKindRun}}, "CorrectionInput.EventFix.Registrant.Run"},
+		{engineWith(ledger.Cause{Kind: ledger.CauseKindRun}), "CorrectionInput.EventFix.Cause.Run"},
+	} {
+		err := checkBy("CorrectionInput.EventFix", tt.by)
+		if !errors.Is(err, ledger.ErrForm) || !strings.Contains(err.Error(), ": "+tt.field+": ") {
+			t.Errorf("checkBy(CorrectionInput.EventFix, %+v) = %v, want ErrForm naming %s", tt.by, err, tt.field)
+		}
 	}
 }
 

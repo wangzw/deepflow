@@ -14,24 +14,25 @@ import (
 
 // checkBy returns a form error unless by has a known registrant kind with
 // exactly the field of that kind set, and a cause that is zero or has a known
-// kind with exactly the field of that kind set.
-func checkBy(by ledger.By) error {
+// kind with exactly the field of that kind set. The field a form error names
+// is under prefix, the path of by: By for an input's By.
+func checkBy(prefix string, by ledger.By) error {
 	r := by.Registrant
 	if !r.Kind.Valid() {
-		return formError("By.Registrant.Kind", "%q is not a registrant kind", r.Kind)
+		return formError(prefix+".Registrant.Kind", "%q is not a registrant kind", r.Kind)
 	}
 	if (r.Run != "") != (r.Kind == ledger.RegistrantKindRun) {
-		return formError("By.Registrant.Run", "is set exactly when the registrant kind is run")
+		return formError(prefix+".Registrant.Run", "is set exactly when the registrant kind is run")
 	}
 	if (r.Control != "") != (r.Kind == ledger.RegistrantKindControl) {
-		return formError("By.Registrant.Control", "is set exactly when the registrant kind is control")
+		return formError(prefix+".Registrant.Control", "is set exactly when the registrant kind is control")
 	}
 	c := by.Cause
 	if c == (ledger.Cause{}) {
 		return nil
 	}
 	if !c.Kind.Valid() {
-		return formError("By.Cause.Kind", "%q is not a cause kind", c.Kind)
+		return formError(prefix+".Cause.Kind", "%q is not a cause kind", c.Kind)
 	}
 	fields := []struct {
 		name string
@@ -47,7 +48,7 @@ func checkBy(by ledger.By) error {
 	}
 	for _, f := range fields {
 		if f.set != (c.Kind == f.kind) {
-			return formError("By.Cause."+f.name, "is set exactly when the cause kind is %s", f.kind)
+			return formError(prefix+".Cause."+f.name, "is set exactly when the cause kind is %s", f.kind)
 		}
 	}
 	return nil
