@@ -75,12 +75,7 @@ func approve(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, run core.RunIn
 
 func returned(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, run core.RunInput, issues []kinds.Issue, p *core.Plan) {
 	task := u.Ledger.Task
-	list := make([]port.ReviewIssue, len(issues))
-	implementation := true
-	for i, is := range issues {
-		list[i] = port.ReviewIssue{ID: is.ID, Owner: port.IssueOwner(is.Owner), Text: is.Text}
-		implementation = implementation && is.Owner == kinds.IssueOwnerImplementation
-	}
+	list, implementation := issueList(issues)
 	p.Ledger = append(p.Ledger, port.RecordEvent{
 		Item: unit,
 		Payload: port.Returned{
@@ -101,6 +96,18 @@ func returned(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, run core.RunI
 	if atLimit {
 		loops.OnLimit(s, unit, core.LoopReviewReturns, core.HoldMark{}, s.Now, engineBy(run.Run, "the review returns reached their limit")).AppendTo(p)
 	}
+}
+
+// issueList returns the issues in the ledger's form and whether every one of
+// them is about the implementation.
+func issueList(issues []kinds.Issue) ([]port.ReviewIssue, bool) {
+	list := make([]port.ReviewIssue, len(issues))
+	implementation := true
+	for i, is := range issues {
+		list[i] = port.ReviewIssue{ID: is.ID, Owner: port.IssueOwner(is.Owner), Text: is.Text}
+		implementation = implementation && is.Owner == kinds.IssueOwnerImplementation
+	}
+	return list, implementation
 }
 
 // reachesLimit reports whether the return being registered is the one that

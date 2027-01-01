@@ -67,3 +67,38 @@ func engineerItem(unit ids.ItemID, kind flow.EngineerItemKind, at time.Time) cor
 func stall(row, detail string) core.Plan {
 	return core.Plan{Row: row, Verdict: core.VerdictStall, Stall: &core.StallNote{Detail: detail}}
 }
+
+// openHold returns the unit's hold of reason that is not released yet.
+func openHold(u *core.UnitView, reason flow.HoldReason) (port.Hold, bool) {
+	for _, h := range u.Ledger.Holds {
+		if h.Reason == string(reason) && h.ReleasedAt == nil {
+			return h, true
+		}
+	}
+	return port.Hold{}, false
+}
+
+func releaseHold(h port.Hold, by port.By) port.LedgerWrite {
+	return port.ReleaseHold{Hold: h.ID, By: by}
+}
+
+// withTrain reports whether the unit was handed to train and its unboarding
+// has not taken effect, which is what the approved state that follows a
+// hand-over means.
+func withTrain(s *core.Snapshot, unit ids.ItemID) bool {
+	state, err := s.UnitState(unit)
+	return err == nil && (state == flow.UnitOnTrain || state == flow.UnitHandlingTrainReport)
+}
+
+// markRework returns the write that sets the unit's train record for rework,
+// the record being made from the approval when train has not reported yet.
+func markRework(u *core.UnitView, unit ids.ItemID) core.FlowWrite {
+	rec := core.TrainRecord{Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain}
+	if t := u.Flow.Train; t != nil {
+		rec = *t
+	} else if a := u.Ledger.ValidApproval; a != nil {
+		rec.Approval, rec.Priority = a.ID, u.Ledger.Priority
+	}
+	rec.Rework = true
+	return core.TrainRecordWrite{Unit: unit, Record: rec}
+}
