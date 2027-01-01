@@ -12,11 +12,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// requiredPrograms are the files the program directory must hold as
-// executable regular files.
-var requiredPrograms = []string{stepProgramName}
+// requiredPrograms are the paths, relative to the program directory, of the
+// files it must hold as executable regular files.
+var requiredPrograms = []string{
+	"bin/deepflow-step",
+	"bin/deepflow-check-result",
+	"bin/deepflow-otel-headers",
+	"bin/git",
+	"bin/ssh",
+}
 
-const stepProgramName = "deepflow-step"
+// requiredDataFiles are the paths, relative to the program directory, of the
+// files it must hold as readable, non-empty regular files.
+var requiredDataFiles = []string{"etc/ca-certificates.crt"}
 
 // Seams of the host checks: the user the service runs as, and the checks
 // themselves, which tests of the decoding replace.
@@ -34,6 +42,7 @@ const (
 	requireKeyFile       = "a readable regular file, or a path below an existing directory the service's user can write and search"
 	requireProgramDir    = "an existing directory the service's user can search"
 	requireProgramsIn    = "a directory that holds the executable regular file "
+	requireDataFileIn    = "a directory that holds the readable, non-empty regular file "
 	requireReadableFile  = "an existing regular file the service's user can read"
 	accessRead           = unix.R_OK
 	accessReadWrite      = unix.R_OK | unix.W_OK
@@ -44,6 +53,7 @@ const (
 	reasonMissing        = "it does not exist"
 	reasonNotDirectory   = "it is not a directory"
 	reasonNotRegularFile = "it is not a regular file"
+	reasonEmpty          = "it is empty"
 )
 
 // hostChecks checks the decoded settings against the host: the user, the
@@ -198,11 +208,22 @@ func (h *hostChecker) programDir(dir string) {
 	}
 	for _, name := range requiredPrograms {
 		requirement := requireProgramsIn + name
-		path := filepath.Join(dir, name)
+		path := filepath.Join(dir, filepath.FromSlash(name))
 		if _, reason := statReason(path, false); reason != "" {
 			h.fail(keyProgramDir, dir, requirement, reason)
 		} else if reason := accessReason(path, accessSearch); reason != "" {
 			h.fail(keyProgramDir, dir, requirement, reason)
+		}
+	}
+	for _, name := range requiredDataFiles {
+		requirement := requireDataFileIn + name
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if info, reason := statReason(path, false); reason != "" {
+			h.fail(keyProgramDir, dir, requirement, reason)
+		} else if reason := accessReason(path, accessRead); reason != "" {
+			h.fail(keyProgramDir, dir, requirement, reason)
+		} else if info.Size() == 0 {
+			h.fail(keyProgramDir, dir, requirement, reasonEmpty)
 		}
 	}
 }

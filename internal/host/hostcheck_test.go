@@ -68,16 +68,19 @@ func prepareHost(t *testing.T) preparedHost {
 	t.Setenv("HOME", t.TempDir())
 	withUser(t, 1000)
 	p := preparedHost{root: t.TempDir()}
-	for _, dir := range []string{"projects", "claude", "credentials", "data", "bin"} {
-		mkdir(t, p.path(dir))
+	for _, dir := range []string{"projects", "claude", "credentials", "data", "release/bin", "release/etc"} {
+		mkdir(t, p.path(filepath.FromSlash(dir)))
 	}
-	touch(t, p.path("bin", "deepflow-step"), 0o755)
-	touch(t, p.path("bin", "supervisor"), 0o644)
-	touch(t, p.path("bin", "credential-helper"), 0o644)
+	for _, name := range requiredPrograms {
+		touch(t, p.path("release", filepath.FromSlash(name)), 0o755)
+	}
+	touch(t, p.path("release", "etc", "ca-certificates.crt"), 0o644)
+	touch(t, p.path("release", "supervisor"), 0o644)
+	touch(t, p.path("release", "credential-helper"), 0o644)
 	p.tree = map[string]any{
 		"paths": map[string]any{
 			"data-dir":          p.path("data"),
-			"program-dir":       p.path("bin"),
+			"program-dir":       p.path("release"),
 			"project-roots":     map[string]any{"work": p.path("projects")},
 			"service-dir":       p.path("service"),
 			"memory-root":       p.path("memory"),
@@ -279,53 +282,91 @@ func TestHostChecks(t *testing.T) {
 		},
 		{
 			name:    "program directory missing",
-			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("bin")) },
+			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("release")) },
 			want: func(p preparedHost) []want {
 				return []want{
-					{keyProgramDir, p.path("bin"), "it does not exist"},
-					{"sandbox.helpers." + arch, p.path("bin", "credential-helper"), "it does not exist"},
-					{"sandbox.supervisors." + arch, p.path("bin", "supervisor"), "it does not exist"},
+					{keyProgramDir, p.path("release"), "it does not exist"},
+					{"sandbox.helpers." + arch, p.path("release", "credential-helper"), "it does not exist"},
+					{"sandbox.supervisors." + arch, p.path("release", "supervisor"), "it does not exist"},
 				}
 			},
 		},
 		{
-			name:    "step program missing",
-			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("bin", "deepflow-step")) },
+			name:    "bin directory missing",
+			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("release", "bin")) },
 			want: func(p preparedHost) []want {
-				return []want{{keyProgramDir, p.path("bin"), "deepflow-step (it does not exist)"}}
+				var w []want
+				for _, name := range requiredPrograms {
+					w = append(w, want{keyProgramDir, p.path("release"), name + " (it does not exist)"})
+				}
+				return w
 			},
 		},
 		{
-			name: "step program is a directory",
+			name:    "CA file missing",
+			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("release", "etc", "ca-certificates.crt")) },
+			want: func(p preparedHost) []want {
+				return []want{{keyProgramDir, p.path("release"), requireDataFileIn + "etc/ca-certificates.crt (it does not exist)"}}
+			},
+		},
+		{
+			name: "CA file empty",
 			arrange: func(t *testing.T, p preparedHost) {
-				mustRemove(t, p.path("bin", "deepflow-step"))
-				mkdir(t, p.path("bin", "deepflow-step"))
+				if err := os.WriteFile(p.path("release", "etc", "ca-certificates.crt"), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
 			},
 			want: func(p preparedHost) []want {
-				return []want{{keyProgramDir, p.path("bin"), "deepflow-step (it is not a regular file)"}}
+				return []want{{keyProgramDir, p.path("release"), "etc/ca-certificates.crt (it is empty)"}}
 			},
 		},
 		{
-			name:       "step program not executable",
-			permission: true,
-			arrange:    func(t *testing.T, p preparedHost) { touch(t, p.path("bin", "deepflow-step"), 0o644) },
+			name: "CA file is a directory",
+			arrange: func(t *testing.T, p preparedHost) {
+				mustRemove(t, p.path("release", "etc", "ca-certificates.crt"))
+				mkdir(t, p.path("release", "etc", "ca-certificates.crt"))
+			},
 			want: func(p preparedHost) []want {
-				return []want{{keyProgramDir, p.path("bin"), "deepflow-step (permission denied)"}}
+				return []want{{keyProgramDir, p.path("release"), "etc/ca-certificates.crt (it is not a regular file)"}}
+			},
+		},
+		{
+			name:       "CA file cannot be read",
+			permission: true,
+			arrange: func(t *testing.T, p preparedHost) {
+				touch(t, p.path("release", "etc", "ca-certificates.crt"), 0o200)
+			},
+			want: func(p preparedHost) []want {
+				return []want{{keyProgramDir, p.path("release"), "etc/ca-certificates.crt (permission denied)"}}
+			},
+		},
+		{
+			name: "everything missing at once",
+			arrange: func(t *testing.T, p preparedHost) {
+				mustRemove(t, p.path("release", "bin"))
+				mustRemove(t, p.path("release", "etc"))
+			},
+			want: func(p preparedHost) []want {
+				var w []want
+				for _, name := range requiredPrograms {
+					w = append(w, want{keyProgramDir, p.path("release"), name + " (it does not exist)"})
+				}
+				return append(w, want{keyProgramDir, p.path("release"), "etc/ca-certificates.crt (it does not exist)"})
 			},
 		},
 		{
 			name:    "supervisor missing",
-			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("bin", "supervisor")) },
+			arrange: func(t *testing.T, p preparedHost) { mustRemove(t, p.path("release", "supervisor")) },
 			want: func(p preparedHost) []want {
-				return []want{{"sandbox.supervisors." + arch, p.path("bin", "supervisor"), "it does not exist"}}
+				return []want{{"sandbox.supervisors." + arch, p.path("release", "supervisor"), "it does not exist"}}
 			},
 		},
 		{
 			name:       "helper cannot be read",
 			permission: true,
-			arrange:    func(t *testing.T, p preparedHost) { touch(t, p.path("bin", "credential-helper"), 0o200) },
+			arrange:    func(t *testing.T, p preparedHost) { touch(t, p.path("release", "credential-helper"), 0o200) },
 			want: func(p preparedHost) []want {
-				return []want{{"sandbox.helpers." + arch, p.path("bin", "credential-helper"), "permission denied"}}
+				return []want{{"sandbox.helpers." + arch, p.path("release", "credential-helper"), "permission denied"}}
 			},
 		},
 		{
@@ -378,6 +419,37 @@ func TestHostChecks(t *testing.T) {
 		})
 	}
 
+	for _, name := range requiredPrograms {
+		base := filepath.Base(name)
+		t.Run("program "+base+" missing", func(t *testing.T) {
+			p := prepareHost(t)
+			mustRemove(t, p.path("release", "bin", base))
+			got := p.load(t)
+			if len(got) != 1 || got[0].Key != keyProgramDir || got[0].Value != p.path("release") ||
+				!strings.Contains(got[0].Requirement, requireProgramsIn+name+" (it does not exist)") {
+				t.Fatalf("problems = %+v, want one naming %s", got, name)
+			}
+		})
+		t.Run("program "+base+" is a directory", func(t *testing.T) {
+			p := prepareHost(t)
+			mustRemove(t, p.path("release", "bin", base))
+			mkdir(t, p.path("release", "bin", base))
+			got := p.load(t)
+			if len(got) != 1 || !strings.Contains(got[0].Requirement, name+" (it is not a regular file)") {
+				t.Fatalf("problems = %+v, want one naming %s", got, name)
+			}
+		})
+		t.Run("program "+base+" not executable", func(t *testing.T) {
+			skipAsRoot(t)
+			p := prepareHost(t)
+			touch(t, p.path("release", "bin", base), 0o644)
+			got := p.load(t)
+			if len(got) != 1 || !strings.Contains(got[0].Requirement, name+" (permission denied)") {
+				t.Fatalf("problems = %+v, want one naming %s", got, name)
+			}
+		})
+	}
+
 	t.Run("nothing is created", func(t *testing.T) {
 		p := prepareHost(t)
 		if problems := p.load(t); len(problems) != 0 {
@@ -408,7 +480,7 @@ func TestLoadConfigReportsAllProblems(t *testing.T) {
 	paths := p.tree["paths"].(map[string]any)
 	paths["claude-config-dir"] = p.path("no-claude")
 	paths["data-dir"] = "relative/data"
-	paths["service-dir"] = p.path("bin", "service")
+	paths["service-dir"] = p.path("release", "service")
 	setting(p.tree, keyLogLevel, "verbose")
 	mustRemove(t, p.path("projects"))
 
@@ -418,7 +490,7 @@ func TestLoadConfigReportsAllProblems(t *testing.T) {
 		{keyLogLevel, "verbose"},
 		{keyClaudeConfigDir, p.path("no-claude")},
 		{keyDataDir, "relative/data"},
-		{keyProgramDir, p.path("bin")},
+		{keyProgramDir, p.path("release")},
 		{"paths.project-roots.work", p.path("projects")},
 	}
 	if len(got) != len(want) {
