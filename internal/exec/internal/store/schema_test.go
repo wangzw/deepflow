@@ -2,6 +2,8 @@ package store
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -193,6 +195,100 @@ func TestMigrationSchema(t *testing.T) {
 				t.Errorf("foreign keys = %+v, want %+v", got, c.foreign)
 			}
 		})
+	}
+}
+
+// TestDedicatedSandboxIndex checks that the database itself keeps at most one
+// undestroyed dedicated sandbox per project and tenant, on insert and on
+// update, and accepts the rows the index does not cover.
+func TestDedicatedSandboxIndex(t *testing.T) {
+	tn := openTenants(t)
+	first, second := tn.db.WithContext(tn.first), tn.db.WithContext(tn.second)
+	project, other := ids.New[ids.ProjectID](), ids.New[ids.ProjectID]()
+	n := 0
+	row := func(project ids.ProjectID, kind exec.SandboxKind, state SandboxState) sandboxRow {
+		n++
+		return newSandboxRow(Sandbox{
+			ID: ids.New[ids.SandboxID](), Key: ids.IdempotencyKey(fmt.Sprintf("key-%d", n)),
+			Project: project, Kind: kind, State: state, CreatedAt: sandboxEpoch,
+		})
+	}
+
+	live := row(project, exec.KindDedicated, SandboxRunning)
+	insertRow(t, first, live)
+	for _, state := range []SandboxState{SandboxCreating, SandboxRunning, SandboxSuspending, SandboxSuspended} {
+		if err := first.Create(ptr(row(project, exec.KindDedicated, state))).Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+			t.Errorf("second dedicated sandbox, %s: error %v, want gorm.ErrDuplicatedKey", state, err)
+		}
+	}
+
+	destroyed := row(project, exec.KindDedicated, SandboxDestroyed)
+	for _, c := range []struct {
+		name   string
+		handle *gorm.DB
+		row    sandboxRow
+	}{
+		{"a destroyed dedicated sandbox of the project", first, destroyed},
+		{"a session sandbox of the project", first, row(project, exec.KindSession, SandboxRunning)},
+		{"a dedicated sandbox of another project", first, row(other, exec.KindDedicated, SandboxRunning)},
+		{"a dedicated sandbox of the project in another tenant", second, row(project, exec.KindDedicated, SandboxRunning)},
+	} {
+		if err := c.handle.Create(&c.row).Error; err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+
+	err := first.Model(&sandboxRow{}).Where("id = ?", destroyed.ID).Update("state", SandboxRunning).Error
+	if !errors.Is(err, gorm.ErrDuplicatedKey) {
+		t.Errorf("reviving a destroyed dedicated sandbox beside a live one: error %v, want gorm.ErrDuplicatedKey", err)
+	}
+	if err := first.Model(&sandboxRow{}).Where("id = ?", live.ID).Update("state", SandboxDestroyed).Error; err != nil {
+		t.Fatalf("destroy the live dedicated sandbox: %v", err)
+	}
+	insertRow(t, first, row(project, exec.KindDedicated, SandboxCreating))
+}
+
+// TestSandboxForeignKeys checks that the database refuses a command or a
+// backend id whose sandbox does not exist in the row's own tenant and the
+// deletion of a sandbox a command names, accepts rows whose sandbox exists,
+// and accepts a fetch record whose command has no record.
+func TestSandboxForeignKeys(t *testing.T) {
+	tn := openTenants(t)
+	first, second := tn.db.WithContext(tn.first), tn.db.WithContext(tn.second)
+	sandbox := newSandboxRow(Sandbox{
+		ID: ids.New[ids.SandboxID](), Key: "sandbox", Kind: exec.KindSession, State: SandboxRunning, CreatedAt: sandboxEpoch,
+	})
+	insertRow(t, first, sandbox)
+	command := func(sandbox ids.SandboxID) commandRow {
+		return newCommandRow(Command{
+			ID: ids.New[ids.CommandID](), Seq: 1, Key: "command", Sandbox: sandbox,
+			State: exec.CommandStarting, CreatedAt: sandboxEpoch,
+		})
+	}
+	backend := func(sandbox ids.SandboxID) backendRow {
+		return newBackendRow(sandbox, Backend{Seq: 1, BackendID: "backend", CreatedAt: sandboxEpoch})
+	}
+
+	for _, c := range []struct {
+		name   string
+		handle *gorm.DB
+		row    any
+	}{
+		{"a command of a sandbox that does not exist", first, ptr(command(ids.New[ids.SandboxID]()))},
+		{"a command of another tenant's sandbox", second, ptr(command(sandbox.ID))},
+		{"a backend id of a sandbox that does not exist", first, ptr(backend(ids.New[ids.SandboxID]()))},
+		{"a backend id of another tenant's sandbox", second, ptr(backend(sandbox.ID))},
+	} {
+		if err := c.handle.Create(c.row).Error; !errors.Is(err, gorm.ErrForeignKeyViolated) {
+			t.Errorf("%s: error %v, want gorm.ErrForeignKeyViolated", c.name, err)
+		}
+	}
+
+	insertRow(t, first, command(sandbox.ID))
+	insertRow(t, first, backend(sandbox.ID))
+	insertRow(t, first, newFetchRow(Fetch{Command: ids.New[ids.CommandID](), Seq: 1, At: sandboxEpoch, OK: true}))
+	if err := first.Delete(&sandboxRow{}, "id = ?", sandbox.ID).Error; !errors.Is(err, gorm.ErrForeignKeyViolated) {
+		t.Errorf("deleting a sandbox a command names: error %v, want gorm.ErrForeignKeyViolated", err)
 	}
 }
 
