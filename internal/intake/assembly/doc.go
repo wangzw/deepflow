@@ -1,6 +1,7 @@
-// Package assembly holds intake's speed module descriptor (files module*) and
-// its adapters to the lower modules (files adapter_*), each of which
-// implements one of intake's exported ports over a lower module's interfaces.
+// Package assembly holds intake's speed module descriptor (module.go and
+// instance.go) and its adapters to the lower modules (files adapter_*), each
+// of which implements one of intake's exported ports over a lower module's
+// interfaces.
 //
 // Every adapter takes the tenant from its context, holds nothing but its lower
 // interfaces and is safe for concurrent use. An error of a lower module that
