@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -12,8 +13,10 @@ import (
 	speedhttp "github.com/vislake/speed/pkg/http"
 	"github.com/vislake/speed/pkg/http/openapigen"
 	"github.com/vislake/speed/pkg/mcp/manifest"
+	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // validBody returns, for the built tool id, a body that passes the tool's own
@@ -21,7 +24,10 @@ import (
 func validBody(t *testing.T, w world, id string) any {
 	t.Helper()
 	bodies := map[string]any{
-		IDAskQuestion: map[string]any{"id": "q-1", "text": "Which schema version?", "task": w.taskA},
+		IDAskQuestion:     map[string]any{"id": "q-1", "text": "Which schema version?", "task": w.taskA},
+		IDRecordDecision:  decisionBody(map[string]any{"item": w.taskA}),
+		IDCorrectDecision: correctionBody(ids.New[ids.DecisionID](), nil),
+		IDReportWorkItem:  map[string]any{"item": w.workA, "event": "started"},
 	}
 	body, ok := bodies[id]
 	if !ok {
@@ -79,12 +85,22 @@ func TestCatalogWellFormed(t *testing.T) {
 	}
 }
 
-// TestToolsExported checks that the built operations generate a document from
-// which speed's manifest builds one idempotent, writing tool per operation on
-// agent.MCPServerName, named by its ID.
+// TestToolsExported checks that every catalog entry is built and that the
+// built operations generate a document from which speed's manifest builds one
+// idempotent, writing tool per operation on agent.MCPServerName, named by its
+// ID.
 func TestToolsExported(t *testing.T) {
 	w := newWorld()
 	tools := newRig(w, w.caller(agent.KindArchitect)).tools
+
+	built := slices.Sorted(maps.Keys(tools))
+	var catalogIDs []string
+	for _, e := range Catalog() {
+		catalogIDs = append(catalogIDs, e.ID)
+	}
+	if !slices.Equal(built, catalogIDs) {
+		t.Fatalf("built tools %v, want the catalog's %v", built, catalogIDs)
+	}
 
 	var ops speedhttp.Operations
 	for _, tl := range tools {
@@ -172,5 +188,60 @@ func TestToolsWithoutCaller(t *testing.T) {
 	}
 	if calls := r.portCalls(); len(calls) != 0 {
 		t.Fatalf("ports called without a caller: %v", calls)
+	}
+}
+
+// TestLedgerToolsRollBack checks that a ledger error after a write in a
+// ledger tool's transaction rolls the write back and fails the call, while a
+// write followed by success commits.
+func TestLedgerToolsRollBack(t *testing.T) {
+	w := newWorld()
+	for _, id := range []string{IDRecordDecision, IDCorrectDecision, IDReportWorkItem} {
+		t.Run(id, func(t *testing.T) {
+			c := w.caller(agent.KindEngineer)
+			r := newDBRig(t, w, c)
+			if err := r.db.Exec("CREATE TABLE tools_probe (n INTEGER)").Error; err != nil {
+				t.Fatal(err)
+			}
+			decision := ids.New[ids.DecisionID]()
+			r.ledger.decisionRuns = map[ids.DecisionID]ids.RunID{decision: c.Run}
+			body := map[string]map[string]any{
+				IDRecordDecision:  decisionBody(nil),
+				IDCorrectDecision: correctionBody(decision, nil),
+				IDReportWorkItem:  {"item": w.workA, "event": "started"},
+			}[id]
+			refuse := true
+			r.ledger.write = func(tx *gorm.DB) error {
+				if err := tx.Exec("INSERT INTO tools_probe (n) VALUES (1)").Error; err != nil {
+					return err
+				}
+				if refuse {
+					return errLedgerRefused
+				}
+				return nil
+			}
+
+			if rec := post(t, r.tools[id], body); rec.Code != http.StatusInternalServerError {
+				t.Fatalf("refused write: status %d, want 500; body %s", rec.Code, rec.Body)
+			}
+			requireProbeRows(t, r.db, 0)
+
+			refuse = false
+			if rec := post(t, r.tools[id], body); rec.Code != http.StatusOK {
+				t.Fatalf("accepted write: status %d, want 200; body %s", rec.Code, rec.Body)
+			}
+			requireProbeRows(t, r.db, 1)
+		})
+	}
+}
+
+func requireProbeRows(t *testing.T, handle *gorm.DB, want int64) {
+	t.Helper()
+	var n int64
+	if err := handle.Raw("SELECT COUNT(*) FROM tools_probe").Scan(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n != want {
+		t.Fatalf("tools_probe holds %d committed rows, want %d", n, want)
 	}
 }

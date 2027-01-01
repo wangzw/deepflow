@@ -108,6 +108,9 @@ type Store interface {
 func Tools(d Deps) []Tool {
 	return []Tool{
 		newTool(d, askQuestionOperation(), askQuestion(d)),
+		newTool(d, correctDecisionOperation(), correctDecision(d)),
+		newTool(d, recordDecisionOperation(), recordDecision(d)),
+		newTool(d, reportWorkItemOperation(), reportWorkItem(d)),
 	}
 }
 

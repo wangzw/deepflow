@@ -89,15 +89,24 @@ func ParseWorkItemEvent(s string) (WorkItemEvent, error) {
 	return parseEnum("work item event", s, workItemEvents)
 }
 
-// DecisionContent is the session-sourced part of a decision.
+// DecisionContent is the session-sourced part of a decision. A nil Basis
+// means the decision rests on neither a grant nor a pending item.
 type DecisionContent struct {
 	Question       string
 	Options        []string
 	Choice         string
 	Rationale      string
 	Undo           string
-	Basis          string
+	Basis          *DecisionBasis
 	RejectedIssues []string
+}
+
+// DecisionBasis is what a decision rests on: a grant recorded by flow or the
+// user's answer to a pending item, exactly one of the two. It has the shape
+// of kinds.Basis in a result and of ledger.Basis.
+type DecisionBasis struct {
+	Grant   string
+	Pending ids.PendingID
 }
 
 // DecisionInput is a decision to record.

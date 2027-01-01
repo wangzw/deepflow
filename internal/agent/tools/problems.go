@@ -13,12 +13,16 @@ import (
 const (
 	problemNoCaller         = "agent.no-caller"
 	problemKindNotAllowed   = "agent.kind-not-allowed"
+	problemNotOwnDecision   = "agent.not-own-decision"
 	problemNotFound         = "agent.not-found"
 	problemQuestionConflict = "agent.question-conflict"
 	problemInvalidRequest   = "agent.invalid-request"
 )
 
-var errQuestionConflict = errors.New("question conflict")
+var (
+	errQuestionConflict = errors.New("question conflict")
+	errNotOwnDecision   = errors.New("not the session's own decision")
+)
 
 // commonProblems returns the problems every tool declares: 401, 403 and 422.
 func commonProblems() []speedhttp.Response {
@@ -35,10 +39,10 @@ func notFoundProblem(description string) speedhttp.Response {
 
 // failure maps the errors of a tool call to problems, each as a
 // speedhttp.Fault whose detail is the error text: agent.ErrNoCaller 401,
-// agent.ErrKindNotAllowed 403, port.ErrUnknownItem and port.ErrUnknownDecision
-// 404, errQuestionConflict 409, agent.ErrInvalidRequest and
-// *port.TextFormatError 422. Any other error is returned unchanged and nil
-// stays nil.
+// agent.ErrKindNotAllowed and errNotOwnDecision 403, port.ErrUnknownItem and
+// port.ErrUnknownDecision 404, errQuestionConflict 409,
+// agent.ErrInvalidRequest and *port.TextFormatError 422. Any other error is
+// returned unchanged and nil stays nil.
 func failure(err error) error {
 	var status int
 	var typ string
@@ -50,6 +54,8 @@ func failure(err error) error {
 		status, typ = http.StatusUnauthorized, problemNoCaller
 	case errors.Is(err, agent.ErrKindNotAllowed):
 		status, typ = http.StatusForbidden, problemKindNotAllowed
+	case errors.Is(err, errNotOwnDecision):
+		status, typ = http.StatusForbidden, problemNotOwnDecision
 	case errors.Is(err, port.ErrUnknownItem), errors.Is(err, port.ErrUnknownDecision):
 		status, typ = http.StatusNotFound, problemNotFound
 	case errors.Is(err, errQuestionConflict):

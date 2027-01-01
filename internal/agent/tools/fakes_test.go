@@ -5,11 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
+	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
@@ -26,12 +31,19 @@ var allKinds = []agent.SessionKind{
 
 const testTenant = tenant.ID("tenant-a")
 
-var errNotUsed = errors.New("fake: not used by these tests")
-
 // tenantOf returns the tenant ctx carries, empty when none.
 func tenantOf(ctx context.Context) tenant.ID {
 	t, _ := tenant.FromContext(ctx)
 	return t
+}
+
+// inTransaction reports whether tx is a handle inside an open transaction.
+func inTransaction(tx *gorm.DB) bool {
+	if tx == nil {
+		return false
+	}
+	_, ok := tx.Statement.ConnPool.(gorm.TxCommitter)
+	return ok
 }
 
 type fakeCallers struct {
@@ -43,17 +55,24 @@ func (f *fakeCallers) CallerOf(context.Context) (agent.Caller, error) {
 	return f.caller, f.err
 }
 
-// fakeStore keeps questions by ID and records every call with the tenant of
-// its context.
+// fakeStore keeps sessions, runs and questions by ID and records every call
+// with the tenant of its context and every tx it is given.
 type fakeStore struct {
+	sessions  map[ids.SessionID]agent.SessionRecord
+	runs      map[ids.RunID]agent.RunRecord
 	questions map[agent.QuestionID]agent.QuestionRecord
 	recorded  []port.QuestionInput
 	calls     []string
 	tenants   []tenant.ID
+	txs       []*gorm.DB
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{questions: map[agent.QuestionID]agent.QuestionRecord{}}
+	return &fakeStore{
+		sessions:  map[ids.SessionID]agent.SessionRecord{},
+		runs:      map[ids.RunID]agent.RunRecord{},
+		questions: map[agent.QuestionID]agent.QuestionRecord{},
+	}
 }
 
 func (s *fakeStore) note(ctx context.Context, call string) {
@@ -61,14 +80,24 @@ func (s *fakeStore) note(ctx context.Context, call string) {
 	s.tenants = append(s.tenants, tenantOf(ctx))
 }
 
-func (s *fakeStore) Session(ctx context.Context, _ *gorm.DB, _ ids.SessionID) (agent.SessionRecord, error) {
+func (s *fakeStore) Session(ctx context.Context, tx *gorm.DB, id ids.SessionID) (agent.SessionRecord, error) {
 	s.note(ctx, "Session")
-	return agent.SessionRecord{}, errNotUsed
+	s.txs = append(s.txs, tx)
+	rec, ok := s.sessions[id]
+	if !ok {
+		return agent.SessionRecord{}, agent.ErrUnknownSession
+	}
+	return rec, nil
 }
 
-func (s *fakeStore) Run(ctx context.Context, _ *gorm.DB, _ ids.RunID) (agent.RunRecord, error) {
+func (s *fakeStore) Run(ctx context.Context, tx *gorm.DB, id ids.RunID) (agent.RunRecord, error) {
 	s.note(ctx, "Run")
-	return agent.RunRecord{}, errNotUsed
+	s.txs = append(s.txs, tx)
+	rec, ok := s.runs[id]
+	if !ok {
+		return agent.RunRecord{}, agent.ErrUnknownRun
+	}
+	return rec, nil
 }
 
 func (s *fakeStore) RecordQuestion(ctx context.Context, q port.QuestionInput) (agent.QuestionRecord, bool, error) {
@@ -82,23 +111,44 @@ func (s *fakeStore) RecordQuestion(ctx context.Context, q port.QuestionInput) (a
 	return rec, false, nil
 }
 
-// fakeLedger answers Item from items and records every call with the tenant
-// of its context.
+// fakeLedger answers Item from items and DecisionRun from decisionRuns, keeps
+// what its writes record, and records every call with the tenant of its
+// context and every tx it is given. A recorded decision is a duplicate when
+// one with the same project, item and content was recorded by a run in
+// SessionRuns; a work item report when one with the same item and event was
+// recorded.
 type fakeLedger struct {
-	items   map[ids.ItemID]port.ItemInfo
+	items        map[ids.ItemID]port.ItemInfo
+	decisionRuns map[ids.DecisionID]ids.RunID
+	decisions    map[ids.DecisionID]port.DecisionInput
+	recorded     []port.DecisionInput
+	corrections  []port.DecisionCorrection
+	reports      []port.WorkItemReport
+	// write, when set, runs first in every write with its tx; an error it
+	// returns is the write's.
+	write   func(tx *gorm.DB) error
 	calls   []string
 	tenants []tenant.ID
+	txs     []*gorm.DB
 }
 
 var _ port.Ledger = (*fakeLedger)(nil)
 
-func (l *fakeLedger) note(ctx context.Context, call string) {
+func (l *fakeLedger) note(ctx context.Context, tx *gorm.DB, call string) {
 	l.calls = append(l.calls, call)
 	l.tenants = append(l.tenants, tenantOf(ctx))
+	l.txs = append(l.txs, tx)
 }
 
-func (l *fakeLedger) Item(ctx context.Context, _ *gorm.DB, id ids.ItemID) (port.ItemInfo, error) {
-	l.note(ctx, "Item")
+func (l *fakeLedger) writeFirst(tx *gorm.DB) error {
+	if l.write == nil {
+		return nil
+	}
+	return l.write(tx)
+}
+
+func (l *fakeLedger) Item(ctx context.Context, tx *gorm.DB, id ids.ItemID) (port.ItemInfo, error) {
+	l.note(ctx, tx, "Item")
 	info, ok := l.items[id]
 	if !ok {
 		return port.ItemInfo{}, port.ErrUnknownItem
@@ -106,32 +156,70 @@ func (l *fakeLedger) Item(ctx context.Context, _ *gorm.DB, id ids.ItemID) (port.
 	return info, nil
 }
 
-func (l *fakeLedger) RecordWorkItem(ctx context.Context, _ *gorm.DB, _ port.WorkItemReport) (bool, error) {
-	l.note(ctx, "RecordWorkItem")
-	return false, errNotUsed
+func (l *fakeLedger) RecordWorkItem(ctx context.Context, tx *gorm.DB, r port.WorkItemReport) (bool, error) {
+	l.note(ctx, tx, "RecordWorkItem")
+	if err := l.writeFirst(tx); err != nil {
+		return false, err
+	}
+	for _, old := range l.reports {
+		if old.Item == r.Item && old.Event == r.Event {
+			return true, nil
+		}
+	}
+	l.reports = append(l.reports, r)
+	return false, nil
 }
 
-func (l *fakeLedger) RecordDecision(ctx context.Context, _ *gorm.DB, _ port.DecisionInput) (ids.DecisionID, bool, error) {
-	l.note(ctx, "RecordDecision")
-	return "", false, errNotUsed
+func (l *fakeLedger) RecordDecision(ctx context.Context, tx *gorm.DB, d port.DecisionInput) (ids.DecisionID, bool, error) {
+	l.note(ctx, tx, "RecordDecision")
+	if err := l.writeFirst(tx); err != nil {
+		return "", false, err
+	}
+	for id, old := range l.decisions {
+		same := old.Project == d.Project && old.Item == d.Item && reflect.DeepEqual(old.DecisionContent, d.DecisionContent)
+		if same && slices.Contains(d.SessionRuns, l.decisionRuns[id]) {
+			return id, true, nil
+		}
+	}
+	id := ids.New[ids.DecisionID]()
+	if l.decisions == nil {
+		l.decisions = map[ids.DecisionID]port.DecisionInput{}
+	}
+	if l.decisionRuns == nil {
+		l.decisionRuns = map[ids.DecisionID]ids.RunID{}
+	}
+	l.decisions[id] = d
+	l.decisionRuns[id] = d.Run
+	l.recorded = append(l.recorded, d)
+	return id, false, nil
 }
 
-func (l *fakeLedger) DecisionRun(ctx context.Context, _ *gorm.DB, _ ids.DecisionID) (ids.RunID, error) {
-	l.note(ctx, "DecisionRun")
-	return "", errNotUsed
+func (l *fakeLedger) DecisionRun(ctx context.Context, tx *gorm.DB, id ids.DecisionID) (ids.RunID, error) {
+	l.note(ctx, tx, "DecisionRun")
+	run, ok := l.decisionRuns[id]
+	if !ok {
+		return "", port.ErrUnknownDecision
+	}
+	return run, nil
 }
 
-func (l *fakeLedger) CorrectDecision(ctx context.Context, _ *gorm.DB, _ port.DecisionCorrection) error {
-	l.note(ctx, "CorrectDecision")
-	return errNotUsed
+func (l *fakeLedger) CorrectDecision(ctx context.Context, tx *gorm.DB, c port.DecisionCorrection) error {
+	l.note(ctx, tx, "CorrectDecision")
+	if err := l.writeFirst(tx); err != nil {
+		return err
+	}
+	l.corrections = append(l.corrections, c)
+	return nil
 }
 
-// world is a tenant with two projects: projectA holds taskA and its unit
-// unitA, projectB holds taskB and its unit unitB.
+// world is a tenant with two projects: projectA holds taskA, its unit unitA
+// and unitA's work item workA; projectB holds taskB, its unit unitB and
+// unitB's work item workB.
 type world struct {
 	projectA, projectB ids.ProjectID
 	taskA, taskB       ids.ItemID
 	unitA, unitB       ids.ItemID
+	workA, workB       ids.ItemID
 }
 
 func newWorld() world {
@@ -139,6 +227,7 @@ func newWorld() world {
 		projectA: ids.New[ids.ProjectID](), projectB: ids.New[ids.ProjectID](),
 		taskA: ids.New[ids.ItemID](), taskB: ids.New[ids.ItemID](),
 		unitA: ids.New[ids.ItemID](), unitB: ids.New[ids.ItemID](),
+		workA: ids.New[ids.ItemID](), workB: ids.New[ids.ItemID](),
 	}
 }
 
@@ -148,6 +237,8 @@ func (w world) ledger() *fakeLedger {
 		w.taskB: {ID: w.taskB, Kind: port.ItemTask, Project: w.projectB, Task: w.taskB},
 		w.unitA: {ID: w.unitA, Kind: port.ItemUnit, Project: w.projectA, Task: w.taskA, Unit: w.unitA},
 		w.unitB: {ID: w.unitB, Kind: port.ItemUnit, Project: w.projectB, Task: w.taskB, Unit: w.unitB},
+		w.workA: {ID: w.workA, Kind: port.ItemWorkItem, Project: w.projectA, Task: w.taskA, Unit: w.unitA},
+		w.workB: {ID: w.workB, Kind: port.ItemWorkItem, Project: w.projectB, Task: w.taskB, Unit: w.unitB},
 	}}
 }
 
@@ -167,17 +258,39 @@ func (w world) caller(k agent.SessionKind) agent.Caller {
 	}
 }
 
-// rig is the tools built on fakes, by ID.
+// rig is the tools built on fakes, by ID. The store holds the caller's
+// session, whose runs are earlierRun and the caller's run, and the caller's
+// run record.
 type rig struct {
-	callers *fakeCallers
-	store   *fakeStore
-	ledger  *fakeLedger
-	tools   map[string]Tool
+	callers    *fakeCallers
+	store      *fakeStore
+	ledger     *fakeLedger
+	db         *gorm.DB
+	earlierRun ids.RunID
+	tools      map[string]Tool
 }
 
+// newRig builds the tools without a database.
 func newRig(w world, c agent.Caller) *rig {
-	r := &rig{callers: &fakeCallers{caller: c}, store: newFakeStore(), ledger: w.ledger(), tools: map[string]Tool{}}
-	for _, tl := range Tools(Deps{Store: r.store, Ledger: r.ledger, Callers: r.callers}) {
+	return buildRig(w, c, nil)
+}
+
+// newDBRig builds the tools on an empty SQLite database of the test.
+func newDBRig(t *testing.T, w world, c agent.Caller) *rig {
+	t.Helper()
+	return buildRig(w, c, sqlitetest.OpenWith(t, sqlitetest.Options{Log: t}).DB())
+}
+
+func buildRig(w world, c agent.Caller, handle *gorm.DB) *rig {
+	r := &rig{
+		callers: &fakeCallers{caller: c}, store: newFakeStore(), ledger: w.ledger(), db: handle,
+		earlierRun: ids.New[ids.RunID](), tools: map[string]Tool{},
+	}
+	r.store.sessions[c.Session] = agent.SessionRecord{
+		ID: c.Session, Kind: c.Kind, Owner: c.Owner, Runs: []ids.RunID{r.earlierRun, c.Run},
+	}
+	r.store.runs[c.Run] = agent.RunRecord{ID: c.Run, Session: c.Session, Kind: c.Kind, Owner: c.Owner}
+	for _, tl := range Tools(Deps{DB: handle, Store: r.store, Ledger: r.ledger, Callers: r.callers}) {
 		r.tools[tl.ID] = tl
 	}
 	return r
@@ -188,7 +301,27 @@ func (r *rig) portCalls() []string {
 	return append(append([]string(nil), r.store.calls...), r.ledger.calls...)
 }
 
-// post calls tl with body encoded as JSON, in testTenant.
+// requireOneTransaction fails the test unless the fakes received a tx and
+// every tx they received since the rig was built, or since their txs were
+// cleared, is inside a transaction and all belong to the same one.
+func (r *rig) requireOneTransaction(t *testing.T) {
+	t.Helper()
+	txs := append(append([]*gorm.DB(nil), r.store.txs...), r.ledger.txs...)
+	if len(txs) == 0 {
+		t.Fatal("no port call received a tx")
+	}
+	for i, tx := range txs {
+		if !inTransaction(tx) {
+			t.Fatalf("tx %d of %d is not inside a transaction", i+1, len(txs))
+		}
+		if tx.Statement.ConnPool != txs[0].Statement.ConnPool {
+			t.Fatalf("tx %d of %d belongs to another transaction", i+1, len(txs))
+		}
+	}
+}
+
+// post calls tl with body encoded as JSON, in testTenant, with the log
+// records of the call written to the test's output.
 func post(t *testing.T, tl Tool, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -200,7 +333,8 @@ func post(t *testing.T, tl Tool, body any) *httptest.ResponseRecorder {
 	e := gin.New()
 	e.Handle(d.Method, d.Path, tl.Handler)
 	rec := httptest.NewRecorder()
-	ctx := tenanttest.Enter(t, context.Background(), testTenant)
+	logged := log.WithLogger(context.Background(), slog.New(slog.NewTextHandler(t.Output(), nil)))
+	ctx := tenanttest.Enter(t, logged, testTenant)
 	req := httptest.NewRequest(d.Method, d.Path, bytes.NewReader(raw)).WithContext(ctx)
 	req.Header.Set("Content-Type", "application/json")
 	e.ServeHTTP(rec, req)
@@ -230,3 +364,6 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder, out any) {
 		t.Fatalf("body %q: %v", rec.Body, err)
 	}
 }
+
+// errLedgerRefused is a ledger failure the tools do not map to a problem.
+var errLedgerRefused = errors.New("fake: the ledger refused the write")
