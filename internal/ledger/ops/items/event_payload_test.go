@@ -164,3 +164,20 @@ func TestDependencyArranged(t *testing.T) {
 		{"never registered", arrange(dependencyKey("unit-b", "task-z", ledger.UntilCompleted, ledger.BlocksStart)), constraint("unit-b/task-z/completed/start")},
 	})
 }
+
+// TestCheckCountsRefusesNonCounts checks that a field that is not an integer
+// gives an error and never a panic.
+func TestCheckCountsRefusesNonCounts(t *testing.T) {
+	type sized struct {
+		Files int
+		Name  string
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("checkCounts panicked: %v", r)
+		}
+	}()
+	wantErr{form: "Size.Name"}.check(t, checkCounts("Size", sized{Files: 1, Name: "x"}))
+	wantErr{form: "Size.Files"}.check(t, checkCounts("Size", sized{Files: -1}))
+	wantErr{}.check(t, checkCounts("Size", ledger.ChangeSize{Files: 3}))
+}

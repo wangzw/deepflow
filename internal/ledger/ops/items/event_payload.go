@@ -84,10 +84,21 @@ func checkSize(s *ledger.ChangeSize) error {
 	if s == nil {
 		return nil
 	}
-	v := reflect.ValueOf(*s)
+	return checkCounts(payloadField+".Size", *s)
+}
+
+// checkCounts refuses a negative number among the fields of the struct s, and
+// a field that is not an integer.
+func checkCounts(path string, s any) error {
+	v := reflect.ValueOf(s)
 	for i := range v.NumField() {
-		if n := v.Field(i).Int(); n < 0 {
-			return formError(payloadField+".Size."+v.Type().Field(i).Name, "%d is negative", n)
+		f := v.Field(i)
+		name := path + "." + v.Type().Field(i).Name
+		if !f.CanInt() {
+			return formError(name, "is a %s, not a count", f.Kind())
+		}
+		if n := f.Int(); n < 0 {
+			return formError(name, "%d is negative", n)
 		}
 	}
 	return nil
