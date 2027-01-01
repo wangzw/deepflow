@@ -215,8 +215,15 @@ func updateLiveSandbox(ctx context.Context, tx *gorm.DB, id ids.SandboxID, colum
 // changes nothing. A destroyed sandbox never changes. Moving into running
 // from creating or suspended sets RunningSince to at, and from suspending
 // keeps it; into suspended sets SuspendedAt; into destroyed sets DestroyedAt.
-// It returns exec.ErrNoSuchSandbox for an unknown sandbox.
+// It returns exec.ErrInvalidRequest for a move into creating or into a value
+// that is not a SandboxState, and exec.ErrNoSuchSandbox for an unknown
+// sandbox.
 func TransitionSandbox(ctx context.Context, tx *gorm.DB, id ids.SandboxID, from []SandboxState, to SandboxState, at time.Time) error {
+	switch to {
+	case SandboxRunning, SandboxSuspending, SandboxSuspended, SandboxDestroyed:
+	default:
+		return fmt.Errorf("%w: a sandbox cannot move into %q", exec.ErrInvalidRequest, to)
+	}
 	row, err := sandboxByID(ctx, tx, id)
 	if err != nil {
 		return err

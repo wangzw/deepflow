@@ -329,6 +329,24 @@ func TestSandboxConditionalTransition(t *testing.T) {
 	}
 }
 
+// TestSandboxTransitionTarget checks that a move into creating or into a state
+// that is not a sandbox state is refused as an invalid request and changes
+// nothing.
+func TestSandboxTransitionTarget(t *testing.T) {
+	tn := openTenants(t)
+	s := mustCreateSandbox(t, tn.first, tn.db, newTestSandbox("key", "", exec.KindSession))
+	every := []SandboxState{SandboxCreating, SandboxRunning, SandboxSuspending, SandboxSuspended, SandboxDestroyed}
+	for _, to := range []SandboxState{SandboxCreating, "", "lost", "Running"} {
+		if err := TransitionSandbox(tn.first, tn.db, s.ID, every, to, sandboxEpoch); !errors.Is(err, exec.ErrInvalidRequest) {
+			t.Errorf("move into %q: error %v, want exec.ErrInvalidRequest", to, err)
+		}
+	}
+	got, err := GetSandbox(tn.first, tn.db, s.ID)
+	if err != nil || got.State != SandboxCreating {
+		t.Fatalf("GetSandbox = %+v, %v; want the sandbox still creating", got, err)
+	}
+}
+
 func TestSandboxPlanAndSigner(t *testing.T) {
 	tn := openTenants(t)
 	s := mustCreateSandbox(t, tn.first, tn.db, newTestSandbox("key", "", exec.KindSession))
