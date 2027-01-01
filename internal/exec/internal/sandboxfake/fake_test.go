@@ -1,0 +1,466 @@
+package sandboxfake
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vislake/speed/pkg/sandbox"
+)
+
+func decl(key string) sandbox.Declaration {
+	return sandbox.Declaration{
+		IdempotencyKey: key,
+		Image:          "img",
+		Mounts:         []sandbox.Mount{{Source: "s", Target: "/w"}},
+		Labels:         map[string]string{"k": "v"},
+		Env:            map[string]string{"A": "1"},
+	}
+}
+
+func mustCreate(t *testing.T, f *Fake, d sandbox.Declaration) sandbox.Sandbox {
+	t.Helper()
+	sb, err := f.Create(context.Background(), d)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	return sb
+}
+
+func mustRun(t *testing.T, f *Fake, id string, spec sandbox.CommandSpec) sandbox.Command {
+	t.Helper()
+	c, err := f.Run(context.Background(), id, spec)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return c
+}
+
+func readAll(t *testing.T, r io.Reader) string {
+	t.Helper()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return string(b)
+}
+
+func TestFakeCreateIdempotency(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	a := mustCreate(t, f, decl("k1"))
+	d := decl("k1")
+	d.Env = map[string]string{"A": "other"}
+	b := mustCreate(t, f, d)
+	if a.ID != b.ID {
+		t.Fatalf("same key and declaration gave %s and %s", a.ID, b.ID)
+	}
+	d = decl("k1")
+	d.Image = "img2"
+	if _, err := f.Create(ctx, d); !errors.Is(err, sandbox.ErrIdempotencyConflict) {
+		t.Fatalf("different declaration: %v", err)
+	}
+	if err := f.Suspend(ctx, a.ID, sandbox.SuspendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	c := mustCreate(t, f, decl("k1"))
+	if c.ID != a.ID || c.State != sandbox.StateRunning || c.SuspendedAt != nil {
+		t.Fatalf("suspended sandbox was not resumed: %+v", c)
+	}
+	f.FailNext(MethodCreate, sandbox.ErrQuotaExceeded)
+	if _, err := f.Create(ctx, decl("k2")); !errors.Is(err, sandbox.ErrQuotaExceeded) {
+		t.Fatalf("injected: %v", err)
+	}
+	if got, err := f.List(ctx, sandbox.ListQuery{Labels: map[string]string{"k": "v"}}); err != nil || len(got) != 1 {
+		t.Fatalf("failed create kept a sandbox: %v %v", got, err)
+	}
+	if n := mustCreate(t, f, decl("k2")); n.ID == a.ID {
+		t.Fatal("failed create kept its key")
+	}
+}
+
+func TestFakeSuspendResumeDestroy(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	f := New(WithClock(func() time.Time { return now }))
+	sb := mustCreate(t, f, decl(""))
+	if !sb.CreatedAt.Equal(now) {
+		t.Fatalf("clock not used: %v", sb.CreatedAt)
+	}
+	cmd := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"sleep"}})
+	if err := f.Suspend(ctx, sb.ID, sandbox.SuspendOptions{}); !errors.Is(err, sandbox.ErrCommandsRunning) {
+		t.Fatalf("suspend with running command: %v", err)
+	}
+	if err := f.Suspend(ctx, sb.ID, sandbox.SuspendOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.Get(ctx, sb.ID)
+	if got.State != sandbox.StateSuspended || got.SuspendReason != sandbox.SuspendForced || got.SuspendedAt == nil {
+		t.Fatalf("after forced suspend: %+v", got)
+	}
+	if c, _ := f.Command(ctx, cmd.ID); c.Reason != sandbox.ReasonLost || c.State != sandbox.CommandFinished {
+		t.Fatalf("running command after force: %+v", c)
+	}
+	if _, err := f.Run(ctx, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}}); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("run in suspended: %v", err)
+	}
+	if err := f.Resume(ctx, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = f.Get(ctx, sb.ID); got.State != sandbox.StateRunning {
+		t.Fatalf("after resume: %+v", got)
+	}
+	cmd2 := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"sleep"}})
+	if err := f.Destroy(ctx, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Get(ctx, sb.ID); !errors.Is(err, sandbox.ErrSandboxNotFound) {
+		t.Fatalf("get destroyed: %v", err)
+	}
+	if _, err := f.Command(ctx, cmd2.ID); !errors.Is(err, sandbox.ErrCommandNotFound) {
+		t.Fatalf("command of destroyed sandbox: %v", err)
+	}
+	if err := f.Destroy(ctx, sb.ID); err != nil {
+		t.Fatalf("destroy twice: %v", err)
+	}
+	if err := f.Destroy(ctx, "nope"); err != nil {
+		t.Fatalf("destroy unknown: %v", err)
+	}
+	if err := f.Resume(ctx, sb.ID); !errors.Is(err, sandbox.ErrSandboxNotFound) {
+		t.Fatalf("resume destroyed: %v", err)
+	}
+	if got, _ := f.List(ctx, sandbox.ListQuery{}); len(got) != 0 {
+		t.Fatalf("list shows destroyed: %v", got)
+	}
+}
+
+func TestFakeRunIdempotency(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	spec := sandbox.CommandSpec{IdempotencyKey: "r", Argv: []string{"a", "b"}, Dir: "/w", Timeout: time.Minute, Stdin: true, Env: map[string]string{"X": "1"}}
+	a := mustRun(t, f, sb.ID, spec)
+	spec.Env = map[string]string{"X": "2"}
+	b := mustRun(t, f, sb.ID, spec)
+	if a.ID != b.ID {
+		t.Fatalf("same key gave %s and %s", a.ID, b.ID)
+	}
+	for _, mod := range []func(*sandbox.CommandSpec){
+		func(s *sandbox.CommandSpec) { s.Argv = []string{"a"} },
+		func(s *sandbox.CommandSpec) { s.Dir = "/x" },
+		func(s *sandbox.CommandSpec) { s.Timeout = 0 },
+		func(s *sandbox.CommandSpec) { s.Stdin = false },
+		func(s *sandbox.CommandSpec) { s.TTY = &sandbox.TerminalSize{Rows: 1, Cols: 1} },
+		func(s *sandbox.CommandSpec) { s.NoOutput = true },
+	} {
+		s := spec
+		mod(&s)
+		if _, err := f.Run(ctx, sb.ID, s); !errors.Is(err, sandbox.ErrIdempotencyConflict) {
+			t.Fatalf("changed spec %+v: %v", s, err)
+		}
+	}
+	if _, err := f.Run(ctx, "nope", spec); !errors.Is(err, sandbox.ErrSandboxNotFound) {
+		t.Fatalf("unknown sandbox: %v", err)
+	}
+	if got, err := f.Commands(ctx, sb.ID, sandbox.CommandQuery{State: sandbox.CommandRunning}); err != nil || len(got) != 1 {
+		t.Fatalf("Commands: %v %v", got, err)
+	}
+	if err := f.Exit(a.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.Command(ctx, a.ID); c.Reason != sandbox.ReasonExited || c.ExitCode != 3 || c.FinishedAt == nil {
+		t.Fatalf("after exit: %+v", c)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{State: sandbox.CommandRunning}); len(got) != 0 {
+		t.Fatalf("finished listed as running: %v", got)
+	}
+	c2 := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"t"}})
+	if err := f.Timeout(c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.Command(ctx, c2.ID); c.Reason != sandbox.ReasonTimeout {
+		t.Fatalf("after timeout: %+v", c)
+	}
+}
+
+func TestFakeOutputDeliveredOnce(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("hello world"))
+	_ = f.AppendOutput(c.ID, sandbox.Stderr, []byte("err"))
+
+	r, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout, Offset: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Offset() != 2 {
+		t.Fatalf("offset %d", r.Offset())
+	}
+	if got := readAll(t, r); got != "llo world" {
+		t.Fatalf("got %q", got)
+	}
+	_ = r.Close()
+
+	r, _ = f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout})
+	if got := readAll(t, r); got != "" {
+		t.Fatalf("second read got %q", got)
+	}
+	_ = r.Close()
+
+	_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("more"))
+	r, _ = f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout, Offset: 0})
+	buf := make([]byte, 10)
+	n, _ := r.Read(buf)
+	if string(buf[:n]) != "more" || r.Offset() != 15 {
+		t.Fatalf("jump: %q offset %d", buf[:n], r.Offset())
+	}
+	_ = r.Close()
+
+	r, _ = f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stderr})
+	if got := readAll(t, r); got != "err" {
+		t.Fatalf("stderr %q", got)
+	}
+	_ = r.Close()
+
+	// Follow wakes on new output and ends with the command.
+	r, _ = f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout, Offset: 15, Follow: true})
+	done := make(chan string)
+	go func() { done <- readAll(t, r) }()
+	time.Sleep(20 * time.Millisecond)
+	_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("tail"))
+	_ = f.Exit(c.ID, 0)
+	if got := <-done; got != "tail" {
+		t.Fatalf("follow got %q", got)
+	}
+	_ = r.Close()
+
+	// One reader per stream; a second Output waits for the first.
+	r1, _ := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout})
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer cancel()
+	if _, err := f.Output(cctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second reader: %v", err)
+	}
+	_ = r1.Close()
+
+	// A command with a terminal has one stream, and discard keeps nothing.
+	c2 := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}, TTY: &sandbox.TerminalSize{Rows: 1, Cols: 1}})
+	_ = f.AppendOutput(c2.ID, sandbox.Stderr, []byte("tty"))
+	if b, _, _ := f.Retained(c2.ID, sandbox.Stdout); string(b) != "tty" {
+		t.Fatalf("tty output %q", b)
+	}
+	if err := f.DiscardOutput(ctx, c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.AppendOutput(c2.ID, sandbox.Stdout, []byte("later"))
+	if b, _, _ := f.Retained(c2.ID, sandbox.Stdout); len(b) != 0 {
+		t.Fatalf("kept %q after discard", b)
+	}
+
+	// Output needs a running sandbox.
+	_ = f.Suspend(ctx, sb.ID, sandbox.SuspendOptions{Force: true})
+	if _, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout}); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("output in suspended: %v", err)
+	}
+}
+
+func TestFakeWriteInputAndCancel(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	noIn := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	if _, err := f.WriteInput(ctx, noIn.ID, strings.NewReader("a"), false); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("no stdin: %v", err)
+	}
+	c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"cat"}, Stdin: true})
+	n, err := f.WriteInput(ctx, c.ID, strings.NewReader("abc"), false)
+	if err != nil || n != 3 {
+		t.Fatalf("write: %d %v", n, err)
+	}
+	if n, err = f.WriteInput(ctx, c.ID, nil, true); err != nil || n != 0 {
+		t.Fatalf("close: %d %v", n, err)
+	}
+	if data, closed, _ := f.Input(c.ID); string(data) != "abc" || !closed {
+		t.Fatalf("input %q closed=%v", data, closed)
+	}
+	if _, err := f.WriteInput(ctx, c.ID, strings.NewReader("d"), false); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("closed: %v", err)
+	}
+
+	// A blocked reader returns on ctx.
+	c3 := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"cat"}, Stdin: true})
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer cancel()
+	if _, err := f.WriteInput(cctx, c3.ID, pr, false); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("blocked write: %v", err)
+	}
+
+	if err := f.Cancel(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.Command(ctx, c.ID); got.Reason != sandbox.ReasonCancelled {
+		t.Fatalf("cancel: %+v", got)
+	}
+	if err := f.Cancel(ctx, c.ID); err != nil {
+		t.Fatalf("cancel finished: %v", err)
+	}
+	if got, _ := f.Command(ctx, c.ID); got.Reason != sandbox.ReasonCancelled {
+		t.Fatal("cancel of finished changed it")
+	}
+	if _, err := f.WriteInput(ctx, c.ID, nil, false); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("finished: %v", err)
+	}
+	if err := f.Cancel(ctx, "nope"); !errors.Is(err, sandbox.ErrCommandNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+}
+
+func TestFakeUnreachableBackend(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	f.SetUnreachable(true)
+
+	if got, err := f.Command(ctx, c.ID); err != nil || got.ID != c.ID {
+		t.Fatalf("Command: %v %v", got, err)
+	}
+	if got, err := f.Commands(ctx, sb.ID, sandbox.CommandQuery{}); err != nil || len(got) != 1 {
+		t.Fatalf("Commands: %v %v", got, err)
+	}
+	rec, err := f.Run(ctx, sb.ID, sandbox.CommandSpec{IdempotencyKey: "u", Argv: []string{"y"}})
+	if !errors.Is(err, sandbox.ErrRuntimeUnavailable) || rec.ID == "" {
+		t.Fatalf("Run: %+v %v", rec, err)
+	}
+	if got, _ := f.Commands(ctx, sb.ID, sandbox.CommandQuery{}); len(got) != 2 {
+		t.Fatalf("run did not record the command: %v", got)
+	}
+	if _, err := f.Output(ctx, c.ID, sandbox.OutputQuery{}); !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("Output: %v", err)
+	}
+	for name, err := range map[string]error{
+		"Suspend": f.Suspend(ctx, sb.ID, sandbox.SuspendOptions{}),
+		"Resume":  f.Resume(ctx, sb.ID),
+		"Destroy": f.Destroy(ctx, sb.ID),
+		"Cancel":  f.Cancel(ctx, c.ID),
+	} {
+		if !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := f.Create(ctx, decl("z")); !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("Create: %v", err)
+	}
+	// A never-started command can still be cancelled.
+	if err := f.Cancel(ctx, rec.ID); err != nil {
+		t.Fatalf("cancel not started: %v", err)
+	}
+	if got, _ := f.Command(ctx, rec.ID); got.Reason != sandbox.ReasonCancelled {
+		t.Fatalf("not started cancel: %+v", got)
+	}
+
+	f.SetUnreachable(false)
+	if _, err := f.Output(ctx, c.ID, sandbox.OutputQuery{}); err != nil {
+		t.Fatalf("after recovery: %v", err)
+	}
+}
+
+func TestFakeInstanceLostAndStartGrace(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	other := mustCreate(t, f, decl(""))
+	c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	oc := mustRun(t, f, other.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	if err := f.LoseInstance(sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.Get(ctx, sb.ID)
+	if got.State != sandbox.StateSuspended || got.SuspendReason != sandbox.SuspendInstanceLost || got.SuspendedAt == nil {
+		t.Fatalf("after loss: %+v", got)
+	}
+	if cmd, _ := f.Command(ctx, c.ID); cmd.Reason != sandbox.ReasonLost {
+		t.Fatalf("command after loss: %+v", cmd)
+	}
+	if cmd, _ := f.Command(ctx, oc.ID); cmd.State != sandbox.CommandRunning {
+		t.Fatalf("other sandbox touched: %+v", cmd)
+	}
+	if err := f.LoseInstance("nope"); !errors.Is(err, sandbox.ErrSandboxNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+
+	f.SetUnreachable(true)
+	nc, err := f.Run(ctx, other.ID, sandbox.CommandSpec{Argv: []string{"n"}})
+	if !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatal(err)
+	}
+	f.SetUnreachable(false)
+	if n := f.ExpireStartGrace(); n != 1 {
+		t.Fatalf("expired %d", n)
+	}
+	if cmd, _ := f.Command(ctx, nc.ID); cmd.Reason != sandbox.ReasonLost {
+		t.Fatalf("never started: %+v", cmd)
+	}
+	if cmd, _ := f.Command(ctx, oc.ID); cmd.State != sandbox.CommandRunning {
+		t.Fatalf("started command lost by grace: %+v", cmd)
+	}
+}
+
+func TestFakeInjectedErrors(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	_ = f.Suspend(ctx, sb.ID, sandbox.SuspendOptions{})
+	for _, e := range []error{
+		sandbox.ErrMountNotAllowed, sandbox.ErrQuotaExceeded, sandbox.ErrCapacityExceeded,
+		sandbox.ErrImageNotAllowed, sandbox.ErrImageUnusable, sandbox.ErrRuntimeUnavailable,
+	} {
+		f.FailNext(MethodResume, e)
+		if err := f.Resume(ctx, sb.ID); !errors.Is(err, e) {
+			t.Fatalf("resume want %v got %v", e, err)
+		}
+		f.FailNext(MethodCreate, e)
+		if _, err := f.Create(ctx, decl("")); !errors.Is(err, e) {
+			t.Fatalf("create want %v got %v", e, err)
+		}
+	}
+	if err := f.Resume(ctx, sb.ID); err != nil {
+		t.Fatalf("injection is one shot: %v", err)
+	}
+	// Any method, queued in order, one call each.
+	boom := errors.New("boom")
+	f.FailNext(MethodCommand, boom)
+	f.FailNext(MethodCommand, sandbox.ErrSandboxBusy)
+	if _, err := f.Command(ctx, "x"); !errors.Is(err, boom) {
+		t.Fatalf("first: %v", err)
+	}
+	if _, err := f.Command(ctx, "x"); !errors.Is(err, sandbox.ErrSandboxBusy) {
+		t.Fatalf("second: %v", err)
+	}
+	if _, err := f.Command(ctx, "x"); !errors.Is(err, sandbox.ErrCommandNotFound) {
+		t.Fatalf("third: %v", err)
+	}
+	if f.Calls(MethodCommand) != 3 {
+		t.Fatalf("calls %d", f.Calls(MethodCommand))
+	}
+	// Methods the fake does not model.
+	if err := f.Resize(ctx, "x", sandbox.TerminalSize{}); !errors.Is(err, sandbox.ErrInvalidRequest) || !strings.Contains(err.Error(), "sandboxfake") {
+		t.Fatalf("Resize: %v", err)
+	}
+	if err := f.WriteFile(ctx, sb.ID, "/a", nil, 0, sandbox.WriteOptions{}); !errors.Is(err, sandbox.ErrInvalidRequest) {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if _, err := f.ReadFile(ctx, sb.ID, "/a"); !errors.Is(err, sandbox.ErrInvalidRequest) {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if err := f.RemoveFile(ctx, sb.ID, "/a"); !errors.Is(err, sandbox.ErrInvalidRequest) {
+		t.Fatalf("RemoveFile: %v", err)
+	}
+}
