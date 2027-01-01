@@ -202,8 +202,8 @@ github.com/twitchyliquid64/golang-asm v0.15.1 h1:SU5vSMR7hnwNxj24w34ZyCi/FmDZTkS
 github.com/twitchyliquid64/golang-asm v0.15.1/go.mod h1:a1lVb/DtPvCB8fslRZhAngC2+aY1QWCk3Cedj/Gdt08=
 github.com/ugorji/go/codec v1.3.2 h1:zkEASHHyEClGeURfgNT9PJZVfAbs9oEX9QXggwWNJbc=
 github.com/ugorji/go/codec v1.3.2/go.mod h1:pRBVtBSKl77K30Bv8R2P+cLSGaTtex6fsA2Wjqmfxj4=
-github.com/wangzw/speed/pkg v0.0.0-20270101051715-409a9724a686 h1:9Ni4X5A3eRE9OkvsYcFgo0fvy8IvB974A0J4xHBKSNk=
-github.com/wangzw/speed/pkg v0.0.0-20270101051715-409a9724a686/go.mod h1:Bmf7takH9MPWx3Z4w6GDCANym/1qn4PRSMLe4hQvqEA=
+github.com/wangzw/speed/pkg v0.0.0-20270101052356-6b3fdf3c6bae h1:9lX+CinXbdoaJHuByErhsBp+Q1mpk6m1J1t+65bvrRw=
+github.com/wangzw/speed/pkg v0.0.0-20270101052356-6b3fdf3c6bae/go.mod h1:Bmf7takH9MPWx3Z4w6GDCANym/1qn4PRSMLe4hQvqEA=
 github.com/yuin/goldmark v1.8.7 h1:XT/tNqCIbabh0ln675w4x3dv04kQBKi8NwYqi9IJaxI=
 github.com/yuin/goldmark v1.8.7/go.mod h1:ip/1k0VRfGynBgxOz0yCqHrbZXhcjxyuS66Brc7iBKg=
 go.mongodb.org/mongo-driver/v2 v2.10.1 h1:FScYVU+0h/zERnvYemJix3ZDgeU2QGmC8EuXLSWLdf8=
