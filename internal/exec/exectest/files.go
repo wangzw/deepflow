@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/exec"
 )
 
@@ -51,6 +52,9 @@ func (f *Fake) checkRef(r exec.FileRef) error {
 	if r.Project != "" && !f.projects[r.Project] {
 		return fmt.Errorf("%w: %s", exec.ErrNoSuchProject, r.Project)
 	}
+	if r.Project != "" && f.rootsMissing[r.Project] {
+		return fmt.Errorf("%w: the root of project %s is missing", exec.ErrFileNotFound, r.Project)
+	}
 	if covered(f.notAllowed, r) {
 		return fmt.Errorf("%w: %s", exec.ErrPathNotAllowed, r.Path)
 	}
@@ -84,6 +88,20 @@ func (f *Fake) SetSessionRecordDirMissing(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sessionDirMissing = v
+}
+
+// SetProjectRootMissing sets whether the root directory of a project is missing; a project's root
+// exists until it is set. While it is missing, every file operation on the project reports
+// exec.ErrFileNotFound, WriteFile included, because a write never creates a project's root; the
+// seeded files are kept and come back when it is set to false.
+func (f *Fake) SetProjectRootMissing(id ids.ProjectID, v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v {
+		f.rootsMissing[id] = true
+	} else {
+		delete(f.rootsMissing, id)
+	}
 }
 
 // SetSymlink marks the path, and everything below it, as a symbolic link or not.
@@ -206,6 +224,9 @@ func (v filesView) ListDir(_ context.Context, r exec.FileRef) ([]exec.DirEntry, 
 			return nil, fmt.Errorf("%w: %s is not a directory", exec.ErrInvalidRequest, r.Path)
 		}
 		return nil, fmt.Errorf("%w: %s", exec.ErrFileNotFound, r.Path)
+	}
+	if len(entries) == 0 && r.Project == "" {
+		return nil, fmt.Errorf("%w: the service-level fixed directory is missing", exec.ErrFileNotFound)
 	}
 	out := make([]exec.DirEntry, 0, len(entries))
 	for name, e := range entries {

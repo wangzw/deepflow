@@ -85,6 +85,7 @@ type Fake struct {
 	commands  []*commandRec
 
 	files             map[string]*fileRec
+	rootsMissing      map[ids.ProjectID]bool
 	sessionRecords    map[string]*fileRec
 	sessionDirMissing bool
 	symlinks          map[string]bool
@@ -108,6 +109,7 @@ func New(opts ...Option) *Fake {
 		failures:          map[Method][]error{},
 		projects:          map[ids.ProjectID]bool{},
 		files:             map[string]*fileRec{},
+		rootsMissing:      map[ids.ProjectID]bool{},
 		sessionRecords:    map[string]*fileRec{},
 		symlinks:          map[string]bool{},
 		notAllowed:        map[string]bool{},
@@ -128,7 +130,10 @@ func (f *Fake) Sandboxes() exec.Sandboxes { return sandboxesView{f} }
 // Commands returns the exec.Commands view of the Fake.
 func (f *Fake) Commands() exec.Commands { return commandsView{f} }
 
-// Files returns the exec.Files view of the Fake.
+// Files returns the exec.Files view of the Fake. As in the host implementation, where the first write
+// creates the service-level fixed directory, that directory exists from the first file WriteFile or
+// SeedFile stores in it, and listing its root before then reports exec.ErrFileNotFound. A project's
+// root exists unless SetProjectRootMissing says otherwise.
 func (f *Fake) Files() exec.Files { return filesView{f} }
 
 // Credentials returns the exec.Credentials view of the Fake.

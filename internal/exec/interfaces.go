@@ -98,7 +98,8 @@ type OutputReader interface {
 type Files interface {
 	// WriteFile replaces the whole file atomically, so a reader never sees half of it, and creates
 	// missing parent directories. Repeating it with the same data gives the same result.
-	// Errors: ErrInvalidRequest, ErrNoSuchProject, ErrPathNotAllowed, ErrSymlink.
+	// Errors: ErrInvalidRequest, ErrNoSuchProject, ErrFileNotFound (a project's root that does not
+	// exist, which is never created), ErrPathNotAllowed, ErrSymlink.
 	WriteFile(ctx context.Context, f FileRef, data []byte) error
 
 	// ReadFile returns the content of the file.

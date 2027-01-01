@@ -17,6 +17,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/exec/internal/files"
+	"github.com/wangzw/deepflow/internal/exec/internal/port"
 )
 
 var ctx = context.Background()
@@ -1039,16 +1040,57 @@ func TestFakeSessionRecordsMatchFiles(t *testing.T) {
 	compare("record directory removed")
 }
 
+// compareFiles reports where the Fake and the host implementation give
+// different entries or content, or different sentinels, when listing and
+// reading each path of project.
+func compareFiles(t *testing.T, stage string, host *files.Files, tctx context.Context, view exec.Files, project ids.ProjectID, paths []string) {
+	t.Helper()
+	for _, p := range paths {
+		ref := exec.FileRef{Project: project, Path: p}
+		want, werr := host.ListDir(tctx, ref)
+		got, gerr := view.ListDir(ctx, ref)
+		if !sameListing(want, werr, got, gerr) {
+			t.Errorf("%s: ListDir(%q): host %+v, %v; fake %+v, %v", stage, p, want, werr, got, gerr)
+		}
+		wdata, werr := host.ReadFile(tctx, ref)
+		gdata, gerr := view.ReadFile(ctx, ref)
+		if !sameRead(wdata, werr, gdata, gerr) {
+			t.Errorf("%s: ReadFile(%q): host %q, %v; fake %q, %v", stage, p, wdata, werr, gdata, gerr)
+		}
+	}
+}
+
+// compareWrite writes the same file through the Fake and the host
+// implementation and reports when they return different sentinels.
+func compareWrite(t *testing.T, stage string, host *files.Files, tctx context.Context, view exec.Files, ref exec.FileRef, data string) {
+	t.Helper()
+	werr := host.WriteFile(tctx, ref, []byte(data))
+	gerr := view.WriteFile(ctx, ref, []byte(data))
+	if !errors.Is(gerr, sentinel(werr)) || !errors.Is(werr, sentinel(gerr)) {
+		t.Errorf("%s: WriteFile(%q): host %v; fake %v", stage, ref.Path, werr, gerr)
+	}
+}
+
 // TestFakeServiceFilesMatchFiles checks that the Fake and the host
 // implementation give the same entries or content, or the same sentinel, for
-// the same files in the service-level fixed directory and the same path.
+// the same files in the service-level fixed directory and the same path,
+// also before the first write creates that directory.
 func TestFakeServiceFilesMatchFiles(t *testing.T) {
 	o := exec.Options{ServiceDir: filepath.Join(t.TempDir(), "service")}
 	host := files.New(o, nil)
 	tctx := tenanttest.Enter(t, context.Background(), "tenant-a")
 	f := New()
 	view := f.Files()
-	for rel, data := range map[string]string{"a.txt": "aa", "dir/b.txt": "bbb", "dir/sub/c.txt": "c"} {
+	paths := []string{
+		"", "a.txt", "dir", "dir/b.txt", "dir/sub", "dir/sub/c.txt", "none", "dir/none", "a.txt/x",
+		"/etc", o.ServiceDir, "..", "../x", "dir/../..", ".", "dir/", "a//b", "a\x00b",
+	}
+	compareFiles(t, "service directory missing", host, tctx, view, "", paths)
+
+	compareWrite(t, "first write", host, tctx, view, exec.FileRef{Path: "a.txt"}, "aa")
+	compareFiles(t, "after the first write", host, tctx, view, "", paths)
+
+	for rel, data := range map[string]string{"dir/b.txt": "bbb", "dir/sub/c.txt": "c"} {
 		p := filepath.Join(o.ServiceDir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -1058,21 +1100,60 @@ func TestFakeServiceFilesMatchFiles(t *testing.T) {
 		}
 		f.SeedFile(exec.FileRef{Path: rel}, []byte(data))
 	}
+	compareFiles(t, "files", host, tctx, view, "", paths)
+}
 
-	for _, p := range []string{
-		"", "a.txt", "dir", "dir/b.txt", "dir/sub", "dir/sub/c.txt", "none", "dir/none", "a.txt/x",
-		"/etc", o.ServiceDir, "..", "../x", "dir/../..", ".", "dir/", "a//b", "a\x00b",
-	} {
-		ref := exec.FileRef{Path: p}
-		want, werr := host.ListDir(tctx, ref)
-		got, gerr := view.ListDir(ctx, ref)
-		if !sameListing(want, werr, got, gerr) {
-			t.Errorf("ListDir(%q): host %+v, %v; fake %+v, %v", p, want, werr, got, gerr)
-		}
-		wdata, werr := host.ReadFile(tctx, ref)
-		gdata, gerr := view.ReadFile(ctx, ref)
-		if !sameRead(wdata, werr, gdata, gerr) {
-			t.Errorf("ReadFile(%q): host %q, %v; fake %q, %v", p, wdata, werr, gdata, gerr)
-		}
+// oneProject is the external of the host implementation: it knows one
+// project and its root.
+type oneProject struct {
+	id   ids.ProjectID
+	root string
+}
+
+func (p oneProject) Project(_ context.Context, id ids.ProjectID) (port.Project, error) {
+	if id != p.id {
+		return port.Project{}, fmt.Errorf("%w: %s", exec.ErrNoSuchProject, id)
 	}
+	return port.Project{Root: p.root}, nil
+}
+
+func (oneProject) Platforms(context.Context) ([]port.Platform, error) { return nil, nil }
+
+// TestFakeProjectRootMissingMatchesFiles checks that the Fake and the host
+// implementation give the same sentinel for every file operation in a
+// project whose root is missing, that writing does not create the root, and
+// that both agree again once the root exists.
+func TestFakeProjectRootMissingMatchesFiles(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "projects")
+	if err := os.Mkdir(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	proj := ids.New[ids.ProjectID]()
+	root := filepath.Join(source, "p")
+	o := exec.Options{MountSources: []exec.MountSource{{Name: "projects", Root: source, Projects: true}}}
+	host := files.New(o, oneProject{id: proj, root: root})
+	tctx := tenanttest.Enter(t, context.Background(), "tenant-a")
+	f := New()
+	view := f.Files()
+	f.AddProject(proj)
+	f.SetProjectRootMissing(proj, true)
+	paths := []string{"", "a.txt", "dir", "dir/b.txt", "none"}
+
+	compareWrite(t, "project root missing", host, tctx, view, exec.FileRef{Project: proj, Path: "a.txt"}, "aa")
+	compareFiles(t, "project root missing", host, tctx, view, proj, paths)
+	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the host project root exists after a write: %v", err)
+	}
+
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.SetProjectRootMissing(proj, false)
+	if _, ok := f.FileContent(exec.FileRef{Project: proj, Path: "a.txt"}); ok {
+		t.Fatal("a write while the project root was missing stored a file")
+	}
+	compareFiles(t, "empty project root", host, tctx, view, proj, paths)
+	compareWrite(t, "project root", host, tctx, view, exec.FileRef{Project: proj, Path: "dir/b.txt"}, "bbb")
+	compareFiles(t, "files", host, tctx, view, proj, paths)
 }
