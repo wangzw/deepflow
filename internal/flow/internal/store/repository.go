@@ -20,6 +20,7 @@ type Repository interface {
 	Processing
 	ActionRecords
 	Queues
+	UnitSide
 
 	// Transact opens the write transaction in which every write of the
 	// interfaces above runs.
@@ -90,4 +91,28 @@ type Queues interface {
 	AddQueueItem(ctx context.Context, tx *gorm.DB, q QueueItem) (QueueItem, error)
 	PutQueueItem(ctx context.Context, tx *gorm.DB, q QueueItem) error
 	PutDelivery(ctx context.Context, tx *gorm.DB, d Delivery) (Delivery, error)
+}
+
+// UnitSide covers plan batches, dispatcher entries, branch faults and the
+// records kept per unit (IF-0088-7).
+type UnitSide interface {
+	PlanBatches(ctx context.Context, tx *gorm.DB, f BatchFilter) ([]PlanBatch, error)
+	DispatchEntries(ctx context.Context, tx *gorm.DB, f DispatchFilter) ([]DispatchEntry, error)
+	BranchFaults(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) ([]BranchFault, error)
+	TrainUnits(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]TrainUnit, error)
+	TrainReports(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]TrainReport, error)
+	Worktrees(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]Worktree, error)
+	UnitRecords(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]UnitRecord, error)
+	HoldMarks(ctx context.Context, tx *gorm.DB, f HoldMarkFilter) ([]HoldMark, error)
+	AddPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) (PlanBatch, error)
+	PutPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) error
+	AddDispatchEntry(ctx context.Context, tx *gorm.DB, e DispatchEntry) (DispatchEntry, error)
+	PutDispatchEntry(ctx context.Context, tx *gorm.DB, e DispatchEntry) error
+	PutBranchFault(ctx context.Context, tx *gorm.DB, f BranchFault) error
+	PutTrainUnit(ctx context.Context, tx *gorm.DB, u TrainUnit) error
+	PutTrainReport(ctx context.Context, tx *gorm.DB, r TrainReport) error
+	PutWorktree(ctx context.Context, tx *gorm.DB, w Worktree) error
+	PutUnitRecord(ctx context.Context, tx *gorm.DB, r UnitRecord) error
+	PutHoldMark(ctx context.Context, tx *gorm.DB, m HoldMark) error
+	DeleteUnitRecords(ctx context.Context, tx *gorm.DB, project ids.ProjectID, unit ids.ItemID) error
 }

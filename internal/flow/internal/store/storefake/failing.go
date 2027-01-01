@@ -448,6 +448,139 @@ func (w *Failing) PutDelivery(ctx context.Context, tx *gorm.DB, d store.Delivery
 	return w.next.PutDelivery(ctx, tx, d)
 }
 
+func (w *Failing) PlanBatches(ctx context.Context, tx *gorm.DB, f store.BatchFilter) (r0 []store.PlanBatch, err error) {
+	if err = w.hit("PlanBatches"); err != nil {
+		return
+	}
+	return w.next.PlanBatches(ctx, tx, f)
+}
+
+func (w *Failing) DispatchEntries(ctx context.Context, tx *gorm.DB, f store.DispatchFilter) (r0 []store.DispatchEntry, err error) {
+	if err = w.hit("DispatchEntries"); err != nil {
+		return
+	}
+	return w.next.DispatchEntries(ctx, tx, f)
+}
+
+func (w *Failing) BranchFaults(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) (r0 []store.BranchFault, err error) {
+	if err = w.hit("BranchFaults"); err != nil {
+		return
+	}
+	return w.next.BranchFaults(ctx, tx, projects)
+}
+
+func (w *Failing) TrainUnits(ctx context.Context, tx *gorm.DB, f store.UnitFilter) (r0 []store.TrainUnit, err error) {
+	if err = w.hit("TrainUnits"); err != nil {
+		return
+	}
+	return w.next.TrainUnits(ctx, tx, f)
+}
+
+func (w *Failing) TrainReports(ctx context.Context, tx *gorm.DB, f store.UnitFilter) (r0 []store.TrainReport, err error) {
+	if err = w.hit("TrainReports"); err != nil {
+		return
+	}
+	return w.next.TrainReports(ctx, tx, f)
+}
+
+func (w *Failing) Worktrees(ctx context.Context, tx *gorm.DB, f store.UnitFilter) (r0 []store.Worktree, err error) {
+	if err = w.hit("Worktrees"); err != nil {
+		return
+	}
+	return w.next.Worktrees(ctx, tx, f)
+}
+
+func (w *Failing) UnitRecords(ctx context.Context, tx *gorm.DB, f store.UnitFilter) (r0 []store.UnitRecord, err error) {
+	if err = w.hit("UnitRecords"); err != nil {
+		return
+	}
+	return w.next.UnitRecords(ctx, tx, f)
+}
+
+func (w *Failing) HoldMarks(ctx context.Context, tx *gorm.DB, f store.HoldMarkFilter) (r0 []store.HoldMark, err error) {
+	if err = w.hit("HoldMarks"); err != nil {
+		return
+	}
+	return w.next.HoldMarks(ctx, tx, f)
+}
+
+func (w *Failing) AddPlanBatch(ctx context.Context, tx *gorm.DB, b store.PlanBatch) (r0 store.PlanBatch, err error) {
+	if err = w.hit("AddPlanBatch"); err != nil {
+		return
+	}
+	return w.next.AddPlanBatch(ctx, tx, b)
+}
+
+func (w *Failing) PutPlanBatch(ctx context.Context, tx *gorm.DB, b store.PlanBatch) (err error) {
+	if err = w.hit("PutPlanBatch"); err != nil {
+		return
+	}
+	return w.next.PutPlanBatch(ctx, tx, b)
+}
+
+func (w *Failing) AddDispatchEntry(ctx context.Context, tx *gorm.DB, e store.DispatchEntry) (r0 store.DispatchEntry, err error) {
+	if err = w.hit("AddDispatchEntry"); err != nil {
+		return
+	}
+	return w.next.AddDispatchEntry(ctx, tx, e)
+}
+
+func (w *Failing) PutDispatchEntry(ctx context.Context, tx *gorm.DB, e store.DispatchEntry) (err error) {
+	if err = w.hit("PutDispatchEntry"); err != nil {
+		return
+	}
+	return w.next.PutDispatchEntry(ctx, tx, e)
+}
+
+func (w *Failing) PutBranchFault(ctx context.Context, tx *gorm.DB, f store.BranchFault) (err error) {
+	if err = w.hit("PutBranchFault"); err != nil {
+		return
+	}
+	return w.next.PutBranchFault(ctx, tx, f)
+}
+
+func (w *Failing) PutTrainUnit(ctx context.Context, tx *gorm.DB, u store.TrainUnit) (err error) {
+	if err = w.hit("PutTrainUnit"); err != nil {
+		return
+	}
+	return w.next.PutTrainUnit(ctx, tx, u)
+}
+
+func (w *Failing) PutTrainReport(ctx context.Context, tx *gorm.DB, r store.TrainReport) (err error) {
+	if err = w.hit("PutTrainReport"); err != nil {
+		return
+	}
+	return w.next.PutTrainReport(ctx, tx, r)
+}
+
+func (w *Failing) PutWorktree(ctx context.Context, tx *gorm.DB, wt store.Worktree) (err error) {
+	if err = w.hit("PutWorktree"); err != nil {
+		return
+	}
+	return w.next.PutWorktree(ctx, tx, wt)
+}
+
+func (w *Failing) PutUnitRecord(ctx context.Context, tx *gorm.DB, r store.UnitRecord) (err error) {
+	if err = w.hit("PutUnitRecord"); err != nil {
+		return
+	}
+	return w.next.PutUnitRecord(ctx, tx, r)
+}
+
+func (w *Failing) PutHoldMark(ctx context.Context, tx *gorm.DB, m store.HoldMark) (err error) {
+	if err = w.hit("PutHoldMark"); err != nil {
+		return
+	}
+	return w.next.PutHoldMark(ctx, tx, m)
+}
+
+func (w *Failing) DeleteUnitRecords(ctx context.Context, tx *gorm.DB, project ids.ProjectID, unit ids.ItemID) (err error) {
+	if err = w.hit("DeleteUnitRecords"); err != nil {
+		return
+	}
+	return w.next.DeleteUnitRecords(ctx, tx, project, unit)
+}
+
 func (w *Failing) Transact(ctx context.Context, fn func(ctx context.Context, tx *gorm.DB) error) (err error) {
 	if err = w.hit("Transact"); err != nil {
 		return

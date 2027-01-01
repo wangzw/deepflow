@@ -129,3 +129,41 @@ func TestFailingUnknownMethod(t *testing.T) {
 		}()
 	}
 }
+
+func TestFailingUnitSide(t *testing.T) {
+	s, f, ctx := open(t)
+	put := func(r store.Repository) error {
+		return r.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+			return r.PutBranchFault(ctx, tx, store.BranchFault{Project: project, TargetBranch: "main", Step: "finding cause", Evidence: json.RawMessage(`{}`), OpenedAt: time.Unix(1, 0).UTC(), UpdatedAt: time.Unix(1, 0).UTC()})
+		})
+	}
+
+	f.Fail("PutBranchFault", errInjected, 1)
+	if err := put(f); !errors.Is(err, errInjected) {
+		t.Fatalf("PutBranchFault: %v; want the injected error", err)
+	}
+	if got, err := s.BranchFaults(ctx, nil, []ids.ProjectID{project}); err != nil || len(got) != 0 {
+		t.Fatalf("BranchFaults after the injected failure: %+v, %v; want none", got, err)
+	}
+	if err := put(f); err != nil {
+		t.Fatalf("PutBranchFault after the failure was used: %v", err)
+	}
+	if got, err := f.BranchFaults(ctx, nil, []ids.ProjectID{project}); err != nil || len(got) != 1 {
+		t.Fatalf("BranchFaults through Failing: %+v, %v; want the fault written", got, err)
+	}
+
+	f.Fail("PlanBatches", errInjected, 1)
+	if got, err := f.PlanBatches(ctx, nil, store.BatchFilter{}); !errors.Is(err, errInjected) || got != nil {
+		t.Errorf("PlanBatches: %+v, %v; want nil and the injected error", got, err)
+	}
+	f.Fail("DeleteUnitRecords", errInjected, 1)
+	err := f.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+		return f.DeleteUnitRecords(ctx, tx, project, "unit-a")
+	})
+	if !errors.Is(err, errInjected) {
+		t.Errorf("DeleteUnitRecords: %v; want the injected error", err)
+	}
+	if got := f.Calls("PutBranchFault"); got != 2 {
+		t.Errorf("Calls(PutBranchFault) = %d, want 2", got)
+	}
+}
