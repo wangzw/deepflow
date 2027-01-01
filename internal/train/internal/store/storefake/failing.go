@@ -271,8 +271,8 @@ func (f *FailingRepository) RenewAction(ctx context.Context, tx *gorm.DB, a stor
 }
 
 // PruneActions counts the call and fails or delegates as FailNext says.
-func (f *FailingRepository) PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
-	return call(f, "PruneActions", func() (int, error) { return f.inner.PruneActions(ctx, tx, project, before) })
+func (f *FailingRepository) PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time, keep ...ids.IdempotencyKey) (int, error) {
+	return call(f, "PruneActions", func() (int, error) { return f.inner.PruneActions(ctx, tx, project, before, keep...) })
 }
 
 // OpenPeriod counts the call and fails or delegates as FailNext says.

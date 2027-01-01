@@ -46,7 +46,7 @@ type WriteRepository interface {
 	AddAction(ctx context.Context, tx *gorm.DB, a ActionRecord) (ActionRecord, bool, error)
 	UpdateAction(ctx context.Context, tx *gorm.DB, a ActionRecord) (ActionRecord, error)
 	RenewAction(ctx context.Context, tx *gorm.DB, a ActionRecord, keepFailures bool) (ActionRecord, error)
-	PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error)
+	PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time, keep ...ids.IdempotencyKey) (int, error)
 	OpenPeriod(ctx context.Context, tx *gorm.DB, p PeriodRecord) (PeriodRecord, bool, error)
 	ClosePeriod(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string, reason train.UnavailableReason, endedAt time.Time) (bool, error)
 	PutBaseCheck(ctx context.Context, tx *gorm.DB, b BaseCheckRecord) (BaseCheckRecord, bool, error)

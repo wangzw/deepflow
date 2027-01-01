@@ -161,7 +161,12 @@ func TestFailingInjectsEveryErrorMethod(t *testing.T) {
 					args[j] = reflect.Zero(in)
 				}
 			}
-			out := reflect.ValueOf(r).MethodByName(m.Name).Call(args)
+			method := reflect.ValueOf(r).MethodByName(m.Name)
+			call := method.Call
+			if method.Type().IsVariadic() {
+				call = method.CallSlice
+			}
+			out := call(args)
 			got, _ := out[len(out)-1].Interface().(error)
 			if !errors.Is(got, injected) {
 				t.Errorf("%s returned %v, want the injected error", m.Name, got)

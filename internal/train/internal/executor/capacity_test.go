@@ -334,3 +334,20 @@ func TestCapacityAfterStart(t *testing.T) {
 		}
 	}
 }
+
+// TestCapacityReadingSurvivesPruning checks that a reading without capacity is still read once per start after
+// the finished action records older than the retention are pruned: the reading's record is kept, so every branch
+// stays unlimited and the platform is not asked again.
+func TestCapacityReadingSurvivesPruning(t *testing.T) {
+	main := capBranch("main", 1, capClaim{seq: 1})
+	env := newCapacityEnv(t, port.Capacity{})
+	env.grants(t, main)
+	read := env.clk.Now()
+	env.addStart(t, "check/1", train.ActionStartCheck, "main", read, read)
+	env.clk.Advance(retention + pruneInterval)
+	env.exec.wakeProject(env.ctx, testProject)
+	env.waitIdle(t, env.exec)
+	if got := env.grants(t, main); !reflect.DeepEqual(got, map[string]core.CapacityGrant{"main": {}}) || env.reads() != 1 {
+		t.Errorf("grants after the prune: %v after %d readings; want main unlimited after 1", got, env.reads())
+	}
+}

@@ -291,3 +291,23 @@ func TestPruneActions(t *testing.T) {
 	mustAddAction(t, s, tn.first, testAction(projA, "key-g"))
 	checkNames(t, "actions after the last prune", readActions(t, s, tn.first, projA), nil, actionName, "key-d2", "key-f6", "key-g7")
 }
+
+// TestPruneActionsKeepsKeys checks that PruneActions keeps a finished action
+// under a key it is told to keep, however old it is, and deletes the others.
+func TestPruneActionsKeepsKeys(t *testing.T) {
+	s, tn := openSeqStore(t)
+	for _, key := range []ids.IdempotencyKey{"key-a", "key-b", "key-c", "key-d"} {
+		a := testAction(projA, key)
+		a.FinishedAt = minutes(1)
+		mustAddAction(t, s, tn.first, a)
+	}
+	var n int
+	mustCommit(t, s, tn.first, func(ctx context.Context, tx *gorm.DB) (err error) {
+		n, err = s.PruneActions(ctx, tx, projA, minutes(5), "key-a", "key-c")
+		return err
+	})
+	if n != 1 {
+		t.Errorf("PruneActions with two keys kept deleted %d actions, want 1", n)
+	}
+	checkNames(t, "actions after the prune", readActions(t, s, tn.first, projA), nil, actionName, "key-a1", "key-c3", "key-d4")
+}

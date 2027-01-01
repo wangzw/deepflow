@@ -66,8 +66,9 @@ func (e *Executor) readCapacity(ctx context.Context, r store.ActionRecord, start
 // the reading leaves free after the check starts and retries not finished when it began, each at its branch's
 // estimate, as core.AllocateCapacity decides. When the project has no reading since Start, or its last one
 // provides capacity and is a poll interval old, Grants records a new one in tx, the last one staying in force
-// until it is read, and wakes the executor after tx commits. With no target branch it returns an empty table and
-// records nothing. ctx and tx are those of the store's Transact; its errors are the store's.
+// until it is read, and wakes the executor after tx commits; it records none while a reading is under way. With
+// no target branch it returns an empty table and records nothing. ctx and tx are those of the store's Transact;
+// its errors are the store's.
 func (e *Executor) Grants(ctx context.Context, tx *gorm.DB, project ids.ProjectID, states map[string]*core.State,
 	now time.Time,
 ) (map[string]core.CapacityGrant, error) {

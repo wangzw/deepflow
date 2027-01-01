@@ -286,7 +286,7 @@ func (e *Executor) retry(r store.ActionRecord, o outcome, now time.Time) func(ct
 
 func (e *Executor) prune(ctx context.Context, project ids.ProjectID, now time.Time) {
 	err := e.repo.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
-		_, err := e.repo.PruneActions(ctx, tx, project, now.Add(-retention))
+		_, err := e.repo.PruneActions(ctx, tx, project, now.Add(-retention), capacityKey)
 		return err
 	})
 	if err != nil && ctx.Err() == nil {

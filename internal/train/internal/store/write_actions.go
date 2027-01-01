@@ -116,9 +116,12 @@ func (s *Store) UpdateAction(ctx context.Context, tx *gorm.DB, a ActionRecord) (
 }
 
 // PruneActions deletes the project's actions finished before before, except
-// the project's action with the largest Seq, and returns how many it
-// deleted. Keeping that action keeps AddAction from giving its Seq out again.
-func (s *Store) PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
+// the project's action with the largest Seq and the actions under the keys
+// keep, and returns how many it deleted. Keeping the largest keeps AddAction
+// from giving its Seq out again.
+func (s *Store) PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time,
+	keep ...ids.IdempotencyKey,
+) (int, error) {
 	var n int
 	err := s.write(ctx, tx, "prune the actions of project "+string(project), func(tx *gorm.DB) error {
 		if err := checkProject(project); err != nil {
@@ -128,7 +131,11 @@ func (s *Store) PruneActions(ctx context.Context, tx *gorm.DB, project ids.Proje
 		if err != nil {
 			return err
 		}
-		res := tx.Where("project_id = ? AND finished_at < ? AND seq < ?", project, before, top).Delete(&actionRow{})
+		doomed := tx.Where("project_id = ? AND finished_at < ? AND seq < ?", project, before, top)
+		if len(keep) > 0 {
+			doomed = doomed.Where(`"key" NOT IN ?`, keep)
+		}
+		res := doomed.Delete(&actionRow{})
 		n = int(res.RowsAffected)
 		return res.Error
 	})
