@@ -1612,6 +1612,7 @@ func (k *keyWriter) action(a Action) {
 	case ReadTip:
 		k.buf = append(k.buf, 8)
 		k.name(string(a.Target))
+		k.str(string(a.Recorded))
 		k.str(string(a.ChecksOf))
 	case Restore:
 		k.buf = append(k.buf, 9)
@@ -1655,7 +1656,7 @@ func keyFixture(t *testing.T) world {
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
 		ReadTip{
 			keyed: keyed{"tip/T0"}, Target: "main", Candidates: []CommitRef{"T0+a", "T0"},
-			Branches: []BranchTip{{Branch: "train/7", Tip: "T0+a"}}, ChecksOf: "T0",
+			Branches: []BranchTip{{Branch: "train/7", Tip: "T0+a"}}, Recorded: "T0", ChecksOf: "T0",
 		},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
 		CheckContains{keyed: keyed{"contains/1/7"}, Target: "main", Commits: []CommitRef{"T0+a"}},

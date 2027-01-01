@@ -262,6 +262,8 @@ type ReadTip struct {
 	Candidates []CommitRef
 	// Branches are the branches of the segments on the train with their tips.
 	Branches []BranchTip
+	// Recorded is the recorded tip the observation was issued against, the tip its key names.
+	Recorded CommitRef
 	// ChecksOf is the commit whose checks' conclusion to read: the recorded tip.
 	ChecksOf CommitRef
 }

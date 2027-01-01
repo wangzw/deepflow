@@ -15,7 +15,10 @@ func (d *decider) observe() {
 
 // observation is the observation of the target branch that s asks for.
 func (s *State) observation() ReadTip {
-	r := ReadTip{keyed: keyed{observeKey(s.Branch.RecordedTip)}, Target: s.Branch.Name, ChecksOf: s.Branch.RecordedTip}
+	r := ReadTip{
+		keyed: keyed{observeKey(s.Branch.RecordedTip)}, Target: s.Branch.Name,
+		Recorded: s.Branch.RecordedTip, ChecksOf: s.Branch.RecordedTip,
+	}
 	for _, i := range s.trainOrder() {
 		g := &s.Segments[i]
 		r.Candidates = appendNew(r.Candidates, g.Tip)

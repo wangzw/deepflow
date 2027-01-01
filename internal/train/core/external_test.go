@@ -59,6 +59,16 @@ func TestTipObservation(t *testing.T) {
 			t.Fatalf("a round with an observation in flight emitted %+v", d.Actions)
 		}
 	})
+	t.Run("it names the recorded tip it was issued against, the tip its key names", func(t *testing.T) {
+		h, ff := passedHead(t)
+		if r := h.state.observation(); r.Recorded != "T0" || r.Key() != observeKey(r.Recorded) {
+			t.Fatalf("observation %+v", r)
+		}
+		d := h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardSucceeded})
+		if r := find[ReadTip](t, d); r.Recorded != "U1" || r.Key() != observeKey(r.Recorded) {
+			t.Fatalf("observation after the landing %+v", r)
+		}
+	})
 	t.Run("it asks for the train, the voided tips of unfinished entries and the recorded tip", func(t *testing.T) {
 		h := twoOnTrain(t)
 		h.apply(submit("W"))
