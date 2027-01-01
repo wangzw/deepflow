@@ -91,6 +91,17 @@ func (GitHub) Recognize(remote string) (forge.Repo, bool) {
 	return forge.Repo{Path: owner + "/" + name}, true
 }
 
+// BranchURL returns https://github.com/<owner>/<name>/tree/<branch>, each
+// segment escaped as a URL path segment.
+func (g GitHub) BranchURL(repo forge.Repo, branch string) string {
+	segs := append(strings.Split(repo.Path, "/"), "tree")
+	segs = append(segs, strings.Split(branch, "/")...)
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return g.URL() + "/" + strings.Join(segs, "/")
+}
+
 func validSegment(s string) bool {
 	if s == "" || s == "." || s == ".." {
 		return false

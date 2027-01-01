@@ -75,6 +75,19 @@ func TestRecognizeRemote(t *testing.T) {
 	}
 }
 
+func TestBranchURL(t *testing.T) {
+	repo := forge.Repo{Path: "owner/name"}
+	for branch, want := range map[string]string{
+		"main":          "https://github.com/owner/name/tree/main",
+		"task/270-link": "https://github.com/owner/name/tree/task/270-link",
+		"fix/50%#1 a?b": "https://github.com/owner/name/tree/fix/50%25%231%20a%3Fb",
+	} {
+		if got := (GitHub{}).BranchURL(repo, branch); got != want {
+			t.Errorf("BranchURL(%q) = %q, want %q", branch, got, want)
+		}
+	}
+}
+
 func TestIdentityValues(t *testing.T) {
 	var g GitHub
 	if got := g.URL(); got != "https://github.com" {
@@ -121,6 +134,7 @@ var _ interface {
 	CLI() external.ForgeCLI
 	Guide(*forge.RepoInfo) string
 	Recognize(string) (forge.Repo, bool)
+	BranchURL(forge.Repo, string) string
 	TokenCommand() forge.Command
 	TokenUsername() string
 } = GitHub{}

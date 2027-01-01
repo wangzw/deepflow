@@ -45,25 +45,39 @@ func runQuery() url.Values {
 	return values("head_sha", headSHA, "branch", branchName, "per_page", "100", "page", "1")
 }
 
+func tipQuery() url.Values {
+	return values("head_sha", headSHA, "branch", targetName, "per_page", "100", "page", "1")
+}
+
 type runSpec struct {
 	id                 int64
 	status, conclusion string
 	attempt            int
 }
 
+// runEvents are the events scriptRuns gives the runs it scripts, in turn.
+var runEvents = []string{"push", "schedule", "workflow_dispatch", "pull_request"}
+
+// scriptRuns scripts the run list of query, with made-up values that must
+// not be used, and each run by id.
+func scriptRuns(t *testing.T, tr *fakeTransport, query url.Values, specs ...runSpec) {
+	t.Helper()
+	list := make([]map[string]any, 0, len(specs))
+	for i, s := range specs {
+		list = append(list, map[string]any{"id": s.id, "status": "completed", "conclusion": "success", "run_attempt": 1})
+		tr.on(http.MethodGet, runPath(s.id), nil, replyJSON(t, http.StatusOK, map[string]any{
+			"id": s.id, "status": s.status, "conclusion": s.conclusion, "run_attempt": s.attempt, "event": runEvents[i%len(runEvents)],
+		}))
+	}
+	tr.on(http.MethodGet, runsPath, query, replyJSON(t, http.StatusOK, map[string]any{"total_count": len(list), "workflow_runs": list}))
+}
+
 // scriptRequest scripts the reads of the runs of pull request n: the pull
-// request, the run list with made-up values that must not be used, and each
-// run by id.
+// request and the runs of its head on its branch.
 func scriptRequest(t *testing.T, tr *fakeTransport, n int64, specs ...runSpec) {
 	t.Helper()
 	tr.on(http.MethodGet, pullPath(n), nil, replyJSON(t, http.StatusOK, pullJSON(n, "open", headSHA)))
-	list := make([]map[string]any, 0, len(specs))
-	for _, s := range specs {
-		list = append(list, map[string]any{"id": s.id, "status": "completed", "conclusion": "success", "run_attempt": 1})
-		tr.on(http.MethodGet, runPath(s.id), nil, replyJSON(t, http.StatusOK,
-			map[string]any{"id": s.id, "status": s.status, "conclusion": s.conclusion, "run_attempt": s.attempt}))
-	}
-	tr.on(http.MethodGet, runsPath, runQuery(), replyJSON(t, http.StatusOK, map[string]any{"total_count": len(list), "workflow_runs": list}))
+	scriptRuns(t, tr, runQuery(), specs...)
 }
 
 func newCheckWriter(t *testing.T) (*Writer, *fakeTransport) {
@@ -81,6 +95,10 @@ func requestOp(kind forge.OpKind, n int64) forge.Op {
 	return forge.Op{Kind: kind, Request: ref}
 }
 
+func tipOp() forge.Op {
+	return forge.Op{Kind: forge.OpRetryBranchCheck, Branch: targetName, Head: headSHA}
+}
+
 func unknownSend() fakeReply {
 	return failure(0, fmt.Errorf("fake transport: %w", external.ErrUnknown))
 }
@@ -93,6 +111,8 @@ func applyCheck(w *Writer, ctx context.Context, repo forge.Repo, op forge.Op) (f
 		return w.applyStartCheck(ctx, repo, op)
 	case forge.OpRetryCheck:
 		return w.applyRetryCheck(ctx, repo, op)
+	case forge.OpRetryBranchCheck:
+		return w.applyRetryBranchCheck(ctx, repo, op)
 	case forge.OpCancelCheck:
 		return w.applyCancelCheck(ctx, repo, op)
 	case forge.OpCloseCheckRequest:
@@ -107,6 +127,8 @@ func verifyCheck(w *Writer, ctx context.Context, repo forge.Repo, op forge.Op, s
 		return w.verifyStartCheck(ctx, repo, op)
 	case forge.OpRetryCheck:
 		return w.verifyRetryCheck(ctx, repo, op, sent)
+	case forge.OpRetryBranchCheck:
+		return w.verifyRetryBranchCheck(ctx, repo, op, sent)
 	case forge.OpCancelCheck:
 		return w.verifyCancelCheck(ctx, repo, op)
 	case forge.OpCloseCheckRequest:
@@ -430,16 +452,134 @@ func TestRerunCount(t *testing.T) {
 }
 
 func TestRerunNothingFailed(t *testing.T) {
+	testNothingFailed(t, requestOp(forge.OpRetryCheck, 7), func(t *testing.T, tr *fakeTransport, specs ...runSpec) {
+		scriptRequest(t, tr, 7, specs...)
+	})
+}
+
+func TestRerunBranchNothingFailed(t *testing.T) {
+	testNothingFailed(t, tipOp(), func(t *testing.T, tr *fakeTransport, specs ...runSpec) {
+		scriptRuns(t, tr, tipQuery(), specs...)
+	})
+}
+
+// testNothingFailed checks that op over runs none of which failed sends
+// nothing, returns nil and is applied before a send.
+func testNothingFailed(t *testing.T, op forge.Op, script func(*testing.T, *fakeTransport, ...runSpec)) {
+	ctx := context.Background()
 	for name, specs := range map[string][]runSpec{
 		"no runs":     nil,
-		"none failed": {{10, "completed", "success", 1}, {11, "in_progress", "", 1}, {12, "completed", "skipped", 1}},
+		"none failed": {{10, "completed", "success", 2}, {11, "in_progress", "", 1}, {12, "completed", "skipped", 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, tr := newCheckWriter(t)
-			scriptRequest(t, tr, 7, specs...)
-			_, err := applyCheck(w, context.Background(), testRepo, requestOp(forge.OpRetryCheck, 7))
-			if !errors.Is(err, external.ErrRejected) {
-				t.Errorf("err = %v, want ErrRejected", err)
+			script(t, tr, specs...)
+			if _, err := applyCheck(w, ctx, testRepo, op); err != nil {
+				t.Errorf("err = %v, want nil", err)
+			}
+			if got := tr.writes(); len(got) != 0 {
+				t.Errorf("sent %+v, want nothing", got)
+			}
+			if v, err := verifyCheck(w, ctx, testRepo, op, nil); err != nil || !v.Applied {
+				t.Errorf("verdict %+v, err %v; want applied", v, err)
+			}
+		})
+	}
+}
+
+func TestRerunBranchFailedJobs(t *testing.T) {
+	w, tr := newCheckWriter(t)
+	// scriptRuns gives 10 to 13 the events push, schedule, workflow_dispatch
+	// and pull_request, and 14 push.
+	specs := []runSpec{
+		{10, "completed", "failure", 1},
+		{11, "completed", "cancelled", 1},
+		{12, "completed", "timed_out", 1},
+		{13, "completed", "startup_failure", 1},
+		{14, "completed", "success", 1},
+		{15, "in_progress", "", 1},
+		{16, "completed", "skipped", 1},
+	}
+	scriptRuns(t, tr, tipQuery(), specs...)
+	tr.on(http.MethodPost, runPath(10)+"/rerun-failed-jobs", nil, refusal(http.StatusForbidden, "This workflow run cannot be retried"))
+	tr.on(http.MethodPost, runPath(11)+"/rerun-failed-jobs", nil, reply(http.StatusCreated, "{}"))
+	tr.on(http.MethodPost, runPath(12)+"/rerun-failed-jobs", nil, refusal(http.StatusForbidden, "This workflow is already running"))
+	tr.on(http.MethodPost, runPath(13)+"/rerun-failed-jobs", nil, reply(http.StatusCreated, "{}"))
+	if _, err := applyCheck(w, context.Background(), testRepo, tipOp()); err != nil {
+		t.Fatal(err)
+	}
+	calls := tr.recorded()
+	if len(calls) == 0 || calls[0].path != runsPath || calls[0].query.Get("head_sha") != headSHA || calls[0].query.Get("branch") != targetName {
+		t.Fatalf("calls = %+v, want the run list of the head on the target first", calls)
+	}
+	var reads, want []string
+	for _, c := range calls[1:] {
+		if c.method == http.MethodGet {
+			reads = append(reads, c.path)
+		}
+	}
+	for _, s := range specs {
+		want = append(want, runPath(s.id))
+	}
+	if strings.Join(reads, "\n") != strings.Join(want, "\n") {
+		t.Errorf("reads = %v, want each run by id %v", reads, want)
+	}
+	want = nil
+	for _, id := range []int64{10, 11, 12, 13} {
+		want = append(want, http.MethodPost+" "+runPath(id)+"/rerun-failed-jobs")
+	}
+	if got := writePaths(tr); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("writes = %v, want %v", got, want)
+	}
+}
+
+func TestRerunBranchRefused(t *testing.T) {
+	const first = "This workflow run cannot be retried"
+	for _, tc := range []struct {
+		name   string
+		second fakeReply
+		check  func(error) bool
+	}{
+		{"all refused", refusal(http.StatusForbidden, "This workflow is already running"), func(err error) bool {
+			var rejected *external.RejectedError
+			return errors.As(err, &rejected) && rejected.Text == first
+		}},
+		{"one without result", unknownSend(), func(err error) bool { return errors.Is(err, external.ErrUnknown) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, tr := newCheckWriter(t)
+			scriptRuns(t, tr, tipQuery(), runSpec{10, "completed", "failure", 1}, runSpec{11, "completed", "cancelled", 2})
+			tr.on(http.MethodPost, runPath(10)+"/rerun-failed-jobs", nil, refusal(http.StatusForbidden, first))
+			tr.on(http.MethodPost, runPath(11)+"/rerun-failed-jobs", nil, tc.second)
+			if _, err := applyCheck(w, context.Background(), testRepo, tipOp()); !tc.check(err) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestRerunBranchCount(t *testing.T) {
+	failed := []runSpec{{20, "completed", "failure", 3}, {21, "completed", "success", 2}, {22, "in_progress", "", 2}}
+	passed := failed[1:]
+	for _, tc := range []struct {
+		name    string
+		specs   []runSpec
+		sent    *forge.Sent
+		reruns  int
+		applied bool
+	}{
+		{"failed, no send", failed, nil, 4, false},
+		{"failed, count grew", failed, &forge.Sent{Reruns: 3}, 4, true},
+		{"failed, count equal", failed, &forge.Sent{Reruns: 4}, 4, false},
+		{"none failed, no send", passed, nil, 2, true},
+		{"none failed, count equal", passed, &forge.Sent{Reruns: 2}, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, tr := newCheckWriter(t)
+			scriptRuns(t, tr, tipQuery(), tc.specs...)
+			v, err := verifyCheck(w, context.Background(), testRepo, tipOp(), tc.sent)
+			if err != nil || v.Reruns != tc.reruns || v.Applied != tc.applied {
+				t.Errorf("verdict %+v, err %v; want Reruns %d, Applied %v", v, err, tc.reruns, tc.applied)
 			}
 			if got := tr.writes(); len(got) != 0 {
 				t.Errorf("sent %+v, want nothing", got)

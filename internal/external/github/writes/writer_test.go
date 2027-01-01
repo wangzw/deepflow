@@ -45,7 +45,7 @@ func readerCalls(fg *forgetest.Forge, skip int) []forgetest.Method {
 }
 
 // TestApplyAndVerifyEveryKind checks that Apply and Verify reach, for each of
-// the eleven kinds, the requests of that kind: on the transport, and on the
+// the twelve kinds, the requests of that kind: on the transport, and on the
 // reader where the kind reads through it.
 func TestApplyAndVerifyEveryKind(t *testing.T) {
 	ctx := context.Background()
@@ -130,6 +130,15 @@ func TestApplyAndVerifyEveryKind(t *testing.T) {
 			verifyReqs: []string{"GET " + pullPath(5), "GET " + runsPath, "GET " + runPath(11)},
 		},
 		{
+			name: "retry-branch-check", op: tipOp(), sent: &forge.Sent{},
+			script: func(tr *fakeTransport, _ *forgetest.Forge) {
+				scriptRuns(t, tr, tipQuery(), runSpec{id: 11, status: "completed", conclusion: "failure", attempt: 2})
+				tr.on(http.MethodPost, runPath(11)+"/rerun-failed-jobs", nil, reply(http.StatusCreated, "{}"))
+			},
+			applyReqs:  []string{"GET " + runsPath, "GET " + runPath(11), "POST " + runPath(11) + "/rerun-failed-jobs"},
+			verifyReqs: []string{"GET " + runsPath, "GET " + runPath(11)},
+		},
+		{
 			name: "cancel-check", op: requestOp(forge.OpCancelCheck, 5),
 			script: func(tr *fakeTransport, _ *forgetest.Forge) {
 				scriptRequest(t, tr, 5, runSpec{id: 12, status: "in_progress", attempt: 1})
@@ -165,7 +174,7 @@ func TestApplyAndVerifyEveryKind(t *testing.T) {
 			verifyReader: []forgetest.Method{forgetest.MethodHead},
 		},
 	}
-	if len(cases) != 11 {
+	if len(cases) != 12 {
 		t.Fatalf("%d cases, want one per kind", len(cases))
 	}
 	for _, tc := range cases {
@@ -207,8 +216,8 @@ func TestApplyAndVerifyEveryKind(t *testing.T) {
 }
 
 // TestInvalidOpSendsNothing checks that an op failing Validate, a bad
-// repository path and a non-numeric ref give ErrInvalid and reach neither the
-// transport nor the reader.
+// repository path, a non-numeric ref and a bad branch or head give ErrInvalid
+// and reach neither the transport nor the reader.
 func TestInvalidOpSendsNothing(t *testing.T) {
 	ctx := context.Background()
 	bad := external.IssueRef{Ref: "abc"}
@@ -229,6 +238,8 @@ func TestInvalidOpSendsNothing(t *testing.T) {
 		{"retry request ref", testRepo, forge.Op{Kind: forge.OpRetryCheck, Request: external.CheckRequestRef{Ref: "abc"}}},
 		{"cancel request ref", testRepo, forge.Op{Kind: forge.OpCancelCheck, Request: external.CheckRequestRef{Ref: "-1"}}},
 		{"close request ref", testRepo, forge.Op{Kind: forge.OpCloseCheckRequest, Request: external.CheckRequestRef{Ref: "5x"}}},
+		{"retry-branch head", testRepo, forge.Op{Kind: forge.OpRetryBranchCheck, Branch: targetName, Head: "HEAD"}},
+		{"retry-branch segment", testRepo, forge.Op{Kind: forge.OpRetryBranchCheck, Branch: "main/../x", Head: headSHA}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -69,6 +69,8 @@ func (w *Writer) Apply(ctx context.Context, repo forge.Repo, op forge.Op) (forge
 		return w.applyStartCheck(ctx, repo, op)
 	case forge.OpRetryCheck:
 		return w.applyRetryCheck(ctx, repo, op)
+	case forge.OpRetryBranchCheck:
+		return w.applyRetryBranchCheck(ctx, repo, op)
 	case forge.OpCancelCheck:
 		return w.applyCancelCheck(ctx, repo, op)
 	case forge.OpCloseCheckRequest:
@@ -103,6 +105,8 @@ func (w *Writer) Verify(ctx context.Context, repo forge.Repo, op forge.Op, sent 
 		return w.verifyStartCheck(ctx, repo, op)
 	case forge.OpRetryCheck:
 		return w.verifyRetryCheck(ctx, repo, op, sent)
+	case forge.OpRetryBranchCheck:
+		return w.verifyRetryBranchCheck(ctx, repo, op, sent)
 	case forge.OpCancelCheck:
 		return w.verifyCancelCheck(ctx, repo, op)
 	case forge.OpCloseCheckRequest:

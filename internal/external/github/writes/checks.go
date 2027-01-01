@@ -206,9 +206,7 @@ func (w *Writer) verifyStartCheck(ctx context.Context, repo forge.Repo, op forge
 	return forge.Verdict{Applied: true, Outcome: forge.Outcome{Request: p.ref()}}, nil
 }
 
-// requestRuns returns the workflow runs of the head of req on its branch,
-// ordered by id. The list gives the ids only; each run is read by id because
-// the list lags.
+// requestRuns returns the workflow runs of the head of req on its branch.
 func (w *Writer) requestRuns(ctx context.Context, repo forge.Repo, req external.CheckRequestRef) ([]runReply, error) {
 	r, err := parseRepo(repo)
 	if err != nil {
@@ -218,10 +216,28 @@ func (w *Writer) requestRuns(ctx context.Context, repo forge.Repo, req external.
 	if err != nil {
 		return nil, err
 	}
+	return w.branchRuns(ctx, r, p.Head.Ref, p.Head.SHA)
+}
+
+// tipRuns checks the branch and head of op and returns the workflow runs of
+// the head on the branch.
+func (w *Writer) tipRuns(ctx context.Context, repo forge.Repo, op forge.Op) (repository, []runReply, error) {
+	r, err := checkBranchOp(repo, op.Branch, op.Head)
+	if err != nil {
+		return repository{}, nil, err
+	}
+	runs, err := w.branchRuns(ctx, r, op.Branch, op.Head)
+	return r, runs, err
+}
+
+// branchRuns returns the workflow runs of head on branch, whatever their
+// event, ordered by id. The list gives the ids only; each run is read by id
+// because the list lags.
+func (w *Writer) branchRuns(ctx context.Context, r repository, branch, head string) ([]runReply, error) {
 	var ids []int64
 	path := r.path("actions", "runs")
-	query := url.Values{"head_sha": {p.Head.SHA}, "branch": {p.Head.Ref}}
-	err = w.getPages(ctx, "workflow run list", path, query, func(body []byte) (int, error) {
+	query := url.Values{"head_sha": {head}, "branch": {branch}}
+	err := w.getPages(ctx, "workflow run list", path, query, func(body []byte) (int, error) {
 		var list struct {
 			Runs []runReply `json:"workflow_runs"`
 		}
@@ -294,37 +310,68 @@ func firstError(errs []error) error {
 	return nil
 }
 
-// applyRetryCheck re-runs the failed jobs of every failed workflow run of the
-// request. One accepted re-run is success.
+// rerunFailed re-runs the failed jobs of every run that completed without
+// passing. None is success with nothing sent; one accepted re-run is success.
+func (w *Writer) rerunFailed(ctx context.Context, r repository, runs []runReply) error {
+	failed := slices.DeleteFunc(runs, func(run runReply) bool { return !run.failedRun() })
+	accepted, errs := w.sendRuns(ctx, r, failed, "rerun-failed-jobs", 0)
+	if accepted > 0 {
+		return nil
+	}
+	return firstError(errs)
+}
+
+// rerunVerdict reports the re-run count of runs. Before a send it is applied
+// when no run completed without passing; after one, when the count exceeds
+// the count before it.
+func rerunVerdict(runs []runReply, sent *forge.Sent) forge.Verdict {
+	n := rerunCount(runs)
+	if sent == nil {
+		return forge.Verdict{Applied: !slices.ContainsFunc(runs, runReply.failedRun), Reruns: n}
+	}
+	return forge.Verdict{Applied: n > sent.Reruns, Reruns: n}
+}
+
+// applyRetryCheck re-runs the failed jobs of the request's workflow runs.
 func (w *Writer) applyRetryCheck(ctx context.Context, repo forge.Repo, op forge.Op) (forge.Outcome, error) {
 	runs, err := w.requestRuns(ctx, repo, op.Request)
 	if err != nil {
 		return forge.Outcome{}, err
 	}
-	failed := slices.DeleteFunc(runs, func(run runReply) bool { return !run.failedRun() })
-	if len(failed) == 0 {
-		return forge.Outcome{}, &external.RejectedError{Text: "there is no failed workflow run to re-run"}
-	}
 	r, err := parseRepo(repo)
 	if err != nil {
 		return forge.Outcome{}, err
 	}
-	accepted, errs := w.sendRuns(ctx, r, failed, "rerun-failed-jobs", 0)
-	if accepted > 0 {
-		return forge.Outcome{}, nil
-	}
-	return forge.Outcome{}, firstError(errs)
+	return forge.Outcome{}, w.rerunFailed(ctx, r, runs)
 }
 
-// verifyRetryCheck reports the re-run count and is applied when a send was
-// made and the count exceeds the count before it.
+// verifyRetryCheck judges the re-run of the request's workflow runs.
 func (w *Writer) verifyRetryCheck(ctx context.Context, repo forge.Repo, op forge.Op, sent *forge.Sent) (forge.Verdict, error) {
 	runs, err := w.requestRuns(ctx, repo, op.Request)
 	if err != nil {
 		return forge.Verdict{}, err
 	}
-	n := rerunCount(runs)
-	return forge.Verdict{Applied: sent != nil && n > sent.Reruns, Reruns: n}, nil
+	return rerunVerdict(runs, sent), nil
+}
+
+// applyRetryBranchCheck re-runs the failed jobs of the workflow runs of Head
+// on Branch.
+func (w *Writer) applyRetryBranchCheck(ctx context.Context, repo forge.Repo, op forge.Op) (forge.Outcome, error) {
+	r, runs, err := w.tipRuns(ctx, repo, op)
+	if err != nil {
+		return forge.Outcome{}, err
+	}
+	return forge.Outcome{}, w.rerunFailed(ctx, r, runs)
+}
+
+// verifyRetryBranchCheck judges the re-run of the workflow runs of Head on
+// Branch.
+func (w *Writer) verifyRetryBranchCheck(ctx context.Context, repo forge.Repo, op forge.Op, sent *forge.Sent) (forge.Verdict, error) {
+	_, runs, err := w.tipRuns(ctx, repo, op)
+	if err != nil {
+		return forge.Verdict{}, err
+	}
+	return rerunVerdict(runs, sent), nil
 }
 
 // applyCancelCheck cancels every unfinished workflow run of the request. A
