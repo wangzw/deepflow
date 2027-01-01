@@ -75,33 +75,33 @@ var purposeTable = []struct {
 	kinds   []kinds.Name
 }{
 	{
-		PurposeEngineerImplement, port.SessionKindEngineer, ActionStartEngineer, fCommon | fPlanVersion | fWorktree | fStart,
+		PurposeEngineerImplement, port.SessionKindEngineer, ActionStartEngineer, fCommon | fCheckout | fPlanVersion | fWorktree | fStart,
 		[]kinds.Name{
 			kinds.KindEngineerSubmit, kinds.KindEngineerReport, kinds.KindEngineerRevisit,
 			kinds.KindEngineerBlocked, kinds.KindEngineerWait, kinds.KindEngineerNeedWorktree,
 		},
 	},
 	{
-		PurposeEngineerCollate, port.SessionKindEngineer, ActionStartEngineer, fCommon | fPlanVersion | fWorktree,
+		PurposeEngineerCollate, port.SessionKindEngineer, ActionStartEngineer, fCommon | fCheckout | fPlanVersion | fWorktree,
 		[]kinds.Name{kinds.KindEngineerNoRework, kinds.KindEngineerRework, kinds.KindEngineerWait},
 	},
 	{
-		PurposeEngineerHandleReport, port.SessionKindEngineer, ActionStartEngineer, fCommon | fWorktree,
+		PurposeEngineerHandleReport, port.SessionKindEngineer, ActionStartEngineer, fCommon | fCheckout | fWorktree,
 		[]kinds.Name{
 			kinds.KindEngineerMechanicalFix, kinds.KindEngineerSubstantive,
 			kinds.KindEngineerBlocked, kinds.KindEngineerWait,
 		},
 	},
 	{
-		PurposeEngineerReplyOnly, port.SessionKindEngineer, ActionStartEngineer, fCommon | fWorktree,
+		PurposeEngineerReplyOnly, port.SessionKindEngineer, ActionStartEngineer, fCommon | fCheckout | fWorktree,
 		[]kinds.Name{kinds.KindEngineerReplyOnly},
 	},
 	{
-		PurposeReview, port.SessionKindReviewer, ActionStartReview, fReviewer | fPlanVersion,
+		PurposeReview, port.SessionKindReviewer, ActionStartReview, fReviewer | fCheckout | fPlanVersion,
 		[]kinds.Name{kinds.KindReviewerApprove, kinds.KindReviewerReturn},
 	},
 	{
-		PurposeReReview, port.SessionKindReviewer, ActionStartReview, fReviewer | fPlanVersion,
+		PurposeReReview, port.SessionKindReviewer, ActionStartReview, fReviewer | fCheckout | fPlanVersion,
 		[]kinds.Name{kinds.KindReviewerRereviewPass, kinds.KindReviewerRereviewReturn},
 	},
 	{
@@ -289,7 +289,9 @@ type SessionBrief struct {
 	PlanVersion int
 	// Checkout says the session reads code on the target branch, so the
 	// handler moves the shared checkout first; Worktree says the unit has a
-	// worktree to give the session.
+	// worktree to give the session. A unit without a worktree has its
+	// engineer and reviewers read the shared checkout. A fix check exports
+	// the submission and reads no checkout.
 	Checkout, Worktree bool
 	// Reason and Task say why this run and what to do.
 	Reason, Task   string
