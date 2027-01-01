@@ -3,6 +3,7 @@ package writes_test
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -135,25 +136,43 @@ func TestStartCheckRecordsTarget(t *testing.T) {
 // same request.
 func TestConcurrentStartCheckSerialized(t *testing.T) {
 	r := newRig(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	defer free()
+	var first sync.Once
 	var inFlight, overlaps atomic.Int32
 	r.hook.setBefore(func() {
 		if inFlight.Add(1) > 1 {
 			overlaps.Add(1)
 		}
-		time.Sleep(time.Millisecond)
+		first.Do(func() {
+			close(entered)
+			<-release
+		})
 		inFlight.Add(-1)
 	})
 	const n = 8
 	got := make([]external.CheckRequestRef, n)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
-	for i := range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	start := func(i int) {
+		wg.Go(func() {
 			got[i], errs[i] = r.startCheck(ids.IdempotencyKey(fmt.Sprintf("k%d", i)), "c1")
-		}()
+		})
 	}
+	start(0)
+	<-entered
+	for i := 1; i < n; i++ {
+		start(i)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for r.svc.BranchHolders(tenantA, r.project, "task/x") < n {
+		if time.Now().After(deadline) {
+			t.Fatal("the other calls never waited for the branch held by the first send")
+		}
+		runtime.Gosched()
+	}
+	free()
 	wg.Wait()
 	for i := range n {
 		if errs[i] != nil || got[i] != got[0] {

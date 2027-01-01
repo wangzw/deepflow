@@ -25,6 +25,12 @@ func (s *Service) KeyHolders(id tenant.ID, key ids.IdempotencyKey) int {
 	return s.locks.refs(lockName{tenant: id, scope: scopeKey, name: string(key)})
 }
 
+// BranchHolders returns how many calls hold or wait for the lock of branch in
+// the tenant's project.
+func (s *Service) BranchHolders(id tenant.ID, project ids.ProjectID, branch string) int {
+	return s.locks.refs(lockName{tenant: id, scope: scopeBranch, project: project, name: branch})
+}
+
 func (l *keyLocks) refs(n lockName) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
