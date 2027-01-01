@@ -135,6 +135,38 @@ func TestSynthesizeKeepsFirstFound(t *testing.T) {
 	synthCheck(t, reconcile.Synthesize(found, nil, nil, previous), want)
 }
 
+// TestSynthesizeListsEachObjectOnce checks that an object affected several
+// times under one key, as an item is when two of its actions share the key,
+// is listed once, with its first occurrence, whether the occurrences come from
+// found anomalies, from candidates or from one anomaly's own list.
+func TestSynthesizeListsEachObjectOnce(t *testing.T) {
+	u1 := onReadObj("p1", reconcile.ObjectItem, "u1")
+	p1 := onReadObj("p1", reconcile.ObjectProject, "p1")
+	r1 := onReadObj("p1", reconcile.ObjectRun, "r1")
+	of := func(key reconcile.CauseKey, since int, lastError string) reconcile.Anomaly {
+		return reconcile.Anomaly{
+			Key: key, Source: reconcile.SourceReconcile, Since: onReadAt(since),
+			Affected: []reconcile.Affected{{Object: u1, Since: onReadAt(since), LastError: lastError}},
+		}
+	}
+	found := []reconcile.Anomaly{
+		of(reconcile.CauseUsageLimit, 3, "a1"),
+		of(reconcile.CauseUsageLimit, 5, "a2"),
+		synthAnomaly(reconcile.CausePlatformUnreadable, 2, synthAffected(p1, 2), synthAffected(p1, 2)),
+	}
+	candidates := []reconcile.Anomaly{
+		of(reconcile.CauseModelServerError, 4, "a3"),
+		of(reconcile.CauseModelServerError, 6, "a4"),
+	}
+	stalls := []reconcile.StallFact{{Key: reconcile.CauseModelServerError, Object: r1, Since: onReadAt(1)}}
+	want := []reconcile.Anomaly{
+		synthAnomaly(reconcile.CausePlatformUnreadable, 2, synthAffected(p1, 2)),
+		of(reconcile.CauseUsageLimit, 3, "a1"),
+		of(reconcile.CauseModelServerError, 4, "a3"),
+	}
+	synthCheck(t, reconcile.Synthesize(found, candidates, stalls, nil), want)
+}
+
 // TestSynthesizeIgnoresZeroSince checks that a zero Since, an unknown start,
 // never wins as the earliest over a known one, whether it comes with a found
 // anomaly, a candidate or the anomaly's own Since against previous, and that
