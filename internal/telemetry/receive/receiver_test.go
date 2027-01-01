@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net/http"
@@ -31,6 +33,9 @@ const (
 	// sampleRun is the deepflow.run attribute of the recorded samples.
 	sampleRun = "00000000-0000-4000-8000-000000000081"
 	testLimit = 1 << 20
+	// requestMarker is put into the content of refused requests; no answer may
+	// repeat it.
+	requestMarker = "MARKER-5c1e7a90"
 )
 
 type fakeCallers struct {
@@ -70,6 +75,11 @@ func sample(t *testing.T, name string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// marked returns b followed by requestMarker.
+func marked(b []byte) []byte {
+	return append(append([]byte(nil), b...), requestMarker...)
 }
 
 func gz(t *testing.T, b []byte) []byte {
@@ -164,6 +174,12 @@ func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, code int) {
 	var st rpcstatus.Status
 	if err := proto.Unmarshal(rec.Body.Bytes(), &st); err != nil || st.GetMessage() == "" {
 		t.Errorf("body is not a google.rpc.Status with a message: %v %q", err, rec.Body.String())
+	}
+	if st.GetCode() != rpcInvalidArgument {
+		t.Errorf("status code = %d, want INVALID_ARGUMENT (%d)", st.GetCode(), rpcInvalidArgument)
+	}
+	if strings.Contains(st.GetMessage(), requestMarker) || strings.Contains(rec.Body.String(), requestMarker) {
+		t.Errorf("the answer repeats the request's content: %q", rec.Body.String())
 	}
 	if rec.Header().Get("Content-Type") != "application/x-protobuf" {
 		t.Errorf("content type = %q", rec.Header().Get("Content-Type"))
@@ -292,14 +308,14 @@ func TestCallerTenantMismatch(t *testing.T) {
 }
 
 func TestOversizeRequest(t *testing.T) {
-	body := sample(t, "logs-main-tools-1.pb")
+	body := marked(sample(t, "logs-main-tools-1.pb"))
 	const limit = 4096
 	oversize := map[dropKey]int64{{testTenant, testRun, telemetry.DropOversize}: 1}
 
 	for name, p := range map[string]post{
 		"declared length": protobufPost(body),
 		"chunked":         {body: body, contentType: "application/x-protobuf", tenant: testTenant, chunked: true},
-		"gzip bomb":       {body: gz(t, make([]byte, 1<<20)), contentType: "application/x-protobuf", encoding: "gzip", tenant: testTenant},
+		"gzip bomb":       {body: gz(t, marked(make([]byte, 1<<20))), contentType: "application/x-protobuf", encoding: "gzip", tenant: testTenant},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, testCaller, 1000, limit)
@@ -310,9 +326,23 @@ func TestOversizeRequest(t *testing.T) {
 			wantDrops(t, h.drops(), oversize)
 		})
 	}
-	if n := len(gz(t, make([]byte, 1<<20))); n >= limit {
+	if n := len(gz(t, marked(make([]byte, 1<<20)))); n >= limit {
 		t.Fatalf("the bomb is %d bytes compressed, not smaller than the limit", n)
 	}
+
+	t.Run("gzip is judged by its compressed length", func(t *testing.T) {
+		raw := marked(incompressible(limit - 16 - len(requestMarker)))
+		packed := gz(t, raw)
+		if len(raw) >= limit || len(packed) <= limit {
+			t.Fatalf("body is %d bytes, %d compressed: want under the limit %d and over it", len(raw), len(packed), limit)
+		}
+		h := newHarness(t, testCaller, 1000, limit)
+		wantStatus(t, h.do(post{body: packed, contentType: "application/x-protobuf", encoding: "gzip", tenant: testTenant}), http.StatusRequestEntityTooLarge)
+		if b := h.batches(); len(b) != 0 {
+			t.Errorf("batches: %+v", b)
+		}
+		wantDrops(t, h.drops(), oversize)
+	})
 
 	t.Run("no caller", func(t *testing.T) {
 		h := newHarness(t, fakeCallers{err: telemetry.ErrNoCaller}, 1000, limit)
@@ -321,9 +351,20 @@ func TestOversizeRequest(t *testing.T) {
 	})
 }
 
+// incompressible returns n bytes that gzip cannot shrink.
+func incompressible(n int) []byte {
+	var b []byte
+	for i := uint32(0); len(b) < n; i++ {
+		sum := sha256.Sum256(binary.BigEndian.AppendUint32(nil, i))
+		b = append(b, sum[:]...)
+	}
+	return b[:n]
+}
+
 func TestUndecodableRequest(t *testing.T) {
 	good := sample(t, "logs-main-tools-1.pb")
-	garbage := []byte("\x0a\xff\xff\xff\xff\x0f garbage")
+	markedGood := marked(good)
+	garbage := marked([]byte("\x0a\xff\xff\xff\xff\x0f garbage"))
 	undecodable := map[dropKey]int64{{testTenant, testRun, telemetry.DropUndecodable}: 1}
 
 	for _, tc := range []struct {
@@ -332,11 +373,11 @@ func TestUndecodableRequest(t *testing.T) {
 		code int
 	}{
 		{"garbage", protobufPost(garbage), http.StatusBadRequest},
-		{"json", post{body: []byte("{}"), contentType: "application/json", tenant: testTenant}, http.StatusUnsupportedMediaType},
-		{"no content type", post{body: good, tenant: testTenant}, http.StatusUnsupportedMediaType},
-		{"br", post{body: good, contentType: "application/x-protobuf", encoding: "br", tenant: testTenant}, http.StatusUnsupportedMediaType},
-		{"deflate", post{body: good, contentType: "application/x-protobuf", encoding: "deflate", tenant: testTenant}, http.StatusUnsupportedMediaType},
-		{"corrupt gzip", post{body: good, contentType: "application/x-protobuf", encoding: "gzip", tenant: testTenant}, http.StatusBadRequest},
+		{"json", post{body: marked([]byte("{}")), contentType: "application/json; x=" + requestMarker, tenant: testTenant}, http.StatusUnsupportedMediaType},
+		{"no content type", post{body: markedGood, tenant: testTenant}, http.StatusUnsupportedMediaType},
+		{"br", post{body: markedGood, contentType: "application/x-protobuf", encoding: "br-" + requestMarker, tenant: testTenant}, http.StatusUnsupportedMediaType},
+		{"deflate", post{body: markedGood, contentType: "application/x-protobuf", encoding: "deflate-" + requestMarker, tenant: testTenant}, http.StatusUnsupportedMediaType},
+		{"corrupt gzip", post{body: markedGood, contentType: "application/x-protobuf", encoding: "gzip", tenant: testTenant}, http.StatusBadRequest},
 		{"gzip of garbage", post{body: gz(t, garbage), contentType: "application/x-protobuf", encoding: "gzip", tenant: testTenant}, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
