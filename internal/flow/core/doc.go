@@ -1,8 +1,9 @@
 // Package core holds the types and seams of flow's decision core: the closed
 // sets of inputs and actions, the snapshot a decision reads, the plan it
 // returns, the state functions and the registries the decision units fill,
-// and the evaluation of the registered rules, Rules.Register for a route of
-// an input and Rules.NextStep for the next step of an object.
+// the routes of an input, RouteInput over a Resolver, and the evaluation of
+// the registered rules, Rules.Register for a route of an input and
+// Rules.NextStep for the next step of an object.
 //
 // The core is pure: apart from Handler.Execute, no function takes a context,
 // reads a clock, does I/O or starts a goroutine; time enters through the
