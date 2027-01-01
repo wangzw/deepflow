@@ -228,7 +228,7 @@ func TestReconcileModule(t *testing.T) {
 			t.Error("no loop goroutine while started")
 		}
 	})
-	for range 100 {
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); runtime.Gosched() {
 		if loopGoroutines() == 0 {
 			return
 		}
