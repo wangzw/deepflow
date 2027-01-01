@@ -25,17 +25,18 @@ var groupSize = 500
 // waiting side, its holds, plan versions and submissions; the named decisions
 // and pending items; and the decisions the scope's session runs registered. An
 // identifier that names nothing is absent. Scope.Closure adds the objects a
-// write can affect (rule 2, loadClosure). Scope.OpenGraph and Scope.Projects
-// are not read here.
+// write can affect (rule 2, loadClosure); Scope.OpenGraph adds the open items
+// and the constraints between them (rule 3, loadOpenGraph). Scope.Projects is
+// not read.
 //
 // The number of statements does not depend on the number of identifiers up to
-// groupSize of each kind. tx is the caller's transaction, or nil for a
-// read-only one of its own.
+// groupSize of each kind, nor on the number of open items. tx is the caller's
+// transaction, or nil for a read-only one of its own.
 func (s *Store) Load(ctx context.Context, tx *gorm.DB, scope model.Scope) (*model.Book, error) {
 	if _, ok := tenant.FromContext(ctx); !ok {
 		return nil, fmt.Errorf("ledger store: load: %w", tenant.ErrNoTenantInContext)
 	}
-	if scopeNamesNothing(scope) {
+	if !scope.OpenGraph && scopeNamesNothing(scope) {
 		return newBook(), nil
 	}
 	var book *model.Book
@@ -47,6 +48,11 @@ func (s *Store) Load(ctx context.Context, tx *gorm.DB, scope model.Scope) (*mode
 		}
 		if scope.Closure {
 			if err = l.loadClosure(s0); err != nil {
+				return err
+			}
+		}
+		if scope.OpenGraph {
+			if err = l.loadOpenGraph(); err != nil {
 				return err
 			}
 		}
@@ -87,13 +93,19 @@ type loader struct {
 	itemsRead, eventsRead, recordsRead map[ids.ItemID]bool
 	constraintRows                     []constraintRow
 	constraintSeen                     map[int64]bool
+
+	// openOnly holds the items whose one event the open graph supplied, and
+	// openCausesDeleted the deleted causes of those events, which the open
+	// graph reads with them.
+	openOnly          map[ids.ItemID]bool
+	openCausesDeleted []ids.EventID
 }
 
 func newLoader(tx *gorm.DB) *loader {
 	return &loader{
 		tx: tx, book: newBook(),
 		itemsRead: map[ids.ItemID]bool{}, eventsRead: map[ids.ItemID]bool{}, recordsRead: map[ids.ItemID]bool{},
-		constraintSeen: map[int64]bool{},
+		constraintSeen: map[int64]bool{}, openOnly: map[ids.ItemID]bool{},
 	}
 }
 
@@ -164,6 +176,11 @@ func (l *loader) loadItems(items []ids.ItemID) error {
 	if err != nil {
 		return err
 	}
+	return l.addItems(rows, origins)
+}
+
+// addItems puts the items of rows into the Book, each unit with its origins.
+func (l *loader) addItems(rows []itemRow, origins []unitOriginRow) error {
 	slices.SortFunc(origins, func(a, b unitOriginRow) int { return cmp.Compare(a.Position, b.Position) })
 	byUnit := map[ids.ItemID][]unitOriginRow{}
 	for _, o := range origins {
@@ -195,6 +212,17 @@ func (l *loader) loadEvents(items []ids.ItemID) error {
 	if err != nil {
 		return err
 	}
+	if err := l.addEvents(rows, corrections); err != nil {
+		return err
+	}
+	for _, item := range items {
+		slices.SortFunc(l.book.Events[item], func(a, b ledger.EventRecord) int { return cmp.Compare(a.Seq, b.Seq) })
+	}
+	return nil
+}
+
+// addEvents appends the events of rows, with their corrections, to the Book.
+func (l *loader) addEvents(rows []eventRow, corrections []correctionRow) error {
 	byEvent := correctionsByTarget(corrections)
 	for _, r := range rows {
 		rec, err := r.record(byEvent[string(r.ID)])
@@ -202,9 +230,6 @@ func (l *loader) loadEvents(items []ids.ItemID) error {
 			return err
 		}
 		l.book.Events[r.ItemID] = append(l.book.Events[r.ItemID], rec)
-	}
-	for _, item := range items {
-		slices.SortFunc(l.book.Events[item], func(a, b ledger.EventRecord) int { return cmp.Compare(a.Seq, b.Seq) })
 	}
 	return nil
 }
@@ -337,10 +362,14 @@ func compareConstraintRows(a, b constraintRow) int {
 }
 
 // markDeletedCauses sets CauseDeleted on each event whose cause event is
-// deleted, wherever the cause event is.
+// deleted, wherever the cause event is. The causes of the events the open
+// graph supplied are not listed here: the open graph read them.
 func (l *loader) markDeletedCauses() error {
 	causes := newSet[ids.EventID]()
-	for _, events := range l.book.Events {
+	for item, events := range l.book.Events {
+		if l.openOnly[item] {
+			continue
+		}
 		for _, e := range events {
 			if e.By.Cause.Event != "" {
 				causes.add(e.By.Cause.Event)
@@ -352,6 +381,7 @@ func (l *loader) markDeletedCauses() error {
 		return err
 	}
 	gone := newSet(deleted...)
+	gone.add(l.openCausesDeleted...)
 	for _, events := range l.book.Events {
 		for i := range events {
 			events[i].CauseDeleted = gone.has(events[i].By.Cause.Event)

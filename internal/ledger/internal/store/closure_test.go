@@ -421,7 +421,8 @@ type recorded struct {
 }
 
 // recordQueries returns a function that runs fn and returns the SELECT
-// statements run on handle's database meanwhile.
+// statements run on handle's database meanwhile. A subquery GORM renders into
+// a statement runs the query callbacks as a dry run and is not recorded.
 func recordQueries(t *testing.T, handle *gorm.DB) func(fn func()) []recorded {
 	t.Helper()
 	var (
@@ -432,7 +433,7 @@ func recordQueries(t *testing.T, handle *gorm.DB) func(fn func()) []recorded {
 	if err := handle.Callback().Query().Register("record-queries:"+t.Name(), func(db *gorm.DB) {
 		mu.Lock()
 		defer mu.Unlock()
-		if on {
+		if on && !db.DryRun {
 			got = append(got, recorded{sql: db.Statement.SQL.String(), vars: slices.Clone(db.Statement.Vars)})
 		}
 	}); err != nil {
