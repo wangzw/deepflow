@@ -65,12 +65,17 @@ type fakeTenants struct {
 	mu      sync.Mutex
 	refuse  map[tenant.ID]bool
 	listErr error
+	// listHook, when set, runs in List before it answers and may fail it.
+	listHook func(context.Context) error
 }
 
-func (f *fakeTenants) List(context.Context) ([]tenant.Tenant, error) {
+func (f *fakeTenants) List(ctx context.Context) ([]tenant.Tenant, error) {
 	f.mu.Lock()
-	err := f.listErr
+	err, hook := f.listErr, f.listHook
 	f.mu.Unlock()
+	if hook != nil {
+		err = hook(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -843,6 +848,38 @@ func (l *records) all() []string {
 // hostPath stands for the host path that the text of a speed or database
 // error can hold.
 const hostPath = "/srv/deepflow/state/deepflow.db"
+
+// TestStopDuringListingLogsNothing checks that a stop that ends the listing
+// of the tenants in progress writes no log record: the failure of the
+// listing is the stop's own cancellation.
+func TestStopDuringListingLogsNothing(t *testing.T) {
+	r := newRig(t, tenantA)
+	listing := make(chan struct{})
+	var once sync.Once
+	r.tenants.mu.Lock()
+	r.tenants.listHook = func(ctx context.Context) error {
+		once.Do(func() { close(listing) })
+		<-ctx.Done()
+		return fmt.Errorf("list tenants: %w", ctx.Err())
+	}
+	r.tenants.mu.Unlock()
+	var logs records
+	handler := slog.NewTextHandler(io.MultiWriter(testLog{t}, &logs), nil)
+	r.w.Start(log.WithLogger(t.Context(), slog.New(handler)))
+	r.w.loop.Wake()
+	<-listing
+	stopCtx, cancelStop := context.WithCancel(context.WithoutCancel(t.Context()))
+	cancelStop()
+	if err := r.w.Stop(stopCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Stop with a canceled context = %v, want context.Canceled", err)
+	}
+	if err := r.stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if lines := logs.all(); len(lines) != 0 {
+		t.Fatalf("stop during the listing logged %d records: %q", len(lines), lines)
+	}
+}
 
 // TestLogsCarryErrorClassOnly checks that while the writer's loop runs, a
 // failure of listing the tenants, of writing a batch, of writing drop counts

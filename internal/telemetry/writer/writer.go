@@ -423,7 +423,9 @@ func (w *Writer) enter(ctx context.Context, id tenant.ID) entered {
 func (w *Writer) listTenants(ctx context.Context) ([]entered, bool) {
 	list, err := w.cfg.Tenants.List(ctx)
 	if err != nil {
-		log.FromContext(ctx).Error("telemetry writer could not list tenants", "error", errorClass(err))
+		if ctx.Err() == nil {
+			log.FromContext(ctx).Error("telemetry writer could not list tenants", "error", errorClass(err))
+		}
 		return nil, false
 	}
 	out := make([]entered, 0, len(list))
