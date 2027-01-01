@@ -10,6 +10,9 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/vislake/speed/pkg/credential"
 	"github.com/vislake/speed/pkg/tenant"
@@ -774,51 +777,73 @@ func TestStopBeforeCommand(t *testing.T) {
 	}
 }
 
+// lateStop is a stop, interrupt or termination a test requests while a
+// launch is under way, with the check that it reached the run.
+type lateStop struct {
+	name  string
+	stop  func(g *launchRig, run ids.RunID) error
+	check func(t *testing.T, g *launchRig, cmd ids.CommandID, stdin []inputCall)
+}
+
+// lateStops expect the stop message and the interrupt request written once
+// each after the first input, and the termination as one cancel of the
+// command.
+var lateStops = []lateStop{
+	{
+		name: "stop",
+		stop: func(g *launchRig, run ids.RunID) error { return g.r.RequestStop(g.ctx, run) },
+		check: func(t *testing.T, _ *launchRig, _ ids.CommandID, stdin []inputCall) {
+			var at []int
+			for i, c := range stdin {
+				if strings.Contains(string(c.Data), stopMessage) {
+					at = append(at, i)
+				}
+			}
+			if len(at) != 1 || at[0] == 0 {
+				t.Errorf("stop message written at stdin calls %v of %d; want once, after the first input", at, len(stdin))
+			}
+		},
+	},
+	{
+		name: "interrupt",
+		stop: func(g *launchRig, run ids.RunID) error { _, err := g.r.Interrupt(g.ctx, run); return err },
+		check: func(t *testing.T, _ *launchRig, _ ids.CommandID, stdin []inputCall) {
+			if len(stdin) != 2 {
+				t.Fatalf("%d stdin calls; want the first input, then the interrupt request", len(stdin))
+			}
+			checkInterrupt(t, stdin[1].Data)
+		},
+	},
+	{
+		name: "terminate",
+		stop: func(g *launchRig, run ids.RunID) error { _, err := g.r.Terminate(g.ctx, run); return err },
+		check: func(t *testing.T, g *launchRig, cmd ids.CommandID, _ []inputCall) {
+			if c := g.exec.callsOf("Cancel"); len(c) != 1 || c[0].Args[0] != cmd {
+				t.Errorf("Cancel calls %+v; want one of command %s", c, cmd)
+			}
+		},
+	},
+}
+
+// checkDelivered ends st's run, then checks that the first input was written
+// first and that tc reached the run.
+func checkDelivered(t *testing.T, g *launchRig, st agent.Started, tc lateStop) {
+	t.Helper()
+	rec, _ := g.store.runOf(st.Run)
+	cmd := rec.rec.CommandID
+	g.finish(t, st)
+	stdin := g.exec.stdinOf(t, cmd)
+	if len(stdin) == 0 || !strings.Contains(string(stdin[0].Data), messageFilePath(launchRoot, st.Session, st.Run)) {
+		t.Fatalf("stdin %q; want the first input first", stdin)
+	}
+	tc.check(t, g, cmd, stdin)
+}
+
 // TestStopDuringCommandStart checks that a stop, interrupt or termination
 // requested while exec starts the command is delivered once the run's line
-// runs: the stop message and the interrupt request once each after the first
-// input, the termination as a cancel of the command.
+// runs.
 func TestStopDuringCommandStart(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		stop  func(g *launchRig, run ids.RunID) error
-		check func(t *testing.T, g *launchRig, cmd ids.CommandID, stdin []inputCall)
-	}{
-		{
-			name: "stop",
-			stop: func(g *launchRig, run ids.RunID) error { return g.r.RequestStop(g.ctx, run) },
-			check: func(t *testing.T, _ *launchRig, _ ids.CommandID, stdin []inputCall) {
-				var at []int
-				for i, c := range stdin {
-					if strings.Contains(string(c.Data), stopMessage) {
-						at = append(at, i)
-					}
-				}
-				if len(at) != 1 || at[0] == 0 {
-					t.Errorf("stop message written at stdin calls %v of %d; want once, after the first input", at, len(stdin))
-				}
-			},
-		},
-		{
-			name: "interrupt",
-			stop: func(g *launchRig, run ids.RunID) error { _, err := g.r.Interrupt(g.ctx, run); return err },
-			check: func(t *testing.T, _ *launchRig, _ ids.CommandID, stdin []inputCall) {
-				if len(stdin) != 2 {
-					t.Fatalf("%d stdin calls; want the first input, then the interrupt request", len(stdin))
-				}
-				checkInterrupt(t, stdin[1].Data)
-			},
-		},
-		{
-			name: "terminate",
-			stop: func(g *launchRig, run ids.RunID) error { _, err := g.r.Terminate(g.ctx, run); return err },
-			check: func(t *testing.T, g *launchRig, cmd ids.CommandID, _ []inputCall) {
-				if c := g.exec.callsOf("Cancel"); len(c) != 1 || c[0].Args[0] != cmd {
-					t.Errorf("Cancel calls %+v; want one of command %s", c, cmd)
-				}
-			},
-		},
-	} {
+	for _, tc := range lateStops {
 		t.Run(tc.name, func(t *testing.T) {
 			var g *launchRig
 			g = newLaunchRig(t, func(c *Config) {
@@ -828,15 +853,90 @@ func TestStopDuringCommandStart(t *testing.T) {
 					}
 				}}
 			})
+			checkDelivered(t, g, g.start(t, g.request("key-1", agent.KindEngineer)), tc)
+		})
+	}
+}
+
+// lateRecordStore holds every RecordStop until the launch has read the run
+// after recording its command.
+type lateRecordStore struct {
+	Store
+	reread  chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	command bool
+}
+
+func (s *lateRecordStore) open() { s.once.Do(func() { close(s.reread) }) }
+
+func (s *lateRecordStore) RecordCommand(ctx context.Context, run ids.RunID, cmd ids.CommandID, reason string) error {
+	err := s.Store.RecordCommand(ctx, run, cmd, reason)
+	s.mu.Lock()
+	s.command = true
+	s.mu.Unlock()
+	return err
+}
+
+func (s *lateRecordStore) Run(ctx context.Context, tx *gorm.DB, id ids.RunID) (agent.RunRecord, error) {
+	rec, err := s.Store.Run(ctx, tx, id)
+	s.mu.Lock()
+	after := s.command
+	s.mu.Unlock()
+	if after {
+		s.open()
+	}
+	return rec, err
+}
+
+func (s *lateRecordStore) RecordStop(ctx context.Context, run ids.RunID, level port.StopLevel, at time.Time) (bool, error) {
+	select {
+	case <-s.reread:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	return s.Store.RecordStop(ctx, run, level, at)
+}
+
+// TestStopRecordedAfterLaunchReread checks that a stop, interrupt or
+// termination whose request read the run before the launch recorded the
+// command, and recorded itself only after the launch's last read of the run,
+// is still delivered.
+func TestStopRecordedAfterLaunchReread(t *testing.T) {
+	for _, tc := range lateStops {
+		t.Run(tc.name, func(t *testing.T) {
+			var g *launchRig
+			store := &lateRecordStore{reread: make(chan struct{})}
+			t.Cleanup(store.open)
+			done := make(chan error, 1)
+			g = newLaunchRig(t, func(c *Config) {
+				store.Store, c.Store = c.Store, store
+				c.Exec = startHookExec{c.Exec.(*execFake), func(run ids.RunID) {
+					n := len(g.store.callsOf("Run"))
+					go func() { done <- tc.stop(g, run) }()
+					g.store.await(t, "the request's read of the run", func() bool { return countLocked(&g.store.recorder, "Run") > n })
+				}}
+			})
 			st := g.start(t, g.request("key-1", agent.KindEngineer))
-			rec, _ := g.store.runOf(st.Run)
-			cmd := rec.rec.CommandID
-			g.finish(t, st)
-			stdin := g.exec.stdinOf(t, cmd)
-			if len(stdin) == 0 || !strings.Contains(string(stdin[0].Data), messageFilePath(launchRoot, st.Session, st.Run)) {
-				t.Fatalf("stdin %q; want the first input first", stdin)
+			timer := time.NewTimer(testWait)
+			defer timer.Stop()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("%s: %v", tc.name, err)
+				}
+			case <-timer.C:
+				t.Fatalf("timed out waiting for the %s request", tc.name)
 			}
-			tc.check(t, g, cmd, stdin)
+			m := g.store.methods()
+			c := slices.Index(m, "RecordCommand")
+			if c < 0 {
+				t.Fatalf("store calls %q; want RecordCommand", m)
+			}
+			if r, s := slices.Index(m[c:], "Run"), slices.Index(m, "RecordStop"); r < 0 || s < c+r {
+				t.Fatalf("store calls %q; want the request's RecordStop after the launch's read following RecordCommand", m)
+			}
+			checkDelivered(t, g, st, tc)
 		})
 	}
 }

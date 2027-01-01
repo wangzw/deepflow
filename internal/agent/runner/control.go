@@ -83,19 +83,26 @@ func (r *Runner) RequestStop(ctx context.Context, run ids.RunID) error {
 }
 
 // Interrupt returns the run's outcome when it has one. A run without a
-// command only gets the interrupt recorded; otherwise the run's processing
-// line records it and writes the request. agent.ErrNotDelivered means the
-// request was not written, whether or not the interrupt was recorded.
+// command gets the interrupt recorded, and written by its processing line
+// when that is up by then; otherwise the run's processing line records it
+// and writes the request. agent.ErrNotDelivered means the request was not
+// written, whether or not the interrupt was recorded.
 func (r *Runner) Interrupt(ctx context.Context, run ids.RunID) (*agent.Outcome, error) {
 	rec, err := r.run(ctx, run)
 	if err != nil || rec.Outcome != nil {
 		return rec.Outcome, err
 	}
+	var l *line
 	if rec.CommandID == "" {
-		return nil, r.recordStop(ctx, run, port.StopLevelInterrupt)
-	}
-	l := r.liveLine(ctx, run)
-	if l == nil {
+		if err = r.recordStop(ctx, run, port.StopLevelInterrupt); err != nil {
+			return nil, err
+		}
+		// Record before looking for the line: a launch that starts the line
+		// later reads the run afterwards and delivers the interrupt itself.
+		if l = r.liveLine(ctx, run); l == nil {
+			return nil, nil
+		}
+	} else if l = r.liveLine(ctx, run); l == nil {
 		return nil, fmt.Errorf("runner: interrupt run %s: %w", run, agent.ErrNotDelivered)
 	}
 	var res error
@@ -113,14 +120,22 @@ func (r *Runner) Interrupt(ctx context.Context, run ids.RunID) (*agent.Outcome, 
 }
 
 // Terminate returns the run's outcome when it has one; otherwise it records
-// the termination and cancels the run's command, if any, through exec.
+// the termination and cancels the run's command, if the run has one by then,
+// through exec.
 func (r *Runner) Terminate(ctx context.Context, run ids.RunID) (*agent.Outcome, error) {
 	rec, err := r.run(ctx, run)
 	if err != nil || rec.Outcome != nil {
 		return rec.Outcome, err
 	}
-	if err := r.recordStop(ctx, run, port.StopLevelTerminate); err != nil || rec.CommandID == "" {
+	if err = r.recordStop(ctx, run, port.StopLevelTerminate); err != nil {
 		return nil, err
+	}
+	// Read again after recording: a launch that records the command later
+	// reads the run afterwards and cancels the command itself.
+	if rec.CommandID == "" {
+		if rec, err = r.run(ctx, run); err != nil || rec.CommandID == "" {
+			return nil, err
+		}
 	}
 	if err := r.cfg.Exec.Cancel(ctx, rec.CommandID); err != nil {
 		return nil, fmt.Errorf("runner: cancel the command of run %s: %w", run, err)
