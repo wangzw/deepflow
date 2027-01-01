@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -233,8 +232,10 @@ var (
 	selType   = regexp.MustCompile(`(?:^|[\s>+~(,])([a-zA-Z][a-zA-Z0-9]*)`)
 )
 
-// elementSelectors are the elements the reset and the components style.
+// elementSelectors are the elements the reset and the components style, and
+// the mount points of index.html that the header and layout sheets place.
 var elementSelectors = map[string]bool{
+	"header": true, "main": true, "aside": true,
 	"html": true, "body": true, "a": true, "h1": true, "h2": true, "h3": true, "h4": true,
 	"p": true, "ul": true, "ol": true, "dl": true, "dd": true, "figure": true, "th": true,
 	"strong": true, "b": true, "button": true, "input": true, "select": true, "textarea": true,
@@ -292,9 +293,6 @@ func TestTokensMatchDesign(t *testing.T) {
 	sheets := map[string]string{}
 	for _, name := range []string{"fonts", "tokens", "base", "components", "header", "layout"} {
 		data, err := fs.ReadFile(assets, "css/"+name+".css")
-		if errors.Is(err, fs.ErrNotExist) && (name == "header" || name == "layout") {
-			continue
-		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -314,11 +312,7 @@ func TestTokensMatchDesign(t *testing.T) {
 	}
 	vars := sheetVars(sheets)
 	for _, name := range []string{"base", "components", "header", "layout"} {
-		css, ok := sheets[name]
-		if !ok {
-			continue
-		}
-		for _, p := range sheetProblems(name+".css", css, vars, classes, attrs) {
+		for _, p := range sheetProblems(name+".css", sheets[name], vars, classes, attrs) {
 			t.Error(p)
 		}
 	}

@@ -1,0 +1,50 @@
+/* The page's layout: the header across the top, below it the main slot and,
+   while it shows, the conversation bar on the right. The main slot is the
+   container `main` the views' container queries name; the bar is a flex
+   column filling the height below the header with min-height 0. In a window
+   too narrow for both, the open bar takes the whole width and the main slot
+   is hidden. */
+
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  min-block-size: 100vh;
+}
+
+body > header {
+  grid-column: 1 / -1;
+}
+
+body > main {
+  container: main / inline-size;
+  justify-self: center;
+  inline-size: 100%;
+  max-inline-size: 1720px;
+  padding: var(--space-5);
+}
+
+body > aside {
+  position: sticky;
+  inset-block-start: 52px;
+  display: flex;
+  flex-direction: column;
+  inline-size: 420px;
+  block-size: calc(100vh - 52px);
+  min-block-size: 0;
+  overflow-y: auto;
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface);
+}
+
+@media (max-width: 860px) {
+  body > aside {
+    grid-column: 1 / -1;
+    inline-size: auto;
+    border-inline-start: 0;
+  }
+
+  body:has(> aside:not([hidden])) > main {
+    display: none;
+  }
+}

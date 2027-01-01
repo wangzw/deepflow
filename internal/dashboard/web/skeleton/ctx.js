@@ -69,9 +69,32 @@ export function createLocal(prefix = "deepflow.") {
  * @param {(params: object) => void} parts.navigate
  * @param {import("../lib/contract.js").Ctx["api"]} parts.api
  * @param {() => void} parts.render Called from a microtask after ui.set.
- * @returns {{ui: {get: Function, set: Function}, forView: (view: {messages: {zh: object}}) => import("../lib/contract.js").Ctx}}
+ * @param {object} [parts.shared] The `shared` of an earlier result, whose ui
+ *   values and talk sequence the new contexts keep (a language switch).
+ * @returns {{ui: {get: Function, set: Function}, shared: object, forView: (view: {messages: {zh: object}}) => import("../lib/contract.js").Ctx}}
  */
-export function createContexts({ lang, translator, fmt, now, local, navigate, api, render }) {
+export function createContexts({ lang, translator, fmt, now, local, navigate, api, render, shared = createShared(render) }) {
+  const { ui, talk } = shared;
+  const time = (node, iso, format) => timeText(node, iso, format, { now, lang, fmt });
+  return Object.freeze({
+    ui,
+    shared,
+    forView: (view) => Object.freeze({
+      lang,
+      t: translator.forView(view.messages.zh),
+      fmt,
+      now,
+      time,
+      ui,
+      local,
+      navigate,
+      talk,
+      api,
+    }),
+  });
+}
+
+function createShared(render) {
   const values = new Map();
   let queued = false;
   let seq = 0;
@@ -93,20 +116,5 @@ export function createContexts({ lang, translator, fmt, now, local, navigate, ap
     ui.set("chat.open", true);
     ui.set("chat.seed", { text, seq });
   };
-  const time = (node, iso, format) => timeText(node, iso, format, { now, lang, fmt });
-  return Object.freeze({
-    ui,
-    forView: (view) => Object.freeze({
-      lang,
-      t: translator.forView(view.messages.zh),
-      fmt,
-      now,
-      time,
-      ui,
-      local,
-      navigate,
-      talk,
-      api,
-    }),
-  });
+  return Object.freeze({ ui, talk });
 }

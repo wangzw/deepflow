@@ -17,7 +17,7 @@ export const zh = Object.freeze({
   "Live": "实时",
   "Disconnected": "已断开",
   "Away": "暂离",
-  "Cannot reach the service; the content is {d} old": "连不上服务，内容是 {d}前的",
+  "Cannot reach the service; the content is from {ago}": "连不上服务，内容是 {ago}的",
   "The page has been updated. Click to reload.": "页面已更新，点此重新加载",
   "This view is not available yet": "这个视图暂时不可用",
   "This view could not be loaded": "这个视图加载失败",
