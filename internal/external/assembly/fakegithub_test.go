@@ -186,19 +186,26 @@ func (f *fakeGitHub) requestsSince(mark int, match func(fakeRequest) bool) []fak
 // waitServed waits until a request served after mark matches; it gives an
 // error naming what when none does within waitLimit.
 func (f *fakeGitHub) waitServed(mark int, what string, match func(fakeRequest) bool) error {
+	_, err := f.waitServedPast(mark, what, match)
+	return err
+}
+
+// waitServedPast waits as waitServed does and returns the mark just past the
+// first request served after mark that matches.
+func (f *fakeGitHub) waitServedPast(mark int, what string, match func(fakeRequest) bool) (int, error) {
 	deadline := time.After(waitLimit)
 	for {
 		f.mu.Lock()
 		changed := f.changed
-		found := slices.ContainsFunc(f.served[mark:], match)
+		i := slices.IndexFunc(f.served[mark:], match)
 		f.mu.Unlock()
-		if found {
-			return nil
+		if i >= 0 {
+			return mark + i + 1, nil
 		}
 		select {
 		case <-changed:
 		case <-deadline:
-			return fmt.Errorf("the fake GitHub served no request %s within %v", what, waitLimit)
+			return 0, fmt.Errorf("the fake GitHub served no request %s within %v", what, waitLimit)
 		}
 	}
 }

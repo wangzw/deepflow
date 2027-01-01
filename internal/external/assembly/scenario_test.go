@@ -373,10 +373,23 @@ func TestScenarioObservationChanges(t *testing.T) {
 			return fmt.Errorf("set the interval: %w", err)
 		}
 
+		// A project's rounds run one at a time and each is recorded before the
+		// next starts. The first round listed the issues before the comments,
+		// which confirmProject waited for, so the listing after mark is the
+		// second round's and shows the first round recorded, a branch step
+		// that read main late included. Reading the checks of main is the last
+		// request of a round, so the read after that listing shows the second
+		// round done with the issues, the comments and main's head; only then
+		// does the test change the fake GitHub.
 		mark := s.github.mark()
 		s.clock.Advance(time.Second)
+		listed, err := s.github.waitServedPast(mark, "listing the issues in the second round",
+			matching(http.MethodGet, fakeAPIRepo+"/issues"))
+		if err != nil {
+			return err
+		}
 		status := matching(http.MethodGet, fakeAPIRepo+"/commits/"+headOne+"/status")
-		if err = s.github.waitServed(mark, "reading the checks of main in the second round", status); err != nil {
+		if err = s.github.waitServed(listed, "reading the checks of main in the second round", status); err != nil {
 			return err
 		}
 		n, err := strconv.ParseInt(issue.Ref, 10, 64)
