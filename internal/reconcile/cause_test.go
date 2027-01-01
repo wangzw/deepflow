@@ -169,6 +169,65 @@ func TestCauseKeySharedAndStopsDispatch(t *testing.T) {
 	}
 }
 
+func TestStallKeyRejectsInvalidKind(t *testing.T) {
+	for _, kind := range []string{"a:b", "A", "a b", "a_b", "é", "a\n"} {
+		if _, err := StallKey(kind, "o"); !errors.Is(err, ErrInvalidCauseKey) {
+			t.Errorf("StallKey(%q, o) error = %v", kind, err)
+		}
+	}
+	// Different (kind, object) pairs must not give one key.
+	if k, err := StallKey("a", "b:o"); err != nil || k != "stall-a:b:o" {
+		t.Fatalf("StallKey(a, b:o) = %q, %v", k, err)
+	}
+	if k, err := StallKey("x1-y", "o"); err != nil || k != "stall-x1-y:o" {
+		t.Fatalf("StallKey(x1-y, o) = %q, %v", k, err)
+	}
+}
+
+func TestEntryUnexplainedKey(t *testing.T) {
+	k, err := EntryUnexplainedKey("e1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k != "item-unexplained:e1" {
+		t.Fatalf("key = %q", k)
+	}
+	back, err := ParseCauseKey(k.String())
+	if err != nil || back != k || back.Name() != "item-unexplained" {
+		t.Fatalf("parse back = %q, %v", back, err)
+	}
+	for _, bad := range []string{"", "a b"} {
+		if _, err := EntryUnexplainedKey(bad); !errors.Is(err, ErrInvalidCauseKey) {
+			t.Errorf("EntryUnexplainedKey(%q) error = %v", bad, err)
+		}
+	}
+}
+
+func TestCauseKeyReportedOnRead(t *testing.T) {
+	yes := map[string]bool{
+		"item-unexplained:i": true, "never-met:d": true,
+		"wait-cycle:" + digestOf("a", "b"): true, "sandbox-unrecorded:s": true,
+	}
+	all := []string{
+		"platform-token", "login-expired", "usage-limit", "model-server-error", "sandbox-backend",
+		"sandbox-capacity", "platform-unreadable", "platform-rate-limit", "project-sandbox:p", "credential:c",
+		"run-silent:r", "run-not-stopping:r", "segment-build:e", "segment-check:s", "action-blocked:a",
+		"action-pending:a", "entry-mismatch:u", "stall-x:o",
+	}
+	for s := range yes {
+		all = append(all, s)
+	}
+	for _, s := range all {
+		k, err := ParseCauseKey(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k.ReportedOnRead() != yes[s] {
+			t.Errorf("%s ReportedOnRead = %v", s, k.ReportedOnRead())
+		}
+	}
+}
+
 func TestWaitCycleKeyIsOrderIndependent(t *testing.T) {
 	a, err := WaitCycleKey([]ids.ItemID{"c", "a", "b"})
 	if err != nil {

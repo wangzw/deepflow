@@ -269,6 +269,23 @@ func ItemUnexplainedKey(item ids.ItemID) (CauseKey, error) {
 	return build(nameItemUnexplained, string(item))
 }
 
+// EntryUnexplainedKey is the key of a train entry that waits for nothing;
+// entry is the identifier of the entry.
+func EntryUnexplainedKey(entry string) (CauseKey, error) {
+	return build(nameItemUnexplained, entry)
+}
+
+// ReportedOnRead reports whether the key is one of the four markers that are
+// reported as soon as they are read, without a time limit: item-unexplained,
+// never-met, wait-cycle and sandbox-unrecorded.
+func (k CauseKey) ReportedOnRead() bool {
+	switch k.Name() {
+	case nameItemUnexplained, nameNeverMet, nameWaitCycle, nameSandboxUnrecorded:
+		return true
+	}
+	return false
+}
+
 // NeverMetKey is the key of a dependency or wait that cannot be met and that
 // nobody handles; ref is the opaque reference of the dependency or wait.
 func NeverMetKey(ref string) (CauseKey, error) { return build(nameNeverMet, ref) }
@@ -309,6 +326,9 @@ func CredentialKey(name string) (CauseKey, error) { return build(nameCredential,
 func StallKey(kind, object string) (CauseKey, error) {
 	if kind == "" {
 		return "", invalidKey("stall kind is empty")
+	}
+	if !validName(kind) {
+		return "", invalidKey("stall kind %q is not lowercase letters, digits and hyphens", kind)
 	}
 	return build(stallPrefix+kind, object)
 }
