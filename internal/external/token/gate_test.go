@@ -135,6 +135,37 @@ func TestGatePauseUntilResumeAt(t *testing.T) {
 	wantMode(t, r.g, gateForge, forge.GateAvailable)
 }
 
+// TestGateResumeAtOnlyExtends checks that a limited reply whose resume time is
+// earlier than the current pause does not shorten it.
+func TestGateResumeAtOnlyExtends(t *testing.T) {
+	r := newGateRig()
+	resume := r.clock.Now().Add(10 * time.Minute)
+	r.g.Report(gateForge, forge.Reply{Limited: true, ResumeAt: resume})
+	r.g.Report(gateForge, forge.Reply{Limited: true, ResumeAt: r.clock.Now().Add(5 * time.Minute)})
+	wantRateLimit(t, r.admit(gateForge), resume)
+
+	backoff := "https://backoff.test"
+	r.g.Report(backoff, forge.Reply{Limited: true})
+	r.g.Report(backoff, forge.Reply{Limited: true, ResumeAt: r.clock.Now().Add(30 * time.Second)})
+	wantRateLimit(t, r.admit(backoff), r.clock.Now().Add(pauseFirst))
+}
+
+// TestGateResumeAtKeepsBackoff checks that a limited reply with a resume time
+// neither doubles nor resets the back-off of limited replies without one.
+func TestGateResumeAtKeepsBackoff(t *testing.T) {
+	r := newGateRig()
+	r.g.Report(gateForge, forge.Reply{Limited: true, ResumeAt: r.clock.Now().Add(time.Minute)})
+	r.clock.Advance(time.Minute)
+	r.g.Report(gateForge, forge.Reply{Limited: true})
+	wantRateLimit(t, r.admit(gateForge), r.clock.Now().Add(pauseFirst))
+
+	r.clock.Advance(pauseFirst)
+	r.g.Report(gateForge, forge.Reply{Limited: true, ResumeAt: r.clock.Now().Add(time.Minute)})
+	r.clock.Advance(time.Minute)
+	r.g.Report(gateForge, forge.Reply{Limited: true})
+	wantRateLimit(t, r.admit(gateForge), r.clock.Now().Add(2*pauseFirst))
+}
+
 // TestGatePauseBackoff checks that limited replies without a resume time pause
 // for 1 minute doubling to at most 1 hour, that replies to requests sent before
 // the pause do not double it, and that a normal reply resets it.

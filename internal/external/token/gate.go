@@ -157,18 +157,22 @@ func (g *gate) Report(forgeURL string, r forge.Reply) {
 	}
 }
 
+// reportPause applies a reply to the pause; a resume time only extends the
+// pause and leaves the back-off alone.
 func (s *gateState) reportPause(r forge.Reply, now time.Time, probe bool) {
 	fresh := probe || !now.Before(s.pausedUntil)
 	switch {
+	case r.Limited && !r.ResumeAt.IsZero():
+		if fresh {
+			s.pauseStart = now
+		}
+		if r.ResumeAt.After(s.pausedUntil) {
+			s.pausedUntil = r.ResumeAt
+		}
 	case r.Limited && fresh:
 		s.backoff = min(max(2*s.backoff, pauseFirst), pauseMax)
 		s.pauseStart = now
 		s.pausedUntil = now.Add(s.backoff)
-		if !r.ResumeAt.IsZero() {
-			s.pausedUntil = r.ResumeAt
-		}
-	case r.Limited && !r.ResumeAt.IsZero():
-		s.pausedUntil = r.ResumeAt
 	case !r.Limited && fresh:
 		s.pausedUntil, s.backoff = time.Time{}, 0
 	}
