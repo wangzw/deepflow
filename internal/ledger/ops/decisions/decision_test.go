@@ -97,7 +97,8 @@ func TestRecordDecisionWrites(t *testing.T) {
 
 // TestRecordDecisionScope checks that the scope names the project, the item,
 // the basis's pending item and the cause, and the runs of the session with
-// the registrant's own run only when a run registers the decision.
+// the registrant's own run only when a run registers the decision; and no
+// project when the decision names none.
 func TestRecordDecisionScope(t *testing.T) {
 	in := sessionDecision()
 	in.By.Cause = ledger.Cause{Kind: ledger.CauseKindDecision, Decision: "decision-c"}
@@ -119,6 +120,10 @@ func TestRecordDecisionScope(t *testing.T) {
 	want = model.Scope{Projects: []ids.ProjectID{testProject}}
 	if got := (recordDecision{engine}).Scope(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Scope() of an engine decision = %+v, want %+v", got, want)
+	}
+	engine.Project = ""
+	if got := (recordDecision{engine}).Scope(); !reflect.DeepEqual(got, model.Scope{}) {
+		t.Errorf("Scope() of a decision without a project = %+v, projects %q; want no project", got, got.Projects)
 	}
 }
 

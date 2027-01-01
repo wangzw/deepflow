@@ -21,7 +21,10 @@ type recordDecision struct {
 // whose decisions are searched for a repeat.
 func (m recordDecision) Scope() model.Scope {
 	in := m.in
-	s := model.Scope{Projects: []ids.ProjectID{in.Project}}
+	var s model.Scope
+	if in.Project != "" {
+		s.Projects = []ids.ProjectID{in.Project}
+	}
 	if in.Item != "" {
 		s.Items = []ids.ItemID{in.Item}
 	}
