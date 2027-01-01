@@ -1,13 +1,24 @@
 package decide
 
-import "github.com/wangzw/deepflow/internal/flow/core"
+import (
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/stop"
+)
 
 // Rules returns a new rule set holding the rules of every decision table of
 // design-flow, which the processing line runs and the service's assembly
 // gives it. Each decision unit exports one function that registers its rules
-// and adds one call to it here. An error is what such a function returns,
+// and adds it to the list here. An error is what such a function returns,
 // wrapping core.ErrDuplicate or core.ErrInvalid when a registry refuses a
 // rule.
 func Rules() (*core.Rules, error) {
-	return &core.Rules{}, nil
+	r := &core.Rules{}
+	for _, register := range []func(*core.Rules) error{
+		stop.Register,
+	} {
+		if err := register(r); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
 }

@@ -3,8 +3,10 @@ package decide_test
 import (
 	"os"
 	"testing"
+	"time"
 
-	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/core/tablecheck"
 	"github.com/wangzw/deepflow/internal/flow/decide"
 )
@@ -15,10 +17,9 @@ const designFlow = "../../../docs/design/modules/design-flow.md"
 // every cell and row has a rule in decide.Rules.
 var complete = []string{}
 
-// TestRulesEmptyAndValid checks that the assembled rule set is built without
-// error and holds no rule, no next-step row and no precondition while no
-// decision unit registers any.
-func TestRulesEmptyAndValid(t *testing.T) {
+// TestRulesValid checks that the assembled rule set is built without error
+// and holds the precondition of the stop rules.
+func TestRulesValid(t *testing.T) {
 	r, err := decide.Rules()
 	if err != nil {
 		t.Fatalf("Rules: %v", err)
@@ -26,40 +27,14 @@ func TestRulesEmptyAndValid(t *testing.T) {
 	if r == nil {
 		t.Fatal("Rules returned nil")
 	}
-	for _, c := range []struct {
-		name string
-		n    int
-	}{
-		{"unit cells", len(r.Units.Cells())},
-		{"task cells", len(r.Tasks.Cells())},
-		{"report cells", len(r.Reports.Cells())},
-		{"dispatcher rows", len(r.Dispatcher.Cells())},
-		{"fault cells", len(r.Faults.Cells())},
-		{"other inputs", len(r.Other.Cells())},
-	} {
-		if c.n != 0 {
-			t.Errorf("%s: %d registered, want none", c.name, c.n)
-		}
+	pre, ok := r.Precondition()
+	if !ok {
+		t.Fatal("no precondition is registered")
 	}
-	for _, s := range []flow.UnitState{
-		flow.UnitAwaitingPlan, flow.UnitPlanPending, flow.UnitAwaitingStart,
-		flow.UnitImplementing, flow.UnitInReview, flow.UnitApproved,
-		flow.UnitOnTrain, flow.UnitHandlingTrainReport, flow.UnitEnded,
-	} {
-		if rows := r.UnitNext.Rows(s); len(rows) != 0 {
-			t.Errorf("unit next-step rows of %s: %d, want none", s, len(rows))
-		}
-	}
-	for _, s := range []flow.TaskState{
-		flow.TaskDecomposing, flow.TaskAwaitingUnits, flow.TaskVerifying,
-		flow.TaskWithdrawing, flow.TaskEnded,
-	} {
-		if rows := r.TaskNext.Rows(s); len(rows) != 0 {
-			t.Errorf("task next-step rows of %s: %d, want none", s, len(rows))
-		}
-	}
-	if _, ok := r.Precondition(); ok {
-		t.Error("a precondition is registered")
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	s := coretest.NewSnapshot("0190a0b2-0000-7000-8000-000000000d01", now, coretest.PausedProject(now))
+	if pre(s, core.ObjectRef{Kind: core.ObjectProject}, core.ActionStartDispatcher) {
+		t.Error("the precondition lets a paused project start a dispatcher session")
 	}
 }
 
