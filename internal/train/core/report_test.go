@@ -130,9 +130,9 @@ func TestWalkthroughFailureAndFix(t *testing.T) {
 		t.Fatalf("events %+v", d.Events)
 	}
 	wantActions := []Action{
-		Cleanup{keyed: keyed{"cleanup/train/main/1/cr1"}, CheckRequest: "cr1", Branch: "train/main/1"},
+		Cleanup{keyed: keyed{"cleanup/train/1/cr1"}, CheckRequest: "cr1", Branch: "train/1"},
 		CancelCheck{keyed: keyed{"cancel/2"}, CheckRequest: "cr2"},
-		Cleanup{keyed: keyed{"cleanup/train/main/2/cr2"}, CheckRequest: "cr2", Branch: "train/main/2"},
+		Cleanup{keyed: keyed{"cleanup/train/2/cr2"}, CheckRequest: "cr2", Branch: "train/2"},
 	}
 	if !reflect.DeepEqual(d.Actions, wantActions) {
 		t.Fatalf("actions %+v", d.Actions)

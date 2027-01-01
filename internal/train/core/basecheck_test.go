@@ -74,12 +74,12 @@ func TestBaseCheckBlamesChangedFiles(t *testing.T) {
 		base := failTip(h, toBasicCheck(h, "U1", changed...), "FAIL in c.go:9")
 		quiet(t, h.apply(BasicCheckFailed{Key: base.Key(), Output: "FAIL in c.go:9"}))
 		push := only[Push](t, h.round())
-		if push.Tip != "U1" || push.Branch != "train/main/1" {
+		if push.Tip != "U1" || push.Branch != "train/1" {
 			t.Fatalf("push %+v", push)
 		}
 		h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
 		wantEvents(t, h.round(), Boarded{
-			Unit: "U", Approval: "ap-U", Segment: 1, Base: "T0", Tip: "U1", Branch: "train/main/1",
+			Unit: "U", Approval: "ap-U", Segment: 1, Base: "T0", Tip: "U1", Branch: "train/1",
 			BasicCheckFailure: "FAIL in c.go:9",
 		})
 		wantEntry(t, h.entry(1), EntryOnTrain, 1)
@@ -151,7 +151,7 @@ func TestBuildWithoutBasicCheck(t *testing.T) {
 	h.apply(ReplayDone{Key: only[Replay](t, h.round()).Key(), Tip: "U1", ChangedFiles: []string{"a.go"}})
 	push := only[Push](t, h.round())
 	h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
-	wantEvents(t, h.round(), Boarded{Unit: "U", Approval: "ap-U", Segment: 1, Base: "T0", Tip: "U1", Branch: "train/main/1"})
+	wantEvents(t, h.round(), Boarded{Unit: "U", Approval: "ap-U", Segment: 1, Base: "T0", Tip: "U1", Branch: "train/1"})
 }
 
 // TestContentOnBase checks a replay that finds the content already on the base: the judgement with the base and

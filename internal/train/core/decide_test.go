@@ -231,9 +231,9 @@ func TestStaleResultsDiscarded(t *testing.T) {
 	}
 
 	// A push result for an abandoned build deletes the pushed branch and nothing else.
-	d := h.apply(PushDone{Key: "push/9/9", Branch: "train/main/9"})
+	d := h.apply(PushDone{Key: "push/9/9", Branch: "train/9"})
 	c := only[Cleanup](t, d)
-	if c.Branch != "train/main/9" || !reflect.DeepEqual(d.State, h.state) {
+	if c.Branch != "train/9" || !reflect.DeepEqual(d.State, h.state) {
 		t.Fatalf("cleanup %+v", c)
 	}
 }

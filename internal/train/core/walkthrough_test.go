@@ -53,7 +53,7 @@ func TestWalkthroughBasic(t *testing.T) {
 	}
 	h.apply(BasicCheckDone{Key: check.Key()})
 	push := only[Push](t, h.round())
-	if push.Tip != "U1" || push.Branch != "train/main/1" {
+	if push.Tip != "U1" || push.Branch != "train/1" {
 		t.Fatalf("push %+v", push)
 	}
 	h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
@@ -221,7 +221,7 @@ func TestBoardingRechecks(t *testing.T) {
 		t.Helper()
 		d := h.round()
 		wantEntry(t, h.entry(1), EntryQueued, 1)
-		if c := only[Cleanup](t, d); c.Branch != "train/main/1" || len(h.state.Segments) != 0 || len(d.Events) != 0 {
+		if c := only[Cleanup](t, d); c.Branch != "train/1" || len(h.state.Segments) != 0 || len(d.Events) != 0 {
 			t.Fatalf("decision %+v", d)
 		}
 	}
@@ -250,7 +250,7 @@ func TestBoardingRechecks(t *testing.T) {
 				if len(d.Actions) != 0 || len(d.Events) != 0 || len(h.state.Segments) != 0 {
 					t.Fatalf("decision while paused %+v", d)
 				}
-				if e := h.entry(1); e.Status != EntryBuilding || e.Build == nil || e.Build.Branch != "train/main/1" {
+				if e := h.entry(1); e.Status != EntryBuilding || e.Build == nil || e.Build.Branch != "train/1" {
 					t.Fatalf("entry while paused %+v, build %+v", e, e.Build)
 				}
 				wantEntry(t, h.entry(2), EntryQueued, 2)

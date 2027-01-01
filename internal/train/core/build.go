@@ -10,8 +10,8 @@ func stepKey(step BuildStep, e *BoardingEntry, b *Build) ActionKey {
 	return ActionKey(fmt.Sprintf("%s/%d/%d", step, e.Sequence, b.Segment))
 }
 
-func segmentBranch(target BranchRef, id SegmentID) BranchRef {
-	return BranchRef(fmt.Sprintf("train/%s/%d", target, id))
+func segmentBranch(id SegmentID) BranchRef {
+	return BranchRef(fmt.Sprintf("train/%d", id))
 }
 
 func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
@@ -137,7 +137,7 @@ func (d *decider) emitStep(e *BoardingEntry) {
 		})
 	case StepPush:
 		d.actions = append(d.actions, Push{
-			keyed: k, Location: e.Location, Tip: b.Tip, Branch: segmentBranch(d.state.Branch.Name, b.Segment),
+			keyed: k, Location: e.Location, Tip: b.Tip, Branch: segmentBranch(b.Segment),
 		})
 	}
 }
@@ -156,13 +156,14 @@ func (d *decider) board(e *BoardingEntry) {
 		return
 	}
 	s.Segments = append(s.Segments, Segment{
-		ID:       b.Segment,
-		Entry:    e.Sequence,
-		Position: s.nextPosition(),
-		Base:     b.Base,
-		Tip:      b.Tip,
-		Branch:   b.Branch,
-		Urgent:   e.Urgent,
+		ID:           b.Segment,
+		Entry:        e.Sequence,
+		Position:     s.nextPosition(),
+		Base:         b.Base,
+		Tip:          b.Tip,
+		Branch:       b.Branch,
+		ChangedFiles: b.ChangedFiles,
+		Urgent:       e.Urgent,
 	})
 	d.setSegmentStatus(&s.Segments[len(s.Segments)-1], SegmentAwaitingCheck)
 	e.Status, e.Since, e.Build, e.StepFailures = EntryOnTrain, d.now, nil, 0

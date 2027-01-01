@@ -764,8 +764,8 @@ func propsFixture() (*scenario, world) {
 		},
 	}
 	w.State.Segments = []Segment{{
-		ID: 1, Entry: 1, Position: 1, Base: "T0", Tip: "T0+a", Branch: "train/main/1", Status: SegmentPassed,
-		CheckRequest: "req/train/main/1",
+		ID: 1, Entry: 1, Position: 1, Base: "T0", Tip: "T0+a", Branch: "train/1", Status: SegmentPassed,
+		CheckRequest: "req/train/1",
 	}}
 	w.State.NextSequence, w.State.NextSegment = 3, 3
 	w.Flights = []Action{Fetch{keyed: keyed{"fetch/2/2"}, Location: location("b"), Target: "main"}}
@@ -1187,7 +1187,7 @@ func redoHeldPush(s State, in Input, now time.Time) Decision {
 		return y
 	})
 	d.Actions = append(d.Actions, Push{
-		keyed: keyed{f.Key}, Location: e.Location, Tip: e.Build.Tip, Branch: segmentBranch(s.Branch.Name, e.Build.Segment),
+		keyed: keyed{f.Key}, Location: e.Location, Tip: e.Build.Tip, Branch: segmentBranch(e.Build.Segment),
 	})
 	return d
 }

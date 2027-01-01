@@ -199,7 +199,7 @@ func TestBuildOutcomeTable(t *testing.T) {
 		wantFailures(t, h.entry(1), 0, true, EntryBuilding)
 		quiet(t, h.round())
 		h.apply(RestoreDone{Key: r.Key(), Restored: true})
-		if push := only[Push](t, h.round()); push.Branch != "train/main/1" || push.Tip != "U1" {
+		if push := only[Push](t, h.round()); push.Branch != "train/1" || push.Tip != "U1" {
 			t.Fatalf("push %+v", push)
 		}
 	})

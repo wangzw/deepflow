@@ -979,6 +979,7 @@ func (k *keyWriter) segmentRecord(g *Segment, rank int) {
 	k.str(string(g.Base))
 	k.str(string(g.Tip))
 	k.name(string(g.Branch))
+	k.strs(g.ChangedFiles)
 	k.str(string(g.Status))
 	k.bool(g.Urgent)
 	k.name(string(g.CheckRequest))
@@ -1096,9 +1097,9 @@ func keyFixture(t *testing.T) world {
 		Fetch{keyed: keyed{"fetch/1/7"}, Location: "loc", Target: "main"},
 		Replay{keyed: keyed{"replay/1/7"}, Location: "loc", Base: "T0", Commits: CommitRange{From: "T0", To: "a"}, Fix: fix},
 		RunBasicCheck{keyed: keyed{"basic_check/1/7"}, Location: "loc", Tip: "T0+a", Command: "c", Credentials: []string{"k"}},
-		Push{keyed: keyed{"push/1/7"}, Location: "loc", Tip: "T0+a", Branch: "train/main/7"},
-		StartCheck{keyed: keyed{"check/7"}, Branch: "train/main/7", Tip: "T0+a"},
-		ReadConclusion{keyed: keyed{"conclude/7"}, Request: "req/train/main/7"},
+		Push{keyed: keyed{"push/1/7"}, Location: "loc", Tip: "T0+a", Branch: "train/7"},
+		StartCheck{keyed: keyed{"check/7"}, Branch: "train/7", Tip: "T0+a"},
+		ReadConclusion{keyed: keyed{"conclude/7"}, Request: "req/train/7"},
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
 		ReadTip{keyed: keyed{"tip/7"}, Target: "main"},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
@@ -1124,10 +1125,10 @@ func fillKeyed(t *testing.T, v reflect.Value, path string) {
 		v.SetString("check/7")
 		return
 	case reflect.TypeFor[BranchRef]():
-		v.SetString("train/main/7")
+		v.SetString("train/7")
 		return
 	case reflect.TypeFor[CheckRequestRef]():
-		v.SetString("req/train/main/7")
+		v.SetString("req/train/7")
 		return
 	}
 	switch v.Kind() {

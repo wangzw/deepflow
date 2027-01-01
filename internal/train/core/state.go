@@ -365,6 +365,8 @@ type Segment struct {
 	Tip CommitRef
 	// Branch is the segment's branch.
 	Branch BranchRef
+	// ChangedFiles are the files the segment changes, kept from its build at boarding.
+	ChangedFiles []string
 	// Status is the segment's status.
 	Status SegmentStatus
 	// Urgent tells whether this is an urgent segment.
@@ -538,6 +540,7 @@ func (f FixedSegment) clone() FixedSegment {
 }
 
 func (g Segment) clone() Segment {
+	g.ChangedFiles = slices.Clone(g.ChangedFiles)
 	g.Checks = slices.Clone(g.Checks)
 	g.Waiver = clonePtr(g.Waiver, identity[Waiver])
 	g.StatusTimes = maps.Clone(g.StatusTimes)
