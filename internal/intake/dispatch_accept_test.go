@@ -34,6 +34,9 @@ type dispatchRig struct {
 	seq    *intake.FakeSeq
 	relay  *intake.FakeRelay
 	d      *intake.Dispatcher
+	// logs, when set, receives the records of the dispatchers startDispatcher
+	// starts.
+	logs *dispatchLogs
 }
 
 // newDispatchRig returns a rig over a database of one connection: concurrent

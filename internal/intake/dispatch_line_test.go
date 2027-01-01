@@ -1,9 +1,11 @@
 package intake_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
+	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -45,12 +48,55 @@ func (r *dispatchRig) startDispatcher(t *testing.T, adjust ...func(*intake.Dispa
 	if err != nil {
 		t.Fatalf("new dispatcher: %v", err)
 	}
-	if err := intake.DispatchStart(context.Background(), d); err != nil {
+	ctx := context.Background()
+	if r.logs != nil {
+		ctx = log.WithLogger(ctx, slog.New(slog.NewJSONHandler(r.logs, nil)))
+	}
+	if err := intake.DispatchStart(ctx, d); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 	t.Cleanup(func() { r.stopDispatcher(t, d) })
 	synctest.Wait()
 	return d
+}
+
+// dispatchLogs collects JSON log records; safe for concurrent use.
+type dispatchLogs struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *dispatchLogs) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+// String returns every record collected.
+func (l *dispatchLogs) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// Records returns the records at level that contain every one of parts.
+func (l *dispatchLogs) Records(level slog.Level, parts ...string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for line := range strings.Lines(l.buf.String()) {
+		if !strings.Contains(line, `"level":"`+level.String()+`"`) {
+			continue
+		}
+		matched := true
+		for _, p := range parts {
+			matched = matched && strings.Contains(line, p)
+		}
+		if matched {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 func (r *dispatchRig) stopDispatcher(t *testing.T, d *intake.Dispatcher) {
