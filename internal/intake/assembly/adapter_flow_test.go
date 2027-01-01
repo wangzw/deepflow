@@ -89,7 +89,10 @@ func TestAssistantFlowAdapter(t *testing.T) {
 
 	run, session, conv := ids.New[ids.RunID](), ids.New[ids.SessionID](), ids.New[ids.ConversationID]()
 	stuck := intake.StuckAssistant{Run: run, Session: session, Conversation: conv}
-	must(t, a.ProposeStuck(ctx, stuck))
+	got, err := a.ProposeStuck(ctx, stuck)
+	if err != nil || got != run {
+		t.Errorf("ProposeStuck = %q, %v; want %s", got, err, run)
+	}
 	wantStall(t, f, "ProposeStall", run)
 	if got := f.ActiveStalls(); len(got) != 1 || got[0].Object != string(run) {
 		t.Errorf("stalls = %+v; want the one of %s", got, run)
@@ -97,7 +100,11 @@ func TestAssistantFlowAdapter(t *testing.T) {
 	must(t, a.ClearStuck(ctx, stuck))
 	wantStall(t, f, "ClearStall", run)
 	f.FailMethod("ProposeStall", errFlow)
-	wantFailure(t, "ProposeStuck(failure)", a.ProposeStuck(ctx, stuck), errFlow, "intake: flow: propose stall")
+	got, err = a.ProposeStuck(ctx, stuck)
+	wantFailure(t, "ProposeStuck(failure)", err, errFlow, "intake: flow: propose stall")
+	if got != "" {
+		t.Errorf("ProposeStuck(failure) run = %q; want none", got)
+	}
 	f.FailMethod("ClearStall", errFlow)
 	wantFailure(t, "ClearStuck(failure)", a.ClearStuck(ctx, stuck), errFlow, "intake: flow: clear stall")
 
@@ -155,7 +162,10 @@ func TestStuckWithoutRunUsesAgentsLatestRun(t *testing.T) {
 	must(t, err)
 
 	stuck := intake.StuckAssistant{Session: first.Session, Conversation: conv}
-	must(t, a.ProposeStuck(ctx, stuck))
+	got, err := a.ProposeStuck(ctx, stuck)
+	if err != nil || got != second.Run {
+		t.Errorf("ProposeStuck = %q, %v; want %s", got, err, second.Run)
+	}
 	wantStall(t, f, "ProposeStall", second.Run)
 	lastCall(t, ag, "Runs", agent.RunQuery{Sessions: []ids.SessionID{first.Session}, Running: true, Ended: true})
 	must(t, a.ClearStuck(ctx, stuck))
@@ -163,8 +173,15 @@ func TestStuckWithoutRunUsesAgentsLatestRun(t *testing.T) {
 
 	flowCalls, agentCalls := len(f.Calls()), len(ag.Calls())
 	unknown := ids.New[ids.SessionID]()
+	propose := func(ctx context.Context, s intake.StuckAssistant) error {
+		run, proposeErr := a.ProposeStuck(ctx, s)
+		if run != "" {
+			t.Errorf("ProposeStuck(session %q without runs) run = %q; want none", s.Session, run)
+		}
+		return proposeErr
+	}
 	for _, s := range []intake.StuckAssistant{{Session: unknown, Conversation: conv}, {Conversation: conv}} {
-		for name, op := range map[string]func(context.Context, intake.StuckAssistant) error{"ProposeStuck": a.ProposeStuck, "ClearStuck": a.ClearStuck} {
+		for name, op := range map[string]func(context.Context, intake.StuckAssistant) error{"ProposeStuck": propose, "ClearStuck": a.ClearStuck} {
 			if err = op(ctx, s); err == nil || !strings.Contains(err.Error(), `"`+string(s.Session)+`"`) {
 				t.Errorf("%s(session %q without runs) = %v; want an error naming the session", name, s.Session, err)
 			}
@@ -176,7 +193,7 @@ func TestStuckWithoutRunUsesAgentsLatestRun(t *testing.T) {
 	if n := len(ag.Calls()); n != agentCalls+2 {
 		t.Errorf("agent calls = %d; want %d: none for a report naming no session", n, agentCalls+2)
 	}
-	err = newAssistantFlow(f, failingRuns{RecordReads: ag, err: errAgent}).ProposeStuck(ctx, stuck)
+	_, err = newAssistantFlow(f, failingRuns{RecordReads: ag, err: errAgent}).ProposeStuck(ctx, stuck)
 	wantFailure(t, "ProposeStuck(agent failure)", err, errAgent, "intake: agent: read runs")
 }
 

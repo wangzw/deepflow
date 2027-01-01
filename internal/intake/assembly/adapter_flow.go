@@ -40,28 +40,30 @@ func (a flowEngine) AssistantPolicy(ctx context.Context, tx *gorm.DB, project id
 	return intake.AssistantPolicy{Limit: p.Limit, Image: p.Image}, nil
 }
 
-func (a flowEngine) ProposeStuck(ctx context.Context, s intake.StuckAssistant) error {
+func (a flowEngine) ProposeStuck(ctx context.Context, s intake.StuckAssistant) (ids.RunID, error) {
 	return a.stall(ctx, s, "propose stall", a.svc.ProposeStall)
 }
 
 func (a flowEngine) ClearStuck(ctx context.Context, s intake.StuckAssistant) error {
-	return a.stall(ctx, s, "clear stall", a.svc.ClearStall)
+	_, err := a.stall(ctx, s, "clear stall", a.svc.ClearStall)
+	return err
 }
 
 // stall calls flow with the run of s or, when s names none, with the latest
-// run agent recorded for the session of s.
-func (a flowEngine) stall(ctx context.Context, s intake.StuckAssistant, op string, call func(context.Context, ids.RunID, flow.Situation) error) error {
+// run agent recorded for the session of s, and returns the run it called
+// flow with.
+func (a flowEngine) stall(ctx context.Context, s intake.StuckAssistant, op string, call func(context.Context, ids.RunID, flow.Situation) error) (ids.RunID, error) {
 	run := s.Run
 	if run == "" {
 		var err error
 		if run, err = a.latestRun(ctx, s.Session); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err := call(ctx, run, flow.SituationAssistantInvalid); err != nil {
-		return failure("flow", op, err)
+		return "", failure("flow", op, err)
 	}
-	return nil
+	return run, nil
 }
 
 func (a flowEngine) latestRun(ctx context.Context, session ids.SessionID) (ids.RunID, error) {

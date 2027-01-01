@@ -3,6 +3,7 @@ package intake_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -182,5 +183,103 @@ func TestStuckConvergesAfterRestart(t *testing.T) {
 				t.Errorf("proposal %+v for a conversation being discarded", p)
 			}
 		}
+	})
+}
+
+// dispatchNoRunYet makes the first start of conv answer that its run did not
+// start although agent created session-1, so conv has a session and no run.
+func dispatchNoRunYet(t *testing.T, r *dispatchRig, conv ids.ConversationID) {
+	t.Helper()
+	r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
+		dispatchKeyOf(t, conv, 1): {Err: &intake.AgentNotStartedError{Session: "session-1", Reason: intake.NotStartedOther}},
+	}
+}
+
+// TestStuckWithoutRunReachesFlow checks that a conversation reaching the
+// limit before any run of it was recorded hands the report, naming its
+// session and no run, to flow's port instead of dropping it.
+func TestStuckWithoutRunReachesFlow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchRig(t)
+		r.logs = &dispatchLogs{}
+		r.d = r.startDispatcher(t, dispatchLimitOne)
+		ctx, conv := r.talking(t, "hello")
+		dispatchNoRunYet(t, r, conv)
+		r.flow.LatestRuns = map[ids.SessionID]ids.RunID{"session-1": "run-7"}
+		r.wake(t, conv)
+		want := intake.StuckAssistant{Session: "session-1", Conversation: conv}
+		if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{want}) {
+			t.Fatalf("proposals = %+v, want one %+v; errors logged: %q", got, want, r.logs.Records(slog.LevelError))
+		}
+		if errs := r.logs.Records(slog.LevelError); len(errs) != 0 {
+			t.Errorf("errors logged = %q, want none", errs)
+		}
+		dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "run-7")
+	})
+}
+
+// TestStuckWithoutRunProposedAgainAtStart checks that a report naming no run
+// that flow's port could not make stays owed, is made again at the next start
+// and after the retry interval while it fails, and that the run it is then
+// made with is stored.
+func TestStuckWithoutRunProposedAgainAtStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t, dispatchLimitOne)
+		ctx, conv := r.talking(t, "hello")
+		dispatchNoRunYet(t, r, conv)
+		r.wake(t, conv)
+		want := intake.StuckAssistant{Session: "session-1", Conversation: conv}
+		if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{want}) {
+			t.Fatalf("proposals = %+v, want one %+v refused", got, want)
+		}
+		dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "")
+		r.stopDispatcher(t, r.d)
+
+		r.d = r.startDispatcher(t, dispatchLimitOne)
+		due := r.clock.Now().Add(intake.DefaultRetryAfter)
+		dispatchSettled(t, "the start pass made again later", func() bool { return dispatchTimersDue(r.clock, due) == 1 })
+		if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{want, want}) {
+			t.Fatalf("proposals after start = %+v, want %+v refused twice", got, want)
+		}
+		dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "")
+
+		r.flow.LatestRuns = map[ids.SessionID]ids.RunID{"session-1": "run-7"}
+		r.clock.Advance(intake.DefaultRetryAfter)
+		dispatchSettled(t, "the run stored", func() bool { return dispatchStuckRunOf(t, ctx, r.h, conv) == "run-7" })
+		r.settle(t)
+		if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{want, want, want}) {
+			t.Errorf("proposals = %+v, want a third %+v", got, want)
+		}
+		dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "run-7")
+	})
+}
+
+// TestStuckWithoutRunClearsProposedRun checks that the run flow's port made a
+// report naming no run with is stored with the report, and that the next
+// valid result withdraws the report naming that run and empties stuck_run_id.
+func TestStuckWithoutRunClearsProposedRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newDispatchLineRig(t, dispatchLimitOne)
+		ctx, conv := r.talking(t, "hello")
+		dispatchNoRunYet(t, r, conv)
+		r.flow.LatestRuns = map[ids.SessionID]ids.RunID{"session-1": "run-7"}
+		r.wake(t, conv)
+		dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "run-7")
+
+		r.say(t, ctx, conv, "still there?")
+		r.wake(t, conv)
+		runs := dispatchRuns(t, ctx, r.h, conv)
+		if len(runs) != 2 || runs[1].RunID == "" || runs[1].Outcome != "" {
+			t.Fatalf("rows = %+v, want the not started one and an open run", runs)
+		}
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome(ids.RunID(runs[1].RunID), dispatchValid())))
+		want := intake.StuckAssistant{Run: "run-7", Session: "session-1", Conversation: conv}
+		if got := r.flow.Clears(); !slices.Equal(got, []intake.StuckAssistant{want}) {
+			t.Errorf("clears = %+v, want %+v", got, want)
+		}
+		if got := r.flow.Proposals(); len(got) != 1 {
+			t.Errorf("proposals = %+v, want only the first", got)
+		}
+		dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
 	})
 }

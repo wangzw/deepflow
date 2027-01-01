@@ -206,8 +206,10 @@ type AssistantFlow interface {
 	AssistantPolicy(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (AssistantPolicy, error)
 
 	// ProposeStuck reports the situation "assistant without a valid result up
-	// to the limit", keyed by run. Repeating it changes nothing.
-	ProposeStuck(ctx context.Context, s StuckAssistant) error
+	// to the limit", keyed by run, and returns the run it reported: s.Run or,
+	// when s names none, the latest run of s.Session, failing when the
+	// session has none. Repeating it changes nothing.
+	ProposeStuck(ctx context.Context, s StuckAssistant) (ids.RunID, error)
 
 	// ClearStuck withdraws the report made for the run. Repeating it changes
 	// nothing.

@@ -344,6 +344,9 @@ type dispatchFakeFlow struct {
 	Default  intake.AssistantPolicy
 	// PolicyErr, ProposeErr, ClearErr and DiscardErr fail the call when set.
 	PolicyErr, ProposeErr, ClearErr, DiscardErr error
+	// LatestRuns is the run a proposal naming no run is made with, per
+	// session; for a session without one the proposal fails.
+	LatestRuns map[ids.SessionID]ids.RunID
 
 	policies  []dispatchFlowCall
 	proposals []dispatchFlowCall
@@ -366,11 +369,20 @@ func (f *dispatchFakeFlow) AssistantPolicy(_ context.Context, tx *gorm.DB, proje
 }
 
 // ProposeStuck implements intake.AssistantFlow.
-func (f *dispatchFakeFlow) ProposeStuck(_ context.Context, s intake.StuckAssistant) error {
+func (f *dispatchFakeFlow) ProposeStuck(_ context.Context, s intake.StuckAssistant) (ids.RunID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.proposals = append(f.proposals, dispatchFlowCall{Stuck: s})
-	return f.ProposeErr
+	if f.ProposeErr != nil {
+		return "", f.ProposeErr
+	}
+	if s.Run != "" {
+		return s.Run, nil
+	}
+	if run, ok := f.LatestRuns[s.Session]; ok {
+		return run, nil
+	}
+	return "", fmt.Errorf("no run of session %q", s.Session)
 }
 
 // ClearStuck implements intake.AssistantFlow.

@@ -32,19 +32,39 @@ func (d *assistantDispatcher) tellStuck(ctx context.Context, a applied) {
 	}
 }
 
-// proposeStuck reports s to flow. A report that names no run is logged as a
-// defect and not made.
+// proposeStuck reports s to flow. When s names no run, the run flow's port
+// reported is stored afterwards, so the later withdrawal names it.
 func (d *assistantDispatcher) proposeStuck(ctx context.Context, s StuckAssistant) error {
-	if s.Run == "" {
-		logLine(ctx, slog.LevelError, "intake: defect: a stuck assistant names no run; nothing is reported", s.Conversation, nil)
-		return nil
-	}
-	if err := d.c.Flow.ProposeStuck(ctx, s); err != nil {
+	run, err := d.c.Flow.ProposeStuck(ctx, s)
+	if err != nil {
 		logLine(ctx, slog.LevelWarn, "intake: flow did not take a stuck report", s.Conversation, err,
 			slog.String("run", string(s.Run)))
 		return err
 	}
+	if s.Run != "" {
+		return nil
+	}
+	if err = d.storeStuckRun(ctx, s.Conversation, run); err != nil {
+		logLine(ctx, slog.LevelWarn, "intake: the run of a stuck report was not stored", s.Conversation, err,
+			slog.String("run", string(run)))
+		return err
+	}
 	return nil
+}
+
+// storeStuckRun stores run in stuck_run_id of conv while it names no run and
+// conv is not discarded. A wish to report that is withdrawn meanwhile leaves
+// the withdrawal of run owed.
+func (d *assistantDispatcher) storeStuckRun(ctx context.Context, conv ids.ConversationID, run ids.RunID) error {
+	return d.write(ctx, func(ctx context.Context, tx *gorm.DB) (bool, error) {
+		res := tx.WithContext(ctx).Model(&conversationRow{}).
+			Where("id = ? AND stuck_run_id = '' AND discarded_at IS NULL", string(conv)).
+			Updates(map[string]any{"stuck_run_id": string(run)})
+		if res.Error != nil {
+			return false, fmt.Errorf("intake: store stuck_run_id of %s: %w", conv, res.Error)
+		}
+		return res.RowsAffected > 0, nil
+	})
 }
 
 // clearStuck withdraws the report made for s.Run, then empties stuck_run_id of
@@ -131,14 +151,14 @@ func latestEndedRun(ctx context.Context, tx *gorm.DB, conv ids.ConversationID) (
 
 // stuckAtStart makes again, for every conversation of the tenant of ctx, the
 // stuck report its columns say flow may not have: a proposal while the wish
-// stands and the conversation is not being discarded, a clear while
-// stuck_run_id names a run and no wish stands. It returns the failures
-// joined.
+// stands and the conversation is not being discarded, whether or not
+// stuck_run_id names a run yet, a clear while stuck_run_id names a run and
+// no wish stands. It returns the failures joined.
 func (d *assistantDispatcher) stuckAtStart(ctx context.Context) error {
 	var owed []stuckOwed
 	err := dbtx.ReadOnly(ctx, d.c.DB, nil, func(tx *gorm.DB) error {
 		return tx.Model(&conversationRow{}).
-			Where("stuck_run_id <> '' AND discarded_at IS NULL AND (stuck_raised = ? OR discard_requested_at IS NULL)", false).
+			Where("discarded_at IS NULL AND ((stuck_raised = ? AND discard_requested_at IS NULL) OR (stuck_raised = ? AND stuck_run_id <> ''))", true, false).
 			Order("id").Find(&owed).Error
 	})
 	if err != nil {
