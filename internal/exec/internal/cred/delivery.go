@@ -30,6 +30,10 @@ const (
 	maxKnownHosts       = 1 << 20
 )
 
+// errKnownHostsTooLarge is the cause of reading a known_hosts file over
+// maxKnownHosts bytes.
+var errKnownHostsTooLarge = errors.New("the known_hosts file is too large")
+
 // DeliveryConfig is what NewDelivery builds a Delivery from.
 type DeliveryConfig struct {
 	// Credentials is exec's credential service; its options name the
@@ -152,6 +156,17 @@ func speedError(what string, err error) error {
 	return fmt.Errorf("%s: the credential module failed with an unclassified error", what)
 }
 
+// knownHostsError returns an error that says the known_hosts file could not
+// be read and wraps the cause of err without the configured host path that a
+// *fs.PathError carries.
+func knownHostsError(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return fmt.Errorf("read the known_hosts file: %w", err)
+}
+
 // readKnownHosts returns the content of the known_hosts file in the options:
 // empty when the options name none or the file does not exist.
 func (d *Delivery) readKnownHosts() ([]byte, error) {
@@ -164,15 +179,15 @@ func (d *Delivery) readKnownHosts() ([]byte, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the known_hosts file: %w", err)
+		return nil, knownHostsError(err)
 	}
 	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, maxKnownHosts+1))
 	if err != nil {
-		return nil, fmt.Errorf("read the known_hosts file: %w", err)
+		return nil, knownHostsError(err)
 	}
 	if len(b) > maxKnownHosts {
-		return nil, fmt.Errorf("the known_hosts file %s is larger than %d bytes", path, maxKnownHosts)
+		return nil, fmt.Errorf("the known_hosts file is larger than %d bytes: %w", maxKnownHosts, errKnownHostsTooLarge)
 	}
 	return b, nil
 }

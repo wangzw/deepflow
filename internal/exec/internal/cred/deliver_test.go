@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -776,24 +777,34 @@ func TestDeliverKnownHosts(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(*deliveryFixture)
+		cause error
 	}{
-		{"a file over 1 MiB", func(x *deliveryFixture) { x.writeKnownHosts(oneMiB + "a") }},
+		{"a file over 1 MiB", func(x *deliveryFixture) { x.writeKnownHosts(oneMiB + "a") }, errKnownHostsTooLarge},
 		{"an unreadable file", func(x *deliveryFixture) {
 			_ = os.Remove(x.knownHosts)
 			if err := os.Mkdir(x.knownHosts, 0o700); err != nil {
 				x.t.Fatal(err)
 			}
-		}},
+		}, syscall.EISDIR},
 	} {
 		t.Run(tc.name+" fails", func(t *testing.T) {
 			x := newDeliveryFixture(t, "")
 			tc.setup(x)
 			from := x.mark()
-			if _, err := x.d.Prepare(x.ctx, sandboxA); err == nil {
-				t.Error("Prepare succeeded")
+			_, prepareErr := x.d.Prepare(x.ctx, sandboxA)
+			_, deliverErr := x.deliver(sandboxA, backendA, port.DeliverCreated)
+			for what, err := range map[string]error{"Prepare": prepareErr, "Deliver": deliverErr} {
+				switch {
+				case err == nil:
+					t.Errorf("%s succeeded", what)
+				case strings.Contains(err.Error(), x.knownHosts):
+					t.Errorf("%s error names the known_hosts path: %v", what, err)
+				case !errors.Is(err, tc.cause):
+					t.Errorf("%s error = %v, want cause %v", what, err, tc.cause)
+				}
 			}
-			if _, err := x.deliver(sandboxA, backendA, port.DeliverCreated); err == nil {
-				t.Error("Deliver succeeded")
+			if strings.Contains(x.logs.String(), x.knownHosts) {
+				t.Error("a log line names the known_hosts path")
 			}
 			x.wantMethods(from)
 		})
