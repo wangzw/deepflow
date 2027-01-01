@@ -12,7 +12,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/errclass"
 )
 
-func reported(ctx context.Context, logger *slog.Logger, err, readErr, werr error) {
+func reported(ctx context.Context, logger *slog.Logger, err, readErr, werr error, f failure) {
 	logger.Debug("debug", "error", err)
 	logger.Info("info", "error", readErr)
 	logger.Warn("warn", "error", werr)
@@ -28,6 +28,18 @@ func reported(ctx context.Context, logger *slog.Logger, err, readErr, werr error
 	slog.Warn("package", "error", err)
 	logger.
 		Warn("split", "error", err)
+	logger.With("error", err).Info("with")
+	slog.With("error", err)
+	logger.Warn("field", "error", f.err)
+	logger.Warn("exported field", "error", f.Err)
+	logger.Warn("nested field", "error", f.step.lastErr)
+}
+
+type failure struct {
+	err  error
+	Err  error
+	step struct{ lastErr error }
+	path string
 }
 
 type runner struct{ log *slog.Logger }
@@ -50,8 +62,10 @@ func (q *queue[T]) put(err error) {
 
 var top = func(err error) { slog.Warn("top", "error", err) }
 
-func allowed(ctx context.Context, logger *slog.Logger, err error, path string, errs []error) error {
+func allowed(ctx context.Context, logger *slog.Logger, err error, path string, errs []error, f failure) error {
 	logger.Warn("class", "class", errclass.Of(err))
+	logger.With("class", errclass.Of(f.err)).Warn("with class")
+	logger.Warn("field", "file", f.path)
 	logger.Warn("class", "class", errorClass(err))
 	logger.Warn("missing", "missing", errors.Is(err, fs.ErrNotExist))
 	logger.Info("snapshot", "file", path, "errors", len(errs))

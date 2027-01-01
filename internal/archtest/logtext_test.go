@@ -19,11 +19,12 @@ import (
 )
 
 // logMethods are the names of the logger methods, and of the slog functions
-// of the same names, whose arguments go into a log record.
+// of the same names, whose arguments go into a log record; With's go into
+// every record of the logger it returns.
 var logMethods = map[string]bool{
 	"Debug": true, "Info": true, "Warn": true, "Error": true,
 	"DebugContext": true, "InfoContext": true, "WarnContext": true, "ErrorContext": true,
-	"Log": true, "LogAttrs": true,
+	"Log": true, "LogAttrs": true, "With": true,
 }
 
 // slogAttrFuncs are the slog functions that build an attribute of a record.
@@ -42,9 +43,6 @@ var logTextExceptions = []logTextException{
 	{site: "internal/exec/internal/lifecycle/create.go:(*Service).forget", unit: "#40"},
 	{site: "internal/exec/internal/lifecycle/signer.go:(*Service).startSigner", unit: "#40"},
 	{site: "internal/external/internal/observe/observer.go:(*Observer).discover", unit: "#30"},
-	{site: "internal/intake/dispatch_line.go:(*assistantDispatcher).restart", unit: "#295"},
-	{site: "internal/intake/dispatch_line.go:logLine", unit: "#295"},
-	{site: "internal/intake/dispatch_reader.go:(*assistantDispatcher).readBatch", unit: "#295"},
 }
 
 // logTextCall is a log call that passes an error or its text.
@@ -199,17 +197,23 @@ func isLogCall(call *ast.CallExpr) bool {
 	return ok && pkg.Name == "slog" && slogAttrFuncs[sel.Sel.Name]
 }
 
-// carriesErrorText reports an argument that is an error by its name or a call
-// of its Error method.
+// carriesErrorText reports an argument that is an error by its name, or by
+// the last name of a selector, or a call of its Error method.
 func carriesErrorText(arg ast.Expr) bool {
 	switch a := arg.(type) {
 	case *ast.Ident:
-		return strings.HasSuffix(a.Name, "err") || strings.HasSuffix(a.Name, "Err")
+		return isErrorName(a.Name)
+	case *ast.SelectorExpr:
+		return isErrorName(a.Sel.Name)
 	case *ast.CallExpr:
 		sel, ok := a.Fun.(*ast.SelectorExpr)
 		return ok && sel.Sel.Name == "Error" && len(a.Args) == 0
 	}
 	return false
+}
+
+func isErrorName(name string) bool {
+	return strings.HasSuffix(name, "err") || strings.HasSuffix(name, "Err")
 }
 
 // checkLogText returns a failure for each call outside the exceptions and for
@@ -251,14 +255,14 @@ func TestLogCallsCarryNoErrorTextFixture(t *testing.T) {
 		return fmt.Sprintf("logtext/logtext.go:%d: %s passes an error or its text to a log record; log a class with errclass.Of", line, fn)
 	}
 	var inReported []string
-	for _, line := range []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29} {
+	for _, line := range []int{16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 34, 35} {
 		inReported = append(inReported, reported(line, "reported"))
 	}
 	others := []string{
-		reported(36, "(*runner).run"),
-		reported(41, "runner.each"),
-		reported(48, "(*queue).put"),
-		reported(51, "(top level)"),
+		reported(48, "(*runner).run"),
+		reported(53, "runner.each"),
+		reported(60, "(*queue).put"),
+		reported(63, "(top level)"),
 	}
 	t.Run("calls", func(t *testing.T) {
 		got := checkLogText(calls, nil)
