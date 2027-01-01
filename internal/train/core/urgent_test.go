@@ -97,6 +97,21 @@ func TestUrgentBuildDuringBreakage(t *testing.T) {
 		wantEntry(t, h.entry(1), EntryLanded, 1)
 		wantUrgentBuild(t, h, h.round(), 2, "X", "U1", true)
 	})
+	t.Run("an urgent entry ended as landed waits for its base only outside a breakage", func(t *testing.T) {
+		s := contentOnBase()
+		s.Entries[1].Urgent = true
+		h := newHarness(t, s)
+		h.apply(LandAsLandedAnswer{Report: 1})
+		if e := h.entry(2); e.Status != EntryQueued || e.LandAsLandedBase != "V1" {
+			t.Fatalf("entry %+v, want waiting for its base", e)
+		}
+		breakTip(t, h)
+		d := h.round()
+		if e := h.entry(2); e.LandAsLandedBase != "" {
+			t.Fatalf("entry %+v still waits for its base during a breakage", e)
+		}
+		wantUrgentBuild(t, h, d, 2, "U", "T0", true)
+	})
 	t.Run("a paused project starts none", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("X", markUrgent))

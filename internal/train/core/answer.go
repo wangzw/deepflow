@@ -150,13 +150,15 @@ func (d *decider) settle(e *BoardingEntry) {
 }
 
 // settleBase ends e as landed once its land-as-landed base is on the target branch, and makes it a plain queued
-// entry, to be built again, once no segment on the train has the base as its tip.
+// entry, to be built again, once no segment on the train has the base as its tip, or while the target branch is
+// broken and e is urgent: during a breakage an urgent entry does not wait for a base that has not landed.
 func (d *decider) settleBase(e *BoardingEntry) {
 	b := e.LandAsLandedBase
 	switch {
 	case d.state.baseLanded(b):
 		d.endAsLanded(e)
-	case !slices.ContainsFunc(d.state.Segments, func(g Segment) bool { return g.Tip == b && onTrain(g.Status) }):
+	case e.Urgent && d.state.Branch.Broken,
+		!slices.ContainsFunc(d.state.Segments, func(g Segment) bool { return g.Tip == b && onTrain(g.Status) }):
 		e.LandAsLandedBase = ""
 	}
 }
