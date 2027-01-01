@@ -423,7 +423,7 @@ sequenceDiagram
 
 engineer 之外的会话不带凭证目录里的任何凭证，不论是构建用的还是对外动作要用的（[REQ-operation-023](../../prd/features/prd-operation.md)）。
 
-会话的环境里和磁盘上都没有平台的令牌。git 和平台的命令行工具由服务自带，放在服务的程序目录里，在 `PATH` 里排在镜像自带的前面。git 访问 HTTPS 远端和会话调用平台的命令行工具时，每次由凭据模块投放在沙箱里的助手程序取得令牌此刻的值，只给这一次调用使用。git 访问 SSH 远端时，由沙箱里另一个常驻的助手程序提供 `SSH_AUTH_SOCK`，签名由凭据模块交给主机上的 SSH agent 完成，私钥不进沙箱（[REQ-operation-008](../../prd/features/prd-operation.md)）；校验主机密钥用的 `known_hosts` 以文件投放。这些在每个沙箱里都配好，不按项目的远端区分，全局的助理会话同样。投放由 `exec` 负责，`agent` 的启动配置里不写，见 [exec 的凭证](design-exec.md#凭证)。主机上已登录的平台，所有会话都能访问，全局的助理会话也在内（[REQ-operation-005](../../prd/features/prd-operation.md)）。
+会话的环境里和磁盘上都没有平台的令牌。git 和平台的命令行工具由服务自带，放在服务的程序目录里，经准备步骤在 `/usr/local/bin` 下放的链接调用，镜像里自带的不改动。git 访问 HTTPS 远端和会话调用平台的命令行工具时，每次由凭据模块投放在沙箱里的助手程序取得令牌此刻的值，只给这一次调用使用。git 访问 SSH 远端时，由沙箱里另一个常驻的助手程序提供 `SSH_AUTH_SOCK`，签名由凭据模块交给主机上的 SSH agent 完成，私钥不进沙箱（[REQ-operation-008](../../prd/features/prd-operation.md)）；校验主机密钥用的 `known_hosts` 以文件投放。这些在每个沙箱里都配好，不按项目的远端区分，全局的助理会话同样。投放由 `exec` 负责，`agent` 的启动配置里不写，见 [exec 的凭证](design-exec.md#凭证)。主机上已登录的平台，所有会话都能访问，全局的助理会话也在内（[REQ-operation-005](../../prd/features/prd-operation.md)）。
 
 助手程序给不出令牌或签名时，失败的是用到它的那一条命令：
 
