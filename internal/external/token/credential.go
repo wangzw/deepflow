@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/google/uuid"
 	"github.com/vislake/speed/pkg/credential"
@@ -18,13 +17,6 @@ const (
 	staticKind  = "static"
 	holderAlias = "token"
 )
-
-// credentialLocks serialises the credential steps of each forge source; an
-// entry is a one-slot channel so a waiting caller can give up with its ctx.
-var credentialLocks = struct {
-	sync.Mutex
-	m map[*forgeSource]chan struct{}
-}{m: map[*forgeSource]chan struct{}{}}
 
 // UpdateCredential brings the forge's token credential in line with the token
 // the source holds, running the token command when none is held: it registers
@@ -109,16 +101,9 @@ func (k *Keeper) lockCredential(ctx context.Context, forgeURL string) (*forgeSou
 	if fs == nil {
 		return nil, nil, fmt.Errorf("%w: %s", external.ErrUnknownForge, forgeURL)
 	}
-	credentialLocks.Lock()
-	lock := credentialLocks.m[fs]
-	if lock == nil {
-		lock = make(chan struct{}, 1)
-		credentialLocks.m[fs] = lock
-	}
-	credentialLocks.Unlock()
 	select {
-	case lock <- struct{}{}:
-		return fs, func() { <-lock }, nil
+	case fs.credLock <- struct{}{}:
+		return fs, func() { <-fs.credLock }, nil
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	}

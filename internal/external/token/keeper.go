@@ -79,7 +79,7 @@ func New(o Options) *Keeper {
 func (k *Keeper) AddForge(f forge.Forge) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.forges[f.URL()] = &forgeSource{forge: f}
+	k.forges[f.URL()] = &forgeSource{forge: f, credLock: make(chan struct{}, 1)}
 }
 
 // Source returns the token source.
