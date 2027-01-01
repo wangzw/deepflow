@@ -235,3 +235,82 @@ func WithBranch(name string, state port.TargetBranchState) Option {
 		s.Branches[name] = state
 	}
 }
+
+// WithRun sets the state of the run of the unit's engineer or review session.
+func WithRun(state flow.RunState) UnitEdit {
+	return func(u *core.UnitView) { u.Flow.Run = state }
+}
+
+// Advancing gives the unit an unfinished advancing action of the kind.
+func Advancing(kind core.ActionKind) UnitEdit {
+	return func(u *core.UnitView) {
+		u.Flow.Advancing = &core.ActionRef{
+			Kind: kind, Key: ids.IdempotencyKey("advancing-" + string(u.Ledger.ID)),
+			Object: core.ObjectRef{Kind: core.ObjectUnit, ID: string(u.Ledger.ID)},
+		}
+	}
+}
+
+// UrgentOn makes the unit board urgently on the target branch; WithUrgent
+// lists it in the project's state.
+func UrgentOn(branch string) UnitEdit {
+	return func(u *core.UnitView) { u.Flow.Engine.UrgentBranch = branch }
+}
+
+// WithUrgent lists the units as unfinished urgent units of the branch.
+func WithUrgent(branch string, units ...ids.ItemID) Option {
+	return WithProjectView(func(p *core.ProjectView) {
+		if p.Urgent == nil {
+			p.Urgent = map[string][]ids.ItemID{}
+		}
+		p.Urgent[branch] = append(p.Urgent[branch], units...)
+	})
+}
+
+// WithFault puts the target branch in a fault at the step.
+func WithFault(branch string, step core.FaultStep) Option {
+	return WithProjectView(func(p *core.ProjectView) {
+		if p.Faults == nil {
+			p.Faults = map[string]core.FaultRecord{}
+		}
+		p.Faults[branch] = core.FaultRecord{Step: step}
+	})
+}
+
+// DependsOn adds a dependency of the unit on the counterpart, which blocks
+// its start until the counterpart is submitted.
+func DependsOn(counterpart ids.ItemID) UnitEdit {
+	return constraint(port.ConstraintKindDependency, counterpart)
+}
+
+// WaitsOn adds a wait of the unit on the counterpart.
+func WaitsOn(counterpart ids.ItemID) UnitEdit {
+	return constraint(port.ConstraintKindWait, counterpart)
+}
+
+func constraint(kind port.ConstraintKind, counterpart ids.ItemID) UnitEdit {
+	return func(u *core.UnitView) {
+		dv := port.DependencyValue{
+			Dependency: port.Dependency{Kind: kind, Waiting: u.Ledger.ID, Counterpart: counterpart},
+			Value:      port.ConstraintValueNotMet, CounterpartKind: port.ItemKindUnit, CounterpartProject: u.Ledger.Project,
+		}
+		if kind == port.ConstraintKindDependency {
+			dv.Dependency.Until, dv.Dependency.Blocks = port.UntilSubmitted, port.BlocksStart
+			u.Ledger.Dependencies = append(u.Ledger.Dependencies, dv)
+			return
+		}
+		u.Ledger.Waits = append(u.Ledger.Waits, dv)
+	}
+}
+
+// HoldNaming adds a hold on the unit that names the counterpart, released or
+// not.
+func HoldNaming(counterpart ids.ItemID, released bool) UnitEdit {
+	return func(u *core.UnitView) {
+		h := port.Hold{ID: port.HoldID("hold-" + string(counterpart)), Item: u.Ledger.ID, Counterpart: counterpart}
+		if released {
+			h.ReleasedAt = &time.Time{}
+		}
+		u.Ledger.Holds = append(u.Ledger.Holds, h)
+	}
+}
