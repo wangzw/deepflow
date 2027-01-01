@@ -118,6 +118,14 @@ func moduleViolations(pkgs []listedPackage) []string {
 				}
 			}
 		}
+		if rel == "cmd/deepflow-otel-headers" {
+			for _, imp := range p.Imports {
+				first, _, _ := strings.Cut(imp, "/")
+				if strings.Contains(first, ".") {
+					add(p.ImportPath, imp, "cmd/deepflow-otel-headers imports only the standard library outside its tests")
+				}
+			}
+		}
 		for _, imp := range p.Imports {
 			if hasPathPrefix(imp, tenanttestPath) {
 				add(p.ImportPath, imp, "speed's tenanttest may be imported only by test files")
@@ -318,6 +326,20 @@ func TestModuleDependencyViolations(t *testing.T) {
 		{
 			name: "other programs are unconstrained",
 			pkgs: []listedPackage{pkg("cmd/deepflow-step", mod("flow"), mod("stepkit"))},
+		},
+		{
+			name: "otel headers program imports agent",
+			pkgs: []listedPackage{pkg("cmd/deepflow-otel-headers", mod("agent"))},
+			want: []string{modulePath + "/cmd/deepflow-otel-headers imports " + mod("agent") + ": cmd/deepflow-otel-headers imports only the standard library outside its tests"},
+		},
+		{
+			name: "otel headers program imports a third-party package",
+			pkgs: []listedPackage{pkg("cmd/deepflow-otel-headers", "os", "example.com/x/y")},
+			want: []string{modulePath + "/cmd/deepflow-otel-headers imports example.com/x/y: cmd/deepflow-otel-headers imports only the standard library outside its tests"},
+		},
+		{
+			name: "otel headers program imports the standard library and its test imports agent",
+			pkgs: []listedPackage{{ImportPath: modulePath + "/cmd/deepflow-otel-headers", Imports: []string{"encoding/json", "os"}, TestImports: []string{mod("agent")}}},
 		},
 		{
 			name: "archtest is a known top-level package",
