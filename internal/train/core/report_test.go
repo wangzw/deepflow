@@ -44,9 +44,10 @@ func twoOnTrain(t *testing.T) *harness {
 	h.apply(submit("U"))
 	h.apply(submit("V"))
 	h.build("U1")
+	fetch := h.nextFetch()
 	d := h.round()
 	h.apply(CheckStartDone{Key: find[StartCheck](t, d).Key(), Request: "cr1"})
-	h.fetched(find[Fetch](t, d).Key())
+	h.fetched(fetch.Key())
 	h.apply(ReplayDone{Key: find[Replay](t, h.round()).Key(), Tip: "V1"})
 	h.apply(BasicCheckDone{Key: find[RunBasicCheck](t, h.round()).Key()})
 	push := find[Push](t, h.round())
@@ -168,8 +169,8 @@ func TestWalkthroughFailureAndFix(t *testing.T) {
 		t.Fatalf("segment %+v, events %+v", g, d.Events)
 	}
 
-	// V is the head of the queue and builds on U3.
-	fetch = find[Fetch](t, h.round())
+	// V is the head of the queue and builds on U3 from the round U boarded in.
+	fetch = h.nextFetch()
 	if e := h.entry(2); e.Status != EntryBuilding || e.Build.Base != "U3" {
 		t.Fatalf("V %+v", e.Build)
 	}

@@ -20,7 +20,7 @@ func boardEach(t *testing.T, s State, units ...UnitRef) *harness {
 		h.apply(submit(u))
 	}
 	for _, u := range units {
-		finishBuild(h, find[Fetch](t, h.round()), CommitRef(u)+"1")
+		finishBuild(h, h.nextFetch(), CommitRef(u)+"1")
 	}
 	for i := range units {
 		wantEntry(t, h.entry(SequenceNumber(i+1)), EntryOnTrain, SequenceNumber(i+1))

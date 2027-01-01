@@ -129,12 +129,26 @@ func dependsOn(unit UnitRef, step DependencyStep) func(*Submit) {
 	return func(in *Submit) { in.Dependencies = append(in.Dependencies, Dependency{Unit: unit, Step: step}) }
 }
 
-// build runs the build of the queue head from the first round to boarding, replaying onto the tip reported
-// for the replay, and returns the segment identifier.
+// nextFetch returns the fetch that starts the next build: the one the last call issued, as the round in which a
+// build ends starts the next, or else the one a new round issues.
+func (h *harness) nextFetch() Fetch {
+	h.t.Helper()
+	if f := find0[Fetch](h.last); len(f) == 1 {
+		return f[0]
+	}
+	return find[Fetch](h.t, h.round())
+}
+
+// build runs the build of the queue head from its fetch to boarding, replaying onto the tip reported for the
+// replay, and returns the segment identifier. The fetch is the one the last call issued, as the round that ended
+// the build before it starts this one, or else the only action of a new round.
 func (h *harness) build(tip CommitRef) SegmentID {
 	h.t.Helper()
-	fetch := only[Fetch](h.t, h.round())
-	h.fetched(fetch.Key())
+	fetch := find0[Fetch](h.last)
+	if len(fetch) != 1 {
+		fetch = []Fetch{only[Fetch](h.t, h.round())}
+	}
+	h.fetched(fetch[0].Key())
 	replay := only[Replay](h.t, h.round())
 	h.apply(ReplayDone{Key: replay.Key(), Tip: tip})
 	check := only[RunBasicCheck](h.t, h.round())

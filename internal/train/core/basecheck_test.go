@@ -9,7 +9,7 @@ import (
 // files, and returns that check.
 func toBasicCheck(h *harness, tip CommitRef, changed ...string) RunBasicCheck {
 	h.t.Helper()
-	h.fetched(find[Fetch](h.t, h.round()).Key())
+	h.fetched(h.nextFetch().Key())
 	h.apply(ReplayDone{Key: find[Replay](h.t, h.round()).Key(), Tip: tip, ChangedFiles: changed})
 	return find[RunBasicCheck](h.t, h.round())
 }
@@ -33,7 +33,8 @@ func TestBaseCheckBlamesChangedFiles(t *testing.T) {
 			Unit: unit, Approval: ApprovalRef("ap-" + unit), Number: n, Reason: ReasonBasicCheckFailed,
 			Evidence: Evidence{Base: "T0", Output: output, ChangedFiles: changed, Basis: basis},
 		}})
-		if len(d.Actions) != 0 {
+		// The round that ends the build with the report starts the next build, if there is one.
+		if len(d.Actions) != len(find0[Fetch](d)) || len(d.Actions) > 1 {
 			t.Fatalf("actions %+v", d.Actions)
 		}
 	}
@@ -189,7 +190,7 @@ func TestContentOnBase(t *testing.T) {
 		h.apply(submit("U"))
 		h.apply(submit("V"))
 		h.build("U1")
-		h.fetched(find[Fetch](t, h.round()).Key())
+		h.fetched(h.nextFetch().Key())
 		replay := find[Replay](t, h.round())
 		judgement(t, h.apply(NoChange{Key: replay.Key()}), 1, "V", Evidence{Base: "U1", UnlandedInBase: true})
 	})
@@ -375,8 +376,8 @@ func TestFetchedTipMismatch(t *testing.T) {
 	t.Run("a mismatch does not stop a build behind a segment on the train", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))
-		h.apply(submit("V"))
 		h.build("U1")
+		h.apply(submit("V"))
 		h.state.Branch.FetchedTip, h.state.Branch.FetchedAgainst = "T9", "T0"
 		find[Fetch](t, h.round())
 		if e := h.entry(2); e.Status != EntryBuilding || e.Build.Base != "U1" || e.Build.CompareFetchedTip {
@@ -389,7 +390,7 @@ func TestFetchedTipMismatch(t *testing.T) {
 		h.apply(submit("U"))
 		h.apply(submit("V"))
 		h.build("U1")
-		h.apply(FetchDone{Key: find[Fetch](t, h.round()).Key(), Tip: "T9"})
+		h.apply(FetchDone{Key: h.nextFetch().Key(), Tip: "T9"})
 		if replay := find[Replay](t, h.round()); replay.Base != "U1" || h.state.Branch.FetchedTip != "" {
 			t.Fatalf("replay %+v, branch %+v", replay, h.state.Branch)
 		}
@@ -400,8 +401,8 @@ func TestFetchedTipMismatch(t *testing.T) {
 		h.apply(submit("U"))
 		h.apply(submit("V"))
 		h.build("U1")
+		fetch := h.nextFetch()
 		d := h.round()
-		fetch := find[Fetch](t, d)
 		h.apply(CheckStartDone{Key: find[StartCheck](t, d).Key(), Request: "cr1"})
 		h.apply(CheckConcluded{Key: only[ReadConclusion](t, h.round()).Key(), Conclusion: ConclusionPassed})
 		h.apply(FastForwardDone{Key: only[FastForward](t, h.round()).Key(), Outcome: FastForwardSucceeded})

@@ -551,7 +551,8 @@ var pausedVoids = []VoidReason{
 }
 
 // checkBrokenStopsRegular checks property 5: while the target branch is broken, a transition starts or retries no
-// check for a regular segment and starts no landing of a regular segment that had no landing intent.
+// check for a regular segment and starts no landing of a segment that had no landing intent and is still regular
+// after the transition; a round may turn the head segment urgent before it starts the landing.
 func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	if !s.Branch.Broken {
@@ -568,7 +569,11 @@ func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step
 				return fmt.Errorf("a check retried for regular segment %d while the target branch is broken", g.ID)
 			}
 		case FastForward:
-			if g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To }); g != nil && !g.Urgent && g.Landing == "" {
+			g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To })
+			if g == nil || g.Urgent || g.Landing != "" {
+				continue
+			}
+			if n := segmentByID(&t.to.State, g.ID); n == nil || !n.Urgent {
 				return fmt.Errorf("a landing started for regular segment %d while the target branch is broken", g.ID)
 			}
 		}

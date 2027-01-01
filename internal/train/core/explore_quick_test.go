@@ -52,32 +52,32 @@ func quickScenarios() []namedScenario {
 	return []namedScenario{
 		{"retry-answers", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			params: noRetry, allAnswers: true, budget: budget{budgetInfrastructure: 1}, ceiling: 10_320,
+			params: noRetry, allAnswers: true, budget: budget{budgetInfrastructure: 1}, ceiling: 10_407,
 		}},
 		{"capacity", scenario{
 			units:    []scenarioUnit{regularUnit("a"), priorityUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, ceiling: 2522,
+			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, ceiling: 2550,
 		}},
-		{"basic", scenario{units: two, ceiling: 278}},
+		{"basic", scenario{units: two, ceiling: 283}},
 		{"dependency", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			budget: budget{budgetUnknownLanding: 1}, ceiling: 397,
+			budget: budget{budgetUnknownLanding: 1}, ceiling: 400,
 		}},
-		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4468}},
-		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7262}},
-		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7968}},
+		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4538}},
+		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7363}},
+		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 8016}},
 		{"hold-yield", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1},
-			ceiling: 2888,
+			ceiling: 2982,
 		}},
-		{"external", scenario{units: two, budget: budget{budgetTipPush: 1, budgetUnknownLanding: 1}, ceiling: 1461}},
+		{"external", scenario{units: two, budget: budget{budgetTipPush: 1, budgetUnknownLanding: 1}, ceiling: 1471}},
 		{"external-one-unit", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
 			budget: budget{budgetExternalPush: 1, budgetTipPush: 1, budgetBranchDeleted: 1, budgetUnknownLanding: 1}, ceiling: 1798,
 		}},
 		{"update", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			budget: budget{budgetUpdate: 2}, ceiling: 3292,
+			budget: budget{budgetUpdate: 2}, ceiling: 3339,
 		}},
 		{"landed-resubmit", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
@@ -88,7 +88,7 @@ func quickScenarios() []namedScenario {
 			budget: budget{budgetRemoteFailure: 1, budgetLocalLoss: 2, budgetNeverStarted: 1, budgetHold: 1},
 			params: quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 }), ceiling: 2079,
 		}},
-		{"basic-check", scenario{units: two, budget: budget{budgetBasicCheckFailure: 1}, ceiling: 5368}},
+		{"basic-check", scenario{units: two, budget: budget{budgetBasicCheckFailure: 1}, ceiling: 5436}},
 		{"content-on-base", scenario{
 			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetCheckFailure: 1, budgetNoChange: 1}, ceiling: 483,
 		}},
@@ -98,28 +98,28 @@ func quickScenarios() []namedScenario {
 		}},
 		{"sandbox-credentials", scenario{
 			units: two, budget: budget{budgetMountRefused: 1, budgetCredentialsMissing: 1}, params: credentials,
-			ceiling: 1668,
+			ceiling: 1692,
 		}},
 		{"hold-yield-prepare", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1, budgetMountRefused: 1},
-			ceiling: 7528,
+			ceiling: 7783,
 		}},
-		{"pending-poll", scenario{units: two, budget: budget{budgetPending: 2}, ceiling: 770}},
-		{"rollback", scenario{units: two, budget: budget{budgetRollback: 1}, ceiling: 763}},
+		{"pending-poll", scenario{units: two, budget: budget{budgetPending: 2}, ceiling: 775}},
+		{"rollback", scenario{units: two, budget: budget{budgetRollback: 1}, ceiling: 768}},
 		{"rollback-one-unit", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
 			budget: budget{budgetRollback: 1, budgetTargetDeleted: 1, budgetTipPush: 1}, ceiling: 2353,
 		}},
-		{"breakage", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4322}},
+		{"breakage", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4394}},
 		{"urgent", scenario{
 			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
-			budget: budget{budgetBreakage: 1}, ceiling: 3228,
+			budget: budget{budgetBreakage: 1}, ceiling: 3238,
 		}},
 		{"urgent-one-unit", scenario{
 			units: []scenarioUnit{urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 290,
 		}},
 		{"landing-refused", scenario{units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetLandingRefused: 1}, ceiling: 64}},
-		{"pause", scenario{units: two, budget: budget{budgetPause: 1}, ceiling: 835}},
+		{"pause", scenario{units: two, budget: budget{budgetPause: 1}, ceiling: 849}},
 		{"pause-report", scenario{
 			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetPause: 1, budgetCheckFailure: 1}, ceiling: 339,
 		}},

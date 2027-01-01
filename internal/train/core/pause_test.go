@@ -251,8 +251,7 @@ func TestPausedTrainStops(t *testing.T) {
 		h.apply(submit("U"))
 		h.apply(submit("V"))
 		h.build("U1")
-		d := h.round()
-		fetch := find[Fetch](t, d)
+		fetch := h.nextFetch()
 		h.apply(Pause{})
 		h.fetched(fetch.Key())
 		if got := voidedEvents(h.apply(Alight{Unit: "U"})); len(got) != 1 || got[0].Reason != VoidAlight {

@@ -42,7 +42,7 @@ func boardSubmits(t *testing.T, h *harness, ins ...Submit) {
 		h.apply(in)
 	}
 	for _, in := range ins {
-		d := runBuild(t, h, find[Fetch](t, h.round()), CommitRef(in.Unit)+"1")
+		d := runBuild(t, h, h.nextFetch(), CommitRef(in.Unit)+"1")
 		if len(d.Events) != 1 {
 			t.Fatalf("boarding %s: events %+v", in.Unit, d.Events)
 		}
@@ -192,10 +192,10 @@ func TestUrgentBoardingVoidsTrain(t *testing.T) {
 		h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardSucceeded})
 		wantEntry(t, h.entry(1), EntryLanded, 1)
 		d = h.round()
-		if c := find[Cleanup](t, d); c.Branch != "train/2" || len(d.Events) != 0 || h.entry(2).Status != EntryQueued {
+		if c := find[Cleanup](t, d); c.Branch != "train/2" || len(d.Events) != 0 {
 			t.Fatalf("decision %+v, entry %+v", d, h.entry(2))
 		}
-		wantUrgentBuild(t, h, h.round(), 2, "X", "U1", true)
+		wantUrgentBuild(t, h, d, 2, "X", "U1", true)
 	})
 	t.Run("a conflict leaves the train as it is", func(t *testing.T) {
 		h := newHarness(t, baseState())
@@ -217,13 +217,13 @@ func TestUrgentBoardingVoidsTrain(t *testing.T) {
 		pushBuild(t, h, wantUrgentBuild(t, h, h.round(), 2, "X", "T0", true), "X1")
 		h.apply(concluded(h, true))
 		d := h.round()
-		if c := find[Cleanup](t, d); c.Branch != "train/2" || len(d.Events) != 0 || h.entry(2).Status != EntryQueued {
+		if c := find[Cleanup](t, d); c.Branch != "train/2" || len(d.Events) != 0 {
 			t.Fatalf("decision %+v, entry %+v", d, h.entry(2))
 		}
 		if len(h.state.trainOrder()) != 1 || h.segment(1).Status == SegmentVoided {
 			t.Fatalf("segment %+v", h.segment(1))
 		}
-		wantUrgentBuild(t, h, h.round(), 2, "X", "U1", false)
+		wantUrgentBuild(t, h, d, 2, "X", "U1", false)
 	})
 }
 
@@ -310,6 +310,37 @@ func TestUrgentOrderAndSkips(t *testing.T) {
 // TestUrgentInPlaceAndRebuild covers an urgent entry whose regular segment is on the train during a breakage: at the
 // head it becomes urgent in place; elsewhere it is voided with rebuild_as_urgent with the segments behind it; a
 // landing intent, an answer awaited, a hold and a pause leave it alone until they end.
+// TestUrgentHeadLandsInSameRound follows the shortest trace of the quick tier in which a round turned the passed head
+// segment of an urgent entry into an urgent segment during a breakage and left it able to land: the same round
+// records its landing intent.
+func TestUrgentHeadLandsInSameRound(t *testing.T) {
+	sc := scenario{params: quickParams()}
+	h := newHarness(t, sc.initial().State)
+	h.apply(submit("b", markUrgent, priority))
+	fetch := find[Fetch](t, h.round())
+	h.apply(FetchDone{Key: fetch.Key(), Tip: "T0"})
+	h.apply(ReplayDone{Key: find[Replay](t, h.round()).Key(), Tip: "T0+b", ChangedFiles: []string{"changed"}})
+	h.apply(BasicCheckDone{Key: find[RunBasicCheck](t, h.round()).Key()})
+	push := find[Push](t, h.round())
+	h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
+	if d := h.round(); len(d.Events) != 1 || h.segment(1).Urgent {
+		t.Fatalf("events %+v, segments %+v; want b boarded as a regular segment", d.Events, h.state.Segments)
+	}
+	start := find[StartCheck](t, h.round())
+	h.apply(CheckStartDone{Key: start.Key(), Request: "req/train/1"})
+	conclusion := find[ReadConclusion](t, h.round())
+	if start.Key() != "check/1" || conclusion.Key() != "conclude/1" {
+		t.Fatalf("check keys %s, %s", start.Key(), conclusion.Key())
+	}
+	breakTip(t, h)
+	h.apply(CheckConcluded{Key: conclusion.Key(), Conclusion: ConclusionPassed, Checks: []Check{{Ref: "ci"}}})
+	d := h.round()
+	ff := find0[FastForward](d)
+	if g := h.segment(1); !g.Urgent || len(ff) != 1 || g.Landing != ff[0].Key() || ff[0].From != "T0" || ff[0].To != "T0+b" {
+		t.Fatalf("segment %+v, fast-forwards %+v; want b's urgent segment landing", g, ff)
+	}
+}
+
 func TestUrgentInPlaceAndRebuild(t *testing.T) {
 	t.Run("at the head it becomes an urgent segment in place and lands during the breakage", func(t *testing.T) {
 		h := newHarness(t, baseState())

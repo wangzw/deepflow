@@ -20,10 +20,10 @@ func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 	})
 }
 
-// advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build. While the
-// target branch is broken, the urgent entries on the train are dealt with first, a build that is not urgent queues
-// again once its step has ended, and a held urgent build does so once another urgent entry can start. While the
-// project is paused no build moves on.
+// advanceBuilding is step 7 of a round: move the build in progress one step, and start the next build when there is
+// none or that step ended it by boarding, queueing again or reporting. While the target branch is broken, the urgent
+// entries on the train are dealt with first, a build that is not urgent queues again once its step has ended, and a
+// held urgent build does so once another urgent entry can start. While the project is paused no build moves on.
 func (d *decider) advanceBuilding() {
 	d.forgetRemovedCredentials()
 	broken := d.state.Branch.Broken
@@ -48,7 +48,9 @@ func (d *decider) advanceBuilding() {
 			if !d.state.Paused {
 				d.advanceBuild(e)
 			}
-			return
+			if e.Build != nil {
+				return
+			}
 		case broken:
 			if e.Build.StepKey != "" || d.state.urgentNext() == nil {
 				return
@@ -56,7 +58,9 @@ func (d *decider) advanceBuilding() {
 		case !d.yieldsSlot(e):
 			return
 		}
-		d.requeueBuild(e)
+		if e.Build != nil {
+			d.requeueBuild(e)
+		}
 		break
 	}
 	if d.yieldTrain() {

@@ -331,7 +331,7 @@ func TestHeldYieldsToPriority(t *testing.T) {
 		h.apply(Release{Unit: "U"})
 		finishBuild(h, fetch, "P1")
 		wantEntry(t, h.entry(2), EntryOnTrain, 2)
-		rebuild := find[Fetch](t, h.round())
+		rebuild := h.nextFetch()
 		if e := h.entry(1); rebuild.Location != "loc-U" || e.Sequence != 1 || e.Build.Base != "P1" {
 			t.Fatalf("fetch %+v, entry %+v", rebuild, e)
 		}

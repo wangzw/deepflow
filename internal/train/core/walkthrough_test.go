@@ -214,7 +214,8 @@ func TestWalkthroughUnknownLanding(t *testing.T) {
 }
 
 // TestBoardingRechecks covers the decision that boards: a changed base, an unmet dependency or breakage deletes
-// the pushed branch and requeues the entry, and a pause keeps the entry building until the project resumes.
+// the pushed branch and requeues the entry, which builds again in the same round when it can, and a pause keeps the
+// entry building until the project resumes.
 func TestBoardingRechecks(t *testing.T) {
 	pushed := func(t *testing.T, ins ...Submit) *harness {
 		s := baseState()
@@ -233,28 +234,42 @@ func TestBoardingRechecks(t *testing.T) {
 		h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
 		return h
 	}
-	requeued := func(t *testing.T, h *harness) {
+	// requeued runs the round that would board U and checks that U queues again; again tells that U, the queue
+	// head on a changed base, builds again on it in the same round.
+	requeued := func(t *testing.T, h *harness, again bool) {
 		t.Helper()
 		d := h.round()
-		wantEntry(t, h.entry(1), EntryQueued, 1)
-		if c := only[Cleanup](t, d); c.Branch != "train/1" || len(h.state.Segments) != 0 || len(d.Events) != 0 {
+		actions := 1
+		if again {
+			actions = 2
+		}
+		if c := find[Cleanup](t, d); c.Branch != "train/1" || len(h.state.Segments) != 0 || len(d.Events) != 0 ||
+			len(d.Actions) != actions {
 			t.Fatalf("decision %+v", d)
+		}
+		if !again {
+			wantEntry(t, h.entry(1), EntryQueued, 1)
+			return
+		}
+		wantEntry(t, h.entry(1), EntryBuilding, 1)
+		if b, f := h.entry(1).Build, find[Fetch](t, d); b.Base != "T1" || b.Branch != "" || f.Location != "loc-U" {
+			t.Fatalf("build %+v, fetch %+v; want U building again on T1", b, f)
 		}
 	}
 	t.Run("changed base", func(t *testing.T) {
 		h := pushed(t, submit("U"))
 		h.state.Branch.RecordedTip = "T1"
-		requeued(t, h)
+		requeued(t, h, true)
 	})
 	t.Run("dependency no longer met", func(t *testing.T) {
 		h := pushed(t, submit("U", dependsOn("F", DependencyLanded)))
 		h.state.ForeignLanded["F"] = false
-		requeued(t, h)
+		requeued(t, h, false)
 	})
 	t.Run("breakage", func(t *testing.T) {
 		h := pushed(t, submit("U"))
 		h.state.Branch.Broken = true
-		requeued(t, h)
+		requeued(t, h, false)
 	})
 	t.Run("a paused project keeps the entry building until it resumes", func(t *testing.T) {
 		paused := func(t *testing.T) *harness {
@@ -284,7 +299,7 @@ func TestBoardingRechecks(t *testing.T) {
 		t.Run("changed base builds again", func(t *testing.T) {
 			h := paused(t)
 			h.state.Branch.RecordedTip = "T1"
-			requeued(t, h)
+			requeued(t, h, true)
 		})
 	})
 	t.Run("a held entry does not board until it is released", func(t *testing.T) {

@@ -91,13 +91,15 @@ func Apply(s State, in Input, now time.Time) Decision {
 func Round(s State, now time.Time) Decision {
 	d := &decider{state: s.Clone(), now: now}
 	// Keep this order: each step relies on the observation, conclusions and landings of the steps before it. The
-	// result of the observation carries steps 1, 2 and 4 out when it comes back.
+	// result of the observation carries steps 1, 2 and 4 out when it comes back. Step 7 may turn the head segment
+	// urgent during a breakage, so step 5 runs once more after it.
 	d.readTip()
 	d.settleAnswers()
 	d.collectConclusions()
 	d.landHead()
 	d.startChecks()
 	d.advanceBuilding()
+	d.landHead()
 	d.markBlocking()
 	d.updateDeadlineClocks()
 	return d.decision()

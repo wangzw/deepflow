@@ -19,53 +19,53 @@ func deepScenarios() []namedScenario {
 	credentials := quickParamsWith(func(p *TrainParams) { p.BuildCredentials = []string{"token"} })
 	twoFailures := quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 })
 	return []namedScenario{
-		{"pause-hold", scenario{units: two, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 3499}},
-		{"landing-refused-two-units", scenario{units: two, budget: budget{budgetLandingRefused: 1}, ceiling: 3393}},
-		{"rollback-tip-push", scenario{units: two, budget: budget{budgetRollback: 1, budgetTipPush: 1}, ceiling: 8750}},
+		{"pause-hold", scenario{units: two, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 3528}},
+		{"landing-refused-two-units", scenario{units: two, budget: budget{budgetLandingRefused: 1}, ceiling: 3446}},
+		{"rollback-tip-push", scenario{units: two, budget: budget{budgetRollback: 1, budgetTipPush: 1}, ceiling: 8764}},
 		{"content-on-base-rollback-two-units", scenario{
-			units: two, budget: budget{budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 122_452,
+			units: two, budget: budget{budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 122_524,
 		}},
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),
-		}, budget: budget{budgetHold: 1}, ceiling: 19_278}},
+		}, budget: budget{budgetHold: 1}, ceiling: 19_874}},
 		{"urgent-hold", scenario{
 			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
-			budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 25_731,
+			budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 26_227,
 		}},
 		{"three-priority-hold", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b"), priorityUnit("c")},
-			budget: budget{budgetHold: 1}, ceiling: 35_248,
+			budget: budget{budgetHold: 1}, ceiling: 36_280,
 		}},
-		{"two-failure-conflict", scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetConflict: 1}, ceiling: 87_700}},
-		{"three-failure", scenario{units: three, budget: budget{budgetCheckFailure: 1}, ceiling: 97_494}},
+		{"two-failure-conflict", scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetConflict: 1}, ceiling: 88_857}},
+		{"three-failure", scenario{units: three, budget: budget{budgetCheckFailure: 1}, ceiling: 99_178}},
 		{"priority-hold-failure-unknown", scenario{units: prio, budget: budget{
 			budgetHold: 1, budgetCheckFailure: 1, budgetUnknownLanding: 1,
-		}, ceiling: 181_855}},
+		}, ceiling: 185_179}},
 		{"two-hold-alight", scenario{units: two, budget: budget{
 			budgetHold: 1, budgetAlight: 1, budgetResubmit: 1, budgetConflict: 1,
-		}, ceiling: 275_352}},
-		{"priority-hold2-failure", scenario{units: prio, budget: budget{budgetHold: 2, budgetCheckFailure: 1}, ceiling: 590_986}},
-		{"two-update-hold", scenario{units: dependent, budget: budget{budgetUpdate: 2, budgetHold: 1}, ceiling: 18_496}},
+		}, ceiling: 277_435}},
+		{"priority-hold2-failure", scenario{units: prio, budget: budget{budgetHold: 2, budgetCheckFailure: 1}, ceiling: 611_319}},
+		{"two-update-hold", scenario{units: dependent, budget: budget{budgetUpdate: 2, budgetHold: 1}, ceiling: 18_650}},
 		{"priority-hold-sandbox-credentials", scenario{units: prio, budget: budget{
 			budgetHold: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
-		}, params: credentials, ceiling: 22_579}},
-		{"two-hold-basic-check", scenario{units: two, budget: budget{budgetHold: 1, budgetBasicCheckFailure: 1}, ceiling: 23_671}},
-		{"two-update-failure", scenario{units: dependent, budget: budget{budgetUpdate: 2, budgetCheckFailure: 1}, ceiling: 108_116}},
+		}, params: credentials, ceiling: 23_553}},
+		{"two-hold-basic-check", scenario{units: two, budget: budget{budgetHold: 1, budgetBasicCheckFailure: 1}, ceiling: 23_805}},
+		{"two-update-failure", scenario{units: dependent, budget: budget{budgetUpdate: 2, budgetCheckFailure: 1}, ceiling: 109_299}},
 		{"two-alight-local-losses", scenario{units: two, budget: budget{
 			budgetAlight: 1, budgetResubmit: 1, budgetLocalLoss: 2,
-		}, params: twoFailures, ceiling: 117_604}},
+		}, params: twoFailures, ceiling: 119_032}},
 		{"two-hold-failure-step-failures", scenario{units: two, budget: budget{
 			budgetHold: 1, budgetCheckFailure: 1, budgetRemoteFailure: 1, budgetLocalLoss: 1,
-		}, params: twoFailures, ceiling: 200_884}},
+		}, params: twoFailures, ceiling: 201_806}},
 		{"two-failure-basic-check", scenario{units: two, budget: budget{
 			budgetCheckFailure: 1, budgetBasicCheckFailure: 1,
-		}, ceiling: 269_061}},
+		}, ceiling: 261_914}},
 		{"priority-hold-failure-mount-refused", scenario{units: prio, budget: budget{
 			budgetHold: 1, budgetCheckFailure: 1, budgetMountRefused: 1,
-		}, params: credentials, ceiling: 412_204}},
+		}, params: credentials, ceiling: 426_264}},
 		{"two-hold-failure-content-on-base", scenario{units: two, budget: budget{
 			budgetHold: 1, budgetCheckFailure: 1, budgetNoChange: 1,
-		}, ceiling: 525_976}},
+		}, ceiling: 529_077}},
 	}
 }
 
@@ -114,7 +114,7 @@ func TestExplorerFindsDeepSeededFaults(t *testing.T) {
 	findSeededFaults(t, []seededFault{
 		{"a rollback walk in recorded landing order that stops at any tip still present", 15, scenario{
 			units:  []scenarioUnit{a, priorityUnit("b")},
-			budget: budget{budgetBranchDeleted: 1, budgetTipPush: 1, budgetRollback: 1}, apply: recordOrder, ceiling: 237_529,
+			budget: budget{budgetBranchDeleted: 1, budgetTipPush: 1, budgetRollback: 1}, apply: recordOrder, ceiling: 237_740,
 		}},
 		{"a restarted rollback walk that forgets where the first began", 15, scenario{
 			units:  []scenarioUnit{a, regularUnit("b", Dependency{Unit: "a", Step: DependencyLanded})},

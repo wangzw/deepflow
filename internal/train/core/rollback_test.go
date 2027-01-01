@@ -39,9 +39,9 @@ func gone(seq SequenceNumber, u UnitRef, tip CommitRef) GoneUnit {
 // boardBehind builds the queue head onto the segment on the train, which is checking, and boards it with tip.
 func boardBehind(t *testing.T, h *harness, tip CommitRef) {
 	t.Helper()
-	d := h.round()
-	h.apply(CheckStartDone{Key: find[StartCheck](t, d).Key(), Request: "cr1"})
-	h.fetched(find[Fetch](t, d).Key())
+	fetch := h.nextFetch()
+	h.apply(CheckStartDone{Key: find[StartCheck](t, h.round()).Key(), Request: "cr1"})
+	h.fetched(fetch.Key())
 	h.apply(ReplayDone{Key: find[Replay](t, h.round()).Key(), Tip: tip})
 	h.apply(BasicCheckDone{Key: find[RunBasicCheck](t, h.round()).Key()})
 	push := find[Push](t, h.round())
