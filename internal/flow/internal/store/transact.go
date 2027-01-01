@@ -96,8 +96,21 @@ func (s *Store) write(ctx context.Context, tx *gorm.DB, what string, fn func(tx 
 // table among the rows where and args select, or among all of the tenant's
 // when where is empty. Write transactions run one at a time, so numbers follow
 // commit order (design-flow "给 `intake`、`dashboard` 和 `reconcile` 的查询").
+// No write deletes the row that holds the largest number of its scope (see
+// prune), so a number is never given out twice.
 func nextNumber(tx *gorm.DB, model any, column, where string, args ...any) (int64, error) {
-	q := tx.Model(model).Select("COALESCE(MAX(" + column + "), 0) + 1")
+	n, err := largestIn(tx, model, column, where, args...)
+	if err != nil {
+		return 0, err
+	}
+	return n + 1, nil
+}
+
+// largestIn returns the largest value of column in model's table among the
+// rows where and args select, or among all of the tenant's when where is
+// empty, and 0 when there is none.
+func largestIn(tx *gorm.DB, model any, column, where string, args ...any) (int64, error) {
+	q := tx.Model(model).Select("COALESCE(MAX(" + column + "), 0)")
 	if where != "" {
 		q = q.Where(where, args...)
 	}

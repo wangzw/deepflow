@@ -129,18 +129,11 @@ func (s *Store) PutControlResult(ctx context.Context, tx *gorm.DB, c ControlResu
 }
 
 // PruneControlResults deletes the final control results of project updated
-// before before and returns how many it deleted.
+// before before, except the tenant's control result with the largest
+// position, and returns how many it deleted.
 func (s *Store) PruneControlResults(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
-	var n int
-	err := s.change(ctx, tx, "control result pruning", func(tx *gorm.DB) (bool, error) {
-		res := tx.Where("project_id = ? AND final = ? AND updated_at < ?", project, true, before).Delete(&controlResultRow{})
-		n = int(res.RowsAffected)
-		return n > 0, res.Error
-	})
-	if err != nil {
-		return 0, err
-	}
-	return n, nil
+	return s.prune(ctx, tx, "control result pruning", &controlResultRow{}, "position",
+		"project_id = ? AND final = ? AND updated_at < ?", project, true, before)
 }
 
 func validControlResult(c ControlResult) error {

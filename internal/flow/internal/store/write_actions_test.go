@@ -197,22 +197,25 @@ func TestActionUpdateAndFinish(t *testing.T) {
 	checkSeq(t, "after adding, two changes and two refused ones", s, 3)
 }
 
+func finishedActionRow(key ids.IdempotencyKey, project ids.ProjectID, seq int64, finished *time.Time) *actionRow {
+	a := newAction(key, project, unitObject("unit-a"), false)
+	a.Seq, a.FinishedAt = seq, finished
+	return &actionRow{Action: a}
+}
+
 // TestPruneActions checks that pruning deletes exactly the project's actions
-// finished before the cutoff.
+// finished before the cutoff, the project's newest included when the tenant's
+// newest belongs to another project.
 func TestPruneActions(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
-	row := func(key ids.IdempotencyKey, project ids.ProjectID, seq int64, finished *time.Time) *actionRow {
-		a := newAction(key, project, unitObject("unit-a"), false)
-		a.Seq, a.FinishedAt = seq, finished
-		return &actionRow{Action: a}
-	}
+	row := finishedActionRow
 	seed(t, tn.db.WithContext(tn.first),
 		row("act-e", projectA, 1, ptr(at(1))),
 		row("act-d", projectA, 2, ptr(at(5))),
 		row("act-c", projectA, 3, nil),
-		row("act-b", projectB, 4, ptr(at(1))),
-		row("act-a", projectA, 5, ptr(at(2))),
+		row("act-b", projectB, 5, ptr(at(1))),
+		row("act-a", projectA, 4, ptr(at(2))),
 	)
 	prune := func() (int, error) {
 		return inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
@@ -229,6 +232,37 @@ func TestPruneActions(t *testing.T) {
 	left, err := s.Actions(tn.first, nil, ActionFilter{})
 	if keys := actionKeys(left); err != nil || !slices.Equal(keys, []ids.IdempotencyKey{"act-d", "act-c", "act-b"}) {
 		t.Errorf("actions left: %v, %v; want act-d, act-c, act-b", keys, err)
+	}
+}
+
+// TestPruneKeepsNewestAction checks that pruning keeps the tenant's action
+// with the largest Seq, so that an action added afterwards gets a larger Seq
+// and a reader going on from the last Seq it saw finds that action.
+func TestPruneKeepsNewestAction(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	seeded := []ids.IdempotencyKey{"act-c", "act-b", "act-a"}
+	n := int64(len(seeded))
+	for i, key := range seeded {
+		seed(t, tn.db.WithContext(tn.first), finishedActionRow(key, projectA, int64(i)+1, ptr(at(1))))
+	}
+	pruned, err := inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
+		return s.PruneActions(ctx, tx, projectA, at(5))
+	})
+	if err != nil || int64(pruned) != n-1 {
+		t.Errorf("PruneActions: %d, %v; want %d", pruned, err, n-1)
+	}
+	left, err := s.Actions(tn.first, nil, ActionFilter{})
+	if err != nil || len(left) != 1 || left[0].Seq != n {
+		t.Errorf("actions left: %v, %v; want the action with Seq %d", actionKeys(left), err, n)
+	}
+	added, _, err := addIn(tn.first, s, s.AddAction, newAction("act-new", projectA, unitObject("unit-b"), false))
+	if err != nil || added.Seq != n+1 {
+		t.Errorf("AddAction after pruning: Seq %d, %v; want %d", added.Seq, err, n+1)
+	}
+	after, err := s.Actions(tn.first, nil, ActionFilter{After: n})
+	if keys := actionKeys(after); err != nil || !slices.Equal(keys, []ids.IdempotencyKey{"act-new"}) {
+		t.Errorf("actions after Seq %d: %v, %v; want act-new", n, keys, err)
 	}
 }
 

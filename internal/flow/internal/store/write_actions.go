@@ -88,10 +88,10 @@ func (s *Store) PutAction(ctx context.Context, tx *gorm.DB, a Action) (Action, e
 	return putOutcome(row.Action, err)
 }
 
-// PruneActions deletes the actions of project finished before before and
-// returns how many it deleted.
+// PruneActions deletes the actions of project finished before before, except
+// the tenant's action with the largest Seq, and returns how many it deleted.
 func (s *Store) PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
-	return s.remove(ctx, tx, "action pruning", &actionRow{}, "project_id = ? AND finished_at < ?", project, before)
+	return s.prune(ctx, tx, "action pruning", &actionRow{}, "seq", "project_id = ? AND finished_at < ?", project, before)
 }
 
 // PutTimer inserts t or replaces the timer of t's project with t's Key. It
@@ -119,6 +119,27 @@ func (s *Store) remove(ctx context.Context, tx *gorm.DB, what string, model any,
 	var n int
 	err := s.change(ctx, tx, what, func(tx *gorm.DB) (bool, error) {
 		res := tx.Where(where, args...).Delete(model)
+		n = int(res.RowsAffected)
+		return n > 0, res.Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// prune is remove for a table whose column is a number the store allocates in
+// the tenant: it keeps the tenant's row with the largest value of column.
+// Deleting that row would give its number out again, below a position a
+// reader may already have passed.
+func (s *Store) prune(ctx context.Context, tx *gorm.DB, what string, model any, column, where string, args ...any) (int, error) {
+	var n int
+	err := s.change(ctx, tx, what, func(tx *gorm.DB) (bool, error) {
+		top, err := largestIn(tx, model, column, "")
+		if err != nil {
+			return false, err
+		}
+		res := tx.Where(where, args...).Where(column+" < ?", top).Delete(model)
 		n = int(res.RowsAffected)
 		return n > 0, res.Error
 	})

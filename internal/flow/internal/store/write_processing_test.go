@@ -173,7 +173,8 @@ func TestControlResultPositions(t *testing.T) {
 }
 
 // TestPruneControlResults checks that pruning deletes exactly the project's
-// final results updated before the cutoff.
+// final results updated before the cutoff, the project's newest included when
+// the tenant's newest belongs to another project.
 func TestPruneControlResults(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
@@ -186,8 +187,8 @@ func TestPruneControlResults(t *testing.T) {
 		result("res-e", projectA, true, 1, 1),
 		result("res-d", projectA, true, 5, 2),
 		result("res-c", projectA, false, 1, 3),
-		result("res-b", projectB, true, 1, 4),
-		result("res-a", projectA, true, 2, 5),
+		result("res-b", projectB, true, 1, 5),
+		result("res-a", projectA, true, 2, 4),
 	)
 	prune := func() (int, error) {
 		return inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
@@ -208,6 +209,42 @@ func TestPruneControlResults(t *testing.T) {
 	}
 	if want := []ids.IdempotencyKey{"res-d", "res-c", "res-b"}; err != nil || !slices.Equal(left, want) {
 		t.Errorf("control results left: %v, %v; want %v", left, err, want)
+	}
+}
+
+// TestPruneKeepsNewestControlResult checks that pruning keeps the tenant's
+// control result with the largest position, so that ControlPosition does not
+// go back, a control result added afterwards gets a larger position, and a
+// reader going on from the last position it saw finds that result.
+func TestPruneKeepsNewestControlResult(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	seeded := []ids.IdempotencyKey{"res-c", "res-b", "res-a"}
+	n := int64(len(seeded))
+	for i, id := range seeded {
+		seed(t, tn.db.WithContext(tn.first), &controlResultRow{ControlResult: ControlResult{
+			ID: id, Project: projectA, Kind: "pause", Final: true, CreatedAt: at(0), UpdatedAt: at(1), Position: int64(i) + 1,
+		}})
+	}
+	pruned, err := inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
+		return s.PruneControlResults(ctx, tx, projectA, at(5))
+	})
+	if err != nil || int64(pruned) != n-1 {
+		t.Errorf("PruneControlResults: %d, %v; want %d", pruned, err, n-1)
+	}
+	position, err := s.ControlPosition(tn.first, nil)
+	if err != nil || position != n {
+		t.Errorf("ControlPosition after pruning: %d, %v; want %d", position, err, n)
+	}
+	added, _, err := addIn(tn.first, s, s.AddControlResult, ControlResult{
+		ID: "res-new", Project: projectA, Kind: "pause", CreatedAt: at(6), UpdatedAt: at(6),
+	})
+	if err != nil || added.Position != n+1 {
+		t.Errorf("AddControlResult after pruning: position %d, %v; want %d", added.Position, err, n+1)
+	}
+	recs, last, err := s.ControlResultsAfter(tn.first, nil, n, 10)
+	if err != nil || len(recs) != 1 || recs[0].ID != "res-new" || last != n+1 {
+		t.Errorf("ControlResultsAfter %d: %d results up to %d, %v; want res-new at %d", n, len(recs), last, err, n+1)
 	}
 }
 

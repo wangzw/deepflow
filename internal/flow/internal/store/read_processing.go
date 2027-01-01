@@ -102,8 +102,9 @@ func (s *Store) ControlPosition(ctx context.Context, tx *gorm.DB) (int64, error)
 // when the table has no row.
 func (s *Store) largest(ctx context.Context, tx *gorm.DB, model any, column string) (int64, error) {
 	var n int64
-	err := s.read(ctx, tx, "the largest "+column, func(tx *gorm.DB) error {
-		return tx.Model(model).Select("COALESCE(MAX(" + column + "), 0)").Find(&n).Error
+	err := s.read(ctx, tx, "the largest "+column, func(tx *gorm.DB) (err error) {
+		n, err = largestIn(tx, model, column, "")
+		return err
 	})
 	return n, err
 }
