@@ -1,0 +1,189 @@
+package reconcile
+
+import (
+	"cmp"
+	"slices"
+)
+
+type objectKey struct {
+	kind ObjectKind
+	id   string
+}
+
+func keyOf(o Object) objectKey { return objectKey{kind: o.Kind, id: o.ID} }
+
+type waitNodeKey struct {
+	objectKey
+	second bool
+}
+
+type waitEdge struct {
+	fact WaitFact
+	to   int
+}
+
+type waitNode struct {
+	object Object
+	second bool
+	// waits are all of the object's direct waits, sorted; a unit's second
+	// node shares them with the unit's node.
+	waits   []WaitFact
+	edges   []waitEdge
+	ends    []WaitFact
+	missing []WaitFact
+}
+
+// waitGraph is what the chase walks. units are the nodes of the units that
+// wait for something, sorted by id.
+type waitGraph struct {
+	nodes []waitNode
+	index map[waitNodeKey]int
+	units []int
+}
+
+type resolvedObject struct {
+	object  Object
+	waits   []WaitFact
+	present bool
+}
+
+type waitGraphBuilder struct {
+	direct   func(Object) []WaitFact
+	known    map[objectKey]Object
+	resolved map[objectKey]resolvedObject
+	g        *waitGraph
+}
+
+// buildWaitGraph builds the graph from the waiting units of s, calling
+// direct once for each object reached. An edge target is missing when s has
+// no fact of it and direct gives it no wait.
+func buildWaitGraph(s Snapshot, direct func(Object) []WaitFact) *waitGraph {
+	b := &waitGraphBuilder{
+		direct:   direct,
+		known:    knownObjects(s),
+		resolved: map[objectKey]resolvedObject{},
+		g:        &waitGraph{index: map[waitNodeKey]int{}},
+	}
+	units := map[objectKey]Object{}
+	for _, it := range s.Flow.Items {
+		if it.Kind == ItemUnit {
+			units[keyOf(it.Object)] = b.known[keyOf(it.Object)]
+		}
+	}
+	roots := make([]Object, 0, len(units))
+	for _, o := range units {
+		roots = append(roots, o)
+	}
+	slices.SortFunc(roots, compareObjects)
+	for _, o := range roots {
+		if r := b.resolve(o); len(r.waits) > 0 {
+			b.g.units = append(b.g.units, b.add(waitNodeKey{objectKey: keyOf(o)}, r))
+		}
+	}
+	for i := 0; i < len(b.g.nodes); i++ {
+		b.expand(i)
+	}
+	return b.g
+}
+
+func knownObjects(s Snapshot) map[objectKey]Object {
+	known := map[objectKey]Object{}
+	add := func(o Object) {
+		if prev, ok := known[keyOf(o)]; !ok || o.Project < prev.Project {
+			known[keyOf(o)] = o
+		}
+	}
+	for _, f := range s.Flow.Items {
+		add(f.Object)
+	}
+	for _, f := range s.Ledger.Open {
+		add(f.Object)
+	}
+	for _, f := range s.Agent.Sessions {
+		add(f.Object)
+	}
+	for _, f := range s.Train.Entries {
+		add(f.Object)
+	}
+	for _, f := range s.Train.Segments {
+		add(f.Object)
+	}
+	return known
+}
+
+func (b *waitGraphBuilder) resolve(ref Object) resolvedObject {
+	k := keyOf(ref)
+	if r, ok := b.resolved[k]; ok {
+		return r
+	}
+	o, present := b.known[k]
+	if !present {
+		o = ref
+	}
+	waits := slices.Clone(b.direct(o))
+	if len(waits) == 0 {
+		waits = nil
+	}
+	slices.SortFunc(waits, compareWaitFacts)
+	r := resolvedObject{object: o, waits: waits, present: present || waits != nil}
+	b.resolved[k] = r
+	return r
+}
+
+func (b *waitGraphBuilder) add(k waitNodeKey, r resolvedObject) int {
+	i := len(b.g.nodes)
+	b.g.nodes = append(b.g.nodes, waitNode{object: r.object, second: k.second, waits: r.waits})
+	b.g.index[k] = i
+	return i
+}
+
+func (b *waitGraphBuilder) expand(i int) {
+	second := b.g.nodes[i].second
+	var edges []waitEdge
+	var ends, missing []WaitFact
+	for _, f := range b.g.nodes[i].waits {
+		switch {
+		case !f.Target.Kind.IsEdge():
+			ends = append(ends, f)
+		case second && f.Target.Kind == WaitOwnEntry:
+		default:
+			if to, ok := b.target(f); ok {
+				edges = append(edges, waitEdge{fact: f, to: to})
+			} else {
+				missing = append(missing, f)
+			}
+		}
+	}
+	n := &b.g.nodes[i]
+	n.edges, n.ends, n.missing = edges, ends, missing
+}
+
+func (b *waitGraphBuilder) target(f WaitFact) (int, bool) {
+	// An owner-unit edge goes to a second node of the unit that has all of
+	// the unit's waits except its own-entry edges, so a chain coming back
+	// from the unit's own entry or segment does not lead to that entry again.
+	k := waitNodeKey{objectKey: keyOf(f.Target.Object), second: f.Target.Kind == WaitOwnerUnit}
+	if i, ok := b.g.index[k]; ok {
+		return i, true
+	}
+	r := b.resolve(f.Target.Object)
+	if !r.present {
+		return 0, false
+	}
+	return b.add(k, r), true
+}
+
+func compareObjects(a, b Object) int {
+	return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Project, b.Project))
+}
+
+func compareWaitFacts(a, b WaitFact) int {
+	return cmp.Or(
+		cmp.Compare(a.Target.Kind, b.Target.Kind),
+		compareObjects(a.Target.Object, b.Target.Object),
+		cmp.Compare(a.Target.Pending, b.Target.Pending),
+		a.Target.Until.Compare(b.Target.Until),
+		a.Since.Compare(b.Since),
+		cmp.Compare(a.Detail, b.Detail),
+	)
+}
