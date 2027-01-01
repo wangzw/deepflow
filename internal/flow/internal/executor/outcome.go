@@ -72,14 +72,16 @@ func endsExecution(s core.ActionStatus) bool {
 }
 
 // backoff gives the interval before an unfinished action is tried again: min
-// after its first outcome, doubled with each further one, at most max.
+// after its first step, doubled with each further one, at most max. A step
+// is a counted failure since the last restart or an outcome that is not a
+// failure.
 type backoff struct {
 	min, max time.Duration
 }
 
-func (b backoff) after(tries int) time.Duration {
+func (b backoff) after(steps int) time.Duration {
 	d := b.min
-	for i := 1; i < tries; i++ {
+	for i := 1; i < steps; i++ {
 		if d >= b.max/2 {
 			return b.max
 		}
@@ -120,7 +122,7 @@ func applyOutcome(r store.Action, o core.ActionOutcome, now time.Time, limit int
 	case next.After(now):
 		r.NextTryAt = &next
 	default:
-		next = now.Add(b.after(r.Tries))
+		next = now.Add(b.after(r.Counted + r.Tries - r.Failures))
 		r.NextTryAt = &next
 	}
 	return r, o

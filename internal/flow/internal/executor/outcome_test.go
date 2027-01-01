@@ -426,3 +426,19 @@ func TestPolicyLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestBackoffRestartsWithTheCount checks that the wait after a failure
+// follows the count toward the retry limit, so that an action restarted
+// after many failures waits RetryMin again.
+func TestBackoffRestartsWithTheCount(t *testing.T) {
+	restarted := outcomeRecord(core.ActionCloseUnitIssue)
+	restarted.Tries, restarted.Failures, restarted.Counted = 6, 6, 0
+	r, _ := outcomeApply(restarted, 5, outcomeOf(core.StatusFailed, "boom"))
+	if want := outcomeNow.Add(10 * time.Second); r.NextTryAt == nil || !r.NextTryAt.Equal(want) {
+		t.Errorf("first failure after a restart: next %v, want %v", r.NextTryAt, want)
+	}
+	r, _ = outcomeApply(r, 5, outcomeOf(core.StatusFailed, "boom"))
+	if want := outcomeNow.Add(20 * time.Second); r.NextTryAt == nil || !r.NextTryAt.Equal(want) {
+		t.Errorf("second failure after a restart: next %v, want %v", r.NextTryAt, want)
+	}
+}
