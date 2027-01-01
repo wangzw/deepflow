@@ -212,7 +212,8 @@ func TestPersistWordsDefects(t *testing.T) {
 	tn := openLoadTenants(t)
 	w := newPersistWorld()
 	returned := w.event(w.u1, 1, ledger.EventReturned, ledger.Returned{
-		Submission: "s1", ReturnKind: ledger.ReturnKindReview, Issues: []ledger.ReviewIssue{{ID: "i1", Text: "t"}},
+		Submission: "s1", ReturnKind: ledger.ReturnKindReview,
+		Issues: []ledger.ReviewIssue{{ID: "i1", Owner: ledger.IssueOwnerImplementation, Text: "t"}},
 	}, ledger.Cause{})
 	started := w.event(w.u1, 2, ledger.EventStarted, ledger.Started{}, ledger.Cause{})
 	d := w.decision(w.u1, runBy("run-1"))

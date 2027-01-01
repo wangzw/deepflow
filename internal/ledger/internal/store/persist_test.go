@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -527,6 +528,87 @@ func TestPersistRefusesDefects(t *testing.T) {
 	checkEqual(t, "Items after the refusals", loadItems(t, tn, w.all()...).Items, modelOf(base).Items)
 	if n := countWhere[eventRow](t, tn.first, "1 = 1"); int(n) != len(base.Events) {
 		t.Errorf("event rows = %d, want %d", n, len(base.Events))
+	}
+}
+
+// countStatements counts the statements of every kind run on handle's
+// database from now on; the returned function reads the count.
+func countStatements(t *testing.T, handle *gorm.DB) func() int {
+	t.Helper()
+	var n atomic.Int64
+	cb := handle.Callback()
+	processors := []interface {
+		Register(name string, fn func(*gorm.DB)) error
+	}{cb.Create(), cb.Query(), cb.Update(), cb.Delete(), cb.Row(), cb.Raw()}
+	for _, p := range processors {
+		if err := p.Register("count-statements:"+t.Name(), func(*gorm.DB) { n.Add(1) }); err != nil {
+			t.Fatalf("register the statement counter: %v", err)
+		}
+	}
+	return func() int { return int(n.Load()) }
+}
+
+// TestPersistRefusesPayloadEnumerations checks that an invalid enumeration in
+// the payload of a new event, or in the cause a correction replaced, is
+// refused with ErrInvalid naming the field before any statement of the write
+// runs, the insert of the new item the write begins with included.
+func TestPersistRefusesPayloadEnumerations(t *testing.T) {
+	tn := openLoadTenants(t)
+	w := newPersistWorld()
+	base := w.structure()
+	mustPersist(t, tn, base)
+	statements := countStatements(t, tn.first)
+
+	withItem := func(writes model.Writes) model.Writes {
+		item := w.items()[1]
+		item.ID = nextID[ids.ItemID](&w.ids)
+		writes.Items = []ledger.ItemRecord{item}
+		return writes
+	}
+	seq := 10
+	event := func(payload ledger.Payload) model.Writes {
+		seq++
+		return withItem(model.Writes{Events: []ledger.EventRecord{w.event(w.u2, seq, payload.Kind(), payload, ledger.Cause{})}})
+	}
+	arranged := func(mutate func(*ledger.ConstraintKey)) model.Writes {
+		key := w.dependency(w.u2, w.u1).Key
+		mutate(&key)
+		return event(ledger.DependencyArranged{Dependency: key})
+	}
+	replaced := withItem(model.Writes{Corrections: []model.CorrectionWrite{{
+		Event: base.Events[0].ID, NewEvent: &ledger.EventFix{Cause: &ledger.Cause{}},
+		Record: ledger.CorrectionRecord{
+			At: w.now(), By: ledger.Registrant{Kind: ledger.RegistrantKindEngine}, Reason: "wrong cause",
+			Event: &ledger.EventFix{Cause: &ledger.Cause{Kind: "luck"}},
+		},
+	}}})
+	cases := []struct {
+		name  string
+		write model.Writes
+		field string
+	}{
+		{"a return kind", event(ledger.Returned{Submission: "s1", ReturnKind: "verdict"}), "ReturnKind"},
+		{"an issue owner", event(ledger.Returned{
+			Submission: "s1", ReturnKind: ledger.ReturnKindReview, Issues: []ledger.ReviewIssue{{ID: "i1", Owner: "nobody"}},
+		}), "Owner"},
+		{"a plan failure", event(ledger.PlanFailed{Version: 1, Failure: "boredom"}), "Failure"},
+		{"a plan invalidation", event(ledger.PlanInvalidated{Version: 1, Invalidation: "forgotten"}), "Invalidation"},
+		{"an unboard reason", event(ledger.Unboarded{Reason: "whim"}), "Reason"},
+		{"the kind of an arranged dependency", arranged(func(k *ledger.ConstraintKey) { k.Kind = "promise" }), "Dependency.Kind"},
+		{"the until of an arranged dependency", arranged(func(k *ledger.ConstraintKey) { k.Until = "someday" }), "Dependency.Until"},
+		{"the blocks of an arranged dependency", arranged(func(k *ledger.ConstraintKey) { k.Blocks = "lunch" }), "Dependency.Blocks"},
+		{"the cause a correction replaced", replaced, "Record.Event.Cause.Kind"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			before := statements()
+			if err := persist(tn, c.write); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.field) {
+				t.Errorf("error %v, want ErrInvalid naming %s", err, c.field)
+			}
+			if n := statements() - before; n != 0 {
+				t.Errorf("%d statements ran before the refusal, want none", n)
+			}
+		})
 	}
 }
 

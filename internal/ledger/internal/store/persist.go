@@ -34,6 +34,9 @@ func (s *Store) Persist(ctx context.Context, tx *gorm.DB, w model.Writes) error 
 	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return fmt.Errorf("ledger store: persist: %w", dbtx.ErrNotTransaction)
 	}
+	if err := checkPayloads(w); err != nil {
+		return fmt.Errorf("ledger store: persist: %w", err)
+	}
 	p := &persister{tx: tx.WithContext(ctx), projects: map[ids.ItemID]ids.ProjectID{}}
 	steps := []func(model.Writes) error{
 		p.items, p.events, p.constraints, p.holds, p.planVersions, p.submissions, p.decisions, p.pendings,
@@ -122,6 +125,16 @@ func invalid(format string, args ...any) error {
 func needID[T ~string](what, field string, v T) error {
 	if v == "" {
 		return invalid("%s: %s is empty", what, field)
+	}
+	return nil
+}
+
+func needValid[E interface {
+	~string
+	Valid() bool
+}](what, field string, v E) error {
+	if !v.Valid() {
+		return invalid("%s: %s is %q", what, field, v)
 	}
 	return nil
 }

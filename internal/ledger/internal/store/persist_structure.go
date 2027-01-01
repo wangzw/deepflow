@@ -139,6 +139,45 @@ func checkEvent(what string, e ledger.EventRecord) error {
 	return needRegistrant(what, "By.Registrant", e.By.Registrant)
 }
 
+// checkPayloads refuses an invalid enumeration in the payload of a new event
+// or in the cause a correction replaced, before any statement of the write.
+func checkPayloads(w model.Writes) error {
+	for _, e := range w.Events {
+		if err := checkPayload(fmt.Sprintf("event %s", e.ID), e.Payload); err != nil {
+			return err
+		}
+	}
+	for _, c := range w.Corrections {
+		if old := c.Record.Event; old != nil && old.Cause != nil && old.Cause.Kind != "" {
+			if err := needValid(fmt.Sprintf("correction of event %s", c.Event), "Record.Event.Cause.Kind", old.Cause.Kind); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkPayload(what string, p ledger.Payload) error {
+	switch v := p.(type) {
+	case ledger.PlanFailed:
+		return needValid(what, "Failure", v.Failure)
+	case ledger.PlanInvalidated:
+		return needValid(what, "Invalidation", v.Invalidation)
+	case ledger.DependencyArranged:
+		return checkKey(what, "Dependency", v.Dependency)
+	case ledger.Returned:
+		for _, issue := range v.Issues {
+			if err := needValid(what, fmt.Sprintf("Owner of issue %q", issue.ID), issue.Owner); err != nil {
+				return err
+			}
+		}
+		return needValid(what, "ReturnKind", v.ReturnKind)
+	case ledger.Unboarded:
+		return needValid(what, "Reason", v.Reason)
+	}
+	return nil
+}
+
 // deletions marks events deleted; the event keeps its Seq.
 func (p *persister) deletions(w model.Writes) error {
 	for _, d := range w.Deletions {
@@ -238,27 +277,34 @@ func (p *persister) allocateSeq() (int64, error) {
 }
 
 func checkConstraint(what string, c ledger.ConstraintRecord) error {
-	k := c.Key
-	if !k.Kind.Valid() {
-		return invalid("%s: Key.Kind is %q", what, k.Kind)
-	}
-	if err := needID(what, "Key.Waiting", k.Waiting); err != nil {
+	if err := checkKey(what, "Key", c.Key); err != nil {
 		return err
 	}
-	if err := needID(what, "Key.Counterpart", k.Counterpart); err != nil {
+	return needRegistrant(what, "RegisteredBy", c.RegisteredBy)
+}
+
+// checkKey refuses a constraint key, named field in the message, of an invalid
+// kind or step or without its items.
+func checkKey(what, field string, k ledger.ConstraintKey) error {
+	if err := needValid(what, field+".Kind", k.Kind); err != nil {
+		return err
+	}
+	if err := needID(what, field+".Waiting", k.Waiting); err != nil {
+		return err
+	}
+	if err := needID(what, field+".Counterpart", k.Counterpart); err != nil {
 		return err
 	}
 	if k.Kind == ledger.ConstraintDependency {
-		if !k.Until.Valid() {
-			return invalid("%s: Key.Until is %q", what, k.Until)
+		if err := needValid(what, field+".Until", k.Until); err != nil {
+			return err
 		}
-		if !k.Blocks.Valid() {
-			return invalid("%s: Key.Blocks is %q", what, k.Blocks)
-		}
-	} else if k.Until != "" || k.Blocks != "" {
+		return needValid(what, field+".Blocks", k.Blocks)
+	}
+	if k.Until != "" || k.Blocks != "" {
 		return invalid("%s: a wait has no Until or Blocks", what)
 	}
-	return needRegistrant(what, "RegisteredBy", c.RegisteredBy)
+	return nil
 }
 
 // liveKey selects the unremoved row of a constraint key.
