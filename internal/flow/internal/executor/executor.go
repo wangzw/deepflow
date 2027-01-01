@@ -67,7 +67,8 @@ type Executor struct {
 
 	mu      sync.Mutex
 	running map[execID]bool
-	// retry holds when an action whose own transaction failed may run again.
+	// retry holds when an action whose own transaction failed may run again;
+	// a run drops the entry of an action whose record ended or is gone.
 	retry map[execID]time.Time
 	// release counts the pending place releases of each tenant.
 	release map[tenant.ID]int
@@ -225,6 +226,15 @@ func (e *Executor) runTenant(ctx context.Context, id tenant.ID) (time.Time, erro
 	for x := range e.running {
 		if x.tenant == id {
 			executing[x.key] = true
+		}
+	}
+	live := make(map[ids.IdempotencyKey]bool, len(actions))
+	for _, a := range actions {
+		live[a.Key] = !endsExecution(core.ActionStatus(a.Status))
+	}
+	for x := range e.retry {
+		if x.tenant == id && !live[x.key] {
+			delete(e.retry, x)
 		}
 	}
 	for i, a := range actions {

@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/vislake/speed/pkg/db"
+	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
 )
@@ -106,4 +109,56 @@ func (e *Executor) Update(ctx context.Context, tx *gorm.DB, w core.ActionWrite, 
 		return fmt.Errorf("flow executor: updating action %q: %w", w.Action.Key, err)
 	}
 	return nil
+}
+
+// PruneActions deletes, in the caller's transaction tx, the actions of
+// project finished before before, except the tenant's action with the largest
+// Seq, and returns how many it deleted. The retry entries of the records it
+// deleted leave the retry table after the commit.
+func (e *Executor) PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
+	n, err := e.cfg.Repo.PruneActions(ctx, tx, project, before)
+	if err != nil {
+		return 0, fmt.Errorf("flow executor: pruning actions: %w", err)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	id, _ := tenant.FromContext(ctx)
+	var gone []execID
+	for _, x := range e.retryEntries(id) {
+		_, readErr := e.cfg.Repo.Action(ctx, tx, x.key)
+		switch {
+		case errors.Is(readErr, store.ErrNotFound):
+			gone = append(gone, x)
+		case readErr != nil:
+			return 0, fmt.Errorf("flow executor: pruning actions: %w", readErr)
+		}
+	}
+	if len(gone) == 0 {
+		return n, nil
+	}
+	err = db.AfterCommit(ctx, func(context.Context) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for _, x := range gone {
+			delete(e.retry, x)
+		}
+	})
+	if err != nil {
+		return 0, fmt.Errorf("flow executor: pruning actions: %w", err)
+	}
+	return n, nil
+}
+
+// retryEntries returns the retry table's entries of tenant id.
+func (e *Executor) retryEntries(id tenant.ID) []execID {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var xs []execID
+	for x := range e.retry {
+		if x.tenant == id {
+			xs = append(xs, x)
+		}
+	}
+	return xs
 }

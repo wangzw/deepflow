@@ -442,3 +442,90 @@ func TestResultInputTaken(t *testing.T) {
 		}
 	})
 }
+
+// TestRetryEntryDroppedWhenRecordEnds checks that the entry of an action
+// whose own transaction failed leaves the retry table when the line finishes
+// the record, not only when the action is launched again.
+func TestRetryEntryDroppedWhenRecordEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionCloseUnitIssue)
+		h.gate = make(chan core.ActionOutcome)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		r.start()
+		r.repo.Fail("PutAction", errors.New("disk I/O error"), 1)
+		h.gate <- rigDone
+		synctest.Wait()
+		if n := r.exec.RetryEntries(); n != 1 {
+			t.Fatalf("retry entries after the failed transaction: %d, want 1", n)
+		}
+
+		err := recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+			return r.exec.Update(ctx, tx, core.ActionWrite{Action: a.Ref()}, r.clock.Now())
+		})
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		r.exec.Wake()
+		synctest.Wait()
+		if n := r.exec.RetryEntries(); n != 0 {
+			t.Errorf("retry entries after the record ended: %d, want 0", n)
+		}
+	})
+}
+
+// TestPruneActionsDropsRetryEntries checks that PruneActions prunes through
+// the store in the caller's transaction and that the retry entries of the
+// records it pruned leave the table after the commit, a rolled-back prune
+// leaving them.
+func TestPruneActionsDropsRetryEntries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionCloseUnitIssue)
+		h.gate = make(chan core.ActionOutcome)
+		a := rigAction(core.ActionCloseUnitIssue, "unit-1")
+		r.record(r.ctx, a)
+		r.start()
+		r.repo.Fail("PutAction", errors.New("disk I/O error"), 1)
+		h.gate <- rigDone
+		synctest.Wait()
+		now := r.clock.Now()
+		err := recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+			if err := r.exec.Update(ctx, tx, core.ActionWrite{Action: a.Ref()}, now); err != nil {
+				return err
+			}
+			return r.exec.Record(ctx, tx, []core.Action{rigAction(core.ActionCloseUnitIssue, "unit-2")}, now)
+		})
+		if err != nil {
+			t.Fatalf("finishing the action: %v", err)
+		}
+		before := now.Add(time.Minute)
+
+		rolledBack := errors.New("rolled back")
+		err = recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+			if n, pruneErr := r.exec.PruneActions(ctx, tx, rigProject, before); pruneErr != nil || n != 1 {
+				t.Errorf("PruneActions = %d, %v; want 1, nil", n, pruneErr)
+			}
+			return rolledBack
+		})
+		if !errors.Is(err, rolledBack) {
+			t.Fatalf("transaction: %v", err)
+		}
+		if n := r.exec.RetryEntries(); n != 1 {
+			t.Errorf("retry entries after a rolled-back prune: %d, want 1", n)
+		}
+
+		var pruned int
+		err = recordIn(r, func(ctx context.Context, tx *gorm.DB) (err error) {
+			pruned, err = r.exec.PruneActions(ctx, tx, rigProject, before)
+			return err
+		})
+		if err != nil || pruned != 1 {
+			t.Fatalf("PruneActions = %d, %v; want 1, nil", pruned, err)
+		}
+		if n := r.exec.RetryEntries(); n != 0 {
+			t.Errorf("retry entries after the prune: %d, want 0", n)
+		}
+	})
+}
