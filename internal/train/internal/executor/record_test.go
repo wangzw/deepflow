@@ -1,0 +1,354 @@
+package executor
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vislake/speed/pkg/log"
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/train"
+	"github.com/wangzw/deepflow/internal/train/core"
+	"github.com/wangzw/deepflow/internal/train/internal/store"
+	"github.com/wangzw/deepflow/internal/train/internal/store/storefake"
+	"github.com/wangzw/deepflow/internal/train/internal/store/storetest"
+	"github.com/wangzw/deepflow/internal/train/port"
+)
+
+const testProject ids.ProjectID = "7f0c8e1a-6b3d-4d2e-9a51-0c9f3e2b1a40"
+
+var (
+	testStart = time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
+	errBoom   = errors.New("injected failure")
+)
+
+// testEnv is an executor on a fresh database, in a tenant's context whose log goes to logs.
+type testEnv struct {
+	db    *gorm.DB
+	repo  *storefake.FailingRepository
+	exec  *Executor
+	ctx   context.Context
+	logs  *bytes.Buffer
+	wakes int
+}
+
+func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	env := &testEnv{db: storetest.Open(t), logs: &bytes.Buffer{}}
+	s, err := store.New(store.Config{DB: env.db, Seq: changeseq.New()})
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	env.repo = storefake.Failing(s)
+	env.exec = &Executor{repo: env.repo, wake: func(context.Context, ids.ProjectID) { env.wakes++ }}
+	env.ctx = tenanttest.Enter(t, log.WithLogger(t.Context(), slog.New(slog.NewJSONHandler(env.logs, nil))), "tenant-one")
+	return env
+}
+
+// line returns a processing line whose target main holds nothing yet and whose next boarding entry and segment
+// are 4 and 7.
+func (env *testEnv) line(t *testing.T) *memLine {
+	t.Helper()
+	main := core.State{
+		Branch: core.TargetBranch{Name: "main", RecordedTip: "c0"},
+		Params: core.TrainParams{
+			BasicCheckCommand: "make check", BuildCredentials: []string{"NPM_TOKEN"}, MaxSegments: 2,
+		},
+		NextSequence: 4,
+		NextSegment:  7,
+	}
+	return newMemLine(env.repo, env.exec, testStart, map[string]core.State{"main": main})
+}
+
+func submit() core.Submit {
+	return core.Submit{Unit: "unit-1", Approval: "approval-1", Commits: core.CommitRange{From: "c0", To: "c1"}, Location: "/loc"}
+}
+
+func deliver(t *testing.T, env *testEnv, line *memLine, in core.Input, finish func(context.Context, *gorm.DB) error) {
+	t.Helper()
+	if err := line.Deliver(env.ctx, testProject, "main", in, finish); err != nil {
+		t.Fatalf("deliver %T: %v", in, err)
+	}
+}
+
+func (env *testEnv) commit(t *testing.T, fn func(context.Context, *gorm.DB) error) {
+	t.Helper()
+	if err := env.repo.Transact(env.ctx, fn); err != nil {
+		t.Fatalf("transaction: %v", err)
+	}
+}
+
+// recordActions records actions as a decision on main that changed no state.
+func (env *testEnv) recordActions(t *testing.T, actions []core.Action, now time.Time) {
+	t.Helper()
+	state := core.State{Branch: core.TargetBranch{Name: "main"}}
+	env.commit(t, func(ctx context.Context, tx *gorm.DB) error {
+		return env.exec.Record(ctx, tx, testProject, "main", &state, &state, actions, now)
+	})
+}
+
+func (env *testEnv) records(t *testing.T) []store.ActionRecord {
+	t.Helper()
+	got, err := env.repo.Actions(env.ctx, nil, store.ActionFilter{Projects: []ids.ProjectID{testProject}})
+	if err != nil {
+		t.Fatalf("read the action records: %v", err)
+	}
+	return got
+}
+
+func (env *testEnv) record(t *testing.T, key ids.IdempotencyKey) store.ActionRecord {
+	t.Helper()
+	got, err := env.repo.Actions(env.ctx, nil, store.ActionFilter{Keys: []ids.IdempotencyKey{key}})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("read action record %q: %d records, %v", key, len(got), err)
+	}
+	return got[0]
+}
+
+func keysOf(rs []store.ActionRecord) []string {
+	keys := make([]string, len(rs))
+	for i, r := range rs {
+		keys[i] = string(r.Key)
+	}
+	return keys
+}
+
+// TestRecordInsertsRenewsAndSettles checks that Record inserts a new action, leaves an unfinished one emitted
+// again alone, renews a finished one under a new Seq, keeping its attempts and first failure time when it ended in
+// a failure, and leaves an unfinished one emitted with other content, logging it; and that a delivery finishes
+// its record in the transaction of the decision it causes, so a rollback leaves the record unfinished.
+func TestRecordInsertsRenewsAndSettles(t *testing.T) {
+	env := newTestEnv(t)
+	line := env.line(t)
+
+	deliver(t, env, line, submit(), nil)
+	fetch := env.record(t, "fetch/4/7")
+	want := store.ActionRecord{
+		Project: testProject, Key: "fetch/4/7", Seq: 1, Kind: train.ActionFetch, Target: "main", Entry: 4, Segment: 7,
+		Payload: fetch.Payload, CreatedAt: testStart,
+	}
+	if !reflect.DeepEqual(fetch, want) {
+		t.Errorf("recorded fetch %+v, want %+v", fetch, want)
+	}
+	if got := keysOf(env.records(t)); !slices.Equal(got, []string{"fetch/4/7", "sweep/build/7"}) {
+		t.Errorf("records after the submit %q, want the fetch and the sweep of its build", got)
+	}
+	if env.wakes != 1 {
+		t.Errorf("wakes after the submit: %d, want 1", env.wakes)
+	}
+
+	env.recordActions(t, []core.Action{line.action("fetch/4/7")}, testStart.Add(time.Minute))
+	if again := env.record(t, "fetch/4/7"); !reflect.DeepEqual(again, fetch) || env.wakes != 1 {
+		t.Errorf("fetch emitted again while unfinished: %+v, %d wakes; want it unchanged and no wake", again, env.wakes)
+	}
+
+	deliver(t, env, line, core.FetchDone{Key: "fetch/4/7"}, env.exec.finish(fetch, outcome{result: []byte(`{"tip":"c0"}`)}, testStart))
+	done := env.record(t, "fetch/4/7")
+	if !done.FinishedAt.Equal(testStart) || done.Attempts != 1 || string(done.Result) != `{"tip":"c0"}` {
+		t.Errorf("delivered fetch: finished %v, %d attempts, result %s; want finished with its result", done.FinishedAt, done.Attempts, done.Result)
+	}
+	replay := env.record(t, "replay/4/7")
+	if err := env.repo.Transact(env.ctx, env.exec.finish(fetch, outcome{}, testStart)); !errors.Is(err, errStale) {
+		t.Errorf("finishing the finished fetch again: %v, want errStale", err)
+	}
+
+	env.repo.FailNext("AddAction", errBoom, 1)
+	err := line.Deliver(env.ctx, testProject, "main", core.ReplayDone{Key: "replay/4/7", Tip: "t1"}, env.exec.finish(replay, outcome{}, testStart))
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("delivery whose decision fails to record: %v, want the injected failure", err)
+	}
+	if got := env.record(t, "replay/4/7"); !reflect.DeepEqual(got, replay) || len(env.records(t)) != 3 || env.wakes != 2 {
+		t.Errorf("after the rolled back delivery: replay %+v, %d records, %d wakes; want it unfinished as before", got, len(env.records(t)), env.wakes)
+	}
+	deliver(t, env, line, core.ReplayDone{Key: "replay/4/7", Tip: "t1"}, env.exec.finish(replay, outcome{}, testStart))
+	deliver(t, env, line, core.BasicCheckDone{Key: "basic_check/4/7"}, env.exec.finish(env.record(t, "basic_check/4/7"), outcome{}, testStart))
+	deliver(t, env, line, core.PushDone{Key: "push/4/7", Branch: "train/main/7"}, env.exec.finish(env.record(t, "push/4/7"), outcome{}, testStart))
+	deliver(t, env, line, nil, nil)
+	deliver(t, env, line, core.CheckStartDone{Key: "check/7", Request: "req-1"}, env.exec.finish(env.record(t, "check/7"), outcome{}, testStart))
+
+	conclude := env.record(t, "conclude/7")
+	pending := core.CheckConcluded{Key: "conclude/7", Conclusion: core.ConclusionPending}
+	deliver(t, env, line, pending, env.exec.finish(conclude, outcome{}, testStart))
+	renewed := env.record(t, "conclude/7")
+	if renewed.Seq <= conclude.Seq || !renewed.FinishedAt.IsZero() || renewed.Attempts != 0 {
+		t.Errorf("conclusion read again after a success: %+v; want it renewed above Seq %d with no attempts", renewed, conclude.Seq)
+	}
+
+	unreachable := classify(port.ErrUnreachable)
+	line.now = testStart.Add(time.Hour)
+	deliver(t, env, line, pending, env.exec.finish(renewed, outcome{failure: &unreachable}, line.now))
+	failedOnce := env.record(t, "conclude/7")
+	checkFailures(t, "after one failure", failedOnce, renewed.Seq, 1, line.now, line.now.Add(5*time.Second))
+	line.now = line.now.Add(time.Minute)
+	deliver(t, env, line, pending, env.exec.finish(failedOnce, outcome{failure: &unreachable}, line.now))
+	failedTwice := env.record(t, "conclude/7")
+	checkFailures(t, "after two failures", failedTwice, failedOnce.Seq, 2, testStart.Add(time.Hour), line.now.Add(10*time.Second))
+	deliver(t, env, line, pending, env.exec.finish(failedTwice, outcome{}, line.now))
+	cleared := env.record(t, "conclude/7")
+	if cleared.Attempts != 0 || !cleared.FirstFailedAt.IsZero() || cleared.BlockedClass != "" || !cleared.NextTryAt.IsZero() {
+		t.Errorf("conclusion read again after a success following failures: %+v; want its failures cleared", cleared)
+	}
+
+	other := line.action("conclude/7").(core.ReadConclusion)
+	other.Request = "req-other"
+	env.recordActions(t, []core.Action{other}, line.now)
+	if got := env.record(t, "conclude/7"); !reflect.DeepEqual(got, cleared) {
+		t.Errorf("unfinished conclusion emitted with another request: %+v, want it unchanged", got)
+	}
+	if logs := env.logs.String(); !strings.Contains(logs, `"level":"ERROR"`) || !strings.Contains(logs, `"key":"conclude/7"`) {
+		t.Errorf("log after an action emitted with other content: %s; want an error naming its key", logs)
+	}
+}
+
+func checkFailures(t *testing.T, what string, r store.ActionRecord, above int64, attempts int, first, next time.Time) {
+	t.Helper()
+	if r.Seq <= above || !r.FinishedAt.IsZero() || r.Attempts != attempts || !r.FirstFailedAt.Equal(first) ||
+		!r.NextTryAt.Equal(next) || r.BlockedClass != train.BlockedPlatformUnreadable {
+		t.Errorf("conclusion read again %s: %+v; want it renewed above Seq %d with %d attempts, first failure at %v, "+
+			"next try at %v and class %q", what, r, above, attempts, first, next, train.BlockedPlatformUnreadable)
+	}
+}
+
+type derivedRef struct {
+	key     string
+	kind    train.ActionKind
+	entry   int64
+	segment int64
+	payload any
+}
+
+// coreKeyForms are the first elements of the keys the core writes.
+var coreKeyForms = []string{"fetch", "replay", "basic_check", "push", "check", "conclude", "ff", "tip", "cancel", "cleanup"}
+
+// TestDerivedRefActions checks the ref actions derived from the states before and after a decision: holding a new
+// or changed fixed segment, dropping the build ref of an ended segment and the fixed ref of an ended entry, and
+// sweeping when a build starts; none when nothing of these changed; and none under a key form the core writes.
+func TestDerivedRefActions(t *testing.T) {
+	base := core.State{
+		Entries: []core.BoardingEntry{
+			{Sequence: 4, Status: core.EntryOnTrain},
+			{Sequence: 5, Status: core.EntryBuilding, Build: &core.Build{Segment: 8, Step: core.StepFetch}},
+			{Sequence: 6, Status: core.EntryAwaitingAnswer, Fix: &core.FixedSegment{Base: "b1", Tip: "f1"}},
+		},
+		Segments: []core.Segment{{ID: 7, Entry: 4, Status: core.SegmentPassed}, {ID: 3, Entry: 2, Status: core.SegmentVoided}},
+	}
+	cases := []struct {
+		name   string
+		before *core.State
+		change func(s *core.State)
+		want   []derivedRef
+	}{
+		{"nothing changed", &base, func(*core.State) {}, nil},
+		{
+			"new fixed segment", &base, func(s *core.State) { s.Entries[0].Fix = &core.FixedSegment{Tip: "f9"} },
+			[]derivedRef{{"hold/4/f9", train.ActionHoldRef, 4, 0, holdPayload{Entry: 4, Commit: "f9"}}},
+		},
+		{
+			"changed fixed segment", &base, func(s *core.State) { s.Entries[2].Fix = &core.FixedSegment{Base: "b1", Tip: "f2"} },
+			[]derivedRef{{"hold/6/f2", train.ActionHoldRef, 6, 0, holdPayload{Entry: 6, Commit: "f2"}}},
+		},
+		{"same fixed tip on another base", &base, func(s *core.State) { s.Entries[2].Fix = &core.FixedSegment{Base: "b2", Tip: "f1"} }, nil},
+		{
+			"segment landed", &base, func(s *core.State) { s.Segments[0].Status = core.SegmentLanded },
+			[]derivedRef{{"drop/build/7", train.ActionDropRefs, 4, 7, refsPayload{Build: 7}}},
+		},
+		{
+			"segment voided", &base, func(s *core.State) { s.Segments[0].Status = core.SegmentVoided },
+			[]derivedRef{{"drop/build/7", train.ActionDropRefs, 4, 7, refsPayload{Build: 7}}},
+		},
+		{
+			"entry with a fixed segment ended", &base, func(s *core.State) { s.Entries[2].Status = core.EntryAlighted },
+			[]derivedRef{{"drop/fixed/6", train.ActionDropRefs, 6, 0, refsPayload{Entry: 6}}},
+		},
+		{"entry without a fixed segment ended", &base, func(s *core.State) { s.Entries[0].Status = core.EntryLanded }, nil},
+		{
+			"build started", &base, func(s *core.State) { s.Entries[2].Build = &core.Build{Segment: 9} },
+			[]derivedRef{{"sweep/build/9", train.ActionSweepRefs, 6, 9, refsPayload{Build: 9}}},
+		},
+		{"build moved on", &base, func(s *core.State) { s.Entries[1].Build.Step = core.StepReplay }, nil},
+		{"first decision of a target", nil, func(s *core.State) {
+			*s = core.State{Entries: []core.BoardingEntry{{Sequence: 1, Status: core.EntryBuilding, Build: &core.Build{Segment: 1}}}}
+		}, []derivedRef{{"sweep/build/1", train.ActionSweepRefs, 1, 1, refsPayload{Build: 1}}}},
+	}
+	for _, c := range cases {
+		after := base.Clone()
+		c.change(&after)
+		specs, err := refActions(c.before, &after)
+		if err != nil || len(specs) != len(c.want) {
+			t.Errorf("%s: %d ref actions, %v; want %d", c.name, len(specs), err, len(c.want))
+			continue
+		}
+		for i, s := range specs {
+			w := c.want[i]
+			if string(s.key) != w.key || s.kind != w.kind || s.entry != w.entry || s.segment != w.segment {
+				t.Errorf("%s: ref action %q %q of entry %d segment %d, want %q %q of %d and %d",
+					c.name, s.key, s.kind, s.entry, s.segment, w.key, w.kind, w.entry, w.segment)
+			}
+			checkPayload(t, s.payload, w.payload)
+			form, _, _ := strings.Cut(string(s.key), "/")
+			if slices.Contains(coreKeyForms, form) {
+				t.Errorf("%s: ref action key %q uses a form the core writes", c.name, s.key)
+			}
+		}
+	}
+}
+
+// TestIdempotencyKeys checks that a command's key differs across tries and renewals and is the same when read back
+// after a restart, that a platform key stays across tries and changes only when a retry was not applied, and that
+// both keys fit an idempotency key.
+func TestIdempotencyKeys(t *testing.T) {
+	env := newTestEnv(t)
+	line := env.line(t)
+	deliver(t, env, line, submit(), nil)
+	first := env.record(t, "fetch/4/7")
+
+	restarted, err := store.New(store.Config{DB: env.db, Seq: changeseq.New()})
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	reread, err := restarted.Actions(env.ctx, nil, store.ActionFilter{Keys: []ids.IdempotencyKey{"fetch/4/7"}})
+	if err != nil || len(reread) != 1 || execKey(reread[0]) != execKey(first) || platformKey(reread[0]) != platformKey(first) {
+		t.Errorf("keys read back after a restart: %v, %v; want those before it", reread, err)
+	}
+
+	unreachable := classify(port.ErrUnreachable)
+	var retried, reissued store.ActionRecord
+	env.commit(t, func(ctx context.Context, tx *gorm.DB) (err error) {
+		retried, err = env.repo.UpdateAction(ctx, tx, outcome{failure: &unreachable}.tried(first, testStart))
+		return err
+	})
+	if execKey(retried) == execKey(first) || platformKey(retried) != platformKey(first) {
+		t.Errorf("keys of a second try %q, %q; want a new command key and the platform key %q",
+			execKey(retried), platformKey(retried), platformKey(first))
+	}
+	env.commit(t, func(ctx context.Context, tx *gorm.DB) (err error) {
+		reissued, err = env.exec.reissue(ctx, tx, retried, testStart.Add(time.Minute))
+		return err
+	})
+	if reissued.Seq <= retried.Seq || !reissued.FinishedAt.IsZero() || !reissued.NextTryAt.IsZero() ||
+		reissued.Attempts != retried.Attempts || !reissued.FirstFailedAt.Equal(retried.FirstFailedAt) {
+		t.Errorf("record reissued after a retry not applied: %+v; want it renewed and due, its failures kept", reissued)
+	}
+	keys := []ids.IdempotencyKey{execKey(first), execKey(retried), execKey(reissued)}
+	if platformKey(reissued) == platformKey(first) || len(slices.Compact(slices.Clone(keys))) != 3 {
+		t.Errorf("keys after the reissue: platform %q, commands %q; want all new", platformKey(reissued), keys)
+	}
+
+	longest := store.ActionRecord{Project: testProject, Seq: math.MaxInt64, Attempts: math.MaxInt}
+	for _, k := range []ids.IdempotencyKey{execKey(longest), platformKey(longest)} {
+		if _, err := ids.ParseKey(string(k)); err != nil {
+			t.Errorf("key %q: %v", k, err)
+		}
+	}
+}
