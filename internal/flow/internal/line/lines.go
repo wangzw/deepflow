@@ -21,6 +21,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/internal/inputs"
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
@@ -56,6 +57,7 @@ type Options struct {
 	// DeferAfter is how many failures in a row defer an input; 3.
 	DeferAfter int
 	// MinBackoff and MaxBackoff bound the doubling wait after a failed run; 1 s, 1 min.
+	// A failed wait for a lower module's changes is tried again after MinBackoff.
 	MinBackoff, MaxBackoff time.Duration
 	// RetryDelay is a deferred input's first wait, doubling per failed retry up to MaxRetryDelay; 1 min, 1 h.
 	RetryDelay, MaxRetryDelay time.Duration
@@ -122,9 +124,17 @@ func (l *Lines) Start(ctx context.Context) error {
 	l.started, l.ctx = true, ctx
 	fctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	l.cancel = cancel
-	for _, w := range []changeseq.Waiter{l.pt.Ledger, l.pt.Train, l.pt.Agent, l.pt.External.ChangesAppended()} {
-		seen := w.ChangeSeq()
-		l.follows.Go(func() { l.follow(fctx, w, seen) })
+	for _, f := range []struct {
+		source flow.InputSource
+		waiter changeseq.Waiter
+	}{
+		{flow.SourceLedger, l.pt.Ledger},
+		{flow.SourceTrain, l.pt.Train},
+		{flow.SourceAgent, l.pt.Agent},
+		{flow.SourceExternal, l.pt.External.ChangesAppended()},
+	} {
+		seen := f.waiter.ChangeSeq()
+		l.follows.Go(func() { l.follow(fctx, f.source, f.waiter, seen) })
 	}
 	tenants, err := l.roster.List(ctx)
 	if err != nil {
@@ -147,13 +157,31 @@ func (l *Lines) Start(ctx context.Context) error {
 	return nil
 }
 
-func (l *Lines) follow(ctx context.Context, w changeseq.Waiter, seen uint64) {
+// follow wakes every line on each change of source that w reports after seen, until ctx
+// ends. A failed wait is tried again after Options.MinBackoff; a run of failures is logged
+// once, with its source and class.
+func (l *Lines) follow(ctx context.Context, source flow.InputSource, w changeseq.Waiter, seen uint64) {
+	failing := false
 	for {
 		next, err := w.WaitChange(ctx, seen)
-		if err != nil {
+		switch {
+		case ctx.Err() != nil:
 			return
+		case err != nil:
+			if !failing {
+				log.FromContext(ctx).Warn("flow lines cannot wait for changes", "source", source, "class", errclass.Of(err, classes...))
+			}
+			failing = true
+			timer := l.pt.Clock.NewTimer(l.opts.MinBackoff)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C():
+			}
+			continue
 		}
-		seen = next
+		failing, seen = false, next
 		l.mu.Lock()
 		for _, ln := range l.lines {
 			ln.loop.Wake()

@@ -380,6 +380,62 @@ func TestLowerChangesWakeLines(t *testing.T) {
 	}
 }
 
+// TestFailedWaitForChangesRetried checks that when waiting for the ledger's
+// changes fails twice in a row, the lines log the class once, wait again
+// after the minimum backoff each time, and a change after that wakes an
+// idle line.
+func TestFailedWaitForChangesRetried(t *testing.T) {
+	const secret = "/var/lib/deepflow/ledger.sock"
+	r := newLinesRig(t)
+	clk := timerClock{Manual: r.clock, armed: make(chan time.Duration, 10)}
+	r.clk = clk
+	r.addPolicy(t, project)
+	ledger := newFeed[port.LedgerChange]()
+	r.ledger.ChangesFunc = func(ctx context.Context, tx *gorm.DB, p ids.ProjectID, after int64, limit int) ([]port.LedgerChange, error) {
+		return ledger.serve(func(cs []port.LedgerChange) []port.LedgerChange {
+			got, _ := changes(ledgerNumber, cs...)(ctx, tx, p, after, limit)
+			return got
+		}), nil
+	}
+	seq, waits := changeseq.New(), newCounter()
+	var calls atomic.Int64
+	r.ledger.ChangeSeqFunc = seq.ChangeSeq
+	r.ledger.WaitChangeFunc = func(ctx context.Context, seen uint64) (uint64, error) {
+		waits.hit()
+		if calls.Add(1) <= 2 {
+			return 0, fmt.Errorf("read %s: %w", secret, errInjected)
+		}
+		return seq.WaitChange(ctx, seen)
+	}
+	hold := func(n int64) port.LedgerChange {
+		return port.LedgerChange{Number: n, Project: project, Item: unit, Kind: port.LedgerChangeHoldReleased, At: at(n)}
+	}
+	ledger.add(hold(1))
+	r.start(t)
+	ledger.idle.wait(t, "the end of the first run")
+	for i := range 2 {
+		waits.wait(t, fmt.Sprintf("failed wait %d", i+1))
+		select {
+		case d := <-clk.armed:
+			if d != time.Second {
+				t.Errorf("the lines wait %v after failed wait %d, want the minimum backoff of 1s", d, i+1)
+			}
+			r.clock.Advance(d)
+		case <-time.After(hung):
+			t.Fatalf("after failed wait %d for ledger changes the lines do not wait to try again", i+1)
+		}
+	}
+	waits.wait(t, "the wait after the failures")
+	ledger.add(hold(7))
+	seq.Bump()
+	r.await(t, "the ledger change after the failed waits", func() bool { return r.position(t, r.ctx, project, flow.SourceLedger) == 7 })
+	logs := r.logs.String()
+	if n := strings.Count(logs, `"msg":"flow lines cannot wait for changes"`); n != 1 || strings.Contains(logs, secret) ||
+		!strings.Contains(logs, `"source":"ledger","class":"failed"`) {
+		t.Errorf("%d records of the failed waits, want one with the source and the class only:\n%s", n, logs)
+	}
+}
+
 // TestWakeStartsNewProjectLine checks that a wake for a project or a
 // tenant without a line starts one that handles its inputs, and that a
 // second wake starts no second line.
