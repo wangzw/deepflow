@@ -30,7 +30,7 @@ func TestNewRejectsMissingDependencies(t *testing.T) {
 	if !errors.Is(err, agent.ErrInvalidRequest) {
 		t.Errorf("error %v does not wrap agent.ErrInvalidRequest", err)
 	}
-	for _, name := range []string{"Store", "Exec", "External", "Briefs", "Results", "Credentials", "Tokens", "Clock"} {
+	for _, name := range []string{"Store", "Exec", "Credentials", "Clock"} {
 		if !strings.Contains(err.Error(), name+" is nil") {
 			t.Errorf("error %q does not name %s", err, name)
 		}
@@ -445,21 +445,6 @@ func TestFakesFollowContract(t *testing.T) {
 		_, _, _ = g.store.AnswerQuestion(g.ctx, q, kept)
 		if a, had, _ := g.store.AnswerQuestion(g.ctx, q, agent.Answer{Text: "second", Source: agent.AnswerFromUser}); !had || a != kept {
 			t.Errorf("second answer = %+v, %v; want the first kept", a, had)
-		}
-	})
-
-	t.Run("results and tokens", func(t *testing.T) {
-		g := newRig(t)
-		g.results.scriptValidations(validation{result: agent.Result{Kind: "work-item-report"}})
-		if r, p, err := g.results.Validate([]string{"work-item-report"}, []byte("{}")); err != nil || len(p) != 0 || r.Kind != "work-item-report" {
-			t.Errorf("Validate = %+v, %v, %v", r, p, err)
-		}
-		v, d, err := g.tokens.Issue()
-		if err != nil || v == "" || d == "" || !slices.Equal(g.tokens.values(), []string{v}) {
-			t.Errorf("Issue = %q, %q, %v", v, d, err)
-		}
-		if m := g.results.methods(); !slices.Equal(m, []string{"Validate"}) {
-			t.Errorf("results calls = %v", m)
 		}
 	})
 }

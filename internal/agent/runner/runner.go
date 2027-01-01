@@ -86,11 +86,7 @@ func (s Settings) Validate() error {
 type Config struct {
 	Store       Store
 	Exec        port.Exec
-	External    port.External
-	Briefs      port.Briefs
-	Results     port.ResultCheck
 	Credentials credential.Credentials
-	Tokens      Tokens
 	Clock       clock.Clock
 	// Logger nil discards the runner's log.
 	Logger   *slog.Logger
@@ -141,11 +137,7 @@ func New(c Config) (*Runner, error) {
 	}{
 		{"Store", c.Store == nil},
 		{"Exec", c.Exec == nil},
-		{"External", c.External == nil},
-		{"Briefs", c.Briefs == nil},
-		{"Results", c.Results == nil},
 		{"Credentials", c.Credentials == nil},
-		{"Tokens", c.Tokens == nil},
 		{"Clock", c.Clock == nil},
 	} {
 		if d.missing {

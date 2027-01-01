@@ -51,7 +51,7 @@ func TestRunTokenCredentialName(t *testing.T) {
 func TestRunTokenRegister(t *testing.T) {
 	g := newRig(t)
 	run := ids.New[ids.RunID]()
-	value, _, _ := g.tokens.Issue()
+	value := "fake-run-token-value-" + string(ids.New[ids.EventID]())
 	if err := g.r.registerToken(g.ctx, run, value); err != nil {
 		t.Fatalf("registerToken: %v", err)
 	}

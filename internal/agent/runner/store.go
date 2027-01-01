@@ -36,10 +36,3 @@ type Store interface {
 	SetBriefVersion(ctx context.Context, session ids.SessionID, version string) error
 	AnswerQuestion(ctx context.Context, q agent.QuestionID, a agent.Answer) (agent.Answer, bool, error)
 }
-
-// Tokens issues run tokens.
-type Tokens interface {
-	// Issue returns a new run token and its digest. Only the run's credential
-	// may hold the value.
-	Issue() (value, digest string, err error)
-}
