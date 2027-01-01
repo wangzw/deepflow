@@ -258,6 +258,31 @@ func TestMarkKnownValidation(t *testing.T) {
 	f.markKnown(t, cred.Key, strings.Repeat("é", 1000), reconcile.MarkedKnown)
 }
 
+// TestMarkKnownReasonCapCountsPadding checks that the 2,000-byte cap
+// measures the reason as given: letters padded with spaces to 2,001 bytes
+// are refused, and padded to exactly 2,000 bytes they are accepted and
+// stored trimmed.
+func TestMarkKnownReasonCapCountsPadding(t *testing.T) {
+	f, _ := markFixture(t)
+	cred := finding(mustKey(t)(reconcile.CredentialKey("gh")), 1, item("a"))
+	f.save(t, CheckResult{At: at(10), Found: []reconcile.Anomaly{cred}})
+	letters := strings.Repeat("x", 1990)
+
+	over := letters + strings.Repeat(" ", 11)
+	if got, err := f.store.MarkKnown(f.ctx, cred.Key, over); !errors.Is(err, reconcile.ErrInvalidReason) || got != (reconcile.MarkKnownResult{}) {
+		t.Errorf("MarkKnown with %d bytes: %#v, %v; want the zero result and ErrInvalidReason", len(over), got, err)
+	}
+	if got := f.row(t, 1); got.KnownReason != nil {
+		t.Errorf("a refused reason was stored: %q", *got.KnownReason)
+	}
+
+	exact := letters + strings.Repeat(" ", 10)
+	f.markKnown(t, cred.Key, exact, reconcile.MarkedKnown)
+	if got := f.row(t, 1); got.KnownReason == nil || *got.KnownReason != letters {
+		t.Errorf("stored reason = %v, want the %d letters trimmed", got.KnownReason, len(letters))
+	}
+}
+
 // TestMarkKnownBumpsOnlyWhenApplied checks that the change sequence rises
 // after each applied mark, and not for NoSuchAnomaly, a refused call or a
 // stall source that fails, which also writes nothing.
