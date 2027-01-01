@@ -3,6 +3,7 @@ module github.com/wangzw/deepflow
 go 1.27.4
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/vislake/speed/pkg v0.0.0
 	github.com/yuin/goldmark v1.8.7
 	gorm.io/gorm v1.31.2
@@ -12,7 +13,6 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/jinzhu/now v1.1.5 // indirect
