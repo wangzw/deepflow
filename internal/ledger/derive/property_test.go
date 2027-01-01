@@ -787,14 +787,20 @@ func firstDifference(got, want []string) string {
 // random write on a random ledger, every difference of a constraint's value,
 // a hold's counterpart or a task's units that design-ledger requires a change
 // for has exactly one such change in Compare's result, and Compare reports no
-// other derived change.
+// other derived change. Apply's result is also checked against the
+// generator's own book.
 func TestCompareCoversEveryDifference(t *testing.T) {
 	seen := map[ledger.ChangeKind]bool{}
 	for seed := uint64(1); seed <= propertySeeds; seed++ {
-		before, w := randomLedger(rand.New(rand.NewPCG(seed, 0))).randomWrite()
+		g := randomLedger(rand.New(rand.NewPCG(seed, 0)))
+		before, w := g.randomWrite()
 		after, err := Apply(before, w)
 		if err != nil {
 			t.Errorf("seed %d: Apply: %v", seed, err)
+			continue
+		}
+		if !reflect.DeepEqual(after, g.book) {
+			t.Errorf("seed %d: Apply differs from the generator's book:\n%s", seed, bookDiff(after, g.book))
 			continue
 		}
 		changes, err := Compare(before, after, w)
