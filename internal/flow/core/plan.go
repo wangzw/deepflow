@@ -350,7 +350,8 @@ type Next struct {
 	// Queue are the entries the step queues for an architect or withdraws.
 	// Holds, user pauses and an unfinished advancing action do not hold them
 	// back (design-flow "单元的下一步"); the rule checks the preconditions
-	// that do.
+	// that do. Applied(false) keeps Queue, so a QueueWrite that records the
+	// run an entry was handed to goes in Flow, not here.
 	Queue []QueueWrite
 	// Start is the work branch start Action needs, nil when it needs none.
 	Start *BranchStart
