@@ -30,8 +30,8 @@ type Route struct {
 	Handler   gin.HandlerFunc
 }
 
-// Routes collects the routes the server units add, so the module's assembly
-// mounts them all without enumerating them. The zero value is usable and safe
+// Routes collects the routes of the dashboard's operations, so the module's
+// assembly mounts them all without enumerating them. The zero value is usable and safe
 // for concurrent use.
 //
 // Every route must be public: the browser listener has no gate and resolves

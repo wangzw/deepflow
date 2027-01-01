@@ -292,10 +292,11 @@ type fakeCall struct {
 	NilTx  bool
 }
 
-// fakeConversations is an in-memory Conversations that follows IF-0121-1: keys,
-// the three range forms with Reread, the refusal of a discarded conversation,
-// the project filter of List, the tenant requirement, and a sequence bumped on
-// every change. It has one tenant.
+// fakeConversations is an in-memory Conversations with intake's rules: a
+// repeated key returns the first result, a range takes one of three forms and
+// may add numbers to reread, a discarding or discarded conversation refuses
+// new words, List with a project also gives the global conversations, every
+// call needs a tenant, and every change bumps its sequence. It has one tenant.
 type fakeConversations struct {
 	*fakeSeq
 
