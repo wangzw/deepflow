@@ -79,6 +79,7 @@ func correctEvent(b *model.Book, in ledger.CorrectionInput) (model.CorrectionWri
 		func() error { return checkAmendBy(in.By) },
 		func() error { return checkNewReason(e, f.Reason) },
 		func() error { return checkNewCause(cause) },
+		func() error { return checkCauseRegistrant(e, cause) },
 		func() (err error) { issues, err = issueTexts(e, f.IssueTexts); return err },
 		func() error { return checkCause(b, cause) },
 		func() error { return checkCause(b, in.By.Cause) },
@@ -109,6 +110,16 @@ func checkNewReason(e ledger.EventRecord, reason *string) error {
 // names the field under CorrectionInput.EventFix.Cause.
 func checkNewCause(c ledger.Cause) error {
 	return checkBy("CorrectionInput.EventFix", ledger.By{Registrant: ledger.Registrant{Kind: ledger.RegistrantKindEngine}, Cause: c})
+}
+
+// checkCauseRegistrant returns a form error when c, an event's new cause, is
+// not zero and the engine did not register e: only the engine's events carry
+// a cause.
+func checkCauseRegistrant(e ledger.EventRecord, c ledger.Cause) error {
+	if c == (ledger.Cause{}) || e.By.Registrant.Kind == ledger.RegistrantKindEngine {
+		return nil
+	}
+	return formError("CorrectionInput.EventFix.Cause", "cannot be given to event %s, registered by a %s", e.ID, e.By.Registrant.Kind)
 }
 
 // issueTexts returns the current text of each issue texts names, or a form

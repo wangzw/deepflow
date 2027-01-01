@@ -184,6 +184,47 @@ func TestCorrectEventCause(t *testing.T) {
 	}
 }
 
+// TestCorrectRefusesCauseOnEventNotByEngine checks that a cause is given only
+// to an event the engine registered: an event of a run or a control refuses a
+// non-zero cause and nothing is written, an engine event takes it, and
+// clearing a cause stays allowed for every registrant.
+func TestCorrectRefusesCauseOnEventNotByEngine(t *testing.T) {
+	cause := ledger.Cause{Kind: ledger.CauseKindEvent, Event: workDone}
+	for _, r := range []ledger.Registrant{testRun, testControl} {
+		t.Run(string(r.Kind)+" refused", func(t *testing.T) {
+			b := amendBook().book
+			b.Events["item-u"][1].By.Registrant = r
+			w, err := applyMutation(t, b, eventCorrection(unitStarted, ledger.EventFix{Cause: &cause}))
+			if want := ledger.ErrForm.Error() + ": CorrectionInput.EventFix.Cause: "; !errors.Is(err, ledger.ErrForm) ||
+				!strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("Apply(cause on %s event) = %v, want ErrForm naming CorrectionInput.EventFix.Cause", r.Kind, err)
+			}
+			if !reflect.DeepEqual(w, model.Writes{}) {
+				t.Fatalf("a refused correction wrote %+v", w)
+			}
+		})
+		t.Run(string(r.Kind)+" cleared", func(t *testing.T) {
+			b := amendBook().book
+			old := ledger.Cause{Kind: ledger.CauseKindRun, Run: "run-q"}
+			b.Events["item-u"][1].By.Registrant = r
+			b.Events["item-u"][1].By.Cause = old
+			w, err := applyMutation(t, b, eventCorrection(unitStarted, ledger.EventFix{Cause: &ledger.Cause{}}))
+			if want := eventWrites(unitStarted, ledger.EventFix{Cause: &old}, ledger.EventFix{Cause: &ledger.Cause{}}); err != nil ||
+				!reflect.DeepEqual(w, want) {
+				t.Fatalf("Apply(clear cause of %s event) = %+v, %v; want %+v", r.Kind, w, err, want)
+			}
+		})
+	}
+	t.Run("engine accepted", func(t *testing.T) {
+		b := amendBook().book
+		w, err := applyMutation(t, b, eventCorrection(unitStarted, ledger.EventFix{Cause: &cause}))
+		if want := eventWrites(unitStarted, ledger.EventFix{Cause: &ledger.Cause{}}, ledger.EventFix{Cause: &cause}); err != nil ||
+			!reflect.DeepEqual(w, want) {
+			t.Fatalf("Apply(cause on engine event) = %+v, %v; want %+v", w, err, want)
+		}
+	})
+}
+
 // TestCorrectIssueTexts checks that issue texts replace the texts of the
 // return's issues they name, which must exist, in the order of their IDs.
 func TestCorrectIssueTexts(t *testing.T) {
