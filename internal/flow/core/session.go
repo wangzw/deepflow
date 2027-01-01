@@ -421,9 +421,10 @@ type SessionStarted struct {
 }
 
 // CredentialsMissing is the data of a start that did not happen because
-// credentials could not be obtained: their names, never their values.
+// credentials could not be obtained: their names, never their values. A
+// check-credentials action's payload and data have its shape too.
 type CredentialsMissing struct {
-	Names []string
+	Names []string `json:"names"`
 }
 
 // EncodeCredentialsMissing returns the data of a credentials-missing start
