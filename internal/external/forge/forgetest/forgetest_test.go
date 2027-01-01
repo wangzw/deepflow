@@ -100,11 +100,13 @@ func TestFakeForgeListOrderAndPaging(t *testing.T) {
 	f.CloseIssueOutside(repo, refs[0], external.CloseCompleted)
 
 	p1, err := f.ListIssues(ctx, repo, forge.ListQuery{Since: t0, Page: 1})
-	if err != nil || !p1.Full || len(p1.Issues) != 2 || p1.Issues[0].Ref != refs[1] || p1.Issues[1].Ref != refs[2] {
+	if err != nil || !p1.Full || len(p1.Issues) != 2 || p1.Issues[0].Ref != refs[1] || p1.Issues[1].Ref != refs[2] ||
+		!p1.Latest.Equal(p1.Issues[1].Updated) {
 		t.Fatalf("page 1 = %+v, %v", p1, err)
 	}
 	p2, err := f.ListIssues(ctx, repo, forge.ListQuery{Since: t0, Page: 2})
-	if err != nil || p2.Full || len(p2.Issues) != 1 || p2.Issues[0].Ref != refs[0] || p2.Issues[0].Open {
+	if err != nil || p2.Full || len(p2.Issues) != 1 || p2.Issues[0].Ref != refs[0] || p2.Issues[0].Open ||
+		!p2.Latest.Equal(p2.Issues[0].Updated) {
 		t.Fatalf("page 2 = %+v, %v", p2, err)
 	}
 	// Since is inclusive.
@@ -116,7 +118,8 @@ func TestFakeForgeListOrderAndPaging(t *testing.T) {
 
 	cm := f.AddComment(repo, refs[1], "alice")
 	cp, err := f.ListComments(ctx, repo, forge.ListQuery{Since: t0, Page: 1})
-	if err != nil || len(cp.Comments) != 1 || cp.Comments[0].ID != cm.ID || cp.Comments[0].Issue != refs[1] {
+	if err != nil || len(cp.Comments) != 1 || cp.Comments[0].ID != cm.ID || cp.Comments[0].Issue != refs[1] ||
+		!cp.Latest.Equal(cp.Comments[0].Updated) {
 		t.Fatalf("comments = %+v, %v", cp, err)
 	}
 }

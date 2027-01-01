@@ -72,11 +72,17 @@ func TestListIssuesSince(t *testing.T) {
 	})
 }
 
+// TestListIssuesExcludesPullRequests checks that pull requests are left out
+// of the page but count for Full and Latest.
 func TestListIssuesExcludesPullRequests(t *testing.T) {
+	base := time.Date(2027, 1, 1, 4, 0, 0, 0, time.UTC)
 	var raw []map[string]any
 	for i := 1; i <= 100; i++ {
-		e := map[string]any{"number": i, "html_url": "https://github.com/probe-owner/probe-repo/issues/x", "state": "open", "body": nil}
-		if i == 7 {
+		e := map[string]any{
+			"number": i, "html_url": "https://github.com/probe-owner/probe-repo/issues/x", "state": "open", "body": nil,
+			"updated_at": base.Add(time.Duration(i) * time.Second),
+		}
+		if i == 7 || i == 100 {
 			e["pull_request"] = map[string]any{"url": "u"}
 		}
 		raw = append(raw, e)
@@ -87,12 +93,15 @@ func TestListIssuesExcludesPullRequests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListIssues: %v", err)
 	}
-	if !page.Full || len(page.Issues) != 99 {
-		t.Errorf("Full = %v, issues = %d; want true, 99", page.Full, len(page.Issues))
+	if !page.Full || len(page.Issues) != 98 {
+		t.Errorf("Full = %v, issues = %d; want true, 98", page.Full, len(page.Issues))
+	}
+	if want := base.Add(100 * time.Second); !page.Latest.Equal(want) {
+		t.Errorf("Latest = %v; want %v, the update time of pull request 100", page.Latest, want)
 	}
 	for _, in := range page.Issues {
-		if in.Ref.Ref == "7" {
-			t.Error("pull request 7 listed")
+		if in.Ref.Ref == "7" || in.Ref.Ref == "100" {
+			t.Errorf("pull request %s listed", in.Ref.Ref)
 		}
 	}
 }
@@ -255,20 +264,25 @@ func TestListComments(t *testing.T) {
 	})
 	t.Run("pull request comment dropped", func(t *testing.T) {
 		f := newFake(t)
+		base := time.Date(2027, 1, 1, 4, 0, 0, 0, time.UTC)
 		mk := func(id int, kind string) map[string]any {
 			return map[string]any{
 				"id": id, "html_url": "https://github.com/probe-owner/probe-repo/" + kind + "/3#issuecomment-" + strings.Repeat("9", 3),
-				"issue_url": "https://api.github.com/repos/probe-owner/probe-repo/issues/3",
-				"user":      map[string]any{"login": "a"},
+				"issue_url":  "https://api.github.com/repos/probe-owner/probe-repo/issues/3",
+				"user":       map[string]any{"login": "a"},
+				"updated_at": base.Add(time.Duration(id) * time.Minute),
 			}
 		}
-		f.replyJSON(commentsPath, commentQuery("2", ""), []map[string]any{mk(1, "pull"), mk(2, "issues")})
+		f.replyJSON(commentsPath, commentQuery("2", ""), []map[string]any{mk(2, "issues"), mk(3, "pull")})
 		page, err := New(f, nil).ListComments(t.Context(), probeRepo, forge.ListQuery{Page: 2, Fresh: true})
 		if err != nil {
 			t.Fatalf("ListComments: %v", err)
 		}
 		if len(page.Comments) != 1 || page.Comments[0].ID != "2" {
 			t.Errorf("comments = %+v; want only comment 2", page.Comments)
+		}
+		if want := base.Add(3 * time.Minute); !page.Latest.Equal(want) {
+			t.Errorf("Latest = %v; want %v, the update time of the pull request comment", page.Latest, want)
 		}
 		if page.Full {
 			t.Error("Full = true for two entries")

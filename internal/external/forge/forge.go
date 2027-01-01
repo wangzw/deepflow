@@ -111,6 +111,9 @@ type IssuePage struct {
 	// NotModified is true when a conditional request found nothing changed;
 	// Issues and Full are then those of the page the forge answered before.
 	NotModified bool
+	// Latest is the latest update time of the entries on the forge's page,
+	// those left out of Issues included; zero for an empty page.
+	Latest time.Time
 }
 
 // Issue is an issue as listed.
@@ -132,6 +135,9 @@ type CommentPage struct {
 	// NotModified is true when a conditional request found nothing changed;
 	// Comments and Full are then those of the page the forge answered before.
 	NotModified bool
+	// Latest is the latest update time of the entries on the forge's page,
+	// those left out of Comments included; zero for an empty page.
+	Latest time.Time
 }
 
 // Comment is a comment as listed.

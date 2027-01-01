@@ -557,6 +557,7 @@ func (f *Forge) ListIssues(_ context.Context, repo forge.Repo, q forge.ListQuery
 	page := forge.IssuePage{Full: hi-lo == f.pageSize, NotModified: f.notModified(rs, "issues", q, len(recs))}
 	for _, r := range recs[lo:hi] {
 		page.Issues = append(page.Issues, r.issue)
+		page.Latest = r.issue.Updated
 	}
 	return page, nil
 }
@@ -585,6 +586,7 @@ func (f *Forge) ListComments(_ context.Context, repo forge.Repo, q forge.ListQue
 	page := forge.CommentPage{Full: hi-lo == f.pageSize, NotModified: f.notModified(rs, "comments", q, len(recs))}
 	for _, r := range recs[lo:hi] {
 		page.Comments = append(page.Comments, r.comment)
+		page.Latest = r.comment.Updated
 	}
 	return page, nil
 }

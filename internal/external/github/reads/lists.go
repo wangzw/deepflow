@@ -43,9 +43,9 @@ type rawComment struct {
 }
 
 // ListIssues lists one page of the repository's issues by update time,
-// oldest first, pull requests left out. Full is decided on the entries
-// GitHub returned, before pull requests are dropped. A not-modified reply
-// gives the page of the cached body.
+// oldest first, pull requests left out. Full and Latest are decided on the
+// entries GitHub returned, before pull requests are dropped. A not-modified
+// reply gives the page of the cached body.
 func (r *Reader) ListIssues(ctx context.Context, repo forge.Repo, q forge.ListQuery) (forge.IssuePage, error) {
 	var raw []rawIssue
 	notModified, err := r.listPage(ctx, repo, "/issues", q, "issues", &raw)
@@ -54,6 +54,9 @@ func (r *Reader) ListIssues(ctx context.Context, repo forge.Repo, q forge.ListQu
 	}
 	page := forge.IssuePage{Full: len(raw) >= perPage, NotModified: notModified}
 	for _, in := range raw {
+		if in.UpdatedAt.After(page.Latest) {
+			page.Latest = in.UpdatedAt
+		}
 		if len(in.PullRequest) > 0 && string(in.PullRequest) != "null" {
 			continue
 		}
@@ -89,6 +92,9 @@ func (r *Reader) ListComments(ctx context.Context, repo forge.Repo, q forge.List
 	}
 	page := forge.CommentPage{Full: len(raw) >= perPage, NotModified: notModified}
 	for _, c := range raw {
+		if c.UpdatedAt.After(page.Latest) {
+			page.Latest = c.UpdatedAt
+		}
 		pageURL, _, _ := strings.Cut(c.HTMLURL, "#")
 		if isPullRequestURL(pageURL) {
 			continue

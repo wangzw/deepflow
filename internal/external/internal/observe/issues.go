@@ -72,7 +72,7 @@ func (k kinds) observeIssues(ctx context.Context) (int, error) {
 
 func (k kinds) issuePage(ctx context.Context, q forge.ListQuery) (listPage[forge.Issue], error) {
 	p, err := k.reader.ListIssues(ctx, k.repo, q)
-	return listPage[forge.Issue]{Entries: p.Issues, Full: p.Full}, err
+	return listPage[forge.Issue]{Entries: p.Issues, Full: p.Full, Latest: p.Latest}, err
 }
 
 func issueUpdated(is forge.Issue) time.Time { return is.Updated }

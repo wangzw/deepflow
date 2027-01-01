@@ -152,17 +152,23 @@ func TestReadPositionStopsAtLatestWhenBudgetSpent(t *testing.T) {
 	}
 }
 
-// issueScript is a forge.Reader whose ListIssues answers each query with the
-// page answer gives and records the queries.
-type issueScript struct {
+// listScript is a forge.Reader whose ListIssues and ListComments answer each
+// query with the page issues and comments give, and record the queries.
+type listScript struct {
 	forge.Reader
-	answer  func(q forge.ListQuery) forge.IssuePage
-	queries []forge.ListQuery
+	issues   func(q forge.ListQuery) forge.IssuePage
+	comments func(q forge.ListQuery) forge.CommentPage
+	queries  []forge.ListQuery
 }
 
-func (s *issueScript) ListIssues(_ context.Context, _ forge.Repo, q forge.ListQuery) (forge.IssuePage, error) {
+func (s *listScript) ListIssues(_ context.Context, _ forge.Repo, q forge.ListQuery) (forge.IssuePage, error) {
 	s.queries = append(s.queries, q)
-	return s.answer(q), nil
+	return s.issues(q), nil
+}
+
+func (s *listScript) ListComments(_ context.Context, _ forge.Repo, q forge.ListQuery) (forge.CommentPage, error) {
+	s.queries = append(s.queries, q)
+	return s.comments(q), nil
 }
 
 func listed(ref string, updated time.Time) forge.Issue {
@@ -174,7 +180,7 @@ func listed(ref string, updated time.Time) forge.Issue {
 // position where it is.
 func TestReadPositionNotModifiedKeepsPosition(t *testing.T) {
 	since := hours(3)
-	s := &issueScript{answer: func(forge.ListQuery) forge.IssuePage {
+	s := &listScript{issues: func(forge.ListQuery) forge.IssuePage {
 		return forge.IssuePage{Issues: []forge.Issue{listed("1", since.Add(time.Minute))}, NotModified: true}
 	}}
 	got, err := readList(t.Context(), since, kinds{reader: s}.issuePage, issueUpdated)
@@ -192,7 +198,7 @@ func TestReadPositionNotModifiedKeepsPosition(t *testing.T) {
 func TestReadPositionFullNotModifiedPageReadOn(t *testing.T) {
 	since := hours(1)
 	cached := []forge.Issue{listed("1", hours(2)), listed("2", hours(3))}
-	s := &issueScript{answer: func(q forge.ListQuery) forge.IssuePage {
+	s := &listScript{issues: func(q forge.ListQuery) forge.IssuePage {
 		if q.Since.Equal(since) {
 			return forge.IssuePage{Issues: cached, Full: true, NotModified: true}
 		}
@@ -211,6 +217,64 @@ func TestReadPositionFullNotModifiedPageReadOn(t *testing.T) {
 	}
 	if !got.Complete || !got.Position.Equal(hours(4).Add(-5*time.Minute)) {
 		t.Fatalf("position = %v, complete = %v", got.Position, got.Complete)
+	}
+}
+
+// TestReadPositionFilteredFullPageReadOn checks, for both lists, that a full
+// page whose entries were all left out is read on from the page's latest
+// update time, which also moves the position when nothing later is read.
+func TestReadPositionFilteredFullPageReadOn(t *testing.T) {
+	since, latest, later := hours(1), hours(2), hours(3)
+	wantQueries := []forge.ListQuery{{Since: since, Page: 1}, {Since: latest, Page: 1}}
+	for _, tc := range []struct {
+		name         string
+		nextEntries  bool
+		wantPosition time.Time
+	}{
+		{"entries on the next page", true, later.Add(-5 * time.Minute)},
+		{"empty next page", false, latest.Add(-5 * time.Minute)},
+	} {
+		t.Run("issues, "+tc.name, func(t *testing.T) {
+			var next forge.IssuePage
+			if tc.nextEntries {
+				next = forge.IssuePage{Issues: []forge.Issue{listed("1", later)}, Latest: later}
+			}
+			s := &listScript{issues: func(q forge.ListQuery) forge.IssuePage {
+				if q.Since.Equal(since) {
+					return forge.IssuePage{Full: true, Latest: latest}
+				}
+				return next
+			}}
+			got, err := readList(t.Context(), since, kinds{reader: s}.issuePage, issueUpdated)
+			checkRead(t, got, err, s.queries, wantQueries, len(next.Issues), tc.wantPosition)
+		})
+		t.Run("comments, "+tc.name, func(t *testing.T) {
+			var next forge.CommentPage
+			if tc.nextEntries {
+				next = forge.CommentPage{Comments: []forge.Comment{{Updated: later}}, Latest: later}
+			}
+			s := &listScript{comments: func(q forge.ListQuery) forge.CommentPage {
+				if q.Since.Equal(since) {
+					return forge.CommentPage{Full: true, Latest: latest}
+				}
+				return next
+			}}
+			got, err := readList(t.Context(), since, kinds{reader: s}.commentPage, commentUpdated)
+			checkRead(t, got, err, s.queries, wantQueries, len(next.Comments), tc.wantPosition)
+		})
+	}
+}
+
+func checkRead[T any](t *testing.T, got listRead[T], err error, queries, wantQueries []forge.ListQuery, wantEntries int, wantPosition time.Time) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(queries, wantQueries) {
+		t.Fatalf("queries = %+v, want %+v", queries, wantQueries)
+	}
+	if len(got.Entries) != wantEntries || !got.Complete || !got.Position.Equal(wantPosition) {
+		t.Fatalf("entries = %d, complete = %v, position = %v; want %d, true, %v", len(got.Entries), got.Complete, got.Position, wantEntries, wantPosition)
 	}
 }
 

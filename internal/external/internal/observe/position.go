@@ -15,6 +15,9 @@ const (
 type listPage[T any] struct {
 	Entries []T
 	Full    bool
+	// Latest is the latest update time on the forge's page, entries left
+	// out of Entries included.
+	Latest time.Time
 }
 
 type pageFetcher[T any] func(ctx context.Context, q forge.ListQuery) (listPage[T], error)
@@ -46,31 +49,22 @@ func readList[T any](ctx context.Context, since time.Time, fetch pageFetcher[T],
 			return listRead[T]{Position: since}, err
 		}
 		out.Entries = append(out.Entries, page.Entries...)
-		pageLatest := time.Time{}
-		sameAsStart := true
+		pageLatest := page.Latest
 		for _, e := range page.Entries {
-			u := updated(e)
-			if u.After(pageLatest) {
-				pageLatest = u
-			}
-			if !u.Equal(start) {
-				sameAsStart = false
-			}
+			pageLatest = laterOf(pageLatest, updated(e))
 		}
-		if pageLatest.After(latest) {
-			latest = pageLatest
-		}
-		if !page.Full || len(page.Entries) == 0 {
+		latest = laterOf(latest, pageLatest)
+		if !page.Full {
 			out.Complete = true
 			if !latest.IsZero() {
 				out.Position = laterOf(since, latest.Add(-positionLag))
 			}
 			return out, nil
 		}
-		if sameAsStart {
-			pageNo++
-		} else {
+		if pageLatest.After(start) {
 			start, pageNo = pageLatest, 1
+		} else {
+			pageNo++
 		}
 	}
 }
