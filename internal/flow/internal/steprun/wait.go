@@ -58,7 +58,10 @@ func wait(ctx context.Context, e port.Exec, c clock.Clock, req Request, cmd ids.
 		}
 		return w.ended(EndLostNeverStarted, "the command was lost and never confirmed started"), nil
 	case port.EndReasonSandboxDestroyed:
-		return w.ended(EndLost, "the sandbox was destroyed while the command ran"), nil
+		if st.ConfirmedStarted {
+			return w.ended(EndLost, "the sandbox was destroyed while the command ran"), nil
+		}
+		return w.ended(EndLostNeverStarted, "the sandbox was destroyed before the command was confirmed started"), nil
 	case port.EndReasonCancelled:
 		return w.ended(EndLost, "the command was cancelled"), nil
 	case port.EndReasonExited:

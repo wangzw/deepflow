@@ -256,7 +256,7 @@ func TestWaitEndReasons(t *testing.T) {
 		{"lost confirmed started", endedWith(port.EndReasonLost, true), EndLost},
 		{"lost never confirmed started", endedWith(port.EndReasonLost, false), EndLostNeverStarted},
 		{"sandbox destroyed", endedWith(port.EndReasonSandboxDestroyed, true), EndLost},
-		{"sandbox destroyed never confirmed", endedWith(port.EndReasonSandboxDestroyed, false), EndLost},
+		{"sandbox destroyed never confirmed", endedWith(port.EndReasonSandboxDestroyed, false), EndLostNeverStarted},
 		{"cancelled", endedWith(port.EndReasonCancelled, true), EndLost},
 	}
 	for _, tc := range cases {
