@@ -231,19 +231,44 @@ func TestTrackReopensAfterClosed(t *testing.T) {
 	})
 }
 
+// TestTrackIsIdempotent checks that the same snapshot gives the same result,
+// and that a snapshot holding that result as the store keeps it, opened and
+// closed periods alike, gives nothing further.
 func TestTrackIsIdempotent(t *testing.T) {
+	scope := func(p string) reconcile.Object {
+		return reconcile.Object{Project: ids.ProjectID(p), Kind: reconcile.ObjectProject}
+	}
 	s := trackSnap(100, false, []reconcile.Period{
+		{Kind: reconcile.PeriodSandboxBackendUnreachable, Start: atMin(30), End: endAt(atMin(40))},
 		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scopeQ, Start: atMin(10)},
-	}, failedRound("p", endAt(atMin(5)), reconcile.PlatformUnreadable), failedRound("q", endAt(atMin(5)), reconcile.PlatformRateLimit))
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scopeProject, Start: atMin(5), End: endAt(atMin(60))},
+		{Kind: reconcile.PeriodPlatformTokenInvalid, Scope: scope("r"), Start: atMin(50)},
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scope("v"), Start: atMin(20)},
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scope("w"), Start: atMin(20)},
+	},
+		failedRound("p", endAt(atMin(5)), reconcile.PlatformUnreadable),
+		failedRound("q", endAt(atMin(5)), reconcile.PlatformRateLimit),
+		failedRound("r", nil, reconcile.PlatformUnreadable),
+		okRound("w", 90))
 	o1, c1 := reconcile.TrackPeriods(s)
+	checkPeriods(t, o1, []reconcile.Period{
+		{Kind: reconcile.PeriodSandboxBackendUnreachable, Start: atMin(100)},
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scopeProject, Start: atMin(60)},
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scope("r"), Start: atMin(100)},
+	})
+	checkPeriods(t, c1, []reconcile.Period{
+		{Kind: reconcile.PeriodPlatformTokenInvalid, Scope: scope("r"), Start: atMin(50), End: endAt(atMin(100))},
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scope("v"), Start: atMin(20), End: endAt(atMin(100))},
+		{Kind: reconcile.PeriodPlatformUnreadable, Scope: scope("w"), Start: atMin(20), End: endAt(atMin(90))},
+	})
 	o2, c2 := reconcile.TrackPeriods(s)
 	checkPeriods(t, o2, o1)
 	checkPeriods(t, c2, c1)
 
-	// Applying the result gives a state that yields nothing further.
+	st := &periodStore{t: t, periods: slices.Clone(s.Periods)}
+	st.apply(o1, c1)
 	next := s
-	next.Periods = append([]reconcile.Period(nil), s.Periods...)
-	next.Periods = append(next.Periods, o1...)
+	next.Periods = slices.Clone(st.periods)
 	o3, c3 := reconcile.TrackPeriods(next)
 	checkPeriods(t, o3, nil)
 	checkPeriods(t, c3, nil)

@@ -188,6 +188,7 @@ func TestElapsedAgreesWithFake(t *testing.T) {
 		reconcile.PeriodServiceNotRunning, reconcile.PeriodSandboxBackendUnreachable,
 		reconcile.PeriodPlatformUnreadable, reconcile.PeriodTargetBranchFault,
 		reconcile.PeriodDispatchStopped, reconcile.PeriodProjectPaused, reconcile.PeriodHold,
+		reconcile.PeriodPlatformTokenInvalid,
 	}
 	scopes := []reconcile.Object{
 		{},
