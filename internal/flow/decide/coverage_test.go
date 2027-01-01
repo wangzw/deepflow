@@ -17,6 +17,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
 	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
+	taskrules "github.com/wangzw/deepflow/internal/flow/decide/task"
 	"github.com/wangzw/deepflow/internal/flow/decide/unitwork"
 )
 
@@ -34,6 +35,7 @@ var registers = map[string]func(*core.Rules) error{
 	"plans":    plans.Register,
 	"sessions": sessions.Register,
 	"unitwork": unitwork.Register,
+	"task":     taskrules.Register,
 }
 
 // entries maps every cell of every registry of r, and every next-step row, to

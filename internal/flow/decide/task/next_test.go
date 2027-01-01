@@ -1,0 +1,363 @@
+package task_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/decide/task"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const (
+	architect = ids.SessionID("0190a0b2-0000-7000-8000-0000000000c1")
+	archRun   = ids.RunID("0190a0b2-0000-7000-8000-0000000000d1")
+)
+
+var taskObj = core.ObjectRef{Kind: core.ObjectTask, ID: string(theTask)}
+
+func rules(t *testing.T, allow bool) *core.Rules {
+	t.Helper()
+	r := &core.Rules{}
+	if err := task.Register(r); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := r.SetPrecondition(func(*core.Snapshot, core.ObjectRef, core.ActionKind) bool { return allow }); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func taskSnap(state flow.TaskState, edits []coretest.TaskEdit, opts ...coretest.Option) *core.Snapshot {
+	return coretest.NewSnapshot(project, at(1000), append([]coretest.Option{coretest.WithTask(theTask, state, edits...)}, opts...)...)
+}
+
+func withQueue(q ...core.QueueEntry) coretest.TaskEdit {
+	return func(t *core.TaskView) { t.Queue = q }
+}
+
+func withSession() coretest.Option {
+	return coretest.WithSession(architect, port.SessionKindArchitect, taskObj)
+}
+
+func decoded(t *testing.T, n core.Next) core.SessionBrief {
+	t.Helper()
+	if n.Action == nil {
+		t.Fatalf("no action, wait %q", n.Wait)
+	}
+	b, err := core.DecodeSessionBrief(*n.Action)
+	if err != nil {
+		t.Fatalf("DecodeSessionBrief: %v", err)
+	}
+	return b
+}
+
+func ledgerEvent(n core.Next) port.EventPayload {
+	for _, w := range n.Ledger {
+		if e, ok := w.(port.RecordEvent); ok {
+			return e.Payload
+		}
+	}
+	return nil
+}
+
+func hold(reason flow.HoldReason) coretest.TaskEdit {
+	return func(t *core.TaskView) {
+		t.Ledger.Holds = append(t.Ledger.Holds, port.Hold{ID: "h", Item: theTask, Reason: reason.String()})
+	}
+}
+
+func verified(noMore bool, verdict *bool) coretest.TaskEdit {
+	return func(t *core.TaskView) { t.Ledger.NoMoreUnits, t.Ledger.Verification = noMore, verdict }
+}
+
+func themeUnit(theme bool) coretest.Option {
+	return coretest.WithUnit(coretest.OtherUnit, flow.UnitEnded, coretest.OfTask(theTask), func(u *core.UnitView) { u.Ledger.Theme = theme })
+}
+
+// withdrawn returns the numbers of the entries the writes take out.
+func withdrawn(ws []core.FlowWrite) []int64 {
+	var nos []int64
+	for _, w := range ws {
+		if q, ok := w.(core.QueueWrite); ok && q.Removed {
+			nos = append(nos, q.Entry.No)
+		}
+	}
+	return nos
+}
+
+func yes() *bool { v := true; return &v }
+
+// TestTaskNextRows checks each row of the table of states of design-flow
+// "任务的判定表" with a state that reaches it and one that falls through it.
+func TestTaskNextRows(t *testing.T) {
+	entry1 := entry(7, flow.OriginQuestion, 1, unitA)
+	running := func(tv *core.TaskView) { tv.Run = flow.RunRunning }
+	openUnit := func(tv *core.TaskView) {
+		tv.Ledger.Units = []port.ItemInfo{{ID: unitA, Kind: port.ItemKindUnit, Task: theTask, Status: port.StatusStarted}}
+	}
+	tests := []struct {
+		name  string
+		state flow.TaskState
+		edits []coretest.TaskEdit
+		opts  []coretest.Option
+		check func(t *testing.T, n core.Next, ok bool)
+	}{
+		{"row 1 withdrawn, no unit left", flow.TaskWithdrawing, nil, nil, func(t *testing.T, n core.Next, ok bool) {
+			if _, is := ledgerEvent(n).(port.Cancelled); !ok || !is {
+				t.Errorf("ok %v, event %T, want a cancelled event", ok, ledgerEvent(n))
+			}
+		}},
+		{"row 1 falls through: architect still running", flow.TaskWithdrawing, []coretest.TaskEdit{running}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if !ok || n.Wait != task.WaitUnitsEnd || n.Ledger != nil {
+				t.Errorf("ok %v, wait %q, ledger %v, want the wait of row 2", ok, n.Wait, n.Ledger)
+			}
+		}},
+		{"row 2 withdrawn, unit not ended", flow.TaskWithdrawing, []coretest.TaskEdit{openUnit}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if !ok || n.Wait != task.WaitUnitsEnd {
+				t.Errorf("ok %v, wait %q", ok, n.Wait)
+			}
+		}},
+		{"row 3 takes the first entry", flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(entry1)}, nil, func(t *testing.T, n core.Next, ok bool) {
+			b := decoded(t, n)
+			if b.Purpose != core.PurposeArchitectWork || b.Origin != flow.OriginQuestion || !slices.Equal(b.Units, []ids.ItemID{unitA}) ||
+				!slices.Contains(b.Carried, core.CarriedItem{Kind: core.CarriedQueueEntry, No: 7}) {
+				t.Errorf("brief %+v", b)
+			}
+		}},
+		{"row 3 skips a held back entry", flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(func() core.QueueEntry {
+			e := entry1
+			e.HeldBack = &flow.HeldBack{Kind: flow.HeldBackQuestion, Ref: "r"}
+			return e
+		}())}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if !ok || n.Action != nil || n.Wait != task.WaitUnitChanges {
+				t.Errorf("ok %v, action %v, wait %q, want the wait of row 5", ok, n.Action, n.Wait)
+			}
+		}},
+		{"row 4 starts the decomposition", flow.TaskDecomposing, nil, nil, func(t *testing.T, n core.Next, ok bool) {
+			b := decoded(t, n)
+			if b.Matter != "decompose" || !b.First || b.Session != "" {
+				t.Errorf("brief %+v", b)
+			}
+		}},
+		{"row 4 resumes the session it has", flow.TaskDecomposing, nil, []coretest.Option{withSession()}, func(t *testing.T, n core.Next, ok bool) {
+			if b := decoded(t, n); b.First || b.Session != architect {
+				t.Errorf("brief %+v", b)
+			}
+		}},
+		{"row 5 waits for the units", flow.TaskAwaitingUnits, nil, nil, func(t *testing.T, n core.Next, ok bool) {
+			if !ok || n.Wait != task.WaitUnitChanges || n.Action != nil {
+				t.Errorf("ok %v, wait %q", ok, n.Wait)
+			}
+		}},
+		{"row 6 waits for a hold", flow.TaskVerifying, []coretest.TaskEdit{hold(flow.HoldIterationLimit)}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if n.Wait != task.WaitHoldReleased {
+				t.Errorf("wait %q", n.Wait)
+			}
+		}},
+		{"row 7 waits for an answer: entry held back", flow.TaskVerifying, []coretest.TaskEdit{withQueue(func() core.QueueEntry {
+			e := entry1
+			e.HeldBack = &flow.HeldBack{Kind: flow.HeldBackPending, Ref: "p"}
+			return e
+		}())}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if n.Wait != task.WaitAnswer {
+				t.Errorf("wait %q", n.Wait)
+			}
+		}},
+		{"row 7 waits for an answer: pending of the architect", flow.TaskVerifying, []coretest.TaskEdit{func(tv *core.TaskView) {
+			tv.Ledger.Pendings = []port.PendingValue{{ID: "p1", Raiser: archRun}}
+		}}, []coretest.Option{withSession(), coretest.WithSessionRun(architect, archRun, func(r *core.RunView) { r.Ended = true })}, func(t *testing.T, n core.Next, ok bool) {
+			if n.Wait != task.WaitAnswer {
+				t.Errorf("wait %q", n.Wait)
+			}
+		}},
+		{"row 7 falls through: pending answered", flow.TaskVerifying, []coretest.TaskEdit{func(tv *core.TaskView) {
+			tv.Ledger.Pendings = []port.PendingValue{{ID: "p1", Raiser: archRun, Answered: true}}
+		}}, []coretest.Option{withSession(), coretest.WithSessionRun(architect, archRun)}, func(t *testing.T, n core.Next, ok bool) {
+			if decoded(t, n).Matter != "verify" {
+				t.Errorf("want the resume of row 9")
+			}
+		}},
+		{"row 8 ends a verified task", flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes())}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if _, is := ledgerEvent(n).(port.Completed); !is {
+				t.Errorf("event %T", ledgerEvent(n))
+			}
+		}},
+		{"row 8 ends a task that needs no verification", flow.TaskVerifying, []coretest.TaskEdit{verified(true, nil)}, []coretest.Option{themeUnit(true)}, func(t *testing.T, n core.Next, ok bool) {
+			if _, is := ledgerEvent(n).(port.Completed); !is {
+				t.Errorf("event %T", ledgerEvent(n))
+			}
+		}},
+		{"row 9: two theme units need verification", flow.TaskVerifying, []coretest.TaskEdit{verified(true, nil)}, []coretest.Option{themeUnit(false)}, func(t *testing.T, n core.Next, ok bool) {
+			if b := decoded(t, n); b.Matter != "verify" {
+				t.Errorf("brief %+v", b)
+			}
+		}},
+		{"row 9 resumes the verification", flow.TaskVerifying, nil, []coretest.Option{withSession()}, func(t *testing.T, n core.Next, ok bool) {
+			if b := decoded(t, n); b.Matter != "verify" || b.Session != architect || b.First {
+				t.Errorf("brief %+v", b)
+			}
+		}},
+		{"row 8 is held by a user pause", flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes()), hold(flow.HoldUserPause)}, nil, func(t *testing.T, n core.Next, ok bool) {
+			if n.Wait != task.WaitEndNotAllowed || n.Ledger != nil {
+				t.Errorf("wait %q ledger %v", n.Wait, n.Ledger)
+			}
+		}},
+		{"row 10 answers an ended task", flow.TaskEnded, []coretest.TaskEdit{func(tv *core.TaskView) {
+			tv.Deliveries = []core.Delivery{{Kind: core.DeliveryQuestion, Ref: "q1", Session: architect}}
+		}}, []coretest.Option{coretest.WithSession(architect, port.SessionKindArchitect, taskObj, func(v *core.SessionView) { v.Ended = true })}, func(t *testing.T, n core.Next, ok bool) {
+			b := decoded(t, n)
+			if b.Purpose != core.PurposeArchitectReplyOnly || b.Session != architect || b.EndedArchitect != port.EndedArchitectReplyOnly ||
+				!slices.Contains(b.Carried, core.CarriedItem{Kind: core.CarriedDelivery, Delivery: core.DeliveryQuestion, Ref: "q1"}) {
+				t.Errorf("brief %+v", b)
+			}
+		}},
+		{"row 10 falls through: nothing undelivered", flow.TaskEnded, []coretest.TaskEdit{func(tv *core.TaskView) {
+			tv.Deliveries = []core.Delivery{{Kind: core.DeliveryQuestion, Ref: "q1", Delivered: true}}
+		}}, []coretest.Option{withSession()}, func(t *testing.T, n core.Next, ok bool) {
+			if ok {
+				t.Errorf("step %+v", n)
+			}
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := taskSnap(tc.state, tc.edits, tc.opts...)
+			n, ok, err := rules(t, true).NextStep(s, taskObj)
+			if err != nil {
+				t.Fatalf("NextStep: %v", err)
+			}
+			tc.check(t, n, ok)
+		})
+	}
+}
+
+// TestTaskEndStep checks what ending a task writes and raises.
+func TestTaskEndStep(t *testing.T) {
+	issue := func(tv *core.TaskView) { tv.Ledger.Issue = &port.IssueRef{} }
+	mail := core.MailboxEntry{Kind: flow.MailboxApproved, Since: at(2)}
+	q := entry(3, flow.OriginQuestion, 1, unitA)
+	end := func(tv *core.TaskView) { tv.Mailbox = []core.MailboxEntry{mail}; tv.Queue = []core.QueueEntry{q} }
+	t.Run("cancelled", func(t *testing.T) {
+		s := taskSnap(flow.TaskWithdrawing, []coretest.TaskEdit{issue, end}, withSession())
+		n, _, _ := rules(t, true).NextStep(s, taskObj)
+		if _, is := ledgerEvent(n).(port.Cancelled); !is {
+			t.Fatalf("event %T", ledgerEvent(n))
+		}
+		if !slices.Contains(withdrawn(n.Flow), q.No) ||
+			!slices.ContainsFunc(n.Flow, func(w core.FlowWrite) bool {
+				m, ok := w.(core.MailboxWrite)
+				return ok && m.Removed && m.Entry.Kind == mail.Kind
+			}) ||
+			!slices.Contains(n.Flow, core.FlowWrite(core.TaskRecordWrite{Task: theTask, Ended: true})) {
+			t.Errorf("flow writes %+v", n.Flow)
+		}
+		kindsOf := map[core.ActionKind]string{}
+		for _, a := range n.Actions {
+			kindsOf[a.Kind] = a.For
+		}
+		if kindsOf[core.ActionCloseTaskIssue] != task.ForNotPlanned {
+			t.Errorf("close-task-issue For %q", kindsOf[core.ActionCloseTaskIssue])
+		}
+		if _, ok := kindsOf[core.ActionEndSession]; !ok {
+			t.Error("no end-session action")
+		}
+		if err := n.Validate(); err != nil {
+			t.Errorf("Validate: %v", err)
+		}
+	})
+	t.Run("completed closes as completed, without an issue or session raises nothing", func(t *testing.T) {
+		s := taskSnap(flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes()), issue})
+		n, _, _ := rules(t, true).NextStep(s, taskObj)
+		if len(n.Actions) != 1 || n.Actions[0].For != task.ForCompleted {
+			t.Errorf("actions %+v", n.Actions)
+		}
+		s = taskSnap(flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes())})
+		if n, _, _ = rules(t, true).NextStep(s, taskObj); len(n.Actions) != 0 {
+			t.Errorf("actions %+v", n.Actions)
+		}
+	})
+	t.Run("cancellation while the project is paused keeps the record", func(t *testing.T) {
+		paused := coretest.WithProjectView(func(p *core.ProjectView) { since := at(5); p.PausedSince = &since })
+		s := taskSnap(flow.TaskWithdrawing, []coretest.TaskEdit{issue, end}, paused)
+		n, _, _ := rules(t, true).NextStep(s, taskObj)
+		if _, is := ledgerEvent(n).(port.Cancelled); !is || len(n.Flow) != 0 || len(n.Actions) != 0 {
+			t.Errorf("event %T, flow %+v, actions %+v", ledgerEvent(n), n.Flow, n.Actions)
+		}
+	})
+}
+
+// TestTaskTakeWithdrawsStale checks that a write-plan entry whose unit has a
+// plan is taken out when its turn comes, unless it is held back.
+func TestTaskTakeWithdrawsStale(t *testing.T) {
+	stale := entry(1, flow.OriginWritePlan, 1, unitA)
+	real := entry(2, flow.OriginQuestion, 2, unitB)
+	planned := unit(unitA, flow.UnitAwaitingStart)
+	t.Run("withdrawn with the take", func(t *testing.T) {
+		s := taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(stale, real)}, planned)
+		n, _, _ := rules(t, true).NextStep(s, taskObj)
+		if !slices.Contains(withdrawn(n.Flow), stale.No) || decoded(t, n).Carried[0].No != 2 {
+			t.Errorf("flow %+v", n.Flow)
+		}
+	})
+	t.Run("withdrawn with a wait, and not when the action is refused", func(t *testing.T) {
+		s := taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(stale)}, planned)
+		n, _, _ := rules(t, true).NextStep(s, taskObj)
+		if n.Wait != task.WaitUnitChanges || !slices.Contains(withdrawn(n.Flow), stale.No) {
+			t.Errorf("wait %q flow %+v", n.Wait, n.Flow)
+		}
+		s = taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(stale, real)}, planned)
+		if n, _, _ = rules(t, false).NextStep(s, taskObj); len(n.Flow) != 0 {
+			t.Errorf("flow %+v after a refused start", n.Flow)
+		}
+	})
+	t.Run("held back on a pending stays", func(t *testing.T) {
+		held := stale
+		held.HeldBack = &flow.HeldBack{Kind: flow.HeldBackPending, Ref: "p"}
+		s := taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(held)}, planned)
+		if n, _, _ := rules(t, true).NextStep(s, taskObj); len(n.Flow) != 0 {
+			t.Errorf("flow %+v", n.Flow)
+		}
+	})
+	t.Run("a unit awaiting its plan keeps its entry", func(t *testing.T) {
+		s := taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(stale)}, unit(unitA, flow.UnitAwaitingPlan))
+		if n, _, _ := rules(t, true).NextStep(s, taskObj); decoded(t, n).Origin != flow.OriginWritePlan {
+			t.Errorf("step %+v", n)
+		}
+	})
+}
+
+// TestTaskUnitAwaitingPlan checks the two rows of a unit awaiting its plan.
+func TestTaskUnitAwaitingPlan(t *testing.T) {
+	obj := core.ObjectRef{Kind: core.ObjectUnit, ID: string(unitA)}
+	blocked := func(value port.ConstraintValue) coretest.UnitEdit {
+		return func(u *core.UnitView) {
+			u.Ledger.Dependencies = []port.DependencyValue{{
+				Dependency: port.Dependency{Kind: port.ConstraintKindDependency, Waiting: unitA, Counterpart: unitB, Until: port.UntilSubmitted, Blocks: port.BlocksPlan},
+				Value:      value,
+			}}
+		}
+	}
+	snap := func(q []core.QueueEntry, edits ...coretest.UnitEdit) *core.Snapshot {
+		return taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(q...)}, unit(unitA, flow.UnitAwaitingPlan, edits...))
+	}
+	n, ok, err := rules(t, true).NextStep(snap(nil, blocked(port.ConstraintValueNotMet)), obj)
+	if err != nil || !ok || n.Wait != task.WaitPlanDependency || len(n.Queue) != 0 {
+		t.Errorf("unmet dependency: %+v %v %v", n, ok, err)
+	}
+	n, ok, _ = rules(t, true).NextStep(snap(nil, blocked(port.ConstraintValueMet)), obj)
+	if !ok || len(n.Queue) != 1 || n.Queue[0].Entry.Origin != flow.OriginWritePlan || n.Queue[0].Entry.Units[0] != unitA || !n.Queue[0].Entry.Since.Equal(at(1000)) {
+		t.Errorf("queued: %+v", n)
+	}
+	queued := entry(4, flow.OriginWritePlan, 1, unitA)
+	queued.Taken = archRun
+	if n, _, _ = rules(t, true).NextStep(snap([]core.QueueEntry{queued}), obj); len(n.Queue) != 0 || n.Wait != task.WaitPlanQueued {
+		t.Errorf("already handled: %+v", n)
+	}
+	if err := n.Validate(); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+}

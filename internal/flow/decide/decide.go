@@ -7,6 +7,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
 	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
+	"github.com/wangzw/deepflow/internal/flow/decide/task"
 	"github.com/wangzw/deepflow/internal/flow/decide/unitwork"
 )
 
@@ -25,6 +26,7 @@ func Rules() (*core.Rules, error) {
 		projects.Register,
 		plans.Register,
 		unitwork.Register,
+		task.Register,
 	} {
 		if err := register(r); err != nil {
 			return nil, err
