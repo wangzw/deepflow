@@ -3,6 +3,7 @@ package cred
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -157,9 +158,9 @@ func TestRegisterSigningCredential(t *testing.T) {
 	t.Run("an error of the credential module is passed on", func(t *testing.T) {
 		for _, m := range []credfake.Method{credfake.MethodList, credfake.MethodCreate} {
 			fake, s, ctx := newSigning(t, "host")
-			boom := errors.New("credfake: injected failure")
+			boom := fmt.Errorf("credfake: injected failure: %w", credential.ErrUpstream)
 			fake.FailNext(m, boom)
-			if id, err := s.Signing(ctx); !errors.Is(err, boom) || id != "" {
+			if id, err := s.Signing(ctx); !errors.Is(err, credential.ErrUpstream) || id != "" {
 				t.Errorf("%v failing: Signing = %q, %v", m, id, err)
 			}
 		}
@@ -184,4 +185,32 @@ func TestRegisterSigningCredential(t *testing.T) {
 			t.Fatalf("Signing = %v, want the tenant error", err)
 		}
 	})
+}
+
+func TestSigningTextsClassified(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		fail  credfake.Method
+		err   error
+		class error
+	}{
+		{"list", credfake.MethodList, speedFailure(credential.ErrUpstream), credential.ErrUpstream},
+		{"create", credfake.MethodCreate, speedFailure(credential.ErrQuotaExceeded), credential.ErrQuotaExceeded},
+		{"name taken by another credential", credfake.MethodCreate, speedFailure(credential.ErrNameTaken), credential.ErrNameTaken},
+		{"unclassified", credfake.MethodList, errors.New(speedText), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fake, s, ctx := newSigning(t, "host")
+			fake.FailNext(c.fail, c.err)
+			id, err := s.Signing(ctx)
+			if err == nil || id != "" {
+				t.Fatalf("Signing = %q, %v; want an error", id, err)
+			}
+			wantNoSpeedText(t, err)
+			if c.class != nil && !errors.Is(err, c.class) {
+				t.Errorf("error %q does not match %v", err, c.class)
+			}
+			wantNoExecSentinel(t, err)
+		})
+	}
 }

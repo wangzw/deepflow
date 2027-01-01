@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/vislake/speed/pkg/credential"
+	"github.com/vislake/speed/pkg/credential/delivery"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/sandbox"
 
@@ -49,6 +51,48 @@ func causeName(err error) string {
 		}
 	}
 	return "unknown"
+}
+
+// otherClasses are the errors of exec and of speed's credential modules that errorClass names
+// after the sandbox module's, matched in this order.
+var otherClasses = []struct {
+	err  error
+	name string
+}{
+	{errBackendFailed, "lifecycle.errBackendFailed"},
+	{exec.ErrBackendUnavailable, "exec.ErrBackendUnavailable"},
+	{exec.ErrNoSuchSandbox, "exec.ErrNoSuchSandbox"},
+	{exec.ErrSandboxDestroyed, "exec.ErrSandboxDestroyed"},
+	{exec.ErrInvalidRequest, "exec.ErrInvalidRequest"},
+	{exec.ErrNoQuota, "exec.ErrNoQuota"},
+	{exec.ErrCommandsRunning, "exec.ErrCommandsRunning"},
+	{exec.ErrImageUnusable, "exec.ErrImageUnusable"},
+	{exec.ErrMountRejected, "exec.ErrMountRejected"},
+	{exec.ErrPrepareFailed, "exec.ErrPrepareFailed"},
+	{delivery.ErrInvalidPlan, "delivery.ErrInvalidPlan"},
+	{delivery.ErrUnsupported, "delivery.ErrUnsupported"},
+	{delivery.ErrNotFound, "delivery.ErrNotFound"},
+	{delivery.ErrNotRunning, "delivery.ErrNotRunning"},
+	{delivery.ErrBusy, "delivery.ErrBusy"},
+	{delivery.ErrGone, "delivery.ErrGone"},
+	{credential.ErrNotFound, "credential.ErrNotFound"},
+	{credential.ErrUnavailable, "credential.ErrUnavailable"},
+	{credential.ErrNotPermitted, "credential.ErrNotPermitted"},
+}
+
+// errorClass names the class of err for the log: the sandbox module's sentinel it matches, else
+// the exec or credential sentinel, else "unclassified". It never returns err's text, which may
+// carry words of speed or a host path.
+func errorClass(err error) string {
+	if name := causeName(err); name != "unknown" {
+		return name
+	}
+	for _, c := range otherClasses {
+		if errors.Is(err, c.err) {
+			return c.name
+		}
+	}
+	return "unclassified"
 }
 
 // backendError returns exec's error for err, which the sandbox module answered to op on sandbox id

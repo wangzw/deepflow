@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -313,11 +316,11 @@ func TestSyncTable(t *testing.T) {
 		c := x.register(x.ctx, "A", "v0")
 		x.disable(c)
 		x.write("A", "v1")
-		injected := errors.New("credfake: injected failure")
+		injected := fmt.Errorf("credfake: injected failure: %w", credential.ErrUpstream)
 		x.fake.FailNext(mEnable, injected)
 		_, _, err := x.s.Sync(x.ctx, []string{"A"})
-		if !errors.Is(err, injected) {
-			t.Fatalf("error %v, want the injected one", err)
+		if !errors.Is(err, credential.ErrUpstream) {
+			t.Fatalf("error %v, want the injected one's class", err)
 		}
 		wantNoExecSentinel(t, err)
 		x.wantStored(tenantA, "A", "v1", credential.UnavailableDisabled)
@@ -578,4 +581,104 @@ func TestSyncSkipsPrefix(t *testing.T) {
 		t.Errorf("a skipped name with bad syntax: error %v, want ErrInvalidRequest", err)
 	}
 	x.wantStored(tenantA, prefix+"0a1b", "v", "")
+}
+
+// speedText is the text a fake speed error carries; neither it nor the host path may reach a caller.
+const speedText = "SPEEDTEXT /srv/secret/credentials"
+
+func speedFailure(class error) error { return fmt.Errorf("%s: %w", speedText, class) }
+
+func wantNoSpeedText(t *testing.T, err error) {
+	t.Helper()
+	if err != nil && (strings.Contains(err.Error(), "SPEEDTEXT") || strings.Contains(err.Error(), "/srv/secret")) {
+		t.Errorf("error %q carries speed's text or a host path", err)
+	}
+}
+
+func TestSyncTextsCarryNoPathOrSpeedText(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		fail  credfake.Method
+		err   error
+		class error
+		setup func(x *fixture)
+	}{
+		{"list", mList, speedFailure(credential.ErrUpstream), credential.ErrUpstream, func(x *fixture) { x.write("A", "v") }},
+		{"create", mCreate, speedFailure(credential.ErrQuotaExceeded), credential.ErrQuotaExceeded, func(x *fixture) { x.write("A", "v") }},
+		{
+			"create name taken by another credential", mCreate, speedFailure(credential.ErrNameTaken), credential.ErrNameTaken,
+			func(x *fixture) { x.write("A", "v") },
+		},
+		{"replace", mReplace, speedFailure(credential.ErrRejected), credential.ErrRejected, func(x *fixture) {
+			x.register(x.ctx, "A", "old")
+			x.write("A", "new")
+		}},
+		{"replace a disabled one", mReplace, speedFailure(credential.ErrRejected), credential.ErrRejected, func(x *fixture) {
+			x.disable(x.register(x.ctx, "A", "old"))
+			x.write("A", "new")
+		}},
+		{"enable", mEnable, speedFailure(credential.ErrUpstream), credential.ErrUpstream, func(x *fixture) {
+			x.disable(x.register(x.ctx, "A", "old"))
+			x.write("A", "new")
+		}},
+		{"disable", mDisable, speedFailure(credential.ErrUpstream), credential.ErrUpstream, func(x *fixture) {
+			x.register(x.ctx, "A", "old")
+		}},
+		{"hold", mHold, speedFailure(credential.ErrInUse), credential.ErrInUse, func(x *fixture) {
+			x.register(x.ctx, "A", "old")
+			x.write("A", "old")
+		}},
+		{"value", mValue, speedFailure(credential.ErrUpstream), credential.ErrUpstream, func(x *fixture) {
+			x.register(x.ctx, "A", "old")
+			x.write("A", "old")
+		}},
+		{
+			"value disabled between list and value", mValue, speedFailure(credential.ErrUnavailable), credential.ErrUnavailable,
+			func(x *fixture) {
+				x.register(x.ctx, "A", "old")
+				x.write("A", "old")
+			},
+		},
+		{"unclassified", mList, errors.New(speedText), nil, func(x *fixture) { x.write("A", "v") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newFixture(t)
+			c.setup(x)
+			x.fake.FailNext(c.fail, c.err)
+			_, _, err := x.s.Sync(x.ctx, []string{"A"})
+			if err == nil {
+				t.Fatal("Sync succeeded, want an error")
+			}
+			wantNoSpeedText(t, err)
+			if c.class != nil && !errors.Is(err, c.class) {
+				t.Errorf("error %q does not match %v", err, c.class)
+			}
+			wantNoExecSentinel(t, err)
+		})
+	}
+
+	t.Run("directory", func(t *testing.T) {
+		for _, c := range []struct {
+			name  string
+			dir   func(x *fixture) string
+			class error
+		}{
+			{"missing", func(x *fixture) string { return filepath.Join(x.dir, "missing") }, syscall.ENOENT},
+			{"not a directory", func(x *fixture) string {
+				x.write("file", "")
+				return filepath.Join(x.dir, "file")
+			}, syscall.ENOTDIR},
+		} {
+			x := newFixture(t)
+			dir := c.dir(x)
+			x.useDir(dir)
+			_, err := x.s.Check(x.ctx, []string{"A"})
+			if err == nil || strings.Contains(err.Error(), dir) || strings.Contains(err.Error(), x.dir) {
+				t.Errorf("%s: error %v, want one without the directory", c.name, err)
+			}
+			if !errors.Is(err, c.class) {
+				t.Errorf("%s: error %v does not match %v", c.name, err, c.class)
+			}
+		}
+	})
 }

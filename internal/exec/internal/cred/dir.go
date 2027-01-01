@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -29,7 +30,11 @@ type credentialDir struct {
 func (s *Service) openCredentialDir() (*credentialDir, error) {
 	fd, err := unix.Open(s.opts.CredentialDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, fmt.Errorf("open the credential directory %s: %w", s.opts.CredentialDir, err)
+		var errno syscall.Errno
+		if errors.As(err, &errno) {
+			return nil, fmt.Errorf("open the credential directory: %w", errno)
+		}
+		return nil, errors.New("open the credential directory failed")
 	}
 	return &credentialDir{fd: fd}, nil
 }

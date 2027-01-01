@@ -24,7 +24,7 @@ func wrapperConfig(platforms []keptPlatform) (cliwrap.Config, []leftOutPlatform)
 			dup = dup || t.Variable == p.tokenEnv
 		}
 		if dup {
-			leftOut = append(leftOut, leftOutPlatform{address: p.address, reason: fmt.Sprintf(
+			leftOut = append(leftOut, leftOutPlatform{address: p.address, wrapperOnly: true, reason: fmt.Sprintf(
 				"no wrapper entry: another platform already gives the CLI %q the variable %q", p.cli, p.tokenEnv)})
 			continue
 		}

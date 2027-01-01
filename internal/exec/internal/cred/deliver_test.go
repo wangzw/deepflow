@@ -952,3 +952,30 @@ func TestForget(t *testing.T) {
 		t.Errorf("Forget = %v, want delivery.ErrBusy without speed's text", err)
 	}
 }
+
+func TestDeliverLogsWrapperOnlyLeftOut(t *testing.T) {
+	x := newDeliveryFixture(t, "")
+	x.external.set()
+	x.addPlatform("https://a.example")
+	x.addPlatform("https://b.example")
+	x.addPlatform("no-host")
+	if _, err := x.d.Prepare(x.ctx, sandboxA); err != nil {
+		t.Fatal(err)
+	}
+	var wrapperOnly, leftOut []string
+	for _, line := range strings.Split(x.logs.String(), "\n") {
+		switch {
+		case strings.Contains(line, "CLI wrapper configuration only"):
+			wrapperOnly = append(wrapperOnly, line)
+		case strings.Contains(line, "left out of the delivery plan"):
+			leftOut = append(leftOut, line)
+		}
+	}
+	if len(wrapperOnly) != 1 || !strings.Contains(wrapperOnly[0], "address=https://b.example") ||
+		strings.Contains(wrapperOnly[0], "left out of the delivery plan") {
+		t.Errorf("wrapper-only records %q, want one for https://b.example", wrapperOnly)
+	}
+	if len(leftOut) != 1 || !strings.Contains(leftOut[0], "address=no-host") {
+		t.Errorf("left-out records %q, want one for no-host", leftOut)
+	}
+}
