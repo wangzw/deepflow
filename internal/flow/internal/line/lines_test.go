@@ -585,7 +585,7 @@ func TestRestartContinuesFromPositions(t *testing.T) {
 		return coretest.NewSnapshot(p, now, coretest.WithUnit(unit, state), coretest.WithUnit(unit2, flow.UnitInReview)), nil
 	}
 	check := func(in core.Input) core.Action {
-		return core.Action{Kind: core.ActionCheckWorkBranch, Project: project, Object: unit2Ref, Key: ids.IdempotencyKey("restart:" + in.Identity)}
+		return core.Action{Kind: core.ActionComputeChangeSize, Project: project, Object: unit2Ref, Key: ids.IdempotencyKey("restart:" + in.Identity)}
 	}
 	register := func(_ *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 		return core.Plan{Row: row, Verdict: core.VerdictApply, Ledger: []port.LedgerWrite{port.PlaceHold{Item: unit2, Reason: in.Identity}}, Actions: []core.Action{check(in)}}

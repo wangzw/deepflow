@@ -25,7 +25,8 @@ func (r *reading) unitRecords() error {
 	for _, t := range trees {
 		r.s.Units[t.Unit].Flow.Worktree = &core.WorktreeRecord{
 			Needed: t.Needed, ChangesCode: t.ChangesCode, Ready: t.Ready, Rebuild: t.Rebuild,
-			StartCommit: port.Commit(t.StartCommit), StartUnit: t.StartUnit,
+			StartCommit: port.Commit(t.StartCommit), StartUnit: t.StartUnit, Path: t.Path, Branch: t.Branch,
+			RequestedBy: core.WorktreeRequester(t.RequestedBy), PreparedAt: t.PreparedAt,
 		}
 	}
 	recs, err := r.repo.UnitRecords(r.ctx, r.tx, f)

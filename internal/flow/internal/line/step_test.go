@@ -174,7 +174,7 @@ func stepOf(o core.ObjectRef) linetest.Write {
 func (s *stepRig) registerAll(t *testing.T) state {
 	t.Helper()
 	hold := port.PlaceHold{Item: unit, Reason: "step test"}
-	check := core.Action{Kind: core.ActionCheckWorkBranch, Project: project, Object: unitRef, Key: "step-test:check"}
+	check := core.Action{Kind: core.ActionComputeChangeSize, Project: project, Object: unitRef, Key: "step-test:check"}
 	s.onUnits(t, planRule(core.Plan{
 		Row: row, Verdict: core.VerdictApply, Ledger: []port.LedgerWrite{hold},
 		Flow: []core.FlowWrite{timerWrite("registered")}, Actions: []core.Action{check},
@@ -840,7 +840,7 @@ func TestStepCheckerKeepsIdentity(t *testing.T) {
 // after a rollback or for other writes.
 func TestStepWakesExecutorAfterCommit(t *testing.T) {
 	act := core.Plan{Row: row, Verdict: core.VerdictApply, Actions: []core.Action{
-		{Kind: core.ActionCheckWorkBranch, Project: project, Object: unitRef, Key: "step-test:check"},
+		{Kind: core.ActionComputeChangeSize, Project: project, Object: unitRef, Key: "step-test:check"},
 	}}
 	for _, c := range []struct {
 		name string

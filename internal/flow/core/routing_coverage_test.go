@@ -32,10 +32,10 @@ func stateRowInputs[S comparable](rows []tablecheck.StateRow[S]) []core.TableInp
 }
 
 // TestRoutesReachDesignRows checks, over the inputs of TestRouteInputs and
-// every action result, that each route to a table names a first cell of that
-// design-flow table, that each route outside the tables names an input of
-// "输入的清单", and that every first cell is reached unless unroutedRows
-// lists it.
+// TestRouteUnitWorkResults and every action result, that each route to a
+// table names a first cell of that design-flow table, that each route
+// outside the tables names an input of "输入的清单", and that every first
+// cell is reached unless unroutedRows lists it.
 func TestRoutesReachDesignRows(t *testing.T) {
 	data, err := os.ReadFile(designFlow)
 	if err != nil {
@@ -69,7 +69,7 @@ func TestRoutesReachDesignRows(t *testing.T) {
 		t.Fatal(`no inputs read under "输入的清单"`)
 	}
 	inputs := everyActionResult()
-	for _, c := range slices.Concat(controlCases(), eventCases(), laterCases(), resultCases(), actionCases()) {
+	for _, c := range slices.Concat(controlCases(), eventCases(), laterCases(), resultCases(), actionCases(), unitWorkCases()) {
 		inputs = append(inputs, c.in)
 	}
 	reached := make(map[designRow]bool)

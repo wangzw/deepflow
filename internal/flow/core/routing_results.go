@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -71,11 +72,14 @@ var (
 	// object.
 	actionRows = map[ActionKind]TableInput{
 		ActionPrepareWorktree: "worktree 备好", ActionOpenUnitIssue: "补开 issue 的结果", ActionCheckSubmission: "送审核对的结果",
-		ActionCheckWorkBranch: "工作分支不在了", ActionExportAndCheckFix: "修正导出", ActionHandOver: rowHanded,
-		ActionUpdateHandedUnit: rowHanded, ActionAnswerReport: "答复报告的结果", ActionUnboardForRework: rowUnboarded,
-		ActionUnboardToWait: rowUnboarded, ActionUnboardForCancel: rowUnboarded, ActionHoldOnTrain: rowTrainHold,
-		ActionReleaseOnTrain: rowTrainHold, ActionCheckTriageConclusion: "受理或建议受理核对的结果",
+		ActionExportAndCheckFix: "修正导出", ActionHandOver: rowHanded, ActionUpdateHandedUnit: rowHanded,
+		ActionAnswerReport: "答复报告的结果", ActionUnboardForRework: rowUnboarded, ActionUnboardToWait: rowUnboarded,
+		ActionUnboardForCancel: rowUnboarded, ActionHoldOnTrain: rowTrainHold, ActionReleaseOnTrain: rowTrainHold,
+		ActionCheckTriageConclusion: "受理或建议受理核对的结果",
 	}
+	// branchCheckers are the kinds other than check-submission whose
+	// execution starts with the worktree check of a started unit.
+	branchCheckers = []ActionKind{ActionStartEngineer, ActionStartReview, ActionExportAndCheckFix}
 	// actionNames are the names in "输入的清单" of the action results that
 	// have no row.
 	actionNames = map[ActionKind]TableInput{
@@ -293,8 +297,9 @@ func (rt router) question(k InputKind, q port.QuestionRecord, project ids.Projec
 // unknown for that cause, goes to TableOther by the name for it; the end of
 // a session on the service line, which ends only assistant sessions, to the
 // discard of an assistant conversation. At the retry limit only a unit has a
-// row, and without credentials only an engineer's start; any other result
-// goes to TableOther by the action's name.
+// row, and without credentials only an engineer's start; a done result of one
+// of branchCheckers whose check found the work branch gone has the row
+// 工作分支不在了; any other result goes to TableOther by the action's name.
 func actionRoute(p ActionResultInput, project ids.ProjectID) Route {
 	a, st := p.Action, p.Outcome.Status
 	switch {
@@ -309,6 +314,8 @@ func actionRoute(p ActionResultInput, project ids.ProjectID) Route {
 		row, ok = "重试到上限", a.Object.Kind == ObjectUnit
 	case st == StatusCredentialsMissing && a.Kind == ActionStartEngineer:
 		row, ok = rowNotStarted, true
+	case slices.Contains(branchCheckers, a.Kind) && WorkBranchGone(p.Outcome):
+		row, ok = "工作分支不在了", true
 	}
 	if !ok {
 		return otherRoute(actionNames[a.Kind], a.Object)

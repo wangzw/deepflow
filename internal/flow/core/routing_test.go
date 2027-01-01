@@ -746,7 +746,6 @@ func actionCases() []routeCase {
 		onUnit(core.ActionPrepareWorktree, core.StatusDone, "worktree 备好"),
 		onUnit(core.ActionOpenUnitIssue, core.StatusFailed, "补开 issue 的结果"),
 		onUnit(core.ActionCheckSubmission, core.StatusDone, "送审核对的结果"),
-		onUnit(core.ActionCheckWorkBranch, core.StatusDone, "工作分支不在了"),
 		onUnit(core.ActionExportAndCheckFix, core.StatusNotExecuted, "修正导出"),
 		onUnit(core.ActionHandOver, core.StatusDone, "交来和更新单元的结果"),
 		onUnit(core.ActionUpdateHandedUnit, core.StatusFailed, "交来和更新单元的结果"),
@@ -783,6 +782,65 @@ func actionCases() []routeCase {
 		act(core.ActionSetObservation, core.StatusDone, project, otherRoute("设定观察参数", project)),
 		act(core.ActionStopRun, core.StatusDone, objectOf(core.ObjectSession, string(rEngineer)),
 			otherRoute("停下的消息，中断和终止，投递", objectOf(core.ObjectSession, string(rEngineer)))),
+	}
+}
+
+// unitWorkCases are results of the actions that prepare, check and use a
+// started unit's worktree, the check's "gone" marker set where the name says
+// so.
+func unitWorkCases() []routeCase {
+	unit := objectOf(core.ObjectUnit, string(rUnit))
+	gone, err := json.Marshal(core.WorktreeChecked{WorkBranchGone: true})
+	if err != nil {
+		panic(err)
+	}
+	act := func(k core.ActionKind, st core.ActionStatus, data json.RawMessage, want core.Route) routeCase {
+		name := string(k) + " " + string(st)
+		if data != nil {
+			name += " gone"
+		}
+		p := core.ActionResultInput{
+			Action:  core.ActionRef{Kind: k, Key: ids.IdempotencyKey(string(k) + ":1"), Object: unit},
+			Outcome: core.ActionOutcome{Status: st, Data: data}, Try: 1,
+		}
+		return routeCase{name, routed(core.InputActionResult, p), []core.Route{want}}
+	}
+	const start = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+	prepared, checked := unitRoute("worktree 备好", rUnit), unitRoute("送审核对的结果", rUnit)
+	branchGone := unitRoute("工作分支不在了", rUnit)
+	return []routeCase{
+		act(core.ActionPrepareWorktree, core.StatusDone, nil, prepared),
+		act(core.ActionPrepareWorktree, core.StatusFailed, nil, prepared),
+		act(core.ActionPrepareWorktree, core.StatusNoSandboxPlace, nil, prepared),
+		act(core.ActionCheckSubmission, core.StatusDone, nil, checked),
+		act(core.ActionCheckSubmission, core.StatusDone, gone, checked),
+		act(core.ActionCheckSubmission, core.StatusFailed, nil, checked),
+		act(core.ActionStartEngineer, core.StatusDone, gone, branchGone),
+		act(core.ActionStartReview, core.StatusDone, gone, branchGone),
+		act(core.ActionExportAndCheckFix, core.StatusDone, gone, branchGone),
+		act(core.ActionStartEngineer, core.StatusDone, nil, otherRoute(start, unit)),
+		act(core.ActionStartReview, core.StatusFailed, gone, otherRoute(start, unit)),
+		act(core.ActionExportAndCheckFix, core.StatusDone, nil, unitRoute("修正导出", rUnit)),
+		act(core.ActionStartEngineer, core.StatusRetryLimit, gone, unitRoute("重试到上限", rUnit)),
+	}
+}
+
+// TestRouteUnitWorkResults checks that the results of preparing a worktree
+// and of checking a submission route by their kind whatever their ending,
+// the check's finding that the work branch is gone included, and that a done
+// engineer start, review start or fix export whose worktree check found the
+// work branch gone routes to 工作分支不在了, about the action's unit.
+func TestRouteUnitWorkResults(t *testing.T) {
+	for _, c := range unitWorkCases() {
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.in.Validate(); err != nil {
+				t.Fatalf("input: %v", err)
+			}
+			got, err := core.RouteInput(c.in, routingProject())
+			if err != nil || !reflect.DeepEqual(got, c.want) {
+				t.Errorf("RouteInput = %+v, %v\nwant %+v", got, err, c.want)
+			}
+		})
 	}
 }
 

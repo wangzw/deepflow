@@ -144,18 +144,25 @@ func (a *applier) delivery(w core.DeliveryWrite) error {
 }
 
 func (a *applier) worktree(w core.WorktreeWrite) error {
-	stored, err := a.repo.Worktrees(a.ctx, a.tx, a.unitFilter(w.Unit))
-	if err != nil {
-		return err
-	}
-	t := store.Worktree{Project: a.project, Unit: w.Unit}
-	if len(stored) > 0 {
-		t = stored[0]
-	}
 	r := w.Record
-	t.Needed, t.ChangesCode, t.Ready, t.Rebuild = r.Needed, r.ChangesCode, r.Ready, r.Rebuild
-	t.StartCommit, t.StartUnit, t.UpdatedAt = string(r.StartCommit), r.StartUnit, a.at
-	return a.repo.PutWorktree(a.ctx, a.tx, t)
+	return a.repo.PutWorktree(a.ctx, a.tx, store.Worktree{
+		Project: a.project, Unit: w.Unit, Needed: r.Needed, ChangesCode: r.ChangesCode,
+		RequestedBy: string(r.RequestedBy), Ready: r.Ready, Rebuild: r.Rebuild, Path: r.Path, Branch: r.Branch,
+		StartCommit: string(r.StartCommit), StartSource: startSource(r), StartUnit: r.StartUnit,
+		PreparedAt: r.PreparedAt, UpdatedAt: a.at,
+	})
+}
+
+// startSource says where r's start lies: on StartUnit's submission, on the
+// target branch, or nowhere before the start is taken.
+func startSource(r core.WorktreeRecord) string {
+	switch {
+	case r.StartUnit != "":
+		return "unit"
+	case r.StartCommit != "":
+		return "target"
+	}
+	return ""
 }
 
 // engineRecord puts the unit record and its hold marks, removing the marks

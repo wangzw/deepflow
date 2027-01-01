@@ -169,9 +169,9 @@ func TestWriteEngineRecordRevisit(t *testing.T) {
 	same(t, "unit records after the end", stored(), nil)
 }
 
-// TestWriteUnitAndTaskRecords checks that a worktree keeps the fields its
-// record does not carry, that hold marks follow the engine record, and that
-// a unit's and a task's records go at their end.
+// TestWriteUnitAndTaskRecords checks that a worktree is replaced by its
+// record, that hold marks follow the engine record, and that a unit's and a
+// task's records go at their end.
 func TestWriteUnitAndTaskRecords(t *testing.T) {
 	r := open(t)
 	prepared := store.Worktree{
@@ -189,9 +189,12 @@ func TestWriteUnitAndTaskRecords(t *testing.T) {
 		Holds:         map[port.HoldID]core.HoldMark{"hold-a": {Report: 7}, "hold-b": {Loop: core.LoopReviewReturns}},
 	}
 	r.apply(at(1),
-		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{Needed: true, ChangesCode: true, Ready: true, StartCommit: "c0ffee"}},
+		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{
+			Needed: true, ChangesCode: true, Ready: true, StartCommit: "c0ffee", Path: "/w/unit-a", Branch: "work/unit-b",
+		}},
 		core.EngineRecordWrite{Unit: "unit-a", Record: engine}, core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true})
 	prepared.ChangesCode, prepared.Ready, prepared.StartCommit, prepared.UpdatedAt = true, true, "c0ffee", at(1)
+	prepared.RequestedBy, prepared.Branch = "", "work/unit-b"
 	trees, err := r.s.Worktrees(r.ctx, nil, store.UnitFilter{})
 	same(t, "worktrees", trees, err, prepared)
 	recs, err := r.s.UnitRecords(r.ctx, nil, store.UnitFilter{})
@@ -222,6 +225,45 @@ func TestWriteUnitAndTaskRecords(t *testing.T) {
 	same(t, "hold marks after the end", marks, err)
 	tasks, err = r.s.TaskRecords(r.ctx, nil, store.TaskFilter{})
 	same(t, "task records after the end", tasks, err)
+}
+
+// TestWorktreeFieldsRoundTrip checks that a worktree record written and
+// loaded again is equal field by field, and that the store says where its
+// start lies: on a unit's submission, on the target branch, or nowhere
+// before the start is taken.
+func TestWorktreeFieldsRoundTrip(t *testing.T) {
+	cases := []struct {
+		name   string
+		record core.WorktreeRecord
+		source string
+	}{
+		{"on a unit's submission", core.WorktreeRecord{
+			Needed: true, ChangesCode: true, Ready: true, Rebuild: true, StartCommit: "c0ffee", StartUnit: "unit-z",
+			Path: ".workflow/units/unit-a/worktree", Branch: "unit/unit-a", RequestedBy: core.WorktreeByEngineer,
+			PreparedAt: ptr(at(1)),
+		}, "unit"},
+		{"on the target branch", core.WorktreeRecord{
+			Needed: true, Ready: true, StartCommit: "c0ffee", Path: ".workflow/units/unit-a/worktree",
+			Branch: "unit/unit-a", RequestedBy: core.WorktreeByPlan, PreparedAt: ptr(at(1)),
+		}, "target"},
+		{"before the start", core.WorktreeRecord{Needed: true, RequestedBy: core.WorktreeByPlan}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := open(t)
+			r.apply(at(1), core.WorktreeWrite{Unit: "unit-a", Record: c.record})
+			trees, err := r.s.Worktrees(r.ctx, nil, store.UnitFilter{})
+			if err != nil || len(trees) != 1 || trees[0].StartSource != c.source {
+				t.Errorf("stored %+v, %v; want start source %q", trees, err, c.source)
+			}
+			l := ledgerItems{
+				units: map[ids.ItemID]port.UnitValues{"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted)},
+				tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))},
+			}
+			s := r.load(l, agentRuns(), core.Scope{Units: units})
+			sameJSON(t, "worktree", s.Units["unit-a"].Flow.Worktree, &c.record)
+		})
+	}
 }
 
 // TestWriteTrainRecord checks that a unit's train side and its reports keep

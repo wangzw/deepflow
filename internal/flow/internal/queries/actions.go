@@ -106,7 +106,6 @@ var actionSteps = map[core.ActionKind]steps.Name{
 	core.ActionUpdateRemoteRefs:         steps.Fetch,
 	core.ActionFetchTargetBranch:        steps.Fetch,
 	core.ActionComputeChangeSize:        steps.ChangeSize,
-	core.ActionCheckWorkBranch:          steps.WorktreeCheck,
 	core.ActionCleanUpBranchAndWorktree: steps.WorktreeRemove,
 }
 

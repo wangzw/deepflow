@@ -161,7 +161,8 @@ var inputList = map[string]map[string]reach{
 		"关 issue": act(core.ActionCloseUnitIssue, core.ActionCloseTaskIssue),
 		"送审的核对":   act(core.ActionCheckSubmission),
 		"算出改动规模":  act(core.ActionComputeChangeSize),
-		"工作分支在不在的核对，不在的单列为工作分支不在了": act(core.ActionCheckWorkBranch),
+		"工作分支在不在的核对，不在的单列为工作分支不在了": act(core.ActionCheckSubmission, core.ActionStartEngineer,
+			core.ActionStartReview, core.ActionExportAndCheckFix),
 		"修正的导出": act(core.ActionExportAndCheckFix),
 		"启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知": act(
 			core.ActionStartEngineer, core.ActionStartReview, core.ActionStartArchitect,

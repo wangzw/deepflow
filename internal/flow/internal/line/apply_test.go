@@ -359,7 +359,7 @@ func TestApplyFlowWrites(t *testing.T) {
 // fails the input.
 func TestApplyRecordsActions(t *testing.T) {
 	start := core.Action{Kind: core.ActionStartEngineer, Project: project, Object: unitRef, Key: "apply-test:start", For: string(submission)}
-	check := core.Action{Kind: core.ActionCheckWorkBranch, Project: project, Object: unitRef, Key: "apply-test:check"}
+	check := core.Action{Kind: core.ActionComputeChangeSize, Project: project, Object: unitRef, Key: "apply-test:check"}
 	stages := []struct {
 		name  string
 		apply stage

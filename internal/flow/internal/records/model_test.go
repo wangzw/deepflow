@@ -158,7 +158,10 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.DeliveryWrite{State: question, Item: "unit-a"},
 		core.DeliveryWrite{State: held, Item: "unit-a"},
 		core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a", Delivered: true, DeliveredRun: "run-e"}, Item: "unit-a"},
-		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{Needed: true, Ready: true, StartCommit: "c0ffee"}},
+		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{
+			Needed: true, Ready: true, StartCommit: "c0ffee", Path: ".workflow/units/unit-a/worktree",
+			Branch: "unit/unit-a", RequestedBy: core.WorktreeByPlan, PreparedAt: ptr(at(50)),
+		}},
 		core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{
 			HandedPlanVersion: 2, UrgentBranch: "main", Withheld: core.WithheldCredentials{Version: 2, Names: []string{"npm"}},
 			Holds:     map[port.HoldID]core.HoldMark{"hold-c": {Credentials: []string{"npm"}}},

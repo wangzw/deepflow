@@ -559,16 +559,16 @@ func TestWorkBranchGoneRow(t *testing.T) {
 			t.Errorf("plan %+v, want nothing", p)
 		}
 	})
-	t.Run("the check of the branch itself", func(t *testing.T) {
-		in := goneOutcome(t, core.ActionCheckWorkBranch, core.StatusDone, true)
+	t.Run("a fix export that checked the branch", func(t *testing.T) {
+		in := goneOutcome(t, core.ActionExportAndCheckFix, core.StatusDone, true)
 		if p := registerOf(t, branchSnap(implementing()), in, inBranchGone, unitA); len(placed(p)) != 1 {
 			t.Errorf("plan %+v", p)
 		}
-		in = goneOutcome(t, core.ActionCheckWorkBranch, core.StatusDone, false)
+		in = goneOutcome(t, core.ActionExportAndCheckFix, core.StatusDone, false)
 		if p := registerOf(t, branchSnap(implementing()), in, inBranchGone, unitA); len(p.Ledger)+len(p.Flow) != 0 {
 			t.Errorf("a branch that is there: plan %+v", p)
 		}
-		in = goneOutcome(t, core.ActionCheckWorkBranch, core.StatusRetryLimit, false)
+		in = goneOutcome(t, core.ActionExportAndCheckFix, core.StatusRetryLimit, false)
 		if p := registerOf(t, branchSnap(implementing()), in, inBranchGone, unitA); len(flowWrites[core.StallWrite](p.Flow)) != 1 {
 			t.Errorf("retry limit: plan %+v", p)
 		}

@@ -122,7 +122,6 @@ const (
 	ActionUpdateRemoteRefs         ActionKind = "update-remote-refs"
 	ActionFetchTargetBranch        ActionKind = "fetch-target-branch"
 	ActionComputeChangeSize        ActionKind = "compute-change-size"
-	ActionCheckWorkBranch          ActionKind = "check-work-branch"
 	ActionCleanUpBranchAndWorktree ActionKind = "clean-up-branch-and-worktree"
 	ActionOpenTaskIssue            ActionKind = "open-task-issue"
 	ActionReopenUnitIssue          ActionKind = "reopen-unit-issue"
@@ -209,7 +208,6 @@ var actionTable = []struct {
 	{ActionUpdateRemoteRefs, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
 	{ActionFetchTargetBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
 	{ActionComputeChangeSize, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
-	{ActionCheckWorkBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCleanUpBranchAndWorktree, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionOpenTaskIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectTask}},
 	{ActionReopenUnitIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectUnit}},

@@ -237,7 +237,7 @@ func TestActionRecordsExpire(t *testing.T) {
 		for _, f := range []*time.Time{&old, &recent} {
 			key := ids.IdempotencyKey("expire-test:" + f.Format(time.RFC3339))
 			a := store.Action{
-				Key: key, Project: project, Kind: string(core.ActionCheckWorkBranch), Object: store.Object{Kind: string(core.ObjectUnit), ID: string(unit)},
+				Key: key, Project: project, Kind: string(core.ActionComputeChangeSize), Object: store.Object{Kind: string(core.ObjectUnit), ID: string(unit)},
 				Status: "done", RecordedAt: *f, FinishedAt: f,
 			}
 			c := store.ControlResult{ID: key, Project: project, Kind: string(core.InputControlPauseProject), Final: true, CreatedAt: *f, UpdatedAt: *f}
