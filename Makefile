@@ -51,7 +51,7 @@ build: ## Build every package
 
 # build-step builds the step program statically for linux: make build-step [GOARCH=<arch>] [STEP_OUT=<file>]
 GOARCH ?= $(shell go env GOARCH)
-STEP_OUT ?= dist/$(GOARCH)/deepflow-step
+STEP_OUT ?= dist/$(GOARCH)/bin/deepflow-step
 
 build-step: ## Build the static step program: [GOARCH=<arch>] [STEP_OUT=<file>]
 	@CGO_ENABLED=0 GOOS=linux GOARCH='$(GOARCH)' $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath -o '$(STEP_OUT)' ./cmd/deepflow-step
@@ -62,35 +62,42 @@ DIST_DIR ?= dist
 DIST_ARCHS ?= amd64 arm64
 SUPERVISOR_PKG ?= github.com/vislake/speed/pkg/sandbox/supervisor
 HELPER_PKG ?= github.com/vislake/speed/pkg/credential/helper
-# Entries of a program directory that dist does not build; dist-check requires them to exist
+# The entries of DIST_PROGRAMS, DIST_BUNDLED and DIST_FILES are paths relative to a program
+# directory $(DIST_DIR)/<arch>/. Tests read these three lines as written, so each stays one
+# literal line.
+# DIST_PROGRAMS: the Go programs dist builds; dist-check requires static builds for <arch>.
+DIST_PROGRAMS := deepflow bin/deepflow-step bin/deepflow-check-result bin/deepflow-otel-headers supervisor credential-helper
+# DIST_BUNDLED: executables that tools/bundle.sh build writes; dist-check requires them to exist
 # and be executable.
-DIST_BUNDLED :=
+DIST_BUNDLED := bin/git bin/ssh bin/gh libexec/gh libexec/sh libexec/git-core/git-remote-https
+# DIST_FILES: files that tools/bundle.sh build writes; dist-check requires them to be non-empty,
+# readable regular files.
+DIST_FILES := etc/ca-certificates.crt
 DIST_SAMPLES := deepflow.service config.example.yaml
-DIST_CHECK_RESULT := $(if $(wildcard cmd/deepflow-check-result/.),deepflow-check-result)
-DIST_PROGRAMS := deepflow deepflow-step $(DIST_CHECK_RESULT) supervisor credential-helper
 
-# dist removes nothing: other build steps write entries of their own into $(DIST_DIR)/<arch>/.
+# dist removes nothing: tools/bundle.sh build writes its entries into $(DIST_DIR)/<arch>/ first.
 dist: ## Build the program directories and copy deploy/: [DIST_DIR=dist] [DIST_ARCHS='amd64 arm64']
 	@build() { CGO_ENABLED=0 GOOS=linux GOARCH="$$1" $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath \
 	    -o '$(DIST_DIR)'/"$$1/$$2" "$$3" || { echo "dist: cannot build $$2 for $$1 from $$3" >&2; exit 1; }; }; \
 	for arch in $(DIST_ARCHS); do \
-	  mkdir -p '$(DIST_DIR)'/"$$arch" || exit 1; \
+	  mkdir -p '$(DIST_DIR)'/"$$arch"/bin || exit 1; \
 	  build "$$arch" deepflow ./cmd/deepflow; \
-	  $(if $(DIST_CHECK_RESULT),build "$$arch" deepflow-check-result ./cmd/deepflow-check-result;) \
+	  build "$$arch" bin/deepflow-check-result ./cmd/deepflow-check-result; \
+	  build "$$arch" bin/deepflow-otel-headers ./cmd/deepflow-otel-headers; \
 	  build "$$arch" supervisor '$(SUPERVISOR_PKG)'; \
 	  build "$$arch" credential-helper '$(HELPER_PKG)'; \
 	done
 	@for arch in $(DIST_ARCHS); do \
-	  $(MAKE) --no-print-directory build-step GOARCH="$$arch" STEP_OUT='$(DIST_DIR)'/"$$arch"/deepflow-step || exit 1; \
+	  $(MAKE) --no-print-directory build-step GOARCH="$$arch" STEP_OUT='$(DIST_DIR)'/"$$arch"/bin/deepflow-step || exit 1; \
 	done
 	@mkdir -p '$(DIST_DIR)/deploy' && cp -R deploy/. '$(DIST_DIR)/deploy/'
 
 dist-check: ## Check the program directories and samples: [DIST_DIR=dist] [DIST_ARCHS='amd64 arm64']
-	@tools/dist-verify.sh --programs '$(DIST_PROGRAMS)' --bundled '$(DIST_BUNDLED)' --samples '$(DIST_SAMPLES)' \
-	  '$(DIST_DIR)' $(DIST_ARCHS)
+	@tools/dist-verify.sh --programs '$(DIST_PROGRAMS)' --bundled '$(DIST_BUNDLED)' --files '$(DIST_FILES)' \
+	  --samples '$(DIST_SAMPLES)' '$(DIST_DIR)' $(DIST_ARCHS)
 
 # build-check-result builds the result-check program statically for linux (GOARCH as for build-step).
-CHECK_OUT ?= dist/$(GOARCH)/deepflow-check-result
+CHECK_OUT ?= dist/$(GOARCH)/bin/deepflow-check-result
 
 build-check-result: ## Build the static result-check program: [GOARCH=<arch>] [CHECK_OUT=<file>]
 	@CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath -o $(CHECK_OUT) ./cmd/deepflow-check-result

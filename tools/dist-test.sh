@@ -2,7 +2,8 @@
 # Tests for make dist and make dist-check in a throwaway checkout: copies of the Makefile,
 # tools/with-tmpdir.sh, tools/dist-verify.sh and deploy/, and a Go module without
 # dependencies whose programs and stand-ins for the supervisor and the credential helper are
-# one-line programs. Only the host architecture is built.
+# one-line programs. The entries that tools/bundle.sh build writes are planted as stand-ins,
+# taken from the Makefile's DIST_BUNDLED and DIST_FILES. Only the host architecture is built.
 # The temporary directory of the test is created under .workflow/tmp/ of the checkout that
 # contains this script, ignoring TMPDIR, and removed on every exit.
 set -uo pipefail
@@ -59,10 +60,22 @@ module example.test/dist
 
 go 1.24
 EOF
-for pkg in cmd/deepflow cmd/deepflow-step cmd/deepflow-check-result standin/supervisor standin/helper; do
+for pkg in cmd/deepflow cmd/deepflow-step cmd/deepflow-check-result cmd/deepflow-otel-headers \
+  standin/supervisor standin/helper; do
   mkdir -p -- "$co/$pkg"
   printf 'package main\n\nfunc main() {}\n' >"$co/$pkg/main.go"
 done
+
+# The default lists of the entries tools/bundle.sh build writes, as the Makefile assigns them.
+bundled=$(sed -n 's/^DIST_BUNDLED := //p' "$co/Makefile")
+data_files=$(sed -n 's/^DIST_FILES := //p' "$co/Makefile")
+if [ -z "$bundled" ] || [ -z "$data_files" ]; then
+  echo "The Makefile lacks a one-line 'DIST_BUNDLED := ...' or 'DIST_FILES := ...'" >&2
+  exit 1
+fi
+printf '#!/bin/sh\nexit 0\n' >"$work/standin-exec"
+chmod +x -- "$work/standin-exec"
+printf 'stand-in\n' >"$work/standin-file"
 
 # A go on PATH that records TMPDIR, GOTMPDIR and its subcommand, then runs the real go.
 log=$work/go.log
@@ -109,7 +122,8 @@ expect_fail() {
   fi
 }
 
-programs='deepflow deepflow-step deepflow-check-result supervisor credential-helper'
+top_programs='deepflow supervisor credential-helper'
+bin_programs='deepflow-step deepflow-check-result deepflow-otel-headers'
 host_dir=$co/dist/$host_arch
 
 # 1. make help lists both targets.
@@ -118,53 +132,67 @@ for target in dist dist-check; do
   grep -qE "^  $target " "$work/help.out" || fail "help: $target is not listed: $(summary help)"
 done
 
-# 2. The full layout for the host architecture, and nothing for the other one.
+# 2. The full layout for the host architecture, and nothing for the other one. With stand-ins
+# for the entries of DIST_BUNDLED and DIST_FILES, dist-check passes.
 expect_ok full dist "DIST_ARCHS=$host_arch"
-for name in $programs; do
+for name in $top_programs; do
   if [ ! -f "$host_dir/$name" ] || [ ! -x "$host_dir/$name" ]; then
     fail "full: $host_dir/$name was not built"
   fi
+done
+for name in $bin_programs; do
+  if [ ! -f "$host_dir/bin/$name" ] || [ ! -x "$host_dir/bin/$name" ]; then
+    fail "full: $host_dir/bin/$name was not built"
+  fi
+  [ ! -e "$host_dir/$name" ] || fail "full: $name was written to the top of $host_dir"
 done
 [ ! -e "$co/dist/$other_arch" ] || fail "full: $co/dist/$other_arch was created although DIST_ARCHS=$host_arch"
 for sample in "$root"/deploy/*; do
   cmp -s -- "$sample" "$co/dist/deploy/${sample##*/}" ||
     fail "full: dist/deploy/${sample##*/} is not a copy of deploy/${sample##*/}"
 done
+for name in $bundled; do
+  mkdir -p -- "$(dirname -- "$host_dir/$name")" && cp -- "$work/standin-exec" "$host_dir/$name"
+done
+for name in $data_files; do
+  mkdir -p -- "$(dirname -- "$host_dir/$name")" && cp -- "$work/standin-file" "$host_dir/$name"
+done
 expect_ok full-check dist-check "DIST_ARCHS=$host_arch"
 
 # 3. dist-check covers both architectures by default.
 expect_fail default-archs "dist/$other_arch: program directory is missing" dist-check
 
-# 4. DIST_BUNDLED reaches the verifier.
-printf 'planted\n' >"$host_dir/planted"
-expect_fail bundled "dist/$host_arch/planted: not executable" dist-check "DIST_ARCHS=$host_arch" DIST_BUNDLED=planted
+# 4. DIST_BUNDLED and DIST_FILES reach the verifier: a missing bundled entry and an empty data
+# file each fail.
+first_bundled=${bundled%% *}
+mv -- "$host_dir/$first_bundled" "$moved/bundled"
+expect_fail no-bundled "dist/$host_arch/$first_bundled: missing" dist-check "DIST_ARCHS=$host_arch"
+mv -- "$moved/bundled" "$host_dir/$first_bundled"
+first_file=${data_files%% *}
+: >"$host_dir/$first_file"
+expect_fail empty-file "dist/$host_arch/$first_file: empty" dist-check "DIST_ARCHS=$host_arch"
+cp -- "$work/standin-file" "$host_dir/$first_file"
 
-# 5. A second dist succeeds and leaves a file it did not build in place.
+# 5. A second dist succeeds and leaves the entries it did not build in place.
 expect_ok again dist "DIST_ARCHS=$host_arch"
-[ "$(cat -- "$host_dir/planted" 2>/dev/null)" = planted ] || fail "again: $host_dir/planted did not survive a second dist"
+for name in $bundled; do
+  cmp -s -- "$work/standin-exec" "$host_dir/$name" || fail "again: $host_dir/$name did not survive a second dist"
+done
+for name in $data_files; do
+  cmp -s -- "$work/standin-file" "$host_dir/$name" || fail "again: $host_dir/$name did not survive a second dist"
+done
 
 # 6. dist-check fails when a program is gone.
 mv -- "$host_dir/supervisor" "$moved/supervisor"
 expect_fail tampered "dist/$host_arch/supervisor: missing" dist-check "DIST_ARCHS=$host_arch"
 
-# 7. Without cmd/deepflow-check-result, dist skips it and dist-check does not require it; with
-# the directory back, dist-check requires it.
-mv -- "$co/cmd/deepflow-check-result" "$moved/deepflow-check-result"
-expect_ok no-check-result dist DIST_DIR=out-ncr "DIST_ARCHS=$host_arch"
-[ ! -e "$co/out-ncr/$host_arch/deepflow-check-result" ] ||
-  fail "no-check-result: deepflow-check-result was built without cmd/deepflow-check-result"
-expect_ok no-check-result-check dist-check DIST_DIR=out-ncr "DIST_ARCHS=$host_arch"
-mv -- "$moved/deepflow-check-result" "$co/cmd/deepflow-check-result"
-expect_fail check-result-back "out-ncr/$host_arch/deepflow-check-result: missing" \
-  dist-check DIST_DIR=out-ncr "DIST_ARCHS=$host_arch"
-
-# 8. Without cmd/deepflow, dist fails and says so.
+# 7. Without cmd/deepflow, dist fails and says so.
 mv -- "$co/cmd/deepflow" "$moved/deepflow"
 expect_fail no-deepflow "dist: cannot build deepflow for $host_arch from ./cmd/deepflow" \
   dist DIST_DIR=out-nodf "DIST_ARCHS=$host_arch"
 mv -- "$moved/deepflow" "$co/cmd/deepflow"
 
-# 9. Every go command of both targets ran with TMPDIR and GOTMPDIR set to one directory directly
+# 8. Every go command of both targets ran with TMPDIR and GOTMPDIR set to one directory directly
 # under .workflow/tmp/ of the checkout, removed afterwards, and nothing went to the outer TMPDIR.
 for sub in build version; do
   cut -d '|' -f 3 "$log" | grep -qx "$sub" || fail "wrapper: no 'go $sub' was recorded"

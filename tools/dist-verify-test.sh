@@ -38,8 +38,9 @@ trap 'exit 1' INT TERM HUP
 export TMPDIR=$work GOTMPDIR=$work
 host_arch=$(go env GOARCH) || exit 1
 
-programs='deepflow deepflow-step deepflow-check-result supervisor credential-helper'
-bundled='git ssh'
+programs='deepflow bin/deepflow-step bin/deepflow-check-result bin/deepflow-otel-headers supervisor credential-helper'
+bundled='bin/git bin/ssh libexec/git-core/git-remote-https'
+files='etc/ca-certificates.crt'
 samples='deepflow.service config.example.yaml'
 
 # Sources: one program that exits 0 and one that exits 1.
@@ -66,18 +67,26 @@ build "$work/bin/notrim-$host_arch" ok "$host_arch" 0 -buildvcs=false
 printf '#!/bin/sh\nexit 0\n' >"$work/bin/script"
 printf 'not an ELF file\n' >"$work/bin/text"
 
+# place <source> <file>: copies an executable to <file>, creating its directory.
+place() {
+  mkdir -p -- "$(dirname -- "$2")" && cp -- "$1" "$2" && chmod +x -- "$2"
+}
+
 # tree <dir>: a complete release directory.
 tree() {
   local d=$1 a n
   for a in amd64 arm64; do
     mkdir -p -- "$d/$a"
     for n in $programs; do
-      cp -- "$work/bin/ok-$a" "$d/$a/$n"
+      place "$work/bin/ok-$a" "$d/$a/$n"
     done
     for n in $bundled; do
-      cp -- "$work/bin/script" "$d/$a/$n"
+      place "$work/bin/script" "$d/$a/$n"
     done
-    chmod +x "$d/$a"/*
+    for n in $files; do
+      mkdir -p -- "$(dirname -- "$d/$a/$n")"
+      printf 'stand-in\n' >"$d/$a/$n"
+    done
   done
   mkdir -p -- "$d/deploy"
   for n in $samples; do
@@ -90,7 +99,8 @@ verify() {
   local d=$1
   shift
   [ "$#" -gt 0 ] || set -- amd64 arm64
-  out=$("$verify" --programs "$programs" --bundled "$bundled" --samples "$samples" "$d" "$@" 2>"$work/err")
+  out=$("$verify" --programs "$programs" --bundled "$bundled" --files "$files" --samples "$samples" \
+    "$d" "$@" 2>"$work/err")
   status=$?
   err=$(cat "$work/err")
 }
@@ -140,9 +150,9 @@ verify "$t"
 expect "non-ELF file" 1 "$t/amd64/deepflow: not a Go program"
 
 new wrongarch
-cp -- "$work/bin/ok-arm64" "$t/amd64/deepflow-check-result"
+cp -- "$work/bin/ok-arm64" "$t/amd64/bin/deepflow-check-result"
 verify "$t"
-expect "program of the other architecture" 1 "$t/amd64/deepflow-check-result: build setting GOARCH=amd64 not found"
+expect "program of the other architecture" 1 "$t/amd64/bin/deepflow-check-result: build setting GOARCH=amd64 not found"
 
 new notrim
 if [ "$host_arch" = amd64 ] || [ "$host_arch" = arm64 ]; then
@@ -166,10 +176,45 @@ else
   echo "Skipped the CGO_ENABLED=1 case: gcc is not installed or the host architecture is $host_arch"
 fi
 
-new nobundled
-rm -- "$t/arm64/ssh"
+new nobinprogram
+rm -- "$t/arm64/bin/deepflow-otel-headers"
 verify "$t"
-expect "missing bundled entry" 1 "$t/arm64/ssh: missing"
+expect "missing program under bin/" 1 "$t/arm64/bin/deepflow-otel-headers: missing"
+
+new nobundled
+rm -- "$t/arm64/bin/ssh"
+verify "$t"
+expect "missing bundled entry" 1 "$t/arm64/bin/ssh: missing"
+
+new noexecbundled
+chmod -x -- "$t/amd64/libexec/git-core/git-remote-https"
+verify "$t"
+expect "non-executable bundled entry" 1 "$t/amd64/libexec/git-core/git-remote-https: not executable"
+
+new nofile
+rm -- "$t/amd64/etc/ca-certificates.crt"
+verify "$t"
+expect "missing data file" 1 "$t/amd64/etc/ca-certificates.crt: missing"
+
+new emptyfile
+: >"$t/arm64/etc/ca-certificates.crt"
+verify "$t"
+expect "empty data file" 1 "$t/arm64/etc/ca-certificates.crt: empty"
+
+new dirfile
+rm -- "$t/amd64/etc/ca-certificates.crt"
+mkdir -- "$t/amd64/etc/ca-certificates.crt"
+verify "$t"
+expect "data file that is a directory" 1 "$t/amd64/etc/ca-certificates.crt: not a regular file"
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Skipped the unreadable data file case: running as root, which reads every file"
+else
+  new unreadable
+  chmod a-r -- "$t/arm64/etc/ca-certificates.crt"
+  verify "$t"
+  expect "unreadable data file" 1 "$t/arm64/etc/ca-certificates.crt: not readable"
+fi
 
 new nosample
 rm -- "$t/deploy/deepflow.service"
@@ -185,9 +230,9 @@ if [ "$host_arch" = amd64 ] || [ "$host_arch" = arm64 ]; then
   other=amd64
   [ "$host_arch" = amd64 ] && other=arm64
   new stepfails
-  cp -- "$work/bin/bad-$host_arch" "$t/$host_arch/deepflow-step"
+  cp -- "$work/bin/bad-$host_arch" "$t/$host_arch/bin/deepflow-step"
   verify "$t"
-  expect "deepflow-step that exits 1" 1 "$t/$host_arch/deepflow-step: 'list' did not exit 0"
+  expect "deepflow-step that exits 1" 1 "$t/$host_arch/bin/deepflow-step: 'list' did not exit 0"
   if [ "$(printf '%s\n' "$out" | wc -l)" -ne 1 ]; then
     fail "deepflow-step that exits 1: more than one problem: $out"
   fi
@@ -198,10 +243,10 @@ else
 fi
 
 new several
-rm -- "$t/amd64/deepflow" "$t/arm64/git" "$t/deploy/config.example.yaml"
+rm -- "$t/amd64/deepflow" "$t/arm64/bin/git" "$t/deploy/config.example.yaml"
 : >"$t/arm64/supervisor"
 verify "$t"
-expect "several problems" 1 "$t/amd64/deepflow: missing" "$t/arm64/git: missing" \
+expect "several problems" 1 "$t/amd64/deepflow: missing" "$t/arm64/bin/git: missing" \
   "$t/deploy/config.example.yaml: sample is missing" "$t/arm64/supervisor: empty"
 
 verify "$work/absent"
@@ -215,6 +260,8 @@ expect "missing release directory" 1 "does not exist"
 [ "$?" -eq 2 ] || fail "unknown option: want exit status 2"
 "$verify" --programs >/dev/null 2>&1
 [ "$?" -eq 2 ] || fail "option without value: want exit status 2"
+"$verify" --files >/dev/null 2>&1
+[ "$?" -eq 2 ] || fail "--files without value: want exit status 2"
 
 echo "dist-verify-test.sh: $((SECONDS - start)) s"
 if [ "$failures" -ne 0 ]; then

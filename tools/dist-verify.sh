@@ -3,30 +3,36 @@
 # samples under <dir>/deploy/. Every problem is printed on its own line to standard output.
 # Exit status: 0 nothing found, 1 at least one problem, 2 usage error.
 #
-# Usage: tools/dist-verify.sh [--programs '<name>...'] [--bundled '<name>...']
-#                             [--samples '<name>...'] <dir> <arch>...
+# Usage: tools/dist-verify.sh [--programs '<path>...'] [--bundled '<path>...']
+#                             [--files '<path>...'] [--samples '<name>...'] <dir> <arch>...
 #   --programs  Go programs that must be static builds (pure Go, trimpath) of <arch>
 #   --bundled   entries that must exist and be executable (their static check is not done here)
+#   --files     files that must be non-empty, readable regular files
 #   --samples   files that must exist under <dir>/deploy/
-# When <arch> is the architecture of the host, <dir>/<arch>/deepflow-step list must exit 0.
+# The paths of --programs, --bundled and --files are relative to the program directory
+# <dir>/<arch>/ and may name subdirectories, such as bin/deepflow-step.
+# When <arch> is the architecture of the host, <dir>/<arch>/bin/deepflow-step list must exit 0.
 # The go command is taken from $GO (default go).
 set -uo pipefail
 
 usage() {
-  echo "Usage: dist-verify.sh [--programs '<name>...'] [--bundled '<name>...'] [--samples '<name>...'] <dir> <arch>..." >&2
+  echo "Usage: dist-verify.sh [--programs '<path>...'] [--bundled '<path>...'] [--files '<path>...']" >&2
+  echo "                      [--samples '<name>...'] <dir> <arch>..." >&2
   exit 2
 }
 
 programs=""
 bundled=""
+files=""
 samples=""
 while [ "$#" -gt 0 ]; do
   case $1 in
-    --programs | --bundled | --samples)
+    --programs | --bundled | --files | --samples)
       [ "$#" -ge 2 ] || usage
       case $1 in
         --programs) programs=$2 ;;
         --bundled) bundled=$2 ;;
+        --files) files=$2 ;;
         --samples) samples=$2 ;;
       esac
       shift 2
@@ -108,9 +114,21 @@ for arch in "${archs[@]}"; do
       problem "$arch_dir/$name: not executable"
     fi
   done
-  if [ "$arch" = "$host_arch" ] && [ -f "$arch_dir/deepflow-step" ] && [ -x "$arch_dir/deepflow-step" ]; then
-    if ! "$arch_dir/deepflow-step" list >/dev/null 2>&1; then
-      problem "$arch_dir/deepflow-step: 'list' did not exit 0"
+  for name in $files; do
+    if [ ! -e "$arch_dir/$name" ]; then
+      problem "$arch_dir/$name: missing"
+    elif [ ! -f "$arch_dir/$name" ]; then
+      problem "$arch_dir/$name: not a regular file"
+    elif [ ! -s "$arch_dir/$name" ]; then
+      problem "$arch_dir/$name: empty"
+    elif [ ! -r "$arch_dir/$name" ]; then
+      problem "$arch_dir/$name: not readable"
+    fi
+  done
+  step=$arch_dir/bin/deepflow-step
+  if [ "$arch" = "$host_arch" ] && [ -f "$step" ] && [ -x "$step" ]; then
+    if ! "$step" list >/dev/null 2>&1; then
+      problem "$step: 'list' did not exit 0"
     fi
   fi
 done
