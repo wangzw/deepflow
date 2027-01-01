@@ -30,8 +30,8 @@ type GitOptions struct {
 
 // Git starts the git processes of a script step.
 //
-// Every process runs in the given directory with an empty standard input and the base
-// environment, from which removedEnv is dropped; GIT_TERMINAL_PROMPT=0 and LC_ALL=C are
+// Every process runs in the given directory with an empty standard input (RunWith may
+// give it one) and the base environment, from which removedEnv is dropped; GIT_TERMINAL_PROMPT=0 and LC_ALL=C are
 // set, and GIT_ALLOW_PROTOCOL names the registered URL's transport for Fetch, Push and
 // LsRemote and nothing for Run. The command-scope configuration is, in order, an empty
 // credential.helper, the base environment's GIT_CONFIG_COUNT entries renumbered, and
@@ -143,7 +143,73 @@ func (g *Git) Run(ctx context.Context, dir string, args ...string) ([]byte, erro
 	if remoteSubcommands[args[0]] {
 		return nil, fmt.Errorf("stepkit: git %s contacts a remote; use Fetch, Push or LsRemote", args[0])
 	}
-	return g.run(ctx, dir, "", args)
+	return g.run(ctx, dir, "", args, nil)
+}
+
+// RunOptions are the per-call extras of RunWith.
+type RunOptions struct {
+	// Stdin is git's standard input. Nil means empty.
+	Stdin []byte
+	// Env holds NAME=value entries added to the process environment. Only the names in
+	// allowedRunEnv are accepted.
+	Env []string
+	// Config holds key=value entries added to the command-scope configuration after the
+	// base environment's entries and before stepkit's own. Only the keys in
+	// allowedRunConfig are accepted.
+	Config []string
+}
+
+// allowedRunEnv lists the variable names RunOptions.Env accepts: the author and committer
+// of a commit, and the attribute source (the variable form of git's --attr-source).
+var allowedRunEnv = map[string]bool{
+	"GIT_AUTHOR_NAME":     true,
+	"GIT_AUTHOR_EMAIL":    true,
+	"GIT_AUTHOR_DATE":     true,
+	"GIT_COMMITTER_NAME":  true,
+	"GIT_COMMITTER_EMAIL": true,
+	"GIT_COMMITTER_DATE":  true,
+	"GIT_ATTR_SOURCE":     true,
+}
+
+// allowedRunConfig lists the configuration keys RunOptions.Config accepts.
+var allowedRunConfig = map[string]bool{
+	"merge.directoryRenames": true,
+	"i18n.commitEncoding":    true,
+}
+
+// RunWith is Run with the extras in o. An entry of o.Env or o.Config outside the
+// allowlists, or without "=", is an error returned before any process starts; the error
+// names the variable or key and never the value.
+func (g *Git) RunWith(ctx context.Context, dir string, o RunOptions, args ...string) ([]byte, error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return nil, errors.New("stepkit: git: the first argument must be a subcommand")
+	}
+	if remoteSubcommands[args[0]] {
+		return nil, fmt.Errorf("stepkit: git %s contacts a remote; use Fetch, Push or LsRemote", args[0])
+	}
+	x := &runExtras{stdin: o.Stdin}
+	for _, kv := range o.Env {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok || !allowedRunEnv[name] {
+			return nil, fmt.Errorf("stepkit: git %s: environment variable %q is not allowed", args[0], name)
+		}
+		x.env = append(x.env, kv)
+	}
+	for _, kv := range o.Config {
+		key, value, ok := strings.Cut(kv, "=")
+		if !ok || !allowedRunConfig[key] {
+			return nil, fmt.Errorf("stepkit: git %s: configuration key %q is not allowed", args[0], key)
+		}
+		x.config = append(x.config, configEntry{key, value})
+	}
+	return g.run(ctx, dir, "", args, x)
+}
+
+// runExtras are the validated extras of one RunWith call.
+type runExtras struct {
+	stdin  []byte
+	env    []string
+	config []configEntry
 }
 
 // Fetch runs "git fetch <options> --no-recurse-submodules -- <registered URL> <refspecs>"
@@ -181,10 +247,10 @@ func (g *Git) remoteCommand(ctx context.Context, dir, sub string, fixed, options
 	args = append(args, fixed...)
 	args = append(args, "--", g.remote.raw)
 	args = append(args, operands...)
-	return g.run(ctx, dir, g.remote.transport, args)
+	return g.run(ctx, dir, g.remote.transport, args, nil)
 }
 
-func (g *Git) run(ctx context.Context, dir, protocol string, args []string) ([]byte, error) {
+func (g *Git) run(ctx context.Context, dir, protocol string, args []string, x *runExtras) ([]byte, error) {
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("stepkit: git %s: %w", args[0], context.Cause(ctx))
 	}
@@ -192,15 +258,22 @@ func (g *Git) run(ctx context.Context, dir, protocol string, args []string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	return g.start(ctx, dir, args, g.environment(hooks, protocol))
+	if x == nil {
+		x = &runExtras{}
+	}
+	env := g.environment(hooks, x.config, protocol)
+	return g.start(ctx, dir, args, append(env, x.env...), x.stdin)
 }
 
-func (g *Git) start(ctx context.Context, dir string, args, env []string) ([]byte, error) {
+func (g *Git) start(ctx context.Context, dir string, args, env []string, stdin []byte) ([]byte, error) {
 	var stdout bytes.Buffer
 	stderr := &tailBuffer{limit: stderrLimit}
 	cmd := exec.CommandContext(ctx, g.exe, args...) //nolint:gosec // G204: running the configured git with the caller's arguments is what Git is for.
 	cmd.Dir = dir
 	cmd.Env = env
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -236,11 +309,13 @@ func (g *Git) redact(s string) string {
 }
 
 // environment returns the environment of one git process: the kept base variables, the
-// command-scope configuration with extra appended last, and the variables Git sets.
-func (g *Git) environment(extra []configEntry, protocol string) []string {
-	entries := make([]configEntry, 0, 2+len(g.inherited)+len(neutralisedConfig)+len(extra))
+// command-scope configuration (empty credential.helper, the inherited entries, caller,
+// neutralised entries, extra) and the variables Git sets.
+func (g *Git) environment(extra, caller []configEntry, protocol string) []string {
+	entries := make([]configEntry, 0, 2+len(g.inherited)+len(caller)+len(neutralisedConfig)+len(extra))
 	entries = append(entries, configEntry{"credential.helper", ""})
 	entries = append(entries, g.inherited...)
+	entries = append(entries, caller...)
 	entries = append(entries, neutralisedConfig...)
 	if !g.sshCommand {
 		entries = append(entries, configEntry{"core.sshCommand", "ssh"})

@@ -143,7 +143,7 @@ type configName struct {
 // of refusedConfig set in repository scope, and returns the entries that disable every
 // configured hook.
 func (g *Git) check(ctx context.Context, dir string) ([]configEntry, error) {
-	out, err := g.start(ctx, dir, []string{"config", "--list", "--name-only", "--show-scope", "-z"}, g.environment(nil, ""))
+	out, err := g.start(ctx, dir, []string{"config", "--list", "--name-only", "--show-scope", "-z"}, g.environment(nil, nil, ""), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +208,7 @@ func (g *Git) refused(n configName) bool {
 // in dir, named relative to the common git directory with userinfo removed. A dir outside
 // a repository has none.
 func (g *Git) legacyRemoteFiles(ctx context.Context, dir string) ([]string, error) {
-	out, err := g.start(ctx, dir, []string{"rev-parse", "--git-common-dir"}, g.environment(nil, ""))
+	out, err := g.start(ctx, dir, []string{"rev-parse", "--git-common-dir"}, g.environment(nil, nil, ""), nil)
 	if err != nil {
 		if errors.As(err, new(*GitError)) {
 			return nil, nil
