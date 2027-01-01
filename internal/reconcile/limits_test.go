@@ -143,6 +143,7 @@ func TestResolveInvalidFallsBackToDefault(t *testing.T) {
 	bad.SegmentBuild = reconcile.LimitSpec{Fixed: minutes(1), Multiple: 2}
 	bad.Mismatch = reconcile.LimitSpec{}
 	bad.Retrying = multiple(math.Inf(1), minutes(1))
+	bad.SilentFor = multiple(2, minutes(1))
 	s := buildSnapshot(reconcile.LimitSet{Default: def, Projects: map[ids.ProjectID]reconcile.Limits{"p": bad}},
 		segOf("p", mins(10, 10, 10, 10, 10), nil))
 	r := reconcile.ResolveLimits(s).For("p").Resolved
@@ -152,8 +153,11 @@ func TestResolveInvalidFallsBackToDefault(t *testing.T) {
 	if r.Mismatch != minutes(5) || r.Retrying != minutes(5) {
 		t.Fatalf("Mismatch %v, Retrying %v: want the default's 5m", r.Mismatch, r.Retrying)
 	}
-	if r.SilentFor != minutes(9) {
-		t.Fatalf("a valid spec is kept, got %v", r.SilentFor)
+	if r.SilentFor != minutes(5) {
+		t.Fatalf("SilentFor as a multiple: want the default's 5m, got %v", r.SilentFor)
+	}
+	if r.StopGrace != minutes(9) {
+		t.Fatalf("a valid spec is kept, got %v", r.StopGrace)
 	}
 }
 
@@ -162,6 +166,7 @@ func TestValidateLimits(t *testing.T) {
 		t.Fatalf("valid limits: %v", err)
 	}
 	l := allFixed(minutes(1))
+	l.SegmentBuild = multiple(2, minutes(1))
 	l.SegmentCheck = multiple(2, minutes(1))
 	if err := reconcile.ValidateLimits(l); err != nil {
 		t.Fatalf("multiple form: %v", err)
@@ -184,5 +189,47 @@ func TestValidateLimits(t *testing.T) {
 		if strings.Contains(err.Error(), name) {
 			t.Errorf("error names the valid limit %s: %v", name, err)
 		}
+	}
+}
+
+// TestValidateLimitsMultipleOnlyWithHistory checks that only the build and
+// check limits may be written as a multiple of the usual duration, and that
+// any other limit written so is refused by name.
+func TestValidateLimitsMultipleOnlyWithHistory(t *testing.T) {
+	setters := []struct {
+		name string
+		set  func(*reconcile.Limits, reconcile.LimitSpec)
+	}{
+		{"SilentFor", func(l *reconcile.Limits, s reconcile.LimitSpec) { l.SilentFor = s }},
+		{"StopGrace", func(l *reconcile.Limits, s reconcile.LimitSpec) { l.StopGrace = s }},
+		{"ActionBlocked", func(l *reconcile.Limits, s reconcile.LimitSpec) { l.ActionBlocked = s }},
+		{"Retrying", func(l *reconcile.Limits, s reconcile.LimitSpec) { l.Retrying = s }},
+		{"Mismatch", func(l *reconcile.Limits, s reconcile.LimitSpec) { l.Mismatch = s }},
+		{"PlatformUnreadable", func(l *reconcile.Limits, s reconcile.LimitSpec) { l.PlatformUnreadable = s }},
+	}
+	for _, c := range setters {
+		t.Run(c.name, func(t *testing.T) {
+			l := allFixed(minutes(1))
+			l.SegmentBuild = multiple(2, minutes(1))
+			l.SegmentCheck = multiple(2, minutes(1))
+			c.set(&l, multiple(2, minutes(1)))
+			err := reconcile.ValidateLimits(l)
+			if err == nil {
+				t.Fatalf("%s as a multiple: want an error", c.name)
+			}
+			if !strings.Contains(err.Error(), c.name) {
+				t.Errorf("error does not name %s: %v", c.name, err)
+			}
+			for _, other := range setters {
+				if other.name != c.name && strings.Contains(err.Error(), other.name) {
+					t.Errorf("error names the valid limit %s: %v", other.name, err)
+				}
+			}
+			for _, name := range []string{"SegmentBuild", "SegmentCheck"} {
+				if strings.Contains(err.Error(), name) {
+					t.Errorf("error names the valid limit %s: %v", name, err)
+				}
+			}
+		})
 	}
 }

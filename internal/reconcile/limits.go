@@ -23,8 +23,6 @@ func isMultiple(s LimitSpec) bool {
 		s.Floor > 0 && s.Fixed == 0
 }
 
-func validSpec(s LimitSpec) bool { return isFixed(s) || isMultiple(s) }
-
 // median returns the median of the positive durations of h, and how many
 // there are. The median of an even count is the mean of the two middle values.
 func median(h []time.Duration) (time.Duration, int) {
@@ -67,34 +65,48 @@ func resolveSpec(spec LimitSpec, history []time.Duration) time.Duration {
 	return 0
 }
 
-// limitRefs returns the specs of l in a fixed order, with their names, and
-// the matching fields of r.
-func limitRefs(l *Limits, r *ResolvedLimits) []struct {
-	name string
-	spec *LimitSpec
-	out  *time.Duration
-} {
-	return []struct {
-		name string
-		spec *LimitSpec
-		out  *time.Duration
-	}{
-		{"SilentFor", &l.SilentFor, &r.SilentFor},
-		{"StopGrace", &l.StopGrace, &r.StopGrace},
-		{"SegmentBuild", &l.SegmentBuild, &r.SegmentBuild},
-		{"SegmentCheck", &l.SegmentCheck, &r.SegmentCheck},
-		{"ActionBlocked", &l.ActionBlocked, &r.ActionBlocked},
-		{"Retrying", &l.Retrying, &r.Retrying},
-		{"Mismatch", &l.Mismatch, &r.Mismatch},
-		{"PlatformUnreadable", &l.PlatformUnreadable, &r.PlatformUnreadable},
+// limitRef is one limit of a Limits: its name, its spec, the matching field
+// of a ResolvedLimits, and whether it has a history and so may be written
+// in multiple form.
+type limitRef struct {
+	name     string
+	spec     *LimitSpec
+	out      *time.Duration
+	multiple bool
+}
+
+// valid reports whether the spec is in a form the limit allows.
+func (r limitRef) valid() bool {
+	return isFixed(*r.spec) || r.multiple && isMultiple(*r.spec)
+}
+
+// limitRefs returns the limits of l in a fixed order with the matching
+// fields of r.
+func limitRefs(l *Limits, r *ResolvedLimits) []limitRef {
+	return []limitRef{
+		{"SilentFor", &l.SilentFor, &r.SilentFor, false},
+		{"StopGrace", &l.StopGrace, &r.StopGrace, false},
+		{"SegmentBuild", &l.SegmentBuild, &r.SegmentBuild, true},
+		{"SegmentCheck", &l.SegmentCheck, &r.SegmentCheck, true},
+		{"ActionBlocked", &l.ActionBlocked, &r.ActionBlocked, false},
+		{"Retrying", &l.Retrying, &r.Retrying, false},
+		{"Mismatch", &l.Mismatch, &r.Mismatch, false},
+		{"PlatformUnreadable", &l.PlatformUnreadable, &r.PlatformUnreadable, false},
 	}
 }
 
-// ValidateLimits reports every limit of l whose spec is in neither form.
+// ValidateLimits reports every limit of l whose spec is in neither form, and
+// every limit other than SegmentBuild and SegmentCheck whose spec is in
+// multiple form, naming the limit.
 func ValidateLimits(l Limits) error {
 	var errs []error
 	for _, ref := range limitRefs(&l, &ResolvedLimits{}) {
-		if !validSpec(*ref.spec) {
+		switch {
+		case ref.valid():
+		case isMultiple(*ref.spec):
+			errs = append(errs, fmt.Errorf("limit %s: %+v is a multiple of the usual duration, which only the build and check limits may be",
+				ref.name, *ref.spec))
+		default:
 			errs = append(errs, fmt.Errorf("limit %s: %+v is neither a fixed duration nor a multiple with a floor",
 				ref.name, *ref.spec))
 		}
@@ -106,13 +118,13 @@ type projectHistory struct {
 	build, check []time.Duration
 }
 
-// resolveFor resolves the limits of one project: a spec in neither form is
-// replaced by the default's spec for the same limit.
+// resolveFor resolves the limits of one project: a spec in a form its limit
+// does not allow is replaced by the default's spec for the same limit.
 func resolveFor(own, def Limits, h projectHistory) Limits {
 	out := own
 	defRefs := limitRefs(&def, &ResolvedLimits{})
 	for i, ref := range limitRefs(&out, &out.Resolved) {
-		if !validSpec(*ref.spec) {
+		if !ref.valid() {
 			*ref.spec = *defRefs[i].spec
 		}
 		var hist []time.Duration
