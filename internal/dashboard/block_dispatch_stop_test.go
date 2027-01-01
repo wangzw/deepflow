@@ -154,8 +154,8 @@ func TestDispatchStopNarrowsToProject(t *testing.T) {
 func TestDispatchStopRefusesUnknownReason(t *testing.T) {
 	ctx := inTenant(t)
 	port := &fakeDispatchStops{facts: []DispatchStopFact{
-		{Project: "p1", Reason: DispatchStopUsageLimit, Since: time.Now()},
-		{Project: "p1", Reason: "mystery-stop", Since: time.Now()},
+		{Project: "p1", Reason: DispatchStopUsageLimit, Since: time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)},
+		{Project: "p1", Reason: "mystery-stop", Since: time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)},
 	}}
 	r, err := newDispatchStopReader(sqlitetest.Open(t).DB(), port)
 	if err != nil {
