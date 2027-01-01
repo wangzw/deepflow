@@ -13,6 +13,10 @@ import (
 type forgeSource struct {
 	forge forge.Forge
 
+	// credLock serialises the credential steps of the forge; it holds one slot
+	// so a waiting caller can give up with its ctx.
+	credLock chan struct{}
+
 	mu     sync.Mutex
 	token  string
 	has    bool
