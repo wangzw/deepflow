@@ -70,9 +70,11 @@ type LiveItem struct {
 	Kind LiveItemKind
 	// Text is a fragment to append.
 	Text string
-	// Tool and Input are set for a tool call.
-	Tool  string
-	Input json.RawMessage
+	// Tool and Input are set for a tool call. Server names the MCP server
+	// the tool belongs to and is empty for a built-in tool.
+	Server string
+	Tool   string
+	Input  json.RawMessage
 }
 
 // LiveChunk is a batch of live items. Next counts items from 0.
