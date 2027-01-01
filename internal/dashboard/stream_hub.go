@@ -452,12 +452,20 @@ func (l *hubLoop) finish(read blockRead, err error, covers bool) bool {
 	return true
 }
 
-// untilMidnight returns the time from now to the next midnight in the
-// configured location, so a day of 23 or 25 hours is counted as it is.
+// untilMidnight returns the time from now to the first instant of the next
+// day in the configured location, so a day of 23 or 25 hours is counted as it
+// is. That instant is the next midnight or, when a change of zone skips that
+// midnight, the change.
 func (l *hubLoop) untilMidnight() time.Duration {
 	now := l.cfg.Clock.Now().In(l.cfg.Location)
 	y, m, d := now.Date()
-	return time.Date(y, m, d+1, 0, 0, 0, 0, l.cfg.Location).Sub(now)
+	next := time.Date(y, m, d+1, 0, 0, 0, 0, l.cfg.Location)
+	if l.cfg.today(next) == l.cfg.today(now) {
+		// time.Date gives a skipped midnight today's offset, which puts it
+		// before the change; the next day begins where today's zone ends.
+		_, next = next.ZoneBounds()
+	}
+	return next.Sub(now)
 }
 
 func (l *hubLoop) stopTimers() {

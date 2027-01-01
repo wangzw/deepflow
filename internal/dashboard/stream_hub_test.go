@@ -576,9 +576,14 @@ func TestHubSnapshotSerialized(t *testing.T) {
 
 // TestHubMidnightRereadsAll checks that every block is reread at host-local
 // midnight and not before, and that the next midnight is armed, also across
-// a day of 23 hours.
+// a day of 23 hours and on a day whose midnight a change of zone skips, where
+// the new day begins at the change.
 func TestHubMidnightRereadsAll(t *testing.T) {
 	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	santiago, err := time.LoadLocation("America/Santiago")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -598,6 +603,11 @@ func TestHubMidnightRereadsAll(t *testing.T) {
 			name: "daylight saving starts", loc: newYork, start: time.Date(2027, 3, 13, 17, 0, 0, 0, time.UTC),
 			midnight: time.Date(2027, 3, 14, 5, 0, 0, 0, time.UTC), after: time.Date(2027, 3, 15, 4, 0, 0, 0, time.UTC),
 			today: "2027-03-14",
+		},
+		{
+			name: "daylight saving skips midnight", loc: santiago, start: time.Date(2027, 9, 4, 12, 0, 0, 0, time.UTC),
+			midnight: time.Date(2027, 9, 5, 4, 0, 0, 0, time.UTC), after: time.Date(2027, 9, 6, 3, 0, 0, 0, time.UTC),
+			today: "2027-09-05",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
