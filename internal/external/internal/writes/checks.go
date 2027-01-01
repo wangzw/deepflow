@@ -25,11 +25,19 @@ func (s *Service) StartCheck(ctx context.Context, key ids.IdempotencyKey, projec
 	return out.Request, nil
 }
 
-// RetryCheck re-runs the failed part of req, sent at most once per key. A
-// resubmission whose earlier send did not take effect gives
-// external.ErrNotApplied and sends nothing.
+// RetryCheck re-runs the failed part of req, sent at most once per key;
+// nothing left to re-run returns nil without a send. A resubmission whose
+// earlier send did not take effect gives external.ErrNotApplied and sends
+// nothing.
 func (s *Service) RetryCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, req external.CheckRequestRef) error {
 	return s.writeOnly(ctx, key, project, forge.Op{Kind: forge.OpRetryCheck, Request: req})
+}
+
+// RetryBranchCheck re-runs the failed part of the checks on commit head of
+// target branch branch, as RetryCheck does for a check request. It does not
+// record branch as a target branch.
+func (s *Service) RetryBranchCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, branch, head string) error {
+	return s.writeOnly(ctx, key, project, forge.Op{Kind: forge.OpRetryBranchCheck, Branch: branch, Head: head})
 }
 
 // CancelCheck stops the checks of req that are still running; nothing running

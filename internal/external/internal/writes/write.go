@@ -70,7 +70,7 @@ func (s *Service) writeLocked(ctx context.Context, t target, w write) (forge.Out
 		return forge.Outcome{}, fmt.Errorf("%w: key %s was used for other content", external.ErrMismatch, w.key)
 	case prev.State == StateSucceeded:
 		return prev.Outcome, nil
-	case prev.State == StateFailed && w.op.Kind == forge.OpRetryCheck:
+	case prev.State == StateFailed && retries(w.op.Kind):
 		return forge.Outcome{}, notApplied(w.key)
 	default:
 		rec.Sent = prev.Sent
@@ -127,7 +127,7 @@ func (s *Service) verifySent(ctx context.Context, t target, rec Record) (forge.O
 	case v.Applied:
 		out, serr := s.succeed(ctx, rec, v.Outcome, true)
 		return out, true, serr
-	case rec.Op.Kind == forge.OpRetryCheck:
+	case retries(rec.Op.Kind):
 		return forge.Outcome{}, true, s.fail(ctx, t, rec, notApplied(rec.Key), true)
 	}
 	return forge.Outcome{}, false, nil
@@ -135,21 +135,21 @@ func (s *Service) verifySent(ctx context.Context, t target, rec Record) (forge.O
 
 // look reads the forge before a send of rec, which has no record or a failed
 // one: for the kinds checked first, whether the required state is already
-// there; for retry-check, the current re-run count. done is true when the
-// write ends without a send.
+// there; for the retry kinds, whether any check is left to re-run and the
+// current re-run count. done is true when the write ends without a send.
 func (s *Service) look(ctx context.Context, t target, rec Record) (forge.Outcome, bool, int, error) {
-	if !checkedFirst(rec.Op.Kind) && rec.Op.Kind != forge.OpRetryCheck {
+	if !checkedFirst(rec.Op.Kind) && !retries(rec.Op.Kind) {
 		return forge.Outcome{}, false, 0, nil
 	}
 	v, err := t.forge.Verify(ctx, t.repo, rec.Op, nil)
 	switch {
 	case err != nil:
 		return forge.Outcome{}, true, 0, err
-	case rec.Op.Kind == forge.OpRetryCheck:
-		return forge.Outcome{}, false, v.Reruns, nil
 	case v.Applied:
 		out, serr := s.succeed(ctx, rec, v.Outcome, false)
 		return out, true, 0, serr
+	case retries(rec.Op.Kind):
+		return forge.Outcome{}, false, v.Reruns, nil
 	}
 	return forge.Outcome{}, false, 0, nil
 }
@@ -235,6 +235,12 @@ func checkedFirst(k forge.OpKind) bool {
 		return true
 	}
 	return false
+}
+
+// retries reports whether kind k re-runs checks. A key of such a kind is
+// sent at most once: a send that did not take effect is not sent again.
+func retries(k forge.OpKind) bool {
+	return k == forge.OpRetryCheck || k == forge.OpRetryBranchCheck
 }
 
 // notTakenEffect reports whether an error of Apply says that the operation

@@ -299,6 +299,7 @@ func TestWriteFailedKeyRetries(t *testing.T) {
 	t.Run("retry-check", func(t *testing.T) {
 		r := newRig(t)
 		op := retryOp(r.checkRequest(t))
+		r.failRetryably("c1")
 		r.forge.FailNext(forgetest.MethodApply, fmt.Errorf("%w: no connection", external.ErrUnreachable))
 		if _, err := r.write("k1", op); !errors.Is(err, external.ErrUnreachable) {
 			t.Fatalf("err = %v, want ErrUnreachable", err)
@@ -378,6 +379,7 @@ func TestWriteSentVerifiesBeforeResend(t *testing.T) {
 	t.Run("retry-check not applied", func(t *testing.T) {
 		r := newRig(t)
 		op := retryOp(r.checkRequest(t))
+		r.failRetryably("c1")
 		r.forge.FailNext(forgetest.MethodApply, unknownErr("reply lost"))
 		if _, err := r.write("k1", op); !errors.Is(err, external.ErrUnknown) {
 			t.Fatalf("err = %v, want ErrUnknown", err)
@@ -400,6 +402,7 @@ func TestWriteSentVerifiesBeforeResend(t *testing.T) {
 	t.Run("retry-check applied", func(t *testing.T) {
 		r := newRig(t)
 		op := retryOp(r.checkRequest(t))
+		r.failRetryably("c1")
 		r.forge.FailNext(forgetest.MethodApply, unknownErr("reply lost"))
 		if _, err := r.write("k1", op); !errors.Is(err, external.ErrUnknown) {
 			t.Fatalf("err = %v, want ErrUnknown", err)
@@ -570,10 +573,12 @@ func TestWriteCheckedKindsLookFirst(t *testing.T) {
 		r := newRig(t)
 		op := retryOp(r.checkRequest(t))
 		for range 2 {
+			r.failRetryably("c1")
 			if _, err := r.forge.Apply(r.ctx, r.repo, op); err != nil {
 				t.Fatal(err)
 			}
 		}
+		r.failRetryably("c1")
 		var atSend writes.Record
 		r.hook.setBefore(func() { atSend = r.record(t, "k1") })
 		n := r.mark()
@@ -626,6 +631,7 @@ func TestWritesDuringPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := r.checkRequest(t)
+	r.failRetryably("c1")
 	resume := start.Add(time.Hour)
 	r.gate.SetState(forgeURL, forge.GateState{Mode: forge.GatePaused, ResumeAt: resume})
 	n := r.mark()
