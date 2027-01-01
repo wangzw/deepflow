@@ -100,7 +100,7 @@ speed 的 MCP 模块以无状态方式应答，不发会话标识。服务重启
 | speed 的认证网关和租户解析 | 守卫会话的监听上的端点；在浏览器的端点上按 `host` 登记的取法给出唯一的租户 |
 | speed 的数据库和租户模块 | 打开数据库，施加迁移，存快照；建立租户 |
 | speed 的沙箱模块和设置模块 | 连接 Docker；写沙箱模块和凭据模块的运行期设置 |
-| speed 的凭据模块和审计模块 | 装配凭据模块，供 `exec` 和 `external` 使用；平台令牌的每次取用和 SSH 的每次签名由凭据模块写审计（[REQ-operation-012](../../prd/features/prd-operation.md)），装配里有审计模块时才写，所以审计模块也在装配之内 |
+| speed 的凭据模块和审计模块 | 装配凭据模块，供 `exec` 和 `external` 使用；平台令牌的每次取用和 SSH 的每次签名由凭据模块写审计（[REQ-operation-012](../../prd/features/prd-operation.md)），装配里有审计模块时才写，所以审计模块也在装配之内；它按语句记录的功能关闭，见[装配约定](#装配约定) |
 
 `host` 依赖全部业务模块，没有模块依赖它，符合[架构不变量](../architecture.md#架构不变量)里依赖只从上往下的规定。`intake` 不能调用 `host`，所以由 `host` 在装配时把自己的可查内容登记给它。
 
@@ -425,6 +425,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 
 `host` 自己写的是版本、各项设置的取值、监听绑定的地址和停止的原因，密钥只写文件的位置。这些从引导模块的 Init 起写；启动在引导模块的 Init 之前就失败的，原因只写在标准错误上。版本和设置在施加迁移之后、核对迁移记录之前写，拒绝启动的那一次也看得到。
 
+启动和停止的每一步，`host` 经 speed 的阶段观察者记一条：每个模块的每个回调（准备、构造、迁移、初始化、启动、运行、停止、关闭）结束时写一条 Info 记录，带模块名、阶段、耗时，失败的再带失败的类别（恐慌、取消或其他失败）。失败只写类别，不写错误的文字，文字里可能带着 speed 的内部信息和主机上的路径；记录里也不出现配置里的路径。日志模块能用之前结束的回调，记录先留在内存里，等日志模块可用再按先后写进服务日志；日志模块开始关闭之后结束的回调，以及驱动返回时还留着的记录，写在标准错误上，一行一条 JSON。正常的一次运行因此在标准错误上只留日志模块关闭结束的这一条。
 ### 验证
 
 下列各项用测试检验：
@@ -465,5 +466,5 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：业务模块还没有接入 |
 | 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；业务模块的处理函数还没有挂上 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
-| 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录 |
+| 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
 | 启停记录 | 部分实现 | `internal/host/lifecycle.go` `RecordLifecycle`；`internal/host/migrations/sqlite/0001_host_lifecycle_records.sql`；`internal/host/lifecyclekind.go` 查询种类 `host.lifecycle` |
