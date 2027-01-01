@@ -204,6 +204,17 @@ func runScenario(t *testing.T, q namedScenario, observe func(step)) *exploration
 	return g
 }
 
+// TestExploreIsReproducible checks that two searches of the same scenario reach the same configurations in the
+// same order.
+func TestExploreIsReproducible(t *testing.T) {
+	scenarios := quickScenarios()
+	q := scenarios[slices.IndexFunc(scenarios, func(q namedScenario) bool { return q.name == "basic" })]
+	first, second := runScenario(t, q, nil).stats, runScenario(t, q, nil).stats
+	if first.states != second.states || first.edges != second.edges || first.digest != second.digest {
+		t.Fatalf("first search %v, second %v", first, second)
+	}
+}
+
 // TestExploreQuick explores each scenario of the gate's tier exhaustively within its ceiling with every property
 // checker, after checking that the canonical key covers every field of a configuration; when every scenario ran,
 // it also checks that together they produce every input, result and event variant the core handles.

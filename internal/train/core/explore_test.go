@@ -3,7 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
-	"hash/maphash"
+	"hash"
+	"hash/fnv"
 	"math"
 	"runtime"
 	"slices"
@@ -57,13 +58,15 @@ type system[C any, L fmt.Stringer] struct {
 var errCeiling = errors.New("state ceiling passed")
 
 // exploration is the graph a search built: every configuration reached, its breadth-first parent, and every
-// transition between two different configurations. Self-loops are counted but not stored. seen holds a 128-bit
-// hash of each key, not the key: two configurations merge if their keys are equal or both hashes collide.
+// transition between two different configurations. Self-loops are counted but not stored. seen holds the 128-bit
+// FNV-1a hash of each key, not the key: two configurations merge if their keys are equal or their hashes collide.
+// The hash takes no seed, so every search of a system reaches the same configurations in the same order.
 type exploration[C any, L fmt.Stringer] struct {
 	sys    *system[C, L]
-	seeds  [2]maphash.Seed
+	hasher hash.Hash
 	buf    []byte
-	seen   map[[2]uint64]int32
+	seen   map[[16]byte]int32
+	digest hash.Hash
 	parent []int32
 	via    []uint16
 	depth  []int32
@@ -75,20 +78,22 @@ type exploration[C any, L fmt.Stringer] struct {
 }
 
 // exploreStats are the measurements of one search. edges counts every transition explored, self-loops and
-// transitions to configurations already reached included. peakHeap is sampled from the whole process.
+// transitions to configurations already reached included. peakHeap is sampled from the whole process. digest is
+// a hash of the visited set in the order the configurations were reached.
 type exploreStats struct {
 	states   int
 	edges    int
 	depth    int
 	wall     time.Duration
 	peakHeap uint64
+	digest   [16]byte
 }
 
 func (s exploreStats) perSecond() float64 { return float64(s.states) / s.wall.Seconds() }
 
 func (s exploreStats) String() string {
-	return fmt.Sprintf("states=%d edges=%d depth=%d wall=%.2fs states/s=%.0f peak_heap=%.1fMiB",
-		s.states, s.edges, s.depth, s.wall.Seconds(), s.perSecond(), float64(s.peakHeap)/(1<<20))
+	return fmt.Sprintf("states=%d edges=%d depth=%d wall=%.2fs states/s=%.0f peak_heap=%.1fMiB digest=%x",
+		s.states, s.edges, s.depth, s.wall.Seconds(), s.perSecond(), float64(s.peakHeap)/(1<<20), s.digest)
 }
 
 // violation is a failed check with the shortest trace from the initial configuration to where it failed.
@@ -115,14 +120,16 @@ const heapSampleEvery = 4096
 // covers what was reached so far.
 func explore[C any, L fmt.Stringer](sys *system[C, L]) (*exploration[C, L], error) {
 	g := &exploration[C, L]{
-		sys:   sys,
-		seeds: [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()},
-		seen:  map[[2]uint64]int32{},
+		sys:    sys,
+		hasher: fnv.New128a(),
+		seen:   map[[16]byte]int32{},
+		digest: fnv.New128a(),
 	}
 	start := time.Now()
 	defer func() {
 		g.stats.states = len(g.parent)
 		g.stats.wall = time.Since(start)
+		g.digest.Sum(g.stats.digest[:0])
 		g.sampleHeap()
 	}()
 	queue := []C{sys.initial}
@@ -188,14 +195,19 @@ func explore[C any, L fmt.Stringer](sys *system[C, L]) (*exploration[C, L], erro
 	return g, nil
 }
 
-func (g *exploration[C, L]) hash(c C) [2]uint64 {
+func (g *exploration[C, L]) hash(c C) [16]byte {
 	g.buf = g.sys.key(c, g.buf[:0])
-	return [2]uint64{maphash.Bytes(g.seeds[0], g.buf), maphash.Bytes(g.seeds[1], g.buf)}
+	g.hasher.Reset()
+	g.hasher.Write(g.buf)
+	var k [16]byte
+	g.hasher.Sum(k[:0])
+	return k
 }
 
-func (g *exploration[C, L]) add(k [2]uint64, parent int32, via uint16, c C) int32 {
+func (g *exploration[C, L]) add(k [16]byte, parent int32, via uint16, c C) int32 {
 	id := int32(len(g.parent))
 	g.seen[k] = id
+	g.digest.Write(k[:])
 	g.parent = append(g.parent, parent)
 	g.via = append(g.via, via)
 	depth := int32(0)
