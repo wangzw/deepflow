@@ -17,6 +17,7 @@ func validOptions() Options {
 		CredentialDir:    "/var/lib/deepflow/credentials",
 		KnownHosts:       "/etc/deepflow/known_hosts",
 		SSHAgent:         "ssh-agent",
+		RunTokenPrefix:   "DEEPFLOW_RUN_TOKEN_",
 		MountSources: []MountSource{
 			{Name: "projects", Root: "/srv/projects", Projects: true},
 			{Name: "programs", Root: "/opt/deepflow-programs"},
@@ -31,9 +32,9 @@ func TestOptionsValidate(t *testing.T) {
 		t.Fatalf("valid options: %v", err)
 	}
 	noAgent := validOptions()
-	noAgent.SSHAgent, noAgent.KnownHosts = "", ""
+	noAgent.SSHAgent, noAgent.KnownHosts, noAgent.RunTokenPrefix = "", "", ""
 	if err := noAgent.Validate(); err != nil {
-		t.Fatalf("no agent, no known hosts: %v", err)
+		t.Fatalf("no agent, no known hosts, no run-token prefix: %v", err)
 	}
 
 	cases := []struct {
@@ -63,6 +64,8 @@ func TestOptionsValidate(t *testing.T) {
 		{"no projects source", func(o *Options) { o.MountSources[0].Projects = false }, "no source with Projects set"},
 		{"ProgramDir not a source root", func(o *Options) { o.ProgramDir = "/opt/other" }, "is not the root of a non-project mount source"},
 		{"ProgramDir only a project source", func(o *Options) { o.MountSources[1].Root = "/opt/elsewhere" }, "is not the root of a non-project mount source"},
+		{"RunTokenPrefix with a hyphen", func(o *Options) { o.RunTokenPrefix = "RUN-TOKEN-" }, "RunTokenPrefix \"RUN-TOKEN-\" is not a variable name"},
+		{"RunTokenPrefix starting with a digit", func(o *Options) { o.RunTokenPrefix = "1RUN_" }, "RunTokenPrefix \"1RUN_\" is not a variable name"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
