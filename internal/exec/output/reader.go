@@ -38,6 +38,10 @@ type Reader struct {
 	st *stream
 }
 
+// afterSnapshot is set only by tests; it runs between the snapshot and the
+// open of the file in Store.Reader.
+var afterSnapshot func()
+
 // Reader opens the stream of key for reading from offset. It returns
 // ErrNotExist when the stream has no file, ErrInvalidOffset for a negative
 // offset and ErrOffsetBeyondEnd for an offset above the saved end.
@@ -52,6 +56,9 @@ func (s *Store) Reader(key Key, offset int64, follow bool) (*Reader, error) {
 	if offset > v.end {
 		return nil, fmt.Errorf("%w: offset %d, end %d", ErrOffsetBeyondEnd, offset, v.end)
 	}
+	if afterSnapshot != nil {
+		afterSnapshot()
+	}
 	f, err := s.dir.Open(v.name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotExist
@@ -62,6 +69,9 @@ func (s *Store) Reader(key Key, offset int64, follow bool) (*Reader, error) {
 	rd := &Reader{f: f, path: v.path, entries: v.entries, end: v.end, pos: offset}
 	if follow {
 		rd.st = v.st
+		if rd.st == nil {
+			rd.st = s.liveStream(v.path)
+		}
 	}
 	return rd, nil
 }

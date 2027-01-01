@@ -344,3 +344,38 @@ func TestFinishWaitsForAppend(t *testing.T) {
 		t.Fatalf("End was %d when Finish returned and %d afterwards: the Append in flight published after Finish", res.end, w.End())
 	}
 }
+
+func TestFollowWriterRegisteredBetweenSnapshotAndOpen(t *testing.T) {
+	s := newTestStore(t)
+	gappedStream(t, s, testKey)
+
+	var w *Writer
+	afterSnapshot = func() {
+		afterSnapshot = nil
+		var err error
+		if w, err = s.Writer(testKey); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterSnapshot = nil })
+	r := openFollower(t, s, 60)
+	if w == nil {
+		t.Fatal("the hook did not register a writer")
+	}
+	defer func() { _ = w.Close() }()
+
+	pending := nextAsync(context.Background(), r)
+	if err := w.Append(60, patterned(60, 10)); err != nil {
+		t.Fatal(err)
+	}
+	res := receive(t, pending)
+	if res.err != nil || res.item.Chunk.Offset != 60 || !bytes.Equal(res.item.Chunk.Data, patterned(60, 10)) {
+		t.Fatalf("item = %+v, %v", res.item, res.err)
+	}
+	if err := w.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if res := receive(t, nextAsync(context.Background(), r)); !errors.Is(res.err, io.EOF) {
+		t.Fatalf("after Finish got %+v, %v, want io.EOF", res.item, res.err)
+	}
+}

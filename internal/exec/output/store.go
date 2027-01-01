@@ -179,6 +179,13 @@ func (s *Store) release(st *stream) {
 	}
 }
 
+// liveStream returns the stream of the live Writer at path, or nil.
+func (s *Store) liveStream(path string) *stream {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.live[path]
+}
+
 // view is a consistent picture of a stream: the records saved so far and the
 // end they reach. Records are only ever appended, so the slice stays valid
 // while the writer goes on.
