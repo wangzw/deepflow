@@ -146,9 +146,10 @@ type Checks interface {
 	// not head gives ErrMismatch.
 	StartCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, branch, head, target string) (CheckRequestRef, error)
 
-	// RetryCheck re-runs the failed part of req, sent at most once per key. A
-	// resubmission whose earlier send is known not to have taken effect gives
-	// ErrNotApplied and is not sent again.
+	// RetryCheck re-runs the failed part of req, sent at most once per key.
+	// Nothing left to re-run returns nil without a send. A resubmission whose
+	// earlier send is known not to have taken effect gives ErrNotApplied and is
+	// not sent again.
 	RetryCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, req CheckRequestRef) error
 
 	// RetryBranchCheck re-runs the failed part of the checks on commit head of

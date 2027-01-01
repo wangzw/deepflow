@@ -895,6 +895,53 @@ func TestFakeConcurrentUse(t *testing.T) {
 	}
 }
 
+func TestFakeRetryCheck(t *testing.T) {
+	ctx := tenantCtx(t)
+	const p ids.ProjectID = "p1"
+	f := confirmed(t, ctx, p)
+	req, err := f.StartCheck(ctx, key("k-start"), p, "task/a", "h1", "main")
+	if err != nil {
+		t.Fatalf("StartCheck: %v", err)
+	}
+
+	if err = f.RetryCheck(ctx, key("k0"), p, req); err != nil {
+		t.Fatalf("nothing to re-run = %v, want nil", err)
+	}
+	if got := f.Reruns(req); got != 0 {
+		t.Errorf("nothing to re-run counted %d", got)
+	}
+
+	failed := external.SegmentConclusion{
+		Conclusion:  external.Conclusion{State: external.ConclusionFailed, Evidence: []external.Evidence{{Check: "build", Retryable: true}}},
+		RequestOpen: true,
+	}
+	f.SetSegmentConclusion(p, req, "h1", failed)
+	if err = f.RetryCheck(ctx, key("k1"), p, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Reruns(req); got != 1 {
+		t.Errorf("count = %d, want 1", got)
+	}
+	c, err := f.SegmentConclusion(ctx, p, req, "h1", "main")
+	if err != nil || c.State != external.ConclusionPending || len(c.Runs) != 0 || len(c.Evidence) != 0 || !c.RequestOpen {
+		t.Errorf("conclusion after the re-run = %+v, %v; want pending without runs or evidence, request open", c, err)
+	}
+	if err = f.RetryCheck(ctx, key("k1"), p, req); err != nil || f.Reruns(req) != 1 {
+		t.Errorf("same key again = %v, count %d; want nil and 1", err, f.Reruns(req))
+	}
+	if err = f.RetryCheck(ctx, key("k2"), p, req); err != nil || f.Reruns(req) != 1 {
+		t.Errorf("new key after the re-run = %v, count %d; want nil and 1", err, f.Reruns(req))
+	}
+
+	f.SetSegmentConclusion(p, req, "h1", external.SegmentConclusion{Conclusion: external.Conclusion{
+		State:    external.ConclusionFailed,
+		Evidence: []external.Evidence{{Check: "build"}},
+	}})
+	if err = f.RetryCheck(ctx, key("k3"), p, req); err != nil || f.Reruns(req) != 1 {
+		t.Errorf("failed without a retryable check = %v, count %d; want nil and 1", err, f.Reruns(req))
+	}
+}
+
 func TestFakeRetryBranchCheck(t *testing.T) {
 	ctx := tenantCtx(t)
 	const p ids.ProjectID = "p1"

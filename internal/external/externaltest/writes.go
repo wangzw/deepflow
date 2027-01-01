@@ -267,7 +267,19 @@ func (f *Fake) requestWrite(ctx context.Context, m Method, key ids.IdempotencyKe
 
 // RetryCheck implements external.Checks.
 func (f *Fake) RetryCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, req external.CheckRequestRef) error {
-	return f.requestWrite(ctx, MethodRetryCheck, key, project, req, func(r *checkRec) { r.reruns++ })
+	return f.requestWrite(ctx, MethodRetryCheck, key, project, req, func(r *checkRec) {
+		sk := [3]string{string(project), r.ref.Ref, r.head}
+		sc, ok := f.segments[sk]
+		if !ok || sc.State != external.ConclusionFailed || !retryable(sc.Evidence) {
+			return
+		}
+		r.reruns++
+		f.segments[sk] = external.SegmentConclusion{
+			Conclusion:      external.Conclusion{State: external.ConclusionPending},
+			RequestOpen:     sc.RequestOpen,
+			ClosedByService: sc.ClosedByService,
+		}
+	})
 }
 
 // RetryBranchCheck implements external.Checks.
