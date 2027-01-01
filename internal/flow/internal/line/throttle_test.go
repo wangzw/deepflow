@@ -19,8 +19,9 @@ type timerClock struct {
 }
 
 func (c timerClock) NewTimer(d time.Duration) clock.Timer {
+	tm := c.Manual.NewTimer(d)
 	c.armed <- d
-	return c.Manual.NewTimer(d)
+	return tm
 }
 
 func (c timerClock) wait(t *testing.T) time.Duration {
