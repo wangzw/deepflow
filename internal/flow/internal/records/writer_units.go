@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
@@ -105,6 +106,9 @@ func (a *applier) delivery(w core.DeliveryWrite) error {
 		d.ReleasedAt = ptr(a.at)
 	}
 	d.Session, d.Item, d.UpdatedAt = s.Session, w.Item, a.at
+	if d.HeldFor, err = encode(s.HeldFor, !s.Held || s.HeldFor == ""); err != nil {
+		return err
+	}
 	switch {
 	case s.Held:
 		d.Status = DeliveryHeld
@@ -279,9 +283,21 @@ func (a *applier) trainReport(unit ids.ItemID, rep core.TrainReport, stored []st
 	return a.repo.PutTrainReport(a.ctx, a.tx, s)
 }
 
+// memberDetail is the stored detail of a batch member: the dispatcher's
+// conclusion on its plan.
+type memberDetail struct {
+	Depth       int                  `json:"depth,omitempty"`
+	Conclusion  kinds.PlanConclusion `json:"conclusion,omitempty"`
+	On          []ids.ItemID         `json:"on,omitempty"`
+	Explanation string               `json:"explanation,omitempty"`
+	Missing     []string             `json:"missing,omitempty"`
+	Handled     bool                 `json:"handled,omitempty"`
+}
+
 // batch adds the batch when its No is 0, as the store numbers it, and
 // otherwise replaces the stored batch with that No; a failed member is one
-// whose conclusion is MemberFailed.
+// whose conclusion is MemberFailed, a member's note is its detail, and the
+// interface lists of the batch are the version of a member row of its task.
 func (a *applier) batch(w core.BatchWrite) error {
 	b := w.Batch
 	pb := store.PlanBatch{Project: a.project}
@@ -312,7 +328,26 @@ func (a *applier) batch(w core.BatchWrite) error {
 			return fmt.Errorf("%w: failed unit %s is not a member of batch %d", core.ErrInvalid, f, b.No)
 		}
 	}
-	pb.Task, pb.Step, pb.CreatedAt = b.Task, string(b.Stage), b.Since
+	for _, n := range b.Notes {
+		i := slices.IndexFunc(b.Members, func(m flow.BatchUnit) bool { return m.Unit == n.Unit })
+		if i < 0 {
+			return fmt.Errorf("%w: noted unit %s is not a member of batch %d", core.ErrInvalid, n.Unit, b.No)
+		}
+		d := memberDetail{Depth: n.Depth, Conclusion: n.Conclusion, On: n.On, Explanation: n.Explanation, Missing: n.Missing, Handled: n.Handled}
+		detail, err := json.Marshal(d)
+		if err != nil {
+			return err
+		}
+		pb.Members[i].Detail = detail
+	}
+	if b.Interfaces > 0 {
+		pb.Members = append(pb.Members, store.BatchMember{Unit: b.Task, Version: b.Interfaces})
+	}
+	reasons, err := encode(b.Reasons, len(b.Reasons) == 0)
+	if err != nil {
+		return err
+	}
+	pb.Task, pb.Run, pb.Reasons, pb.Step, pb.CreatedAt = b.Task, b.Run, reasons, string(b.Stage), b.Since
 	if w.Settled && pb.SettledAt == nil {
 		pb.SettledAt = ptr(a.at)
 	}
@@ -324,7 +359,7 @@ func (a *applier) batch(w core.BatchWrite) error {
 }
 
 // dispatcher adds the entry when its No is 0 and otherwise changes the stored
-// entry with that No; it starts when it first has a session.
+// entry with that No; it starts when it first runs, with a session or not.
 func (a *applier) dispatcher(w core.DispatcherWrite) error {
 	e := w.Entry
 	d := store.DispatchEntry{Project: a.project}
@@ -341,7 +376,7 @@ func (a *applier) dispatcher(w core.DispatcherWrite) error {
 	}
 	d.Kind, d.TargetBranch, d.Batches, d.Session, d.CreatedAt = string(e.Kind), e.Branch, e.Batches, e.Session, e.Since
 	switch {
-	case e.Session == "":
+	case !e.Running:
 		d.StartedAt = nil
 	case d.StartedAt == nil:
 		d.StartedAt = ptr(a.at)

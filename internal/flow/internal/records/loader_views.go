@@ -204,9 +204,9 @@ func (r *reading) deliveries() error {
 		return err
 	}
 	for _, d := range stored {
-		v := core.Delivery{
-			Kind: core.DeliveryKind(d.Kind), Ref: d.Ref, Session: d.Session, Held: d.Status == DeliveryHeld,
-			Delivered: d.DeliveredAt != nil, Answered: d.Reply != nil,
+		v, err := deliveryView(d)
+		if err != nil {
+			return err
 		}
 		if u := r.s.Units[d.Item]; u != nil {
 			u.Flow.Deliveries = append(u.Flow.Deliveries, v)
@@ -215,6 +215,21 @@ func (r *reading) deliveries() error {
 		}
 	}
 	return nil
+}
+
+// deliveryView returns the delivery d stores, with the plan change a held
+// answer waits for.
+func deliveryView(d store.Delivery) (core.Delivery, error) {
+	v := core.Delivery{
+		Kind: core.DeliveryKind(d.Kind), Ref: d.Ref, Session: d.Session, Held: d.Status == DeliveryHeld,
+		Delivered: d.DeliveredAt != nil, Answered: d.Reply != nil,
+	}
+	if len(d.HeldFor) > 0 {
+		if err := json.Unmarshal(d.HeldFor, &v.HeldFor); err != nil {
+			return v, fmt.Errorf("plan change of delivery %s %s: %w", d.Kind, d.Ref, err)
+		}
+	}
+	return v, nil
 }
 
 // advancing fills the unfinished advancing action of each item and report

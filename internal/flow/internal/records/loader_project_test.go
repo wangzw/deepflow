@@ -233,3 +233,64 @@ func TestLoadServiceLevel(t *testing.T) {
 		t.Errorf("service level holds units %v, tasks %v, reports %v and branches %v, want none", s.Units, s.Tasks, s.Reports, s.Branches)
 	}
 }
+
+// TestLoadProjectPlanFields checks that a batch is read back with its run,
+// reasons, notes and interface count, the task's member row kept out of the
+// members, and that an entry running is read as running.
+func TestLoadProjectPlanFields(t *testing.T) {
+	r := open(t)
+	batch := core.Batch{
+		Task: "task-a", Stage: flow.BatchCollating, Since: at(4), Run: "run-d", Interfaces: 2, Reasons: []string{"no file"},
+		Members: []flow.BatchUnit{{Unit: "unit-a", Version: 2}, {Unit: "unit-b", Version: 1}}, Failed: []ids.ItemID{"unit-b"},
+		Notes: []core.MemberNote{
+			{Unit: "unit-a", Depth: 1, Conclusion: kinds.PlanConclusionWait, On: []ids.ItemID{"unit-b"}, Explanation: "waits", Missing: []string{"api"}, Handled: true},
+			{Unit: "unit-b", Depth: 3, Conclusion: kinds.PlanConclusionStart},
+		},
+	}
+	entry := core.DispatcherEntry{Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: at(4), Running: true}
+	r.apply(at(5), core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: entry})
+	batch.No, entry.No = 1, 1
+
+	s := r.loadIn(project, ledgerItems{}.port(), agentRuns(), branches(), core.Scope{})
+	sameJSON(t, "batches", s.ProjectView.Batches, []core.Batch{batch})
+	sameJSON(t, "dispatcher queue", s.ProjectView.DispatcherQueue, []core.DispatcherEntry{entry})
+}
+
+// TestLoadHeldDeliveries checks that the project's held deliveries are read
+// in every scope with the object each is for, those of another project and
+// those released are left out, and a unit's delivery carries what it is held
+// for.
+func TestLoadHeldDeliveries(t *testing.T) {
+	r := open(t)
+	held := func(ref, text string, session ids.SessionID) core.Delivery {
+		return core.Delivery{Kind: core.DeliveryAnswer, Ref: ref, Session: session, Held: true, HeldFor: text}
+	}
+	unitHeld, taskHeld, projectHeld := held("q-u", "unit change", "session-u"), held("q-t", "task change", "session-t"), held("q-p", "project change", "session-p")
+	released := core.Delivery{Kind: core.DeliveryAnswer, Ref: "q-r", Session: "session-u"}
+	r.apply(at(1), core.DeliveryWrite{State: unitHeld, Item: "unit-a"})
+	r.apply(at(2), core.DeliveryWrite{State: taskHeld, Item: "task-a"})
+	r.apply(at(3), core.DeliveryWrite{State: projectHeld})
+	r.apply(at(4), core.DeliveryWrite{State: released, Item: "unit-a"})
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		return r.w.Write(ctx, tx, otherProject, core.DeliveryWrite{State: held("q-o", "other change", "session-o"), Item: "unit-o"}, at(1))
+	})
+	if err != nil {
+		t.Fatalf("Write in the other project: %v", err)
+	}
+	tv := taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))
+	l := ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted)},
+		tasks: map[ids.ItemID]port.TaskValues{"task-a": tv},
+	}
+	want := []core.HeldDelivery{
+		{Owner: unitRef("unit-a"), Delivery: unitHeld},
+		{Owner: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Delivery: taskHeld},
+		{Owner: core.ObjectRef{Kind: core.ObjectProject}, Delivery: projectHeld},
+	}
+	for _, scope := range []core.Scope{{}, {Units: []ids.ItemID{"unit-a"}}, {Whole: true}} {
+		s := r.load(l, agentRuns(), scope)
+		sameJSON(t, "held deliveries", s.ProjectView.Held, want)
+	}
+	s := r.load(l, agentRuns(), core.Scope{Units: []ids.ItemID{"unit-a"}})
+	sameJSON(t, "deliveries of unit-a", s.Units["unit-a"].Flow.Deliveries, []core.Delivery{unitHeld, released})
+}

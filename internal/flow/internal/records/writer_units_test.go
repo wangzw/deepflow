@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -247,7 +250,7 @@ func TestWriteBatchesDispatcherAndFaults(t *testing.T) {
 	fault := core.FaultRecord{Step: core.FaultInvestigating, Evidence: port.TargetBrokenPayload{Target: "main", FailedCommit: "bad"}, Since: at(1)}
 	r.apply(at(1), core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: entry}, core.FaultWrite{Branch: "main", Record: fault})
 	batch.No, batch.Stage, batch.Failed = 1, flow.BatchFailed, []ids.ItemID{"unit-b"}
-	entry.No, entry.Session = 1, "session-d"
+	entry.No, entry.Session, entry.Running = 1, "session-d", true
 	fault.Step, fault.InvestigatedAt, fault.Task = core.FaultRepairing, ptr(at(2)), "task-a"
 	r.apply(at(2), core.BatchWrite{Batch: batch, Settled: true}, core.DispatcherWrite{Entry: entry}, core.FaultWrite{Branch: "main", Record: fault})
 	r.apply(at(3), core.DispatcherWrite{Entry: entry, Settled: true})
@@ -281,4 +284,98 @@ func TestWriteBatchesDispatcherAndFaults(t *testing.T) {
 	r.apply(at(4), core.FaultWrite{Branch: "main", Ended: true})
 	faults, err = r.s.BranchFaults(r.ctx, nil, []ids.ProjectID{project})
 	same(t, "branch faults after the recovery", faults, err)
+}
+
+// TestWriteBatchPlanFields checks that a batch stores its run, reasons,
+// members' notes and interface count, the interface count as a member row of
+// the batch's task, and keeps a member's stored detail when a later write
+// carries no note for it.
+func TestWriteBatchPlanFields(t *testing.T) {
+	r := open(t)
+	batch := core.Batch{
+		Task: "task-a", Stage: flow.BatchCollating, Since: at(1), Run: "run-d", Interfaces: 3, Reasons: []string{"no file", "too deep"},
+		Members: []flow.BatchUnit{{Unit: "unit-a", Version: 2}, {Unit: "unit-b", Version: 1}}, Failed: []ids.ItemID{"unit-b"},
+		Notes: []core.MemberNote{{
+			Unit: "unit-a", Depth: 2, Conclusion: kinds.PlanConclusionWait, On: []ids.ItemID{"unit-b"},
+			Explanation: "waits", Missing: []string{"api"}, Handled: true,
+		}},
+	}
+	r.apply(at(1), core.BatchWrite{Batch: batch})
+	got, err := r.s.PlanBatches(r.ctx, nil, store.BatchFilter{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("PlanBatches: %+v, %v, want one batch", got, err)
+	}
+	b := got[0]
+	if b.Run != "run-d" || string(b.Reasons) != `["no file","too deep"]` {
+		t.Errorf("batch run %q and reasons %s, want run-d and the two reasons", b.Run, b.Reasons)
+	}
+	members := make([]string, len(b.Members))
+	for i, m := range b.Members {
+		members[i] = string(m.Unit) + "/" + m.Conclusion
+		if m.Unit == "task-a" && m.Version != 3 {
+			t.Errorf("the task's member row has version %d, want the interface count 3", m.Version)
+		}
+	}
+	if want := []string{"unit-a/", "unit-b/failed", "task-a/"}; !slices.Equal(members, want) {
+		t.Errorf("member rows %v, want %v", members, want)
+	}
+	if len(b.Members[0].Detail) == 0 || len(b.Members[1].Detail) != 0 {
+		t.Errorf("details %s and %s, want a note for unit-a and none for unit-b", b.Members[0].Detail, b.Members[1].Detail)
+	}
+
+	noted := b.Members[0].Detail
+	batch.No, batch.Notes, batch.Interfaces = 1, nil, 0
+	r.apply(at(2), core.BatchWrite{Batch: batch})
+	got, err = r.s.PlanBatches(r.ctx, nil, store.BatchFilter{})
+	if err != nil || len(got) != 1 || len(got[0].Members) != 2 || string(got[0].Members[0].Detail) != string(noted) {
+		t.Errorf("batch after a write without notes: %+v, %v, want two members and unit-a's detail kept", got, err)
+	}
+
+	batch.Notes = []core.MemberNote{{Unit: "unit-z"}}
+	if err = r.write(core.BatchWrite{Batch: batch}, at(3)); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a note on a unit the batch does not hold: %v, want ErrInvalid", err)
+	}
+}
+
+// TestWriteDispatcherEntryRunning checks that an entry running sets its start
+// with or without a session, and one not running clears it.
+func TestWriteDispatcherEntryRunning(t *testing.T) {
+	r := open(t)
+	entry := core.DispatcherEntry{Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: at(1)}
+	r.apply(at(1), core.DispatcherWrite{Entry: entry})
+	entry.No, entry.Running = 1, true
+	r.apply(at(2), core.DispatcherWrite{Entry: entry})
+	started := func(want *time.Time) {
+		t.Helper()
+		got, err := r.s.DispatchEntries(r.ctx, nil, store.DispatchFilter{})
+		if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0].StartedAt, want) {
+			t.Errorf("entries %+v, %v, want StartedAt %v", got, err, want)
+		}
+	}
+	started(ptr(at(2)))
+	entry.Session = "session-d"
+	r.apply(at(3), core.DispatcherWrite{Entry: entry})
+	started(ptr(at(2)))
+	entry.Running = false
+	r.apply(at(4), core.DispatcherWrite{Entry: entry})
+	started(nil)
+}
+
+// TestWriteDeliveryHeldFor checks that a delivery stores the plan change it
+// is held for and drops it when it is no longer held.
+func TestWriteDeliveryHeldFor(t *testing.T) {
+	r := open(t)
+	answer := core.Delivery{Kind: core.DeliveryAnswer, Ref: "question-a", Session: "session-a", Held: true, HeldFor: "plan change text"}
+	r.apply(at(1), core.DeliveryWrite{State: answer, Item: "unit-a"})
+	heldFor := func(want string) {
+		t.Helper()
+		got, err := r.s.Deliveries(r.ctx, nil, store.DeliveryFilter{})
+		if err != nil || len(got) != 1 || string(got[0].HeldFor) != want {
+			t.Errorf("deliveries %+v, %v, want HeldFor %s", got, err, want)
+		}
+	}
+	heldFor(`"plan change text"`)
+	answer.Held, answer.HeldFor = false, ""
+	r.apply(at(2), core.DeliveryWrite{State: answer, Item: "unit-a"})
+	heldFor("")
 }

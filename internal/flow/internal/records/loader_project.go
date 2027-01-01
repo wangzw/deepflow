@@ -190,6 +190,7 @@ func (r *reading) projectView() error {
 	for _, e := range entries {
 		p.DispatcherQueue = append(p.DispatcherQueue, core.DispatcherEntry{
 			No: e.No, Kind: flow.DispatcherKind(e.Kind), Branch: e.TargetBranch, Batches: e.Batches, Since: e.CreatedAt, Session: e.Session,
+			Running: e.StartedAt != nil,
 		})
 	}
 	batches, err := r.repo.PlanBatches(r.ctx, r.tx, store.BatchFilter{Projects: projects, OpenOnly: true})
@@ -197,19 +198,97 @@ func (r *reading) projectView() error {
 		return err
 	}
 	for _, b := range batches {
-		v := core.Batch{No: b.No, Task: b.Task, Stage: flow.BatchStage(b.Step), Since: b.CreatedAt}
-		for _, m := range b.Members {
-			v.Members = append(v.Members, flow.BatchUnit{Unit: m.Unit, Version: m.Version})
-			if m.Conclusion == MemberFailed {
-				v.Failed = append(v.Failed, m.Unit)
-			}
+		var v core.Batch
+		if v, err = loadedBatch(b); err != nil {
+			return err
 		}
 		p.Batches = append(p.Batches, v)
+	}
+	if err = r.held(); err != nil {
+		return err
 	}
 	if err = r.faults(); err != nil {
 		return err
 	}
 	return r.urgent()
+}
+
+// loadedBatch returns the batch b stores: the row of its task holds the number
+// of interface lists, and a member's detail its note.
+func loadedBatch(b store.PlanBatch) (core.Batch, error) {
+	v := core.Batch{No: b.No, Task: b.Task, Stage: flow.BatchStage(b.Step), Since: b.CreatedAt, Run: b.Run}
+	if len(b.Reasons) > 0 {
+		if err := json.Unmarshal(b.Reasons, &v.Reasons); err != nil {
+			return v, fmt.Errorf("reasons of plan batch %d: %w", b.No, err)
+		}
+	}
+	for _, m := range b.Members {
+		if m.Unit == b.Task {
+			v.Interfaces = m.Version
+			continue
+		}
+		v.Members = append(v.Members, flow.BatchUnit{Unit: m.Unit, Version: m.Version})
+		if m.Conclusion == MemberFailed {
+			v.Failed = append(v.Failed, m.Unit)
+		}
+		if len(m.Detail) == 0 {
+			continue
+		}
+		var d memberDetail
+		if err := json.Unmarshal(m.Detail, &d); err != nil {
+			return v, fmt.Errorf("note on %s in plan batch %d: %w", m.Unit, b.No, err)
+		}
+		v.Notes = append(v.Notes, core.MemberNote{
+			Unit: m.Unit, Depth: d.Depth, Conclusion: d.Conclusion, On: d.On, Explanation: d.Explanation, Missing: d.Missing, Handled: d.Handled,
+		})
+	}
+	return v, nil
+}
+
+// held fills the held deliveries of the project, each with the object its
+// session belongs to: the unit or task the delivery is stored under, the
+// project for one stored under no item.
+func (r *reading) held() error {
+	stored, err := r.repo.Deliveries(r.ctx, r.tx, store.DeliveryFilter{Projects: []ids.ProjectID{r.s.Project}})
+	if err != nil {
+		return err
+	}
+	stored = slices.DeleteFunc(stored, func(d store.Delivery) bool { return d.Status != DeliveryHeld })
+	if len(stored) == 0 {
+		return nil
+	}
+	var items []ids.ItemID
+	for _, d := range stored {
+		items = append(items, d.Item)
+	}
+	infos, err := r.ledger.Items(r.ctx, r.tx, missing(items, map[ids.ItemID]bool{}))
+	if err != nil {
+		return err
+	}
+	kindOf := make(map[ids.ItemID]core.ObjectKind, len(infos))
+	for _, in := range infos {
+		if in.Kind == port.ItemKindTask {
+			kindOf[in.ID] = core.ObjectTask
+		} else {
+			kindOf[in.ID] = core.ObjectUnit
+		}
+	}
+	for _, d := range stored {
+		owner := core.ObjectRef{Kind: core.ObjectProject}
+		if d.Item != "" {
+			kind, ok := kindOf[d.Item]
+			if !ok {
+				return fmt.Errorf("%w: held delivery %s %s is for an item the ledger does not know", store.ErrNotFound, d.Kind, d.Ref)
+			}
+			owner = core.ObjectRef{Kind: kind, ID: string(d.Item)}
+		}
+		v, err := deliveryView(d)
+		if err != nil {
+			return err
+		}
+		r.s.ProjectView.Held = append(r.s.ProjectView.Held, core.HeldDelivery{Owner: owner, Delivery: v})
+	}
+	return nil
 }
 
 // faults fills the current fault of each target branch of the project, its

@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
@@ -43,7 +44,11 @@ func TestModelApplyMatchesStore(t *testing.T) {
 	item := core.EngineerItem{Kind: flow.EngineerItemAnswers, Since: at(1)}
 	question := core.Delivery{Kind: core.DeliveryQuestion, Ref: "question-a", Session: "session-a"}
 	report := core.ReportView{ID: "report-a", FromProject: otherProject, FromTask: "task-o", Content: "fix", Progress: flow.ReportTriaging}
-	batch := core.Batch{Task: "task-a", Stage: flow.BatchCollating, Members: []flow.BatchUnit{{Unit: "unit-a", Version: 2}}, Since: at(1)}
+	batch := core.Batch{
+		Task: "task-a", Stage: flow.BatchCollating, Members: []flow.BatchUnit{{Unit: "unit-a", Version: 2}}, Since: at(1),
+		Run: "run-d", Interfaces: 1, Reasons: []string{"no file"},
+		Notes: []core.MemberNote{{Unit: "unit-a", Depth: 1, Conclusion: kinds.PlanConclusionWait, Explanation: "waits"}},
+	}
 	collate := core.DispatcherEntry{Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: at(1)}
 	fault := core.FaultRecord{Step: core.FaultInvestigating, Since: at(1)}
 	r.apply(at(1),
@@ -69,7 +74,8 @@ func TestModelApplyMatchesStore(t *testing.T) {
 	w.Sessions = map[ids.SessionID]modelcheck.Session{"session-a": {Role: modelcheck.RoleEngineer, Object: unitRef("unit-a")}}
 
 	entry.No, entry.Taken, question.Delivered, report.Progress = 1, "run-t", true, flow.ReportAccepted
-	batch.No, batch.Stage, collate.No, collate.Session = 1, flow.BatchPassed, 1, "session-d"
+	batch.No, batch.Stage, collate.No, collate.Session, collate.Running = 1, flow.BatchPassed, 1, "session-d", true
+	held := core.Delivery{Kind: core.DeliveryAnswer, Ref: "answer-a", Session: "session-a", Held: true, HeldFor: "plan change"}
 	plan := core.Plan{Row: "design-flow#核心数据结构|every record", Verdict: core.VerdictApply, Flow: []core.FlowWrite{
 		core.RequirementWrite{Requirement: "req-a", Withdrawn: true},
 		core.ReportWrite{Record: report},
@@ -84,6 +90,7 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.EngineerItemWrite{Unit: "unit-a", Item: item, Removed: true},
 		core.EngineerItemWrite{Unit: "unit-a", Item: core.EngineerItem{Kind: flow.EngineerItemScheduledLook, Since: at(50)}},
 		core.DeliveryWrite{State: question, Item: "unit-a"},
+		core.DeliveryWrite{State: held, Item: "unit-a"},
 		core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a"}, Item: "unit-a"},
 		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{Needed: true, Ready: true, StartCommit: "c0ffee"}},
 		core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2, UrgentBranch: "main"}},
@@ -122,6 +129,13 @@ func TestModelApplyMatchesStore(t *testing.T) {
 	for _, rep := range want.Reports {
 		if rep.Run == "" {
 			rep.Run = flow.RunNone
+		}
+	}
+	// The model does not list the held deliveries of the project view; they
+	// are the held ones among the units' deliveries.
+	for _, d := range want.Units["unit-a"].Flow.Deliveries {
+		if d.Held {
+			want.ProjectView.Held = append(want.ProjectView.Held, core.HeldDelivery{Owner: unitRef("unit-a"), Delivery: d})
 		}
 	}
 	sameJSON(t, "units", got.Units, want.Units)
