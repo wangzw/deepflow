@@ -215,9 +215,9 @@ func TestNoOvertaking(t *testing.T) {
 	})
 }
 
-// TestAllocateCapacity checks the allocation over the merged claims of a project: strict order, the claim larger
-// than the whole capacity, zero free capacity, and grants from the allocation that make each branch's round start
-// exactly the claims allocated to it.
+// TestAllocateCapacity checks the allocation over the merged claims of a project: strict order, a first claim larger
+// than the free capacity, zero free capacity starting nothing even with no check of the project running, and grants
+// from the allocation that make each branch's round start exactly the claims allocated to it.
 func TestAllocateCapacity(t *testing.T) {
 	claim := func(usage int) CapacityClaim { return CapacityClaim{Usage: usage} }
 	cases := []struct {
@@ -254,7 +254,9 @@ func TestAllocateCapacity(t *testing.T) {
 			[]bool{true, false, false},
 		},
 		{"zero free, others running", []CapacityClaim{claim(1), claim(1)}, 0, true, []bool{false, false}},
-		{"zero free, nothing running", []CapacityClaim{claim(1), claim(1)}, 0, false, []bool{true, false}},
+		{"zero free, nothing running", []CapacityClaim{claim(1), claim(1)}, 0, false, []bool{false, false}},
+		{"zero free, a larger claim first, nothing running", []CapacityClaim{claim(5)}, 0, false, []bool{false}},
+		{"one free, a larger claim first, nothing running", []CapacityClaim{claim(5), claim(1)}, 1, false, []bool{true, false}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

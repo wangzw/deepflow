@@ -70,12 +70,13 @@ func claimRank(c CapacityClaim) int {
 // AllocateCapacity returns, for each of claims, whether it starts, given the free capacity and whether any check of
 // the project is running. claims are the claims of every target branch of the project, merged in the order
 // CapacityClaims gives. Claims start from the front while their usage fits in what remains of free; the first that
-// does not fit stops every claim behind it. With othersRunning false, free is the whole capacity, and a first claim
-// larger than it starts alone.
+// does not fit stops every claim behind it. A first claim larger than free starts alone when no check of the project
+// is running and free is above zero, so that a claim larger than the capacity is not left waiting for ever. With free
+// at zero nothing starts, even when no check of the project is running: the capacity is then in use outside it.
 func AllocateCapacity(claims []CapacityClaim, free int, othersRunning bool) []bool {
 	start := make([]bool, len(claims))
 	for i, c := range claims {
-		if c.Usage > free && (i > 0 || othersRunning) {
+		if c.Usage > free && (i > 0 || othersRunning || free <= 0) {
 			break
 		}
 		start[i] = true
