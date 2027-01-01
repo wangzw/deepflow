@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,7 +60,36 @@ func (r *runner) openLocation(ctx context.Context, step Name, build, dir string)
 	if err != nil {
 		return nil, r.fail(step, build, ReasonLocationInvalid, "the private git directory of the build location cannot be opened")
 	}
+	if !pointsBack(root, real[1], real[2], real[0]) {
+		_ = root.Close()
+		return nil, r.fail(step, build, ReasonLocationInvalid, "the private git directory does not belong to the build location")
+	}
 	return &location{dir: dir, git: g, root: root, step: step, build: build}, nil
+}
+
+// pointsBack reports whether the private git directory private, open as root, is a direct
+// child of <common>/worktrees and its gitdir file names the .git file of top. A session can
+// rewrite the .git file of its location, so the directory it names is not trusted until it
+// names the location back.
+func pointsBack(root *os.Root, private, common, top string) bool {
+	if filepath.Dir(private) != filepath.Join(common, "worktrees") {
+		return false
+	}
+	f, err := root.Open("gitdir")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return false
+	}
+	back := strings.TrimSuffix(string(data), "\n")
+	if !filepath.IsAbs(back) {
+		back = filepath.Join(private, back)
+	}
+	resolved, err := filepath.EvalSymlinks(back)
+	return err == nil && resolved == filepath.Join(top, ".git")
 }
 
 func (l *location) close() { _ = l.root.Close() }

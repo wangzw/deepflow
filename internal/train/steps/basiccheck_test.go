@@ -3,6 +3,7 @@ package steps
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -119,7 +120,51 @@ func (f *fixture) blockingGit(sub string, at int, reached string) string {
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
+	// A parallel test that forks between the write and the close holds the file open for
+	// writing until its child executes, and exec then fails with ETXTBSY.
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		err := exec.Command(path, "--version").Run()
+		if !errors.Is(err, syscall.ETXTBSY) {
+			break
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
 	return path
+}
+
+// groupMember is a shell fragment that starts a background process of the command's group
+// that would run for a minute, and returns once the process has written its pid to pidFile.
+func groupMember(pidFile string) string {
+	return "sh -c " + shellQuote("echo $$ > "+shellQuote(pidFile)+"; exec sleep 60") + " >/dev/null 2>&1 & " +
+		"while [ ! -s " + shellQuote(pidFile) + " ]; do sleep 0.01; done;"
+}
+
+// waitGone fails the test unless the process whose pid is in pidFile has ended, or is only
+// a zombie waiting to be reaped, within 30 seconds.
+func waitGone(t *testing.T, pidFile string) {
+	t.Helper()
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(data))
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		stat, err := os.ReadFile("/proc/" + pid + "/stat")
+		if err != nil {
+			return
+		}
+		if _, state, ok := strings.Cut(string(stat[strings.LastIndexByte(string(stat), ')'):]), " "); ok && strings.HasPrefix(state, "Z") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a process of the command's group outlived the check (pid %s)", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // checkPhases are the points at which interruptAt stops a check: the marker written, the
@@ -133,7 +178,7 @@ var checkPhases = []string{"marker", "switched", "command", "ran", "restored"}
 func (f *fixture) interruptAt(t *testing.T, phase, m1 string) {
 	t.Helper()
 	reached := filepath.Join(f.root, "reached")
-	late := filepath.Join(f.root, "late")
+	member := filepath.Join(f.root, "member.pid")
 	command, git := changes, ""
 	switch phase {
 	case "marker":
@@ -141,7 +186,7 @@ func (f *fixture) interruptAt(t *testing.T, phase, m1 string) {
 	case "switched":
 		command = ": > " + shellQuote(reached) + "; sleep 60"
 	case "command":
-		command = changes + "; sh -c " + shellQuote("sleep 1; : > "+shellQuote(late)) + " & : > " + shellQuote(reached) + "; wait"
+		command = changes + "; " + groupMember(member) + " : > " + shellQuote(reached) + "; wait"
 	case "ran":
 		git = f.blockingGit("clean", 1, reached)
 	case "restored":
@@ -172,10 +217,7 @@ func (f *fixture) interruptAt(t *testing.T, phase, m1 string) {
 		t.Fatalf("interrupted at %s: no marker", phase)
 	}
 	if phase == "command" {
-		time.Sleep(1500 * time.Millisecond)
-		if exists(late) {
-			t.Error("a process of the command's group outlived the check")
-		}
+		waitGone(t, member)
 	}
 }
 
@@ -315,6 +357,9 @@ func TestBasicCheckStepError(t *testing.T) {
 		}, ReasonLocationInvalid},
 		{"directory inside the build location", func(f *fixture, q *BasicCheckRequest) {
 			q.Location = filepath.Join(f.loc, "d")
+		}, ReasonLocationInvalid},
+		{"git file points at another worktree", func(f *fixture, _ *BasicCheckRequest) {
+			f.write(f.loc, ".git", "gitdir: "+f.realPath(f.git(f.other, "rev-parse", "--absolute-git-dir"))+"\n")
 		}, ReasonLocationInvalid},
 		{"L2f", func(_ *fixture, q *BasicCheckRequest) { q.Commit = strings.Repeat("e", 40) }, ReasonObjectError},
 		{"L4a", func(f *fixture, _ *BasicCheckRequest) { f.lockLocation("index.lock") }, ReasonLocationLocked},
@@ -479,9 +524,10 @@ func TestBasicCheckConcurrency(t *testing.T) {
 		t.Parallel()
 		f, m1 := checkFixture(t)
 		before := f.project()
-		command := "(sleep 1; : > stray.txt) >/dev/null 2>&1 &"
+		member := filepath.Join(f.root, "member.pid")
+		command := groupMember(member) + " :"
 		f.assertCheck(t, runStep(t, f.env, basicCheckAction, f.checkRequest(m1, command).Args()...), OutcomeOK, "", 0, false)
-		time.Sleep(1500 * time.Millisecond)
+		waitGone(t, member)
 		assertProject(t, before, f.project())
 	})
 }
