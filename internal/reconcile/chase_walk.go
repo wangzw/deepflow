@@ -14,7 +14,9 @@ type DeadEndReason int
 // The reasons of a dead end.
 const (
 	DeadEndReasonUnknown DeadEndReason = iota
-	// DeadEndNoWaits is a node reached on the walk that has no wait fact.
+	// DeadEndNoWaits is a node reached on the walk that has no wait it can
+	// follow: an object with no wait fact, or a unit reached back from its
+	// own train entry or merge segment whose only waits are own-entry ones.
 	DeadEndNoWaits
 	// DeadEndMissingTarget is an edge to an object that has no facts.
 	DeadEndMissingTarget
@@ -43,9 +45,9 @@ func (r DeadEndReason) Valid() bool {
 type DeadEnd struct {
 	// Unit is the waiting unit the walk started from.
 	Unit Object
-	// Node is the object reached without a wait fact, the missing target of
-	// an edge, or, for DeadEndObjectCycle, the object of the cycle that is
-	// first by kind, then id.
+	// Node is the object reached with no wait it can follow, the missing
+	// target of an edge, or, for DeadEndObjectCycle, the object of the cycle
+	// that is first by kind, then id.
 	Node   Object
 	Reason DeadEndReason
 }
