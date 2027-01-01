@@ -18,3 +18,6 @@ internal/intake/intaketest/*.go devflow-test
 
 # Test support for the result kinds: fixtures and helpers that are not tests.
 internal/agent/results/kinds/kindstest/*.go devflow-test
+
+# Browser test support of dashboard: the harness page, its sample views and the Go helpers.
+internal/dashboard/webtest/** devflow-test
