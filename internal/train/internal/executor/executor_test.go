@@ -331,7 +331,7 @@ func TestDeliveryFinishesActionAtomically(t *testing.T) {
 	env := newRunEnv(t)
 	env.exec.handlers = map[train.ActionKind]handler{
 		train.ActionFetch: env.handle(func(context.Context, store.ActionRecord) result {
-			return result{input: core.FetchDone{Key: "fetch/4/7"}, outcome: outcome{result: json.RawMessage(`{"tip":"c0"}`)}}
+			return result{input: core.FetchDone{Key: "fetch/4/7", Tip: "c0"}, outcome: outcome{result: json.RawMessage(`{"tip":"c0"}`)}}
 		}),
 	}
 	env.deliver(t, submit())
@@ -516,7 +516,7 @@ func TestLogsCarryNoLowerText(t *testing.T) {
 	lower := fmt.Errorf("open %s: disk I/O error", marker)
 	env.exec.handlers = map[train.ActionKind]handler{
 		train.ActionFetch: env.handle(func(context.Context, store.ActionRecord) result {
-			return result{input: core.FetchDone{Key: "fetch/4/7"}}
+			return result{input: core.FetchDone{Key: "fetch/4/7", Tip: "c0"}}
 		}),
 	}
 	env.deliver(t, submit())
@@ -674,7 +674,7 @@ func TestStopWaitsForRunningActions(t *testing.T) {
 	env.exec.handlers = map[train.ActionKind]handler{
 		train.ActionStartCheck: env.handle(func(ctx context.Context, _ store.ActionRecord) result {
 			<-ctx.Done()
-			return result{input: core.FetchDone{Key: "fetch/4/7"}}
+			return result{input: core.FetchDone{Key: "fetch/4/7", Tip: "c0"}}
 		}),
 		train.ActionCancelCheck: env.handle(func(context.Context, store.ActionRecord) result { <-gate; return result{} }),
 		train.ActionFetch:       env.handle(done),

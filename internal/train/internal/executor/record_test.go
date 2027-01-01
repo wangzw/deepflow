@@ -153,7 +153,7 @@ func TestRecordInsertsRenewsAndSettles(t *testing.T) {
 		t.Errorf("fetch emitted again while unfinished: %+v, %d wakes; want it unchanged and no wake", again, env.wakes)
 	}
 
-	deliver(t, env, line, core.FetchDone{Key: "fetch/4/7"}, env.exec.finish(fetch, outcome{result: []byte(`{"tip":"c0"}`)}, testStart))
+	deliver(t, env, line, core.FetchDone{Key: "fetch/4/7", Tip: "c0"}, env.exec.finish(fetch, outcome{result: []byte(`{"tip":"c0"}`)}, testStart))
 	done := env.record(t, "fetch/4/7")
 	if !done.FinishedAt.Equal(testStart) || done.Attempts != 1 || string(done.Result) != `{"tip":"c0"}` {
 		t.Errorf("delivered fetch: finished %v, %d attempts, result %s; want finished with its result", done.FinishedAt, done.Attempts, done.Result)
@@ -172,6 +172,7 @@ func TestRecordInsertsRenewsAndSettles(t *testing.T) {
 		t.Errorf("after the rolled back delivery: replay %+v, %d records, %d wakes; want it unfinished as before", got, len(env.records(t)), env.wakes)
 	}
 	deliver(t, env, line, core.ReplayDone{Key: "replay/4/7", Tip: "t1"}, env.exec.finish(replay, outcome{}, testStart))
+	deliver(t, env, line, core.CredentialsPresent{Key: "credentials/4/7"}, env.exec.finish(env.record(t, "credentials/4/7"), outcome{}, testStart))
 	deliver(t, env, line, core.BasicCheckDone{Key: "basic_check/4/7"}, env.exec.finish(env.record(t, "basic_check/4/7"), outcome{}, testStart))
 	deliver(t, env, line, core.PushDone{Key: "push/4/7", Branch: "train/main/7"}, env.exec.finish(env.record(t, "push/4/7"), outcome{}, testStart))
 	deliver(t, env, line, nil, nil)
@@ -228,8 +229,9 @@ func TestRecordFirstDecisionOfTarget(t *testing.T) {
 	var check core.Action
 	for _, in := range []core.Input{
 		submit(),
-		core.FetchDone{Key: "fetch/4/7"},
+		core.FetchDone{Key: "fetch/4/7", Tip: "c0"},
 		core.ReplayDone{Key: "replay/4/7", Tip: "t1"},
+		core.CredentialsPresent{Key: "credentials/4/7"},
 		core.BasicCheckDone{Key: "basic_check/4/7"},
 		core.PushDone{Key: "push/4/7", Branch: "train/main/7"},
 		nil,
@@ -262,7 +264,156 @@ type derivedRef struct {
 }
 
 // coreKeyForms are the first elements of the keys the core writes.
-var coreKeyForms = []string{"fetch", "replay", "basic_check", "push", "check", "conclude", "ff", "tip", "cancel", "cleanup"}
+var coreKeyForms = []string{
+	"fetch", "replay", "credentials", "basic_check", "base_check", "push", "check", "conclude", "retry", "ff", "tip",
+	"restore", "contains", "yield_resume", "yield_credentials", "cancel", "cleanup",
+}
+
+// recordKinds gives the kind of the record of an action of each key form the core writes, but cleanup, whose
+// action splits into a close and a delete record.
+var recordKinds = map[string]train.ActionKind{
+	"fetch": train.ActionFetch, "replay": train.ActionReplay, "credentials": train.ActionCheckCredentials,
+	"basic_check": train.ActionBasicCheck, "base_check": train.ActionBasicCheck, "push": train.ActionPush,
+	"check": train.ActionStartCheck, "conclude": train.ActionReadConclusion, "retry": train.ActionRetryCheck,
+	"ff": train.ActionFastForward, "tip": train.ActionReadTip, "restore": train.ActionRestore,
+	"contains": train.ActionCheckContains, "yield_resume": train.ActionResumeSandbox,
+	"yield_credentials": train.ActionCheckCredentials, "cancel": train.ActionCancelCheck,
+}
+
+// recordWalk delivers inputs on a line and checks the records of the actions each delivery emits: one under each
+// action's key, or the close and delete records of a cleanup, of the kind of its key form, with the entry and
+// segment that forms gives for its key form, or else want. It notes the key form of each action.
+type recordWalk struct {
+	t     *testing.T
+	env   *testEnv
+	line  *memLine
+	want  [2]int64
+	forms map[string][2]int64
+	seen  map[string]bool
+}
+
+func (w *recordWalk) deliver(in core.Input) {
+	w.t.Helper()
+	deliver(w.t, w.env, w.line, in, nil)
+	for _, a := range w.line.emitted {
+		form, _, _ := strings.Cut(string(a.Key()), "/")
+		w.seen[form] = true
+		want, ok := w.forms[form]
+		if !ok {
+			want = w.want
+		}
+		key := ids.IdempotencyKey(a.Key())
+		kinds := map[ids.IdempotencyKey]train.ActionKind{key: recordKinds[form]}
+		if c, ok := a.(core.Cleanup); ok {
+			kinds = map[ids.IdempotencyKey]train.ActionKind{}
+			if c.CheckRequest != "" {
+				kinds[key+"/close"] = train.ActionCloseCheckRequest
+			}
+			if c.Branch != "" {
+				kinds[key+"/delete"] = train.ActionDeleteBranch
+			}
+		}
+		for k, kind := range kinds {
+			if r := w.env.record(w.t, k); r.Kind != kind || r.Entry != want[0] || r.Segment != want[1] {
+				w.t.Errorf("record of %T under %q: %q of entry %d, segment %d; want %q of entry %d, segment %d",
+					a, k, r.Kind, r.Entry, r.Segment, kind, want[0], want[1])
+			}
+		}
+	}
+}
+
+// TestRecordCoversKeyForms checks that Record writes a record of its kind and subject for an action of every key
+// form the core writes, each emitted on a line as the core decides.
+func TestRecordCoversKeyForms(t *testing.T) {
+	seen := map[string]bool{}
+	start := func(t *testing.T) *recordWalk {
+		env := newTestEnv(t)
+		line := env.line(t)
+		main := line.state["main"]
+		main.Params.MaxCheckRetries, main.Params.MaxStepFailures = 1, 3
+		line.state["main"] = main
+		w := &recordWalk{t: t, env: env, line: line, want: [2]int64{4, 7}, seen: seen}
+		w.deliver(submit())
+		return w
+	}
+	atBasicCheck := func(w *recordWalk) {
+		w.deliver(core.FetchDone{Key: "fetch/4/7", Tip: "c0"})
+		w.deliver(core.ReplayDone{Key: "replay/4/7", Tip: "t1", ChangedFiles: []string{"a.go"}})
+		w.deliver(core.CredentialsPresent{Key: "credentials/4/7"})
+	}
+	pushed := func(w *recordWalk) {
+		atBasicCheck(w)
+		w.deliver(core.BasicCheckDone{Key: "basic_check/4/7"})
+		w.deliver(core.PushDone{Key: "push/4/7", Branch: "train/7"})
+	}
+	checking := func(w *recordWalk) {
+		pushed(w)
+		w.deliver(nil)
+		w.deliver(core.CheckStartDone{Key: "check/7", Request: "req-1"})
+	}
+
+	t.Run("landing with an unknown outcome", func(t *testing.T) {
+		w := start(t)
+		checking(w)
+		w.deliver(core.CheckConcluded{Key: "conclude/7", Conclusion: core.ConclusionPassed})
+		w.deliver(core.FastForwardDone{Key: "ff/7", Outcome: core.FastForwardUnknown})
+		w.deliver(core.TipReadDone{Key: "tip/7", Tip: "t1"})
+	})
+	t.Run("retry after an infrastructure failure", func(t *testing.T) {
+		w := start(t)
+		checking(w)
+		w.deliver(core.CheckFailed{
+			Key: "conclude/7", Failures: []core.CheckFailure{{Check: "unit", Class: core.FailureTimeout, Retryable: true}},
+		})
+	})
+	t.Run("alight while checking", func(t *testing.T) {
+		w := start(t)
+		checking(w)
+		w.deliver(core.Alight{Unit: "unit-1"})
+	})
+	t.Run("check on the base after a restore", func(t *testing.T) {
+		w := start(t)
+		atBasicCheck(w)
+		w.deliver(core.BasicCheckFailed{Key: "basic_check/4/7", Output: "FAIL", NotSwitchedBack: true})
+		w.deliver(core.RestoreDone{Key: "restore/4/7", Restored: true})
+	})
+	t.Run("rebuild whose replay changed nothing", func(t *testing.T) {
+		w := start(t)
+		checking(w)
+		w.deliver(core.CheckFailed{
+			Key: "conclude/7", Failures: []core.CheckFailure{{Check: "unit", Files: []string{"a.go"}}}, ChangedFiles: []string{"a.go"},
+		})
+		reports := w.line.state["main"].Reports
+		if len(reports) != 1 {
+			t.Fatalf("reports %+v, want one", reports)
+		}
+		w.want, w.forms = [2]int64{4, 8}, map[string][2]int64{"cleanup": {4, 7}}
+		w.deliver(core.RebuildAnswer{Report: reports[0].Number})
+		w.deliver(core.FetchDone{Key: "fetch/4/8", Tip: "c0"})
+		w.deliver(core.NoChange{Key: "replay/4/8"})
+	})
+	t.Run("preparing to yield to a priority entry", func(t *testing.T) {
+		w := start(t)
+		pushed(w)
+		w.deliver(core.Hold{Unit: "unit-1"})
+		w.want = [2]int64{5, 0}
+		w.deliver(core.Submit{
+			Unit: "unit-2", Approval: "approval-2", Priority: core.PriorityHigh, Commits: core.CommitRange{From: "c0", To: "c2"},
+			Location: "/loc-2",
+		})
+	})
+
+	for _, form := range coreKeyForms {
+		if !seen[form] {
+			t.Errorf("no action of key form %q was recorded; teach the codec, ActionSubject and this test", form)
+		}
+	}
+	for form := range seen {
+		if !slices.Contains(coreKeyForms, form) {
+			t.Errorf("an action of key form %q was emitted; list it in coreKeyForms and recordKinds", form)
+		}
+	}
+}
 
 // TestDerivedRefActions checks the ref actions derived from the states before and after a decision: holding a new
 // or changed fixed segment, dropping the build ref of an ended segment and the fixed ref of an ended entry, and

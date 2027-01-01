@@ -54,6 +54,20 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 		{core.CancelCheck{CheckRequest: "req-1"}, train.ActionCancelCheck, requestPayload{Request: "req-1"}},
 		{core.FastForward{Target: "main", From: "b1", To: "t1"}, train.ActionFastForward, fastForwardPayload{Target: "main", From: "b1", To: "t1"}},
 		{core.ReadTip{Target: "main"}, train.ActionReadTip, branchPayload{Branch: "main"}},
+		{
+			core.RunBasicCheck{Location: "/loc", Tip: "b1", Command: "make check", Credentials: []string{"NPM_TOKEN"}, Base: true},
+			train.ActionBasicCheck,
+			map[string]any{"location": "/loc", "tip": "b1", "command": "make check", "credentials": []any{"NPM_TOKEN"}, "base": true},
+		},
+		{core.Restore{Location: "/loc"}, train.ActionRestore, map[string]any{"location": "/loc"}},
+		{core.ResumeSandbox{}, train.ActionResumeSandbox, map[string]any{}},
+		{core.CheckCredentials{Names: []string{"NPM_TOKEN"}}, train.ActionCheckCredentials, map[string]any{"credentials": []any{"NPM_TOKEN"}}},
+		{
+			core.CheckContains{Target: "main", Commits: []core.CommitRef{"v1", "v2"}},
+			train.ActionCheckContains,
+			map[string]any{"target": "main", "commits": []any{"v1", "v2"}},
+		},
+		{core.RetryCheck{CheckRequest: "req-1"}, train.ActionRetryCheck, requestPayload{Request: "req-1"}},
 	}
 	for _, c := range cases {
 		specs, err := encodeAction(c.action, now)
@@ -112,7 +126,7 @@ func checkCommitterTimeKept(t *testing.T) {
 	line := env.line(t)
 	deliver(t, env, line, submit(), nil)
 	fetch := env.record(t, "fetch/4/7")
-	deliver(t, env, line, core.FetchDone{Key: "fetch/4/7"}, env.exec.finish(fetch, outcome{}, line.now))
+	deliver(t, env, line, core.FetchDone{Key: "fetch/4/7", Tip: "c0"}, env.exec.finish(fetch, outcome{}, line.now))
 	replay := line.action("replay/4/7")
 	first := env.record(t, "replay/4/7")
 	committed := decoded[replayPayload](t, first.Payload).CommitterTime

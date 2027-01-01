@@ -46,6 +46,22 @@ type basicCheckPayload struct {
 	Command  string                `json:"command"`
 	// Credentials are names of build credentials, never values.
 	Credentials []string `json:"credentials"`
+	// Base tells that Tip is the build's base.
+	Base bool `json:"base"`
+}
+
+type locationPayload struct {
+	Location core.BuildLocationRef `json:"location"`
+}
+
+type credentialsPayload struct {
+	// Credentials are names of build credentials, never values.
+	Credentials []string `json:"credentials"`
+}
+
+type containsPayload struct {
+	Target  core.BranchRef   `json:"target"`
+	Commits []core.CommitRef `json:"commits"`
 }
 
 type pushPayload struct {
@@ -106,10 +122,20 @@ func encodeAction(a core.Action, now time.Time) ([]spec, error) {
 		kind, payload = train.ActionReplay, p
 	case core.RunBasicCheck:
 		kind, payload = train.ActionBasicCheck, basicCheckPayload{
-			Location: a.Location, Tip: a.Tip, Command: a.Command, Credentials: a.Credentials,
+			Location: a.Location, Tip: a.Tip, Command: a.Command, Credentials: a.Credentials, Base: a.Base,
 		}
 	case core.Push:
 		kind, payload = train.ActionPush, pushPayload{Location: a.Location, Tip: a.Tip, Branch: a.Branch}
+	case core.Restore:
+		kind, payload = train.ActionRestore, locationPayload{Location: a.Location}
+	case core.ResumeSandbox:
+		kind, payload = train.ActionResumeSandbox, struct{}{}
+	case core.CheckCredentials:
+		kind, payload = train.ActionCheckCredentials, credentialsPayload{Credentials: a.Names}
+	case core.CheckContains:
+		kind, payload = train.ActionCheckContains, containsPayload{Target: a.Target, Commits: a.Commits}
+	case core.RetryCheck:
+		kind, payload = train.ActionRetryCheck, requestPayload{Request: a.CheckRequest}
 	case core.StartCheck:
 		kind, payload = train.ActionStartCheck, startCheckPayload{Branch: a.Branch, Tip: a.Tip}
 	case core.ReadConclusion:
