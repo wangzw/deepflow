@@ -52,7 +52,7 @@ func (p Problem) String() string {
 // Limit carry the counts of TooLong and TooManyItems. Escaped is, for
 // ReadAsMarkup, the value with a backslash that makes it read as text; it is
 // empty when the value was read as an indented code block, which only removing
-// the leading spaces keeps as text.
+// the leading spaces or tab keeps as text.
 type Error struct {
 	Field   string
 	Line    int
@@ -98,7 +98,7 @@ func (e *Error) Error() string {
 	case ReadAsMarkup:
 		fmt.Fprintf(&b, "is read as %s %s; ", article(e.Element), e.Element)
 		if e.Escaped == "" {
-			b.WriteString("remove the leading spaces to keep it as text")
+			b.WriteString("remove the leading spaces or tab to keep it as text")
 		} else {
 			fmt.Fprintf(&b, "write \"%s\" to keep it as text", quote(e.Escaped))
 		}

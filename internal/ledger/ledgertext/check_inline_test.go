@@ -138,8 +138,15 @@ func TestInlineReadAs(t *testing.T) {
 	t.Run("indented code", func(t *testing.T) {
 		e := checkErr(t, Reason, "    a")
 		msg := e.Error()
-		if e.Problem != ReadAsMarkup || !strings.Contains(msg, "indented code block") || !strings.Contains(msg, "remove the leading spaces") || strings.Contains(msg, "backslash") {
+		if e.Problem != ReadAsMarkup || !strings.Contains(msg, "indented code block") || !strings.Contains(msg, "remove the leading spaces or tab") || strings.Contains(msg, "backslash") {
 			t.Errorf("got %v, message %q", e.Problem, msg)
+		}
+	})
+	t.Run("indented code by tab", func(t *testing.T) {
+		e := checkErr(t, Reason, "\ta")
+		msg := e.Error()
+		if e.Problem != ReadAsMarkup || e.Element != "indented code block" || !strings.Contains(msg, "remove the leading spaces or tab to keep it as text") {
+			t.Errorf("got %v %q, message %q", e.Problem, e.Element, msg)
 		}
 	})
 	t.Run("long value", func(t *testing.T) {

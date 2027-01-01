@@ -131,7 +131,7 @@ func TestErrorText(t *testing.T) {
 		{PendingContext, "context", "![a](https://x.example/a.png)", "context: line 1 has an image, which is not allowed"},
 		{Reason, "reason", "[a](mailto:a@b.c)", "reason: line 1 has a link that is not an http or https link; write a path in inline code"},
 		{Reason, "reason", "1. a", `reason: line 1 is read as a list; write "1\. a" to keep it as text`},
-		{Reason, "reason", "    a", "reason: line 1 is read as an indented code block; remove the leading spaces to keep it as text"},
+		{Reason, "reason", "    a", "reason: line 1 is read as an indented code block; remove the leading spaces or tab to keep it as text"},
 	}
 	for _, tt := range tests {
 		err := tt.spec.Check(tt.field, tt.src)
