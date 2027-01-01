@@ -4,11 +4,22 @@
 // HeaderInput.on, because an unchanged header keeps its committed nodes.
 
 import { ATTR, signature } from "../lib/contract.js";
-import { el } from "../lib/dom.js";
+import { el, svg } from "../lib/dom.js";
 
 const STATES = { connecting: "Connecting", live: "Live", disconnected: "Disconnected", away: "Away" };
 const LANGS = [["zh", "中文", "zh-CN"], ["en", "English", "en"]];
 const MARK = "\u0000";
+const ICONS = {
+  warn: "M8 1 15.5 14.5H.5ZM7.25 5.5v4.5h1.5V5.5ZM7.25 11.25v1.5h1.5v-1.5Z",
+  critical: "M8 .5a7.5 7.5 0 1 1 0 15a7.5 7.5 0 1 1 0-15ZM7.25 4v5h1.5V4ZM7.25 10.5V12h1.5v-1.5Z",
+};
+
+// icon draws the mark a warning or critical pill opens with: a triangle or a
+// circle with an exclamation mark cut out.
+function icon(tone) {
+  return svg("svg", { viewBox: "0 0 16 16", width: 12, height: 12, "aria-hidden": "true" },
+    svg("path", { d: ICONS[tone], fill: "currentColor", "fill-rule": "evenodd" }));
+}
 
 /**
  * @typedef {object} HeaderInput
@@ -61,7 +72,8 @@ function badge(b, number) {
     return null;
   }
   return [
-    b.count === null ? null : el("span", { class: b.tone === null ? null : ["pill", `pill-${b.tone}`] }, number(b.count)),
+    b.count === null ? null : el("span", { class: b.tone === null ? null : ["pill", `pill-${b.tone}`] },
+      b.tone === null ? null : icon(b.tone), number(b.count)),
     b.dot ? el("span", { "aria-hidden": "true" }) : null,
   ];
 }
@@ -98,7 +110,7 @@ function status(h) {
     return el("span", null, word);
   }
   const [before, after] = h.t("Cannot reach the service; the content is from {ago}", { ago: MARK }).split(MARK);
-  return el("span", { class: ["pill", "pill-warn"] },
+  return el("span", { class: ["pill", "pill-warn"] }, icon("warn"),
     el("span", null, before, h.ago(el("span"), disconnectedSince), after));
 }
 
