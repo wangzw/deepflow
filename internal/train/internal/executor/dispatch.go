@@ -51,7 +51,7 @@ func (e *Executor) scan(ctx context.Context, rn *runner) error {
 	}
 	records, err := e.repo.Actions(ctx, nil, store.ActionFilter{Projects: []ids.ProjectID{rn.key.project}, Unfinished: true})
 	if err != nil {
-		return fmt.Errorf("executor: read the unfinished action records of project %s: %w", rn.key.project, err)
+		return fmt.Errorf("executor: unfinished action records not read: %s", errorClass(err))
 	}
 	e.forget(rn, records)
 	next := rn.pruneAt
@@ -219,8 +219,8 @@ func (e *Executor) keepTrying(ctx context.Context, r store.ActionRecord, o outco
 	return now.Add(retryDelay(r.Attempts + 1))
 }
 
-// failed logs err and reports whether r is to be tried again: not after Stop, and not when r is no longer the try
-// that ended.
+// failed logs msg with the class of err and reports whether r is to be tried again: not after Stop, and not when r
+// is no longer the try that ended.
 func (e *Executor) failed(ctx context.Context, r store.ActionRecord, msg string, err error) bool {
 	if ctx.Err() != nil {
 		return false
@@ -231,8 +231,31 @@ func (e *Executor) failed(ctx context.Context, r store.ActionRecord, msg string,
 		level = slog.LevelWarn
 	}
 	log.FromContext(ctx).LogAttrs(ctx, level, msg, slog.String("project", string(r.Project)),
-		slog.String("key", string(r.Key)), slog.String("kind", string(r.Kind)), slog.Any("error", err))
+		slog.String("key", string(r.Key)), slog.String("kind", string(r.Kind)), slog.String("error_class", errorClass(err)))
 	return !stale
+}
+
+// errorClass returns the class of err that log records, and the errors handed to speed's loop, carry in place of
+// err's text, which can hold host paths and statements: stale, conflict, not_found, invalid, outside_transact,
+// canceled, deadline or other.
+func errorClass(err error) string {
+	for _, c := range []struct {
+		err   error
+		class string
+	}{
+		{errStale, "stale"},
+		{store.ErrConflict, "conflict"},
+		{store.ErrNotFound, "not_found"},
+		{store.ErrInvalid, "invalid"},
+		{store.ErrOutsideTransact, "outside_transact"},
+		{context.Canceled, "canceled"},
+		{context.DeadlineExceeded, "deadline"},
+	} {
+		if errors.Is(err, c.err) {
+			return c.class
+		}
+	}
+	return "other"
 }
 
 // retry returns the function that records in the transaction it is given that the try of r ended in o and leaves
@@ -259,6 +282,6 @@ func (e *Executor) prune(ctx context.Context, project ids.ProjectID, now time.Ti
 	})
 	if err != nil && ctx.Err() == nil {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "finished action records not pruned",
-			slog.String("project", string(project)), slog.Any("error", err))
+			slog.String("project", string(project)), slog.String("error_class", errorClass(err)))
 	}
 }

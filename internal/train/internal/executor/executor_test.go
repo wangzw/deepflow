@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,13 +31,15 @@ const bound = 10 * time.Second
 
 const otherProject ids.ProjectID = "2b6f4d1c-8e3a-4f5b-9c7d-1a2e3f4b5c6d"
 
-// roster lists tenants and enters them, keeping which; any other method panics on the nil Catalog.
+// roster lists tenants and enters them, keeping which, or fails to enter with refuse when it is set; any other
+// method panics on the nil Catalog.
 type roster struct {
 	tenant.Catalog
 	t       *testing.T
 	tenants []tenant.Tenant
 	mu      sync.Mutex
 	entered []tenant.ID
+	refuse  error
 }
 
 func (r *roster) List(context.Context) ([]tenant.Tenant, error) {
@@ -46,6 +49,9 @@ func (r *roster) List(context.Context) ([]tenant.Tenant, error) {
 func (r *roster) EnterRegistered(ctx context.Context, id tenant.ID) (context.Context, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.refuse != nil {
+		return nil, r.refuse
+	}
 	r.entered = append(r.entered, id)
 	return tenanttest.Enter(r.t, ctx, id), nil
 }
@@ -473,6 +479,65 @@ func TestClaimSkipsSettledSnapshot(t *testing.T) {
 	env.waitIdle(t, env.exec)
 	if r := env.record(t, "r"); r.Attempts != 2 {
 		t.Errorf("r after its second try: %d attempts, want 2", r.Attempts)
+	}
+}
+
+// TestLogsCarryNoLowerText checks that the executor's log records, and speed's record of a failed scan, carry the
+// class of a store, line or tenant error and never its text.
+func TestLogsCarryNoLowerText(t *testing.T) {
+	env := newRunEnv(t)
+	const marker = "/srv/deepflow/train.db"
+	lower := fmt.Errorf("open %s: disk I/O error", marker)
+	env.exec.handlers = map[train.ActionKind]handler{
+		train.ActionFetch: env.handle(func(context.Context, store.ActionRecord) result {
+			return result{input: core.FetchDone{Key: "fetch/4/7"}}
+		}),
+	}
+	env.deliver(t, submit())
+	env.ln.fail = []error{lower}
+	env.repo.FailNext("UpdateAction", fmt.Errorf("%w: row in %s", store.ErrConflict, marker), 1)
+	env.repo.FailNext("PruneActions", lower, 1)
+	env.start(t, env.exec)
+	env.called(t)
+	env.waitIdle(t, env.exec)
+	env.repo.FailNext("Actions", lower, 1)
+	env.exec.wakeProject(env.ctx, testProject)
+	env.waitIdle(t, env.exec)
+	env.roster.mu.Lock()
+	env.roster.refuse = lower
+	env.roster.mu.Unlock()
+	env.exec.wakeProject(env.ctx, otherProject)
+	ctx, cancel := context.WithTimeout(env.ctx, bound)
+	defer cancel()
+	if err := env.exec.Stop(ctx); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	logs := env.logs.String()
+	if strings.Contains(logs, marker) {
+		t.Errorf("log records hold the text of a lower error:\n%s", logs)
+	}
+	classes := map[string]string{}
+	for line := range strings.Lines(logs) {
+		var record struct {
+			Msg, Error string
+			Class      string `json:"error_class"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log record %q: %v", line, err)
+		}
+		classes[record.Msg] = record.Class + record.Error
+	}
+	for msg, class := range map[string]string{
+		"finished action records not pruned":   "other",
+		"action result not recorded":           "other",
+		"failed try of an action not recorded": "conflict",
+		"action records not run":               "other",
+		"loop: a run failed":                   "executor: unfinished action records not read: other",
+	} {
+		if classes[msg] != class {
+			t.Errorf("log record %q with class or error %q, want %q", msg, classes[msg], class)
+		}
 	}
 }
 

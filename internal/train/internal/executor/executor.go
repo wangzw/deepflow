@@ -272,7 +272,7 @@ func (e *Executor) wakeProject(ctx context.Context, project ids.ProjectID) {
 	}
 	if err := e.kick(id, project); err != nil {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "action records not run",
-			slog.String("project", string(project)), slog.Any("error", err))
+			slog.String("project", string(project)), slog.String("error_class", errorClass(err)))
 	}
 }
 
