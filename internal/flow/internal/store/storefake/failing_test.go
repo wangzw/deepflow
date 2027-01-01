@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -165,5 +167,58 @@ func TestFailingUnitSide(t *testing.T) {
 	}
 	if got := f.Calls("PutBranchFault"); got != 2 {
 		t.Errorf("Calls(PutBranchFault) = %d, want 2", got)
+	}
+}
+
+// TestFailingInjectsEveryMethod checks that for every method of
+// store.Repository that returns an error, a failure injected under the
+// method's name makes that method, called on Failing, return exactly the
+// injected error, so a method that counts its calls under another name fails
+// the test.
+func TestFailingInjectsEveryMethod(t *testing.T) {
+	repo := reflect.TypeFor[store.Repository]()
+	errType := reflect.TypeFor[error]()
+	ctxType := reflect.TypeFor[context.Context]()
+	s, _, ctx := open(t)
+	checked := 0
+	for i := range repo.NumMethod() {
+		m := repo.Method(i)
+		if m.Type.NumOut() == 0 || m.Type.Out(m.Type.NumOut()-1) != errType {
+			continue
+		}
+		checked++
+		t.Run(m.Name, func(t *testing.T) {
+			f := NewFailing(s)
+			injected := fmt.Errorf("injected into %s", m.Name)
+			f.Fail(m.Name, injected, 1)
+			args := make([]reflect.Value, m.Type.NumIn())
+			for j := range args {
+				in := m.Type.In(j)
+				if in == ctxType {
+					args[j] = reflect.ValueOf(ctx)
+				} else {
+					args[j] = reflect.Zero(in)
+				}
+			}
+			var got error
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						got = fmt.Errorf("panicked: %v", r)
+					}
+				}()
+				out := reflect.ValueOf(f).MethodByName(m.Name).Call(args)
+				got, _ = out[len(out)-1].Interface().(error)
+			}()
+			if !errors.Is(got, injected) {
+				t.Errorf("%s returned %v; want exactly the error injected under its name", m.Name, got)
+			}
+			if n := f.Calls(m.Name); n != 1 {
+				t.Errorf("Calls(%s) = %d, want 1", m.Name, n)
+			}
+		})
+	}
+	if checked == 0 {
+		t.Errorf("checked %d methods, the Repository has methods that return an error", checked)
 	}
 }
