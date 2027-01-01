@@ -21,17 +21,17 @@ type controlGrantIn struct {
 // returns the terms: a scope, and exactly one of a non-zero until and
 // untilRevoked. Whether the period lies in the future and whether the
 // credential names are usable are flow's checks.
-func controlGrantTerms(field string, g controlGrantIn) (grantTerms, error) {
+func controlGrantTerms(field string, g controlGrantIn) (GrantTerms, error) {
 	if strings.TrimSpace(g.Scope) == "" {
-		return grantTerms{}, controlInvalid(field+".scope", "must not be blank")
+		return GrantTerms{}, controlInvalid(field+".scope", "must not be blank")
 	}
 	if (g.Until == nil) == !g.UntilRevoked {
-		return grantTerms{}, controlInvalid(field+".until", "give exactly one of until and untilRevoked")
+		return GrantTerms{}, controlInvalid(field+".until", "give exactly one of until and untilRevoked")
 	}
 	if g.Until != nil && g.Until.IsZero() {
-		return grantTerms{}, controlInvalid(field+".until", "must not be the zero time")
+		return GrantTerms{}, controlInvalid(field+".until", "must not be the zero time")
 	}
-	return grantTerms{
+	return GrantTerms{
 		Scope:        g.Scope,
 		Until:        g.Until,
 		UntilRevoked: g.UntilRevoked,
@@ -124,7 +124,7 @@ func answerPendingTool(d controlDeps) tool {
 		if strings.TrimSpace(in.Choice) == "" && strings.TrimSpace(in.Content) == "" {
 			return answerPendingOut{}, controlInvalid("choice", "give choice or content")
 		}
-		answer := pendingAnswer{Pending: pending, Choice: in.Choice, Content: in.Content}
+		answer := PendingAnswer{Pending: pending, Choice: in.Choice, Content: in.Content}
 		if in.Grant != nil {
 			terms, terr := controlGrantTerms("grant", *in.Grant)
 			if terr != nil {
@@ -132,11 +132,11 @@ func answerPendingTool(d controlDeps) tool {
 			}
 			answer.Grant = &terms
 		}
-		var reply pendingAnswered
-		rec, err := controlRun(ctx, d, c, in.Key, id, string(pending), func(ctx context.Context, o controlOrigin) (controlReply, error) {
+		var reply PendingAnswered
+		rec, err := controlRun(ctx, d, c, in.Key, id, string(pending), func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.answerPending(ctx, o, answer)
-			return reply.controlReply, ferr
+			reply, ferr = d.Flow.AnswerPending(ctx, o, answer)
+			return reply.ControlReply, ferr
 		})
 		if err != nil {
 			return answerPendingOut{}, err
@@ -163,12 +163,12 @@ func giveGrantTool(d controlDeps) tool {
 		if err != nil {
 			return giveGrantOut{}, err
 		}
-		req := grantRequest{Project: project, grantTerms: terms}
-		var reply grantGiven
-		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o controlOrigin) (controlReply, error) {
+		req := GrantRequest{Project: project, GrantTerms: terms}
+		var reply GrantGiven
+		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.giveGrant(ctx, o, req)
-			return reply.controlReply, ferr
+			reply, ferr = d.Flow.GiveGrant(ctx, o, req)
+			return reply.ControlReply, ferr
 		})
 		if err != nil {
 			return giveGrantOut{}, err
@@ -188,8 +188,8 @@ func revokeGrantTool(d controlDeps) tool {
 		if strings.TrimSpace(in.Grant) == "" {
 			return revokeGrantOut{}, controlInvalid("grant", "must not be blank")
 		}
-		rec, err := controlRun(ctx, d, c, in.Key, id, in.Grant, func(ctx context.Context, o controlOrigin) (controlReply, error) {
-			return d.Flow.revokeGrant(ctx, o, in.Grant)
+		rec, err := controlRun(ctx, d, c, in.Key, id, in.Grant, func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
+			return d.Flow.RevokeGrant(ctx, o, in.Grant)
 		})
 		if err != nil {
 			return revokeGrantOut{}, err
@@ -207,11 +207,11 @@ func addInstructionTool(d controlDeps) tool {
 		if err != nil {
 			return addInstructionOut{}, err
 		}
-		var reply instructionAdded
-		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o controlOrigin) (controlReply, error) {
+		var reply InstructionAdded
+		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.addInstruction(ctx, o, project)
-			return reply.controlReply, ferr
+			reply, ferr = d.Flow.AddInstruction(ctx, o, project)
+			return reply.ControlReply, ferr
 		})
 		if err != nil {
 			return addInstructionOut{}, err
@@ -231,8 +231,8 @@ func deleteInstructionTool(d controlDeps) tool {
 		if strings.TrimSpace(in.Instruction) == "" {
 			return deleteInstructionOut{}, controlInvalid("instruction", "must not be blank")
 		}
-		rec, err := controlRun(ctx, d, c, in.Key, id, in.Instruction, func(ctx context.Context, o controlOrigin) (controlReply, error) {
-			return d.Flow.deleteInstruction(ctx, o, in.Instruction)
+		rec, err := controlRun(ctx, d, c, in.Key, id, in.Instruction, func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
+			return d.Flow.DeleteInstruction(ctx, o, in.Instruction)
 		})
 		if err != nil {
 			return deleteInstructionOut{}, err

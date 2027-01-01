@@ -15,18 +15,22 @@ import (
 // controlHarness is a set of control tools over the doubles, with one
 // assistant caller.
 type controlHarness struct {
-	guard  *fakeGuard
-	runner *fakeControlRunner
-	flow   *fakeFlowControls
-	caller Caller
-	deps   controlDeps
+	guard     *fakeGuard
+	runner    *fakeControlRunner
+	flow      *fakeFlowControls
+	items     *fakeFlowItemControls
+	reconcile *fakeReconcileControls
+	caller    Caller
+	deps      controlDeps
 }
 
 func newControlHarness(project ids.ProjectID) *controlHarness {
 	h := &controlHarness{
-		guard:  &fakeGuard{},
-		runner: &fakeControlRunner{words: "the user's words", entry: 7},
-		flow:   &fakeFlowControls{},
+		guard:     &fakeGuard{},
+		runner:    &fakeControlRunner{words: "the user's words", entry: 7},
+		flow:      &fakeFlowControls{},
+		items:     &fakeFlowItemControls{},
+		reconcile: &fakeReconcileControls{},
 	}
 	h.caller = Caller{
 		Run:          ids.New[ids.RunID](),
@@ -36,7 +40,7 @@ func newControlHarness(project ids.ProjectID) *controlHarness {
 		Project:      project,
 	}
 	h.guard.caller = h.caller
-	h.deps = controlDeps{Guard: h.guard, Runner: h.runner, Flow: h.flow}
+	h.deps = controlDeps{Guard: h.guard, Runner: h.runner, Flow: h.flow, Items: h.items, Reconcile: h.reconcile}
 	return h
 }
 
@@ -106,8 +110,8 @@ func TestRegisterProjectAndPolicyTools(t *testing.T) {
 	})
 
 	t.Run("project and remote reach the output and the origin reaches flow", func(t *testing.T) {
-		h.flow.registered = projectRegistration{
-			controlReply: controlReply{Outcome: ControlApplied},
+		h.flow.registered = ProjectRegistration{
+			ControlReply: ControlReply{Outcome: ControlApplied},
 			Project:      project,
 			Remote:       "git@example.test:p.git",
 		}
@@ -129,10 +133,10 @@ func TestRegisterProjectAndPolicyTools(t *testing.T) {
 			t.Fatalf("runner received %+v", got)
 		}
 		calls := h.flow.flowCalls()
-		if len(calls) != 1 || calls[0].Method != "registerProject" {
+		if len(calls) != 1 || calls[0].Method != "RegisterProject" {
 			t.Fatalf("flow calls %+v", calls)
 		}
-		wantOrigin := controlOrigin{
+		wantOrigin := ControlOrigin{
 			Key:          ids.IdempotencyKey(string(h.caller.Conversation) + ":k1"),
 			Conversation: h.caller.Conversation,
 			Words:        "the user's words",
@@ -143,7 +147,7 @@ func TestRegisterProjectAndPolicyTools(t *testing.T) {
 	})
 
 	t.Run("a not-applied reason reaches the output", func(t *testing.T) {
-		h.flow.registered = projectRegistration{controlReply: controlReply{Outcome: ControlNotApplied, Reason: "already registered"}}
+		h.flow.registered = ProjectRegistration{ControlReply: ControlReply{Outcome: ControlNotApplied, Reason: "already registered"}}
 		code, out := h.call(t, register, `{"key":"k2","directory":"/srv/p"}`)
 		if code != http.StatusOK || out["outcome"] != "not-applied" || out["reason"] != "already registered" {
 			t.Fatalf("status %d output %v", code, out)
@@ -165,8 +169,8 @@ func TestRegisterProjectAndPolicyTools(t *testing.T) {
 	})
 
 	t.Run("parameters reach flow byte for byte and missing credentials the output", func(t *testing.T) {
-		h.flow.policy = policySet{
-			controlReply:       controlReply{Outcome: ControlApplied},
+		h.flow.policy = PolicySet{
+			ControlReply:       ControlReply{Outcome: ControlApplied},
 			MissingCredentials: []string{"deploy-key"},
 		}
 		params := `{ "maxRuns":3,  "nested":{"b":1,"a":[1, 2]} }`
@@ -179,7 +183,7 @@ func TestRegisterProjectAndPolicyTools(t *testing.T) {
 		}
 		calls := h.flow.flowCalls()
 		last := calls[len(calls)-1]
-		if last.Method != "setPolicy" || last.Args[0] != project {
+		if last.Method != "SetPolicy" || last.Args[0] != project {
 			t.Fatalf("flow received %+v", last)
 		}
 		if got := string(last.Args[1].(json.RawMessage)); got != params {
@@ -200,13 +204,13 @@ func TestSubmitRequirementFields(t *testing.T) {
 	t.Run("a project assistant's project is the default", func(t *testing.T) {
 		h := newControlHarness(own)
 		submit := toolByID(t, controlProjectTools(h.deps), controlIDSubmitRequirement)
-		h.flow.submitted = requirementSubmitted{controlReply: controlReply{Outcome: ControlApplied}, Requirement: req}
+		h.flow.submitted = RequirementSubmitted{ControlReply: ControlReply{Outcome: ControlApplied}, Requirement: req}
 		code, out := h.call(t, submit, `{"key":"k1","statement":"add a login page"}`)
 		if code != http.StatusOK || out["requirement"] != string(req) || out["outcome"] != "applied" {
 			t.Fatalf("status %d output %v", code, out)
 		}
 		calls := h.flow.flowCalls()
-		got := calls[0].Args[0].(requirementSubmission)
+		got := calls[0].Args[0].(RequirementSubmission)
 		if got.Project != own || got.Statement != "add a login page" {
 			t.Fatalf("flow received %+v", got)
 		}
@@ -245,8 +249,8 @@ func TestSubmitRequirementFields(t *testing.T) {
 			t.Fatalf("status %d output %v", code, out)
 		}
 		call := h.flow.flowCalls()[0]
-		want := requirementSubmission{Project: other, Statement: "  s  ", DesignDocument: "docs/d.md", TargetBranch: "main", CompletionCriteria: "tests pass"}
-		if call.Args[0].(requirementSubmission) != want {
+		want := RequirementSubmission{Project: other, Statement: "  s  ", DesignDocument: "docs/d.md", TargetBranch: "main", CompletionCriteria: "tests pass"}
+		if call.Args[0].(RequirementSubmission) != want {
 			t.Fatalf("flow received %+v, want %+v", call.Args[0], want)
 		}
 		if call.Origin.Words != "the user's words" {
@@ -257,7 +261,7 @@ func TestSubmitRequirementFields(t *testing.T) {
 	t.Run("a pending reply gives outcome pending and no requirement", func(t *testing.T) {
 		h := newControlHarness(own)
 		submit := toolByID(t, controlProjectTools(h.deps), controlIDSubmitRequirement)
-		h.flow.submitted = requirementSubmitted{controlReply: controlReply{Outcome: ControlPending}}
+		h.flow.submitted = RequirementSubmitted{ControlReply: ControlReply{Outcome: ControlPending}}
 		code, out := h.call(t, submit, `{"key":"k1","statement":"s"}`)
 		if code != http.StatusOK || out["outcome"] != "pending" {
 			t.Fatalf("status %d output %v", code, out)
@@ -270,13 +274,13 @@ func TestSubmitRequirementFields(t *testing.T) {
 	t.Run("withdraw passes the requirement and refuses an invalid identifier", func(t *testing.T) {
 		h := newControlHarness(own)
 		withdraw := toolByID(t, controlProjectTools(h.deps), controlIDWithdrawRequirement)
-		h.flow.withdrawn = controlReply{Outcome: ControlNotApplied, Reason: "already done"}
+		h.flow.withdrawn = ControlReply{Outcome: ControlNotApplied, Reason: "already done"}
 		code, out := h.call(t, withdraw, `{"key":"k1","requirement":"`+string(req)+`"}`)
 		if code != http.StatusOK || out["outcome"] != "not-applied" || out["reason"] != "already done" {
 			t.Fatalf("status %d output %v", code, out)
 		}
 		call := h.flow.flowCalls()[0]
-		if call.Method != "withdrawRequirement" || call.Args[0] != req {
+		if call.Method != "WithdrawRequirement" || call.Args[0] != req {
 			t.Fatalf("flow received %+v", call)
 		}
 		if run := h.runner.runCalls()[0].Call; run.Control != controlIDWithdrawRequirement || run.Target != string(req) {

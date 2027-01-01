@@ -10,8 +10,6 @@ import (
 // package.
 type (
 	ControlCall      = controlCall
-	ControlOrigin    = controlOrigin
-	ControlReply     = controlReply
 	ControlRecord    = controlRecord
 	ControlWordsFunc = controlWordsFunc
 	ControlSeq       = fakeSeq
@@ -29,10 +27,10 @@ func RunControl(ctx context.Context, r controlRunner, c Caller, call ControlCall
 // ControlBumps returns how often s was bumped.
 func ControlBumps(s *ControlSeq) int { return s.bumpCount() }
 
-// NewControlFlow returns a flow double whose registerProject answers reply
+// NewControlFlow returns a flow double whose RegisterProject answers reply
 // with project and remote.
 func NewControlFlow(reply ControlReply, project ids.ProjectID, remote string) *ControlFlow {
-	return &fakeFlowControls{registered: projectRegistration{controlReply: reply, Project: project, Remote: remote}}
+	return &fakeFlowControls{registered: ProjectRegistration{ControlReply: reply, Project: project, Remote: remote}}
 }
 
 // ControlFlowCalls returns the calls f received.

@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	_ flowControls      = (*fakeFlowControls)(nil)
-	_ controlResultFeed = (*fakeControlFeed)(nil)
+	_ FlowControls      = (*fakeFlowControls)(nil)
+	_ ControlResultFeed = (*fakeControlFeed)(nil)
 	_ changeseq.Seq     = (*fakeControlFeed)(nil)
 	_ controlRoster     = (*fakeControlRoster)(nil)
 	_ controlRunner     = (*fakeControlRunner)(nil)
@@ -28,9 +28,9 @@ var (
 
 // flowControlsCall is one call fakeFlowControls received.
 type flowControlsCall struct {
-	// Method is the name of the flowControls method called.
+	// Method is the name of the FlowControls method called.
 	Method string
-	Origin controlOrigin
+	Origin ControlOrigin
 	// Args are the arguments after the origin, in order.
 	Args []any
 }
@@ -39,102 +39,102 @@ type flowControlsCall struct {
 // errs[method] when that is set, and records every call.
 type fakeFlowControls struct {
 	mu         sync.Mutex
-	registered projectRegistration
-	policy     policySet
-	submitted  requirementSubmitted
-	withdrawn  controlReply
-	answered   pendingAnswered
-	given      grantGiven
-	revoked    controlReply
-	added      instructionAdded
-	deleted    controlReply
+	registered ProjectRegistration
+	policy     PolicySet
+	submitted  RequirementSubmitted
+	withdrawn  ControlReply
+	answered   PendingAnswered
+	given      GrantGiven
+	revoked    ControlReply
+	added      InstructionAdded
+	deleted    ControlReply
 	errs       map[string]error
 	calls      []flowControlsCall
 }
 
 // record must be called with f.mu held.
-func (f *fakeFlowControls) record(method string, o controlOrigin, args ...any) error {
+func (f *fakeFlowControls) record(method string, o ControlOrigin, args ...any) error {
 	f.calls = append(f.calls, flowControlsCall{Method: method, Origin: o, Args: args})
 	return f.errs[method]
 }
 
-func (f *fakeFlowControls) registerProject(_ context.Context, o controlOrigin, directory string) (projectRegistration, error) {
+func (f *fakeFlowControls) RegisterProject(_ context.Context, o ControlOrigin, directory string) (ProjectRegistration, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("registerProject", o, directory); err != nil {
-		return projectRegistration{}, err
+	if err := f.record("RegisterProject", o, directory); err != nil {
+		return ProjectRegistration{}, err
 	}
 	return f.registered, nil
 }
 
-func (f *fakeFlowControls) setPolicy(_ context.Context, o controlOrigin, project ids.ProjectID, parameters json.RawMessage) (policySet, error) {
+func (f *fakeFlowControls) SetPolicy(_ context.Context, o ControlOrigin, project ids.ProjectID, parameters json.RawMessage) (PolicySet, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("setPolicy", o, project, parameters); err != nil {
-		return policySet{}, err
+	if err := f.record("SetPolicy", o, project, parameters); err != nil {
+		return PolicySet{}, err
 	}
 	return f.policy, nil
 }
 
-func (f *fakeFlowControls) submitRequirement(_ context.Context, o controlOrigin, r requirementSubmission) (requirementSubmitted, error) {
+func (f *fakeFlowControls) SubmitRequirement(_ context.Context, o ControlOrigin, r RequirementSubmission) (RequirementSubmitted, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("submitRequirement", o, r); err != nil {
-		return requirementSubmitted{}, err
+	if err := f.record("SubmitRequirement", o, r); err != nil {
+		return RequirementSubmitted{}, err
 	}
 	return f.submitted, nil
 }
 
-func (f *fakeFlowControls) withdrawRequirement(_ context.Context, o controlOrigin, requirement ids.RequirementID) (controlReply, error) {
+func (f *fakeFlowControls) WithdrawRequirement(_ context.Context, o ControlOrigin, requirement ids.RequirementID) (ControlReply, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("withdrawRequirement", o, requirement); err != nil {
-		return controlReply{}, err
+	if err := f.record("WithdrawRequirement", o, requirement); err != nil {
+		return ControlReply{}, err
 	}
 	return f.withdrawn, nil
 }
 
-func (f *fakeFlowControls) answerPending(_ context.Context, o controlOrigin, a pendingAnswer) (pendingAnswered, error) {
+func (f *fakeFlowControls) AnswerPending(_ context.Context, o ControlOrigin, a PendingAnswer) (PendingAnswered, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("answerPending", o, a); err != nil {
-		return pendingAnswered{}, err
+	if err := f.record("AnswerPending", o, a); err != nil {
+		return PendingAnswered{}, err
 	}
 	return f.answered, nil
 }
 
-func (f *fakeFlowControls) giveGrant(_ context.Context, o controlOrigin, g grantRequest) (grantGiven, error) {
+func (f *fakeFlowControls) GiveGrant(_ context.Context, o ControlOrigin, g GrantRequest) (GrantGiven, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("giveGrant", o, g); err != nil {
-		return grantGiven{}, err
+	if err := f.record("GiveGrant", o, g); err != nil {
+		return GrantGiven{}, err
 	}
 	return f.given, nil
 }
 
-func (f *fakeFlowControls) revokeGrant(_ context.Context, o controlOrigin, grant string) (controlReply, error) {
+func (f *fakeFlowControls) RevokeGrant(_ context.Context, o ControlOrigin, grant string) (ControlReply, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("revokeGrant", o, grant); err != nil {
-		return controlReply{}, err
+	if err := f.record("RevokeGrant", o, grant); err != nil {
+		return ControlReply{}, err
 	}
 	return f.revoked, nil
 }
 
-func (f *fakeFlowControls) addInstruction(_ context.Context, o controlOrigin, project ids.ProjectID) (instructionAdded, error) {
+func (f *fakeFlowControls) AddInstruction(_ context.Context, o ControlOrigin, project ids.ProjectID) (InstructionAdded, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("addInstruction", o, project); err != nil {
-		return instructionAdded{}, err
+	if err := f.record("AddInstruction", o, project); err != nil {
+		return InstructionAdded{}, err
 	}
 	return f.added, nil
 }
 
-func (f *fakeFlowControls) deleteInstruction(_ context.Context, o controlOrigin, instruction string) (controlReply, error) {
+func (f *fakeFlowControls) DeleteInstruction(_ context.Context, o ControlOrigin, instruction string) (ControlReply, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.record("deleteInstruction", o, instruction); err != nil {
-		return controlReply{}, err
+	if err := f.record("DeleteInstruction", o, instruction); err != nil {
+		return ControlReply{}, err
 	}
 	return f.deleted, nil
 }
@@ -162,17 +162,17 @@ type fakeControlFeed struct {
 	fakeSeq
 
 	mu      sync.Mutex
-	results map[tenant.ID][]controlFeedResult
+	results map[tenant.ID][]ControlFeedResult
 	err     error
 	stalled bool
 	reads   []controlFeedRead
 }
 
-func (f *fakeControlFeed) add(id tenant.ID, rs ...controlFeedResult) {
+func (f *fakeControlFeed) add(id tenant.ID, rs ...ControlFeedResult) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.results == nil {
-		f.results = map[tenant.ID][]controlFeedResult{}
+		f.results = map[tenant.ID][]ControlFeedResult{}
 	}
 	f.results[id] = append(f.results[id], rs...)
 }
@@ -192,22 +192,22 @@ func (f *fakeControlFeed) stall(on bool) {
 	f.stalled = on
 }
 
-func (f *fakeControlFeed) controlResultsAfter(ctx context.Context, tx *gorm.DB, after string, limit int) (controlFeedPage, error) {
+func (f *fakeControlFeed) ControlResultsAfter(ctx context.Context, tx *gorm.DB, after string, limit int) (ControlFeedPage, error) {
 	id, ok := tenant.FromContext(ctx)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads = append(f.reads, controlFeedRead{Tenant: id, Tx: tx, After: after, Limit: limit})
 	if f.err != nil {
-		return controlFeedPage{}, f.err
+		return ControlFeedPage{}, f.err
 	}
 	if !ok {
-		return controlFeedPage{}, errors.New("fake control feed: no tenant in the context")
+		return ControlFeedPage{}, errors.New("fake control feed: no tenant in the context")
 	}
 	start := 0
 	if after != "" {
 		n, err := strconv.Atoi(after)
 		if err != nil || n < 0 {
-			return controlFeedPage{}, fmt.Errorf("fake control feed: invalid position %q", after)
+			return ControlFeedPage{}, fmt.Errorf("fake control feed: invalid position %q", after)
 		}
 		start = n
 	}
@@ -215,13 +215,13 @@ func (f *fakeControlFeed) controlResultsAfter(ctx context.Context, tx *gorm.DB, 
 	start = min(start, len(all))
 	end := min(start+max(limit, 0), len(all))
 	if end == start {
-		return controlFeedPage{Next: after}, nil
+		return ControlFeedPage{Next: after}, nil
 	}
 	next := strconv.Itoa(end)
 	if f.stalled {
 		next = after
 	}
-	return controlFeedPage{Results: slices.Clone(all[start:end]), Next: next}, nil
+	return ControlFeedPage{Results: slices.Clone(all[start:end]), Next: next}, nil
 }
 
 func (f *fakeControlFeed) readCalls() []controlFeedRead {
@@ -297,7 +297,7 @@ func (r *fakeControlRunner) run(ctx context.Context, c Caller, call controlCall)
 	if programmed != nil {
 		return controlRecord{}, programmed
 	}
-	reply, err := call.Invoke(ctx, controlOrigin{Key: key, Conversation: c.Conversation, Words: words})
+	reply, err := call.Invoke(ctx, ControlOrigin{Key: key, Conversation: c.Conversation, Words: words})
 	if err != nil {
 		return controlRecord{}, err
 	}
@@ -315,44 +315,44 @@ func (r *fakeControlRunner) runCalls() []controlRunnerCall {
 func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 	ctx := context.Background()
 	conv := ids.New[ids.ConversationID]()
-	origin := controlOrigin{Key: ids.IdempotencyKey(string(conv) + ":k1"), Conversation: conv, Words: "words"}
+	origin := ControlOrigin{Key: ids.IdempotencyKey(string(conv) + ":k1"), Conversation: conv, Words: "words"}
 	boom := errors.New("boom")
 
 	t.Run("flow controls", func(t *testing.T) {
 		project := ids.New[ids.ProjectID]()
 		params := json.RawMessage(`{"a":1}`)
 		f := &fakeFlowControls{
-			registered: projectRegistration{controlReply: controlReply{Outcome: ControlApplied}, Project: project, Remote: "r"},
-			policy:     policySet{controlReply: controlReply{Outcome: ControlNotApplied, Reason: "no"}},
-			added:      instructionAdded{controlReply: controlReply{Outcome: ControlApplied}, Instruction: "i1"},
-			errs:       map[string]error{"revokeGrant": boom},
+			registered: ProjectRegistration{ControlReply: ControlReply{Outcome: ControlApplied}, Project: project, Remote: "r"},
+			policy:     PolicySet{ControlReply: ControlReply{Outcome: ControlNotApplied, Reason: "no"}},
+			added:      InstructionAdded{ControlReply: ControlReply{Outcome: ControlApplied}, Instruction: "i1"},
+			errs:       map[string]error{"RevokeGrant": boom},
 		}
-		if got, err := f.registerProject(ctx, origin, "/srv/p"); err != nil || got.Project != project || got.Remote != "r" || got.Outcome != ControlApplied {
-			t.Fatalf("registerProject = %+v, %v", got, err)
+		if got, err := f.RegisterProject(ctx, origin, "/srv/p"); err != nil || got.Project != project || got.Remote != "r" || got.Outcome != ControlApplied {
+			t.Fatalf("RegisterProject = %+v, %v", got, err)
 		}
-		if got, err := f.setPolicy(ctx, origin, project, params); err != nil || got.Outcome != ControlNotApplied || got.Reason != "no" {
-			t.Fatalf("setPolicy = %+v, %v", got, err)
+		if got, err := f.SetPolicy(ctx, origin, project, params); err != nil || got.Outcome != ControlNotApplied || got.Reason != "no" {
+			t.Fatalf("SetPolicy = %+v, %v", got, err)
 		}
-		if _, err := f.submitRequirement(ctx, origin, requirementSubmission{Project: project, Statement: "s"}); err != nil {
-			t.Fatalf("submitRequirement: %v", err)
+		if _, err := f.SubmitRequirement(ctx, origin, RequirementSubmission{Project: project, Statement: "s"}); err != nil {
+			t.Fatalf("SubmitRequirement: %v", err)
 		}
-		if _, err := f.withdrawRequirement(ctx, origin, "req"); err != nil {
-			t.Fatalf("withdrawRequirement: %v", err)
+		if _, err := f.WithdrawRequirement(ctx, origin, "req"); err != nil {
+			t.Fatalf("WithdrawRequirement: %v", err)
 		}
-		if _, err := f.answerPending(ctx, origin, pendingAnswer{Pending: "p", Choice: "agree"}); err != nil {
-			t.Fatalf("answerPending: %v", err)
+		if _, err := f.AnswerPending(ctx, origin, PendingAnswer{Pending: "p", Choice: "agree"}); err != nil {
+			t.Fatalf("AnswerPending: %v", err)
 		}
-		if _, err := f.giveGrant(ctx, origin, grantRequest{Project: project, grantTerms: grantTerms{Scope: "s", UntilRevoked: true}}); err != nil {
-			t.Fatalf("giveGrant: %v", err)
+		if _, err := f.GiveGrant(ctx, origin, GrantRequest{Project: project, GrantTerms: GrantTerms{Scope: "s", UntilRevoked: true}}); err != nil {
+			t.Fatalf("GiveGrant: %v", err)
 		}
-		if _, err := f.revokeGrant(ctx, origin, "g1"); !errors.Is(err, boom) {
-			t.Fatalf("revokeGrant error = %v, want boom", err)
+		if _, err := f.RevokeGrant(ctx, origin, "g1"); !errors.Is(err, boom) {
+			t.Fatalf("RevokeGrant error = %v, want boom", err)
 		}
-		if got, err := f.addInstruction(ctx, origin, project); err != nil || got.Instruction != "i1" {
-			t.Fatalf("addInstruction = %+v, %v", got, err)
+		if got, err := f.AddInstruction(ctx, origin, project); err != nil || got.Instruction != "i1" {
+			t.Fatalf("AddInstruction = %+v, %v", got, err)
 		}
-		if _, err := f.deleteInstruction(ctx, origin, "i1"); err != nil {
-			t.Fatalf("deleteInstruction: %v", err)
+		if _, err := f.DeleteInstruction(ctx, origin, "i1"); err != nil {
+			t.Fatalf("DeleteInstruction: %v", err)
 		}
 		calls := f.flowCalls()
 		var methods []string
@@ -362,15 +362,15 @@ func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 			}
 			methods = append(methods, c.Method)
 		}
-		want := []string{"registerProject", "setPolicy", "submitRequirement", "withdrawRequirement", "answerPending", "giveGrant", "revokeGrant", "addInstruction", "deleteInstruction"}
+		want := []string{"RegisterProject", "SetPolicy", "SubmitRequirement", "WithdrawRequirement", "AnswerPending", "GiveGrant", "RevokeGrant", "AddInstruction", "DeleteInstruction"}
 		if !slices.Equal(methods, want) {
 			t.Fatalf("methods = %v, want %v", methods, want)
 		}
 		if got, ok := calls[1].Args[1].(json.RawMessage); !ok || string(got) != string(params) || calls[1].Args[0] != project {
-			t.Fatalf("setPolicy args = %v", calls[1].Args)
+			t.Fatalf("SetPolicy args = %v", calls[1].Args)
 		}
 		if len(calls[7].Args) != 1 || calls[7].Args[0] != project {
-			t.Fatalf("addInstruction args = %v", calls[7].Args)
+			t.Fatalf("AddInstruction args = %v", calls[7].Args)
 		}
 	})
 
@@ -378,38 +378,38 @@ func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 		a := tenanttest.Enter(t, ctx, "tenant-a")
 		b := tenanttest.Enter(t, ctx, "tenant-b")
 		f := &fakeControlFeed{}
-		f.add("tenant-a", controlFeedResult{Key: "c:1", Outcome: ControlApplied}, controlFeedResult{Key: "c:2"}, controlFeedResult{Key: "c:3"})
+		f.add("tenant-a", ControlFeedResult{Key: "c:1", Outcome: ControlApplied}, ControlFeedResult{Key: "c:2"}, ControlFeedResult{Key: "c:3"})
 		seen := f.ChangeSeq()
 		f.Bump()
 		if got, err := f.WaitChange(ctx, seen); err != nil || got != seen+1 {
 			t.Fatalf("WaitChange = %d, %v", got, err)
 		}
 		tx := &gorm.DB{}
-		page, err := f.controlResultsAfter(a, tx, "", 2)
+		page, err := f.ControlResultsAfter(a, tx, "", 2)
 		if err != nil || len(page.Results) != 2 || page.Results[0].Key != "c:1" || page.Next != "2" {
 			t.Fatalf("first page = %+v, %v", page, err)
 		}
-		page, err = f.controlResultsAfter(a, tx, page.Next, 2)
+		page, err = f.ControlResultsAfter(a, tx, page.Next, 2)
 		if err != nil || len(page.Results) != 1 || page.Results[0].Key != "c:3" || page.Next != "3" {
 			t.Fatalf("second page = %+v, %v", page, err)
 		}
-		page, err = f.controlResultsAfter(a, tx, page.Next, 2)
+		page, err = f.ControlResultsAfter(a, tx, page.Next, 2)
 		if err != nil || len(page.Results) != 0 || page.Next != "3" {
 			t.Fatalf("empty page = %+v, %v", page, err)
 		}
-		if page, err = f.controlResultsAfter(b, tx, "", 2); err != nil || len(page.Results) != 0 || page.Next != "" {
+		if page, err = f.ControlResultsAfter(b, tx, "", 2); err != nil || len(page.Results) != 0 || page.Next != "" {
 			t.Fatalf("tenant b page = %+v, %v", page, err)
 		}
 		f.fail(boom)
-		if _, err := f.controlResultsAfter(a, tx, "", 2); !errors.Is(err, boom) {
+		if _, err := f.ControlResultsAfter(a, tx, "", 2); !errors.Is(err, boom) {
 			t.Fatalf("failing read error = %v, want boom", err)
 		}
 		f.fail(nil)
-		if _, err := f.controlResultsAfter(ctx, tx, "", 2); err == nil {
+		if _, err := f.ControlResultsAfter(ctx, tx, "", 2); err == nil {
 			t.Fatal("a read without a tenant succeeded")
 		}
 		f.stall(true)
-		if page, err := f.controlResultsAfter(a, tx, "1", 2); err != nil || len(page.Results) != 2 || page.Next != "1" {
+		if page, err := f.ControlResultsAfter(a, tx, "1", 2); err != nil || len(page.Results) != 2 || page.Next != "1" {
 			t.Fatalf("stalled page = %+v, %v", page, err)
 		}
 		f.stall(false)
@@ -450,22 +450,22 @@ func TestControlDoublesRecordWhatTheyReceive(t *testing.T) {
 	t.Run("control runner", func(t *testing.T) {
 		c := Caller{Kind: SessionKindAssistant, Conversation: conv}
 		r := &fakeControlRunner{words: "words", entry: 7}
-		f := &fakeFlowControls{revoked: controlReply{Outcome: ControlNotApplied, Reason: "why"}}
+		f := &fakeFlowControls{revoked: ControlReply{Outcome: ControlNotApplied, Reason: "why"}}
 		d := controlDeps{Guard: &fakeGuard{caller: c}, Runner: r, Flow: f}
-		invoke := func(ctx context.Context, o controlOrigin) (controlReply, error) {
-			return d.Flow.revokeGrant(ctx, o, "g1")
+		invoke := func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
+			return d.Flow.RevokeGrant(ctx, o, "g1")
 		}
 		rec, err := d.Runner.run(ctx, c, controlCall{Key: "k1", Control: controlIDRevokeGrant, Target: "g1", Keyed: true, Invoke: invoke})
 		if err != nil || rec != (controlRecord{Entry: 7, Outcome: ControlNotApplied, Reason: "why"}) {
 			t.Fatalf("run = %+v, %v", rec, err)
 		}
 		if fc := f.flowCalls(); len(fc) != 1 || fc[0].Origin != origin || fc[0].Args[0] != "g1" {
-			t.Fatalf("flow calls = %+v, want one revokeGrant with origin %+v", fc, origin)
+			t.Fatalf("flow calls = %+v, want one RevokeGrant with origin %+v", fc, origin)
 		}
 		invoked := false
-		failing := func(context.Context, controlOrigin) (controlReply, error) {
+		failing := func(context.Context, ControlOrigin) (ControlReply, error) {
 			invoked = true
-			return controlReply{}, boom
+			return ControlReply{}, boom
 		}
 		if _, err := r.run(ctx, c, controlCall{Key: "bad key", Invoke: failing}); !errors.Is(err, ErrInvalidRequest) || invoked {
 			t.Fatalf("run with an invalid key = %v, invoked %v", err, invoked)

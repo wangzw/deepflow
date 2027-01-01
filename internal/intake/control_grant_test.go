@@ -34,8 +34,8 @@ func TestAnswerPendingAlreadyAnswered(t *testing.T) {
 	})
 
 	t.Run("a not-applied reply carries the earlier answer", func(t *testing.T) {
-		h.flow.answered = pendingAnswered{
-			controlReply:  controlReply{Outcome: ControlNotApplied, Reason: "already answered"},
+		h.flow.answered = PendingAnswered{
+			ControlReply:  ControlReply{Outcome: ControlNotApplied, Reason: "already answered"},
 			EarlierAnswer: "agree",
 		}
 		code, out := h.call(t, answer, `{"key":"k1",`+p+`,"choice":"disagree"}`)
@@ -53,8 +53,8 @@ func TestAnswerPendingAlreadyAnswered(t *testing.T) {
 	})
 
 	t.Run("a stored grant and the missing credentials reach the output", func(t *testing.T) {
-		h.flow.answered = pendingAnswered{
-			controlReply:       controlReply{Outcome: ControlApplied},
+		h.flow.answered = PendingAnswered{
+			ControlReply:       ControlReply{Outcome: ControlApplied},
 			Grant:              "g-1",
 			MissingCredentials: []string{"deploy-key"},
 		}
@@ -68,7 +68,7 @@ func TestAnswerPendingAlreadyAnswered(t *testing.T) {
 		}
 		calls := h.flow.flowCalls()
 		last := calls[len(calls)-1]
-		got := last.Args[0].(pendingAnswer)
+		got := last.Args[0].(PendingAnswer)
 		if got.Pending != pending || got.Choice != "" || got.Content != "yes, go ahead" || got.Grant == nil {
 			t.Fatalf("flow received %+v", got)
 		}
@@ -87,7 +87,7 @@ func TestAnswerPendingAlreadyAnswered(t *testing.T) {
 			t.Fatalf("status %d", code)
 		}
 		calls := h.flow.flowCalls()
-		if got := calls[len(calls)-1].Args[0].(pendingAnswer); got.Grant != nil || got.Choice != "agree" {
+		if got := calls[len(calls)-1].Args[0].(PendingAnswer); got.Grant != nil || got.Choice != "agree" {
 			t.Fatalf("flow received %+v", got)
 		}
 	})
@@ -119,8 +119,8 @@ func TestGrantAndInstructionTools(t *testing.T) {
 	t.Run("give grant passes the terms to flow", func(t *testing.T) {
 		h := newControlHarness("")
 		give := toolByID(t, controlGrantTools(h.deps), controlIDGiveGrant)
-		h.flow.given = grantGiven{
-			controlReply:       controlReply{Outcome: ControlApplied},
+		h.flow.given = GrantGiven{
+			ControlReply:       ControlReply{Outcome: ControlApplied},
 			Grant:              "g-7",
 			MissingCredentials: []string{"c2"},
 		}
@@ -132,8 +132,8 @@ func TestGrantAndInstructionTools(t *testing.T) {
 			t.Fatalf("missingCredentials %v", out["missingCredentials"])
 		}
 		call := h.flow.flowCalls()[0]
-		got := call.Args[0].(grantRequest)
-		if call.Method != "giveGrant" || got.Project != project || got.Scope != "push to main" || !got.UntilRevoked ||
+		got := call.Args[0].(GrantRequest)
+		if call.Method != "GiveGrant" || got.Project != project || got.Scope != "push to main" || !got.UntilRevoked ||
 			got.Until != nil || !slices.Equal(got.Credentials, []string{"c1", "c2"}) {
 			t.Fatalf("flow received %+v", call)
 		}
@@ -149,7 +149,7 @@ func TestGrantAndInstructionTools(t *testing.T) {
 			t.Fatalf("status %d output %v", code, out)
 		}
 		calls := h.flow.flowCalls()
-		got = calls[len(calls)-1].Args[0].(grantRequest)
+		got = calls[len(calls)-1].Args[0].(GrantRequest)
 		if got.Until == nil || !got.Until.Equal(time.Date(2027, 3, 1, 2, 0, 0, 0, time.UTC)) || got.UntilRevoked {
 			t.Fatalf("flow received %+v", got)
 		}
@@ -170,12 +170,12 @@ func TestGrantAndInstructionTools(t *testing.T) {
 			t.Fatalf("runner called %d times", n)
 		}
 
-		h.flow.revoked = controlReply{Outcome: ControlNotApplied, Reason: "already revoked"}
+		h.flow.revoked = ControlReply{Outcome: ControlNotApplied, Reason: "already revoked"}
 		code, out = h.call(t, revoke, `{"key":"k2","grant":"g-7"}`)
 		if code != http.StatusOK || out["outcome"] != "not-applied" || out["reason"] != "already revoked" {
 			t.Fatalf("status %d output %v", code, out)
 		}
-		h.flow.deleted = controlReply{Outcome: ControlApplied}
+		h.flow.deleted = ControlReply{Outcome: ControlApplied}
 		code, out = h.call(t, del, `{"key":"k3","instruction":"i-3"}`)
 		if code != http.StatusOK || out["outcome"] != "applied" {
 			t.Fatalf("status %d output %v", code, out)
@@ -185,8 +185,8 @@ func TestGrantAndInstructionTools(t *testing.T) {
 			runs[1].Call.Control != controlIDDeleteInstruction || runs[1].Call.Target != "i-3" {
 			t.Fatalf("runner received %+v", runs)
 		}
-		if calls[0].Method != "revokeGrant" || calls[0].Args[0] != "g-7" ||
-			calls[1].Method != "deleteInstruction" || calls[1].Args[0] != "i-3" {
+		if calls[0].Method != "RevokeGrant" || calls[0].Args[0] != "g-7" ||
+			calls[1].Method != "DeleteInstruction" || calls[1].Args[0] != "i-3" {
 			t.Fatalf("flow received %+v", calls)
 		}
 	})
@@ -212,14 +212,14 @@ func TestGrantAndInstructionTools(t *testing.T) {
 	t.Run("add instruction hands flow the run's words and no text of the assistant", func(t *testing.T) {
 		h := newControlHarness("")
 		add := toolByID(t, controlGrantTools(h.deps), controlIDAddInstruction)
-		h.flow.added = instructionAdded{controlReply: controlReply{Outcome: ControlApplied}, Instruction: "i-9"}
+		h.flow.added = InstructionAdded{ControlReply: ControlReply{Outcome: ControlApplied}, Instruction: "i-9"}
 		code, out := h.call(t, add, `{"key":"k1",`+proj+`}`)
 		if code != http.StatusOK || out["instruction"] != "i-9" || out["outcome"] != "applied" {
 			t.Fatalf("status %d output %v", code, out)
 		}
 		calls := h.flow.flowCalls()
-		if len(calls) != 1 || calls[0].Method != "addInstruction" {
-			t.Fatalf("flow received %+v, want one addInstruction", calls)
+		if len(calls) != 1 || calls[0].Method != "AddInstruction" {
+			t.Fatalf("flow received %+v, want one AddInstruction", calls)
 		}
 		if got := calls[0]; len(got.Args) != 1 || got.Args[0] != project {
 			t.Fatalf("flow received arguments %v, want only the project", got.Args)

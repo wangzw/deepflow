@@ -49,7 +49,7 @@ func (s *controlSkeleton) run(ctx context.Context, c Caller, call controlCall) (
 	if e.Settled && !call.Keyed {
 		return controlRecordOf(e), nil
 	}
-	reply, err := call.Invoke(ctx, controlOrigin{Key: key, Conversation: c.Conversation, Words: e.Control.Words})
+	reply, err := call.Invoke(ctx, ControlOrigin{Key: key, Conversation: c.Conversation, Words: e.Control.Words})
 	if err != nil {
 		return controlRecord{}, err
 	}
@@ -117,7 +117,7 @@ func (s *controlSkeleton) register(ctx context.Context, c Caller, call controlCa
 // does not allow: an outcome other than ControlApplied, ControlNotApplied and
 // ControlPending, ControlNotApplied without a reason, and ControlPending from
 // register-project, which returns its final outcome.
-func controlReplyValid(control string, reply controlReply) error {
+func controlReplyValid(control string, reply ControlReply) error {
 	switch reply.Outcome {
 	case ControlApplied:
 	case ControlNotApplied:
@@ -136,7 +136,7 @@ func controlReplyValid(control string, reply controlReply) error {
 
 // finish writes a final reply onto entry no if it is still pending and
 // returns the entry as stored; a pending reply changes nothing.
-func (s *controlSkeleton) finish(ctx context.Context, conv ids.ConversationID, no EntryNo, reply controlReply) (Entry, error) {
+func (s *controlSkeleton) finish(ctx context.Context, conv ids.ConversationID, no EntryNo, reply ControlReply) (Entry, error) {
 	var (
 		e       Entry
 		changed bool

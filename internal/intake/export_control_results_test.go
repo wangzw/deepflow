@@ -12,7 +12,6 @@ import (
 type (
 	ControlResultReader = controlResultReader
 	ControlFeed         = fakeControlFeed
-	ControlFeedResult   = controlFeedResult
 	ControlFeedRead     = controlFeedRead
 	ControlRoster       = fakeControlRoster
 )

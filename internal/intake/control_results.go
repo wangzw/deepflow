@@ -34,7 +34,7 @@ const (
 // "调用控制和发话").
 type controlResultReader struct {
 	db     *gorm.DB
-	feed   controlResultFeed
+	feed   ControlResultFeed
 	roster controlRoster
 	seq    bumper
 	clk    clock.Clock
@@ -43,7 +43,7 @@ type controlResultReader struct {
 // newControlResultReader returns the reader that follows feed for every
 // tenant of roster, writes through handle, stamps times from clk and bumps
 // seq once after each committed page that changed an entry.
-func newControlResultReader(handle *gorm.DB, feed controlResultFeed, roster controlRoster, seq bumper, clk clock.Clock) *controlResultReader {
+func newControlResultReader(handle *gorm.DB, feed ControlResultFeed, roster controlRoster, seq bumper, clk clock.Clock) *controlResultReader {
 	return &controlResultReader{db: handle, feed: feed, roster: roster, seq: seq, clk: clk}
 }
 
@@ -148,7 +148,7 @@ func (r *controlResultReader) applyPage(ctx context.Context) (int, bool, error) 
 		if err != nil {
 			return err
 		}
-		page, err := r.feed.controlResultsAfter(ctx, tx, after, controlResultsPageSize)
+		page, err := r.feed.ControlResultsAfter(ctx, tx, after, controlResultsPageSize)
 		if err != nil {
 			return fmt.Errorf("intake: read control results after %q: %w", after, err)
 		}
@@ -179,7 +179,7 @@ func (r *controlResultReader) applyPage(ctx context.Context) (int, bool, error) 
 // res's final outcome and reports whether it did. A pending result, a key
 // that does not split into conversation and key, and a key naming no control
 // entry, such as a tell's, change nothing.
-func controlApplyResult(ctx context.Context, tx *gorm.DB, res controlFeedResult, at time.Time) (bool, error) {
+func controlApplyResult(ctx context.Context, tx *gorm.DB, res ControlFeedResult, at time.Time) (bool, error) {
 	if res.Outcome != ControlApplied && res.Outcome != ControlNotApplied {
 		return false, nil
 	}

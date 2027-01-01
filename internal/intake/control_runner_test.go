@@ -604,8 +604,8 @@ func TestControlToolEndToEnd(t *testing.T) {
 		t.Fatalf("output = %v", first)
 	}
 	wantOrigin := intake.ControlOrigin{Key: ids.IdempotencyKey(string(conv) + ":k1"), Conversation: conv, Words: "please register /srv/p"}
-	if calls := intake.ControlFlowCalls(f); len(calls) != 1 || calls[0].Method != "registerProject" || calls[0].Origin != wantOrigin || calls[0].Args[0] != "/srv/p" {
-		t.Fatalf("flow calls = %+v, want registerProject with %+v", calls, wantOrigin)
+	if calls := intake.ControlFlowCalls(f); len(calls) != 1 || calls[0].Method != "RegisterProject" || calls[0].Origin != wantOrigin || calls[0].Args[0] != "/srv/p" {
+		t.Fatalf("flow calls = %+v, want RegisterProject with %+v", calls, wantOrigin)
 	}
 
 	second := call()

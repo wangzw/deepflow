@@ -12,8 +12,8 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
-// controlOrigin is what every control carries to flow besides its own fields.
-type controlOrigin struct {
+// ControlOrigin is what every control carries to flow besides its own fields.
+type ControlOrigin struct {
 	// Key is toolKey of the caller's conversation and key: flow's key of the
 	// control.
 	Key          ids.IdempotencyKey
@@ -23,16 +23,16 @@ type controlOrigin struct {
 	Words string
 }
 
-// controlReply is flow's answer to a control: ControlApplied,
+// ControlReply is a provider's answer to a control: ControlApplied,
 // ControlNotApplied with Reason, or ControlPending when flow accepted the
 // control and its result comes later on the control-result stream under the
 // origin's key.
-type controlReply struct {
+type ControlReply struct {
 	Outcome ControlOutcome
 	Reason  string
 }
 
-// flowControls is intake's port to flow's controls of the project,
+// FlowControls is intake's port to flow's controls of the project,
 // requirement, pending-item, grant and instruction group. The adapter belongs
 // to the assembly.
 //
@@ -40,43 +40,45 @@ type controlReply struct {
 // transaction. The same o.Key returns the first reply and does not take effect
 // again. A refusal is a reply with ControlNotApplied and a reason; an error
 // means flow did not record the control, and the caller retries with the same
-// key. The adapter validates flow's reply with ControlReply.Validate(kind)
-// before mapping it; a reply that fails is an error.
-type flowControls interface {
-	registerProject(ctx context.Context, o controlOrigin, directory string) (projectRegistration, error)
-	// setPolicy passes parameters, a JSON object, verbatim; flow decodes and
+// key. The adapter validates flow's reply with flow's
+// ControlReply.Validate(kind) before mapping it; a reply that fails is an
+// error. It maps flow's ErrInvalidRequest, returned without recording the
+// control, to an error wrapping ErrInvalidRequest.
+type FlowControls interface {
+	RegisterProject(ctx context.Context, o ControlOrigin, directory string) (ProjectRegistration, error)
+	// SetPolicy passes parameters, a JSON object, verbatim; flow decodes and
 	// validates it.
-	setPolicy(ctx context.Context, o controlOrigin, project ids.ProjectID, parameters json.RawMessage) (policySet, error)
-	submitRequirement(ctx context.Context, o controlOrigin, r requirementSubmission) (requirementSubmitted, error)
-	withdrawRequirement(ctx context.Context, o controlOrigin, requirement ids.RequirementID) (controlReply, error)
-	answerPending(ctx context.Context, o controlOrigin, a pendingAnswer) (pendingAnswered, error)
-	giveGrant(ctx context.Context, o controlOrigin, g grantRequest) (grantGiven, error)
-	revokeGrant(ctx context.Context, o controlOrigin, grant string) (controlReply, error)
-	// addInstruction stores the instruction as the user said it: the adapter
+	SetPolicy(ctx context.Context, o ControlOrigin, project ids.ProjectID, parameters json.RawMessage) (PolicySet, error)
+	SubmitRequirement(ctx context.Context, o ControlOrigin, r RequirementSubmission) (RequirementSubmitted, error)
+	WithdrawRequirement(ctx context.Context, o ControlOrigin, requirement ids.RequirementID) (ControlReply, error)
+	AnswerPending(ctx context.Context, o ControlOrigin, a PendingAnswer) (PendingAnswered, error)
+	GiveGrant(ctx context.Context, o ControlOrigin, g GrantRequest) (GrantGiven, error)
+	RevokeGrant(ctx context.Context, o ControlOrigin, grant string) (ControlReply, error)
+	// AddInstruction stores the instruction as the user said it: the adapter
 	// passes o.Words as the instruction's words.
-	addInstruction(ctx context.Context, o controlOrigin, project ids.ProjectID) (instructionAdded, error)
-	deleteInstruction(ctx context.Context, o controlOrigin, instruction string) (controlReply, error)
+	AddInstruction(ctx context.Context, o ControlOrigin, project ids.ProjectID) (InstructionAdded, error)
+	DeleteInstruction(ctx context.Context, o ControlOrigin, instruction string) (ControlReply, error)
 }
 
-// projectRegistration is the reply to registerProject: the registered
+// ProjectRegistration is the reply to RegisterProject: the registered
 // project and its remote.
-type projectRegistration struct {
-	controlReply
+type ProjectRegistration struct {
+	ControlReply
 	Project ids.ProjectID
 	Remote  string
 }
 
-// policySet is the reply to setPolicy. MissingCredentials are the credential
+// PolicySet is the reply to SetPolicy. MissingCredentials are the credential
 // names the parameters declare that the credential directory lacks; they do
 // not make the control fail.
-type policySet struct {
-	controlReply
+type PolicySet struct {
+	ControlReply
 	MissingCredentials []string
 }
 
-// requirementSubmission is a requirement as the assistant session stated it;
+// RequirementSubmission is a requirement as the assistant session stated it;
 // the user's verbatim words are the origin's Words.
-type requirementSubmission struct {
+type RequirementSubmission struct {
 	Project            ids.ProjectID
 	Statement          string
 	DesignDocument     string
@@ -84,69 +86,69 @@ type requirementSubmission struct {
 	CompletionCriteria string
 }
 
-// requirementSubmitted is the reply to submitRequirement. Requirement is
+// RequirementSubmitted is the reply to SubmitRequirement. Requirement is
 // empty until flow has registered the requirement.
-type requirementSubmitted struct {
-	controlReply
+type RequirementSubmitted struct {
+	ControlReply
 	Requirement ids.RequirementID
 }
 
-// grantTerms are the terms of a grant. Exactly one of Until, not the zero
+// GrantTerms are the terms of a grant. Exactly one of Until, not the zero
 // time, and UntilRevoked is set; whether Until lies in the future and whether
 // the credential names are usable are flow's checks.
-type grantTerms struct {
+type GrantTerms struct {
 	Scope        string
 	Until        *time.Time
 	UntilRevoked bool
 	Credentials  []string
 }
 
-// grantRequest asks for a grant of a project; the user's words of the grant
+// GrantRequest asks for a grant of a project; the user's words of the grant
 // are the origin's Words.
-type grantRequest struct {
+type GrantRequest struct {
 	Project ids.ProjectID
-	grantTerms
+	GrantTerms
 }
 
-// pendingAnswer is the user's answer to a pending item. At least one of
+// PendingAnswer is the user's answer to a pending item. At least one of
 // Choice and Content is set; flow interprets Choice against the item's
 // options. Grant, when set, is stored as a grant along with the answer.
-type pendingAnswer struct {
+type PendingAnswer struct {
 	Pending ids.PendingID
 	Choice  string
 	Content string
-	Grant   *grantTerms
+	Grant   *GrantTerms
 }
 
-// pendingAnswered is the reply to answerPending. EarlierAnswer is set on a
+// PendingAnswered is the reply to AnswerPending. EarlierAnswer is set on a
 // refusal because the item was already answered or withdrawn; Grant is the
-// stored grant's identifier, and MissingCredentials are as in grantGiven.
-type pendingAnswered struct {
-	controlReply
+// stored grant's identifier, and MissingCredentials are as in GrantGiven.
+type PendingAnswered struct {
+	ControlReply
 	EarlierAnswer      string
 	Grant              string
 	MissingCredentials []string
 }
 
-// grantGiven is the reply to giveGrant: the stored grant's identifier and the
+// GrantGiven is the reply to GiveGrant: the stored grant's identifier and the
 // credential names it carries that the credential directory lacks, which do
 // not make the control fail.
-type grantGiven struct {
-	controlReply
+type GrantGiven struct {
+	ControlReply
 	Grant              string
 	MissingCredentials []string
 }
 
-// instructionAdded is the reply to addInstruction: the stored instruction's
+// InstructionAdded is the reply to AddInstruction: the stored instruction's
 // identifier.
-type instructionAdded struct {
-	controlReply
+type InstructionAdded struct {
+	ControlReply
 	Instruction string
 }
 
-// controlFeedResult is a result of a user control on flow's control-result
+// ControlFeedResult is a result of a user control on flow's control-result
 // stream.
-type controlFeedResult struct {
+type ControlFeedResult struct {
 	// Key is the control's key: "<conversation>:<caller's key>" for controls
 	// made through intake.
 	Key     ids.IdempotencyKey
@@ -154,26 +156,26 @@ type controlFeedResult struct {
 	Reason  string
 }
 
-// controlFeedPage is a page of the control-result stream.
-type controlFeedPage struct {
+// ControlFeedPage is a page of the control-result stream.
+type ControlFeedPage struct {
 	// Results are in commit order.
-	Results []controlFeedResult
+	Results []ControlFeedResult
 	// Next is the position after the last result: it always advances past
 	// the position read after when Results is non-empty, and equals that
 	// position when Results is empty.
 	Next string
 }
 
-// controlResultFeed is intake's port to flow's control-result stream. The
+// ControlResultFeed is intake's port to flow's control-result stream. The
 // adapter belongs to the assembly. Its Waiter is flow's change sequence.
-type controlResultFeed interface {
+type ControlResultFeed interface {
 	changeseq.Waiter
 
-	// controlResultsAfter returns at most limit results of the tenant in ctx
+	// ControlResultsAfter returns at most limit results of the tenant in ctx
 	// after the position after, read in tx, the caller's transaction.
 	// Positions are opaque; empty means the start. An error is a failure the
 	// caller retries.
-	controlResultsAfter(ctx context.Context, tx *gorm.DB, after string, limit int) (controlFeedPage, error)
+	ControlResultsAfter(ctx context.Context, tx *gorm.DB, after string, limit int) (ControlFeedPage, error)
 }
 
 // controlRoster lists the tenants whose control results are followed and
@@ -196,7 +198,7 @@ type controlCall struct {
 	Keyed bool
 	// Invoke forwards the control to its provider after the control entry is
 	// committed.
-	Invoke func(ctx context.Context, o controlOrigin) (controlReply, error)
+	Invoke func(ctx context.Context, o ControlOrigin) (ControlReply, error)
 }
 
 // controlRecord is the control entry of a call as stored after the reply.
@@ -226,7 +228,9 @@ type controlRunner interface {
 
 // controlDeps is what the control tools are built from.
 type controlDeps struct {
-	Guard  toolGuard
-	Runner controlRunner
-	Flow   flowControls
+	Guard     toolGuard
+	Runner    controlRunner
+	Flow      FlowControls
+	Items     FlowItemControls
+	Reconcile ReconcileControls
 }

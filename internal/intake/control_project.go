@@ -59,9 +59,9 @@ func controlDescription(what string, undoable bool) string {
 }
 
 // controlRun records the control id in the caller's conversation and forwards
-// it through d.Runner with Keyed set; invoke is the call of the flowControls
+// it through d.Runner with Keyed set; invoke is the call of the FlowControls
 // method.
-func controlRun(ctx context.Context, d controlDeps, c Caller, key, id, target string, invoke func(ctx context.Context, o controlOrigin) (controlReply, error)) (controlRecord, error) {
+func controlRun(ctx context.Context, d controlDeps, c Caller, key, id, target string, invoke func(ctx context.Context, o ControlOrigin) (ControlReply, error)) (controlRecord, error) {
 	return d.Runner.run(ctx, c, controlCall{Key: key, Control: id, Target: target, Keyed: true, Invoke: invoke})
 }
 
@@ -142,11 +142,11 @@ func registerProjectTool(d controlDeps) tool {
 		if !filepath.IsAbs(in.Directory) {
 			return registerProjectOut{}, controlInvalid("directory", "must be an absolute path")
 		}
-		var reply projectRegistration
-		rec, err := controlRun(ctx, d, c, in.Key, id, in.Directory, func(ctx context.Context, o controlOrigin) (controlReply, error) {
+		var reply ProjectRegistration
+		rec, err := controlRun(ctx, d, c, in.Key, id, in.Directory, func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.registerProject(ctx, o, in.Directory)
-			return reply.controlReply, ferr
+			reply, ferr = d.Flow.RegisterProject(ctx, o, in.Directory)
+			return reply.ControlReply, ferr
 		})
 		if err != nil {
 			return registerProjectOut{}, err
@@ -170,11 +170,11 @@ func setPolicyTool(d controlDeps) tool {
 		if !controlIsJSONObject(in.Parameters) {
 			return setPolicyOut{}, controlInvalid("parameters", "must be a JSON object")
 		}
-		var reply policySet
-		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o controlOrigin) (controlReply, error) {
+		var reply PolicySet
+		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.setPolicy(ctx, o, project, in.Parameters)
-			return reply.controlReply, ferr
+			reply, ferr = d.Flow.SetPolicy(ctx, o, project, in.Parameters)
+			return reply.ControlReply, ferr
 		})
 		if err != nil {
 			return setPolicyOut{}, err
@@ -210,18 +210,18 @@ func submitRequirementTool(d controlDeps) tool {
 		if strings.TrimSpace(in.Statement) == "" {
 			return submitRequirementOut{}, controlInvalid("statement", "must not be blank")
 		}
-		req := requirementSubmission{
+		req := RequirementSubmission{
 			Project:            project,
 			Statement:          in.Statement,
 			DesignDocument:     in.DesignDocument,
 			TargetBranch:       in.TargetBranch,
 			CompletionCriteria: in.CompletionCriteria,
 		}
-		var reply requirementSubmitted
-		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o controlOrigin) (controlReply, error) {
+		var reply RequirementSubmitted
+		rec, err := controlRun(ctx, d, c, in.Key, id, string(project), func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
 			var ferr error
-			reply, ferr = d.Flow.submitRequirement(ctx, o, req)
-			return reply.controlReply, ferr
+			reply, ferr = d.Flow.SubmitRequirement(ctx, o, req)
+			return reply.ControlReply, ferr
 		})
 		if err != nil {
 			return submitRequirementOut{}, err
@@ -242,8 +242,8 @@ func withdrawRequirementTool(d controlDeps) tool {
 		if err != nil {
 			return withdrawRequirementOut{}, err
 		}
-		rec, err := controlRun(ctx, d, c, in.Key, id, string(req), func(ctx context.Context, o controlOrigin) (controlReply, error) {
-			return d.Flow.withdrawRequirement(ctx, o, req)
+		rec, err := controlRun(ctx, d, c, in.Key, id, string(req), func(ctx context.Context, o ControlOrigin) (ControlReply, error) {
+			return d.Flow.WithdrawRequirement(ctx, o, req)
 		})
 		if err != nil {
 			return withdrawRequirementOut{}, err
