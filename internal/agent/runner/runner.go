@@ -109,6 +109,7 @@ type Runner struct {
 	launches map[runKey]*launchSlot
 	wg       sync.WaitGroup
 	turns    sessionTurns
+	live     liveCache
 }
 
 type runKey struct {
