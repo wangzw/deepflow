@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -25,7 +24,9 @@ func (n Names) Lookup(fingerprint string) (string, bool) {
 }
 
 // HostNames reads the known_hosts file at path. A missing file or an empty path gives an empty
-// result; lines that cannot be used are skipped. Only a failure to read an existing file is an error.
+// result; lines that cannot be used are skipped. Only a failure to open or read an existing file is
+// an error: its text names the file by its role, without the path, and it wraps the operating
+// system's error.
 func HostNames(path string) (Names, error) {
 	names := Names{}
 	if path == "" {
@@ -36,7 +37,7 @@ func HostNames(path string) (Names, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return names, nil
 		}
-		return nil, fmt.Errorf("open known hosts directory: %w", err)
+		return nil, &fixedError{text: "open the directory of the known_hosts file", cause: err}
 	}
 	defer func() { _ = root.Close() }()
 	f, err := root.Open(filepath.Base(path))
@@ -44,7 +45,7 @@ func HostNames(path string) (Names, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return names, nil
 		}
-		return nil, fmt.Errorf("open known hosts: %w", err)
+		return nil, &fixedError{text: "open the known_hosts file", cause: err}
 	}
 	defer func() { _ = f.Close() }()
 
@@ -60,7 +61,7 @@ func HostNames(path string) (Names, error) {
 			if errors.Is(err, io.EOF) {
 				return names, nil
 			}
-			return nil, fmt.Errorf("read known hosts: %w", err)
+			return nil, &fixedError{text: "read the known_hosts file", cause: err}
 		}
 	}
 }

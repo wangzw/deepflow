@@ -58,7 +58,8 @@ func New(cfg Config) (*Uses, error) {
 //
 // Errors: an error wrapping exec.ErrInvalidRequest for an invalid query or a cursor List did not
 // hand out, including one holding a reader cursor the reader refuses; exec.ErrNoSuchSandbox; a
-// reader error wrapping journal.ErrReadFailed; an error reading an existing known_hosts file.
+// reader error wrapping journal.ErrReadFailed; an error opening or reading an existing known_hosts
+// file, wrapping the operating system's error. No error text holds a host path or the reader's text.
 func (u *Uses) List(ctx context.Context, sandbox ids.SandboxID, q exec.UseQuery) (exec.UsePage, error) {
 	if err := q.Validate(); err != nil {
 		return exec.UsePage{}, err
@@ -274,6 +275,17 @@ func validStreamKey(key string) bool {
 	index, err := strconv.Atoi(key[1:])
 	return err == nil && index >= 0 && strconv.Itoa(index) == key[1:]
 }
+
+// fixedError has a fixed text and unwraps to its cause. List's errors reach sessions, so their text
+// holds neither a host path nor another module's text.
+type fixedError struct {
+	text  string
+	cause error
+}
+
+func (e *fixedError) Error() string { return e.text }
+
+func (e *fixedError) Unwrap() error { return e.cause }
 
 // parseCursor returns the position a cursor handed out by List names, and the zero position, the
 // newest rows, for no cursor.

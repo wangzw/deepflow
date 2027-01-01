@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,19 +288,26 @@ func TestAuditBackendIsolation(t *testing.T) {
 	}
 }
 
+// driverText is a database driver's text for a failed read, which speed's reader wraps in
+// journal.ErrReadFailed.
+const driverText = "SQL logic error: no such table: audit_entries (1)"
+
 type failingReader struct{}
 
 func (failingReader) Query(context.Context, journal.Query) ([]journal.Row, string, error) {
-	return nil, "", fmt.Errorf("%w: the table is gone", journal.ErrReadFailed)
+	return nil, "", fmt.Errorf("%w: %w", journal.ErrReadFailed, errors.New(driverText))
 }
 
 // TestAuditReadFailure checks that a reader's error is returned with journal.ErrReadFailed still
-// matchable.
+// matchable and a fixed text that holds none of the reader's.
 func TestAuditReadFailure(t *testing.T) {
 	for _, kind := range []exec.UseKind{exec.UseToken, exec.UseSignature} {
 		_, err := readStream(t.Context(), failingReader{}, stream{kind: kind, backendIDs: []string{"sb-1"}}, time.Time{}, time.Time{}, "", 0)
 		if !errors.Is(err, journal.ErrReadFailed) {
 			t.Fatalf("%s: error %v, want one wrapping journal.ErrReadFailed", kind, err)
+		}
+		if strings.Contains(err.Error(), driverText) || err.Error() != "audit read of credential uses failed" {
+			t.Fatalf("%s: error text %q, want the fixed text", kind, err.Error())
 		}
 	}
 }

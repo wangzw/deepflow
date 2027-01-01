@@ -2,9 +2,11 @@ package credentialuses
 
 import (
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -91,6 +93,45 @@ func TestKnownHostsSkipsUnusable(t *testing.T) {
 	}
 	if name, _ := names.Lookup(blobFingerprint); name != "first.example" {
 		t.Fatalf("name = %q, want the first line's first plain name", name)
+	}
+}
+
+// TestKnownHostsErrors checks that a known_hosts file that exists but cannot be opened or read is an
+// error whose text names the file by its role, without its path or the operating system's text, and
+// that the operating system's error still matches.
+func TestKnownHostsErrors(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loop := filepath.Join(dir, "loop")
+	if err := os.Mkdir(loop, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("known_hosts", filepath.Join(loop, "known_hosts")); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, path, text string
+		cause            error
+	}{
+		{"directory under a file", filepath.Join(plain, "sub", "known_hosts"), "open the directory of the known_hosts file", syscall.ENOTDIR},
+		{"symbolic link loop", filepath.Join(loop, "known_hosts"), "open the known_hosts file", syscall.ELOOP},
+		{"a directory", loop, "read the known_hosts file", syscall.EISDIR},
+	}
+	for _, c := range cases {
+		_, err := HostNames(c.path)
+		if err == nil {
+			t.Errorf("%s: no error", c.name)
+			continue
+		}
+		if strings.Contains(err.Error(), dir) || err.Error() != c.text {
+			t.Errorf("%s: error text %q, want %q", c.name, err.Error(), c.text)
+		}
+		if !errors.Is(err, c.cause) {
+			t.Errorf("%s: error %v does not wrap %v", c.name, err, c.cause)
+		}
 	}
 }
 

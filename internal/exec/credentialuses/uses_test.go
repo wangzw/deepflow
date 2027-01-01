@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -623,7 +624,8 @@ func TestListUsesNoBackend(t *testing.T) {
 
 // TestListUsesHostName checks that a signature's host key fingerprint is given the host name
 // known_hosts lists it under as the file reads at the call, that an unlisted fingerprint or a missing
-// file gives none, and that an existing file that cannot be read fails the listing.
+// file gives none, and that an existing file that cannot be read fails the listing with an error whose
+// text holds no host path.
 func TestListUsesHostName(t *testing.T) {
 	path := writeKnownHosts(t, "git.example ssh-ed25519 "+blobField(blobText)+"\n")
 	f := openList(t, path)
@@ -664,15 +666,36 @@ func TestListUsesHostName(t *testing.T) {
 		checkUses(t, withoutTimes(t, page.Uses), want(""))
 	}
 
-	unreadable, err := New(Config{DB: f.db, Audit: f.audit.reader, KnownHosts: t.TempDir()})
+	dir := t.TempDir()
+	unreadable, err := New(Config{DB: f.db, Audit: f.audit.reader, KnownHosts: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := unreadable.List(ctx, sandbox, exec.UseQuery{}); err == nil {
-		t.Fatal("listing with a directory as known_hosts succeeded, want an error")
+	_, err = unreadable.List(ctx, sandbox, exec.UseQuery{})
+	if err == nil || strings.Contains(err.Error(), dir) || !errors.Is(err, syscall.EISDIR) {
+		t.Fatalf("listing with a directory as known_hosts: error %v, want one wrapping EISDIR whose text holds no path", err)
 	}
 	if _, err := unreadable.List(ctx, sandbox, exec.UseQuery{Limit: 2}); err != nil {
 		t.Fatalf("a page without a host key fingerprint reads no known_hosts, got %v", err)
+	}
+}
+
+// TestListUsesReadFailure checks that a failed audit read fails the listing with journal.ErrReadFailed
+// still matchable and neither the driver's nor speed's text in the error's.
+func TestListUsesReadFailure(t *testing.T) {
+	f := openList(t, "")
+	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
+	sandbox := f.sandbox(t, ctx, "sb-1")
+	uses, err := New(Config{DB: f.db, Audit: failingReader{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = uses.List(ctx, sandbox, exec.UseQuery{})
+	if !errors.Is(err, journal.ErrReadFailed) {
+		t.Fatalf("a failed audit read: error %v, want one wrapping journal.ErrReadFailed", err)
+	}
+	if text := err.Error(); strings.Contains(text, driverText) || strings.Contains(text, journal.ErrReadFailed.Error()) {
+		t.Fatalf("a failed audit read: error text %q holds the reader's text", text)
 	}
 }
 

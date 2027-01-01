@@ -70,7 +70,7 @@ type streamPage struct {
 // readStream reads one page of s through reader: rows whose time is in [since, until), a zero time not
 // bounding, newest first, from the reader's cursor after or from the newest row when after is empty,
 // and at most limit rows as the reader caps a page. An empty backend id selects no rows. A reader
-// error is returned wrapped.
+// error is returned wrapped in an error of fixed text.
 func readStream(ctx context.Context, reader journal.Reader, s stream, since, until time.Time, after string, limit int) (streamPage, error) {
 	ids := slices.DeleteFunc(slices.Clone(s.backendIDs), func(id string) bool { return id == "" })
 	// The reader takes empty Objects as no condition, so without this every sandbox's rows would match.
@@ -99,7 +99,7 @@ func readStream(ctx context.Context, reader journal.Reader, s stream, since, unt
 	}
 	rows, next, err := reader.Query(ctx, q)
 	if err != nil {
-		return streamPage{}, fmt.Errorf("read %s audit rows of backend ids %q: %w", s.kind, ids, err)
+		return streamPage{}, &fixedError{text: "audit read of credential uses failed", cause: err}
 	}
 	page := streamPage{uses: make([]auditUse, 0, len(rows)), next: next}
 	for _, r := range rows {
