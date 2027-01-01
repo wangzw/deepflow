@@ -3,6 +3,7 @@ package reconcile
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
@@ -170,7 +171,7 @@ func endOf(f WaitFact) End {
 }
 
 // compareEnds orders ends so that the ends that count as one are adjacent,
-// the one with the earliest Since first.
+// the one with the earliest Since that is not zero first.
 func compareEnds(a, b End) int {
 	return cmp.Or(
 		cmp.Compare(a.Kind, b.Kind),
@@ -178,7 +179,19 @@ func compareEnds(a, b End) int {
 		cmp.Compare(a.Object.ID, b.Object.ID),
 		cmp.Compare(a.Pending, b.Pending),
 		a.Until.Compare(b.Until),
-		a.Since.Compare(b.Since),
+		compareSince(a.Since, b.Since),
 		cmp.Compare(a.Object.Project, b.Object.Project),
 	)
+}
+
+// compareSince orders times with the zero time, an unknown start, after all
+// others.
+func compareSince(a, b time.Time) int {
+	if a.IsZero() != b.IsZero() {
+		if a.IsZero() {
+			return 1
+		}
+		return -1
+	}
+	return a.Compare(b)
 }

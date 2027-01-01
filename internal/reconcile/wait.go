@@ -191,7 +191,8 @@ type WaitTarget struct {
 // field itself.
 type WaitFact struct {
 	Target WaitTarget
-	Since  time.Time
+	// Since is when the wait began, zero when that is not known.
+	Since time.Time
 	// Detail is short text for display and may be empty.
 	Detail string
 }

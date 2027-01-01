@@ -480,6 +480,29 @@ func TestCycleAnomalyListsEveryItem(t *testing.T) {
 	}
 }
 
+// TestCycleAffectedSinceSkipsZero checks that an affected item's Since is the
+// earliest of its waits' times that are not zero, and zero only when all are.
+func TestCycleAffectedSinceSkipsZero(t *testing.T) {
+	a, b := testObject(ObjectItem, "a"), testObject(ObjectItem, "b")
+	unknown := waitFor(WaitDependency, b)
+	unknown.Since = time.Time{}
+	later := WaitFact{Target: WaitTarget{Kind: WaitHoldOpen}, Since: testSince.Add(2 * time.Minute)}
+	earlier := WaitFact{Target: WaitTarget{Kind: WaitUserPause}, Since: testSince.Add(time.Minute)}
+	back := waitFor(WaitDependency, a)
+	back.Since = time.Time{}
+	waits := map[Object][]WaitFact{a: {unknown, later, earlier}, b: {back}}
+	got, err := findCycles(testGraph(t, unitsSnapshot(a, b), directOf(waits)), testNow, nil)
+	if err != nil || len(got) != 1 || len(got[0].Affected) != 2 {
+		t.Fatalf("findCycles = %+v, %v; want one anomaly of two items", got, err)
+	}
+	if s := got[0].Affected[0].Since; !s.Equal(earlier.Since) {
+		t.Errorf("a: Since %v, want %v", s, earlier.Since)
+	}
+	if s := got[0].Affected[1].Since; !s.IsZero() {
+		t.Errorf("b: Since %v, want zero", s)
+	}
+}
+
 // TestCycleSkippedWhenExempt checks that a cycle with an exempt item gives no
 // anomaly, that an exempt item off the cycle does not matter, and that only
 // items are asked about.

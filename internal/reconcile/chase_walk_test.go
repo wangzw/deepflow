@@ -184,6 +184,25 @@ func TestWalkToEnds(t *testing.T) {
 	})
 }
 
+// TestWalkEndSinceSkipsZero checks that of the ends that count as one, the one
+// kept has the earliest Since that is not zero, and zero only when all are.
+func TestWalkEndSinceSkipsZero(t *testing.T) {
+	u, y, z := testObject(ObjectItem, "u"), testObject(ObjectItem, "y"), testObject(ObjectItem, "z")
+	pause := func(since time.Time) WaitFact {
+		return WaitFact{Target: WaitTarget{Kind: WaitUserPause}, Since: since}
+	}
+	waits := map[Object][]WaitFact{
+		u: {pause(time.Time{}), waitFor(WaitDependency, y), waitFor(WaitDependency, z)},
+		y: {pause(testSince.Add(time.Minute))},
+		z: {pause(testSince)},
+	}
+	units, _ := walkAll(t, unitsSnapshot(u), waits)
+	checkUnit(t, units, "u", []End{testEnd(Indefinite, EndUserPause, Object{})}, "y", "z")
+
+	units, _ = walkAll(t, unitsSnapshot(u), map[Object][]WaitFact{u: {pause(time.Time{})}})
+	checkUnit(t, units, "u", []End{{Class: Indefinite, Kind: EndUserPause}})
+}
+
 // TestWalkEndOfEveryTargetKind checks that each end target kind gives its end
 // kind and class, with the target's object, pending item and instant copied.
 func TestWalkEndOfEveryTargetKind(t *testing.T) {

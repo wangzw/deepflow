@@ -131,10 +131,12 @@ func (g *waitGraph) cycleAnomaly(comp []int, now time.Time, exempt func(Object) 
 	return Anomaly{Key: key, Source: SourceReconcile, Affected: affected, Since: now}, true, nil
 }
 
+// earliestSince returns the earliest Since of waits that is not zero, zero
+// when all are.
 func earliestSince(waits []WaitFact) time.Time {
 	var t time.Time
-	for i, f := range waits {
-		if i == 0 || f.Since.Before(t) {
+	for _, f := range waits {
+		if compareSince(f.Since, t) < 0 {
 			t = f.Since
 		}
 	}
