@@ -342,6 +342,7 @@ func TestLineWritesFirstInputThenFollows(t *testing.T) {
 	startedAt := g.clock.Now()
 	g.start(t)
 	checkStdin(t, g.stdin(t, 1), userLine(t, g.first.Text, g.uuid(g.first.ID)))
+	g.sync(t)
 	if ws := g.store.callsOf("RecordMessageWritten"); len(ws) != 1 || ws[0].Args[1] != g.first.ID || !ws[0].Args[2].(time.Time).Equal(startedAt) {
 		t.Errorf("RecordMessageWritten calls %+v, want one for the first input at %v", ws, startedAt)
 	}
