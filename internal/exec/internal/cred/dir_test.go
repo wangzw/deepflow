@@ -2,6 +2,7 @@ package cred
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,8 +143,16 @@ func TestReadCredentialDir(t *testing.T) {
 		if d, err := s.openCredentialDir(); err == nil {
 			d.close()
 			t.Fatal("opening a missing directory succeeded")
-		} else if !strings.Contains(err.Error(), missing) {
-			t.Fatalf("error %q does not name the directory", err)
+		} else {
+			if !errors.Is(err, unix.ENOENT) {
+				t.Fatalf("error %q is not ENOENT", err)
+			}
+			if !strings.Contains(err.Error(), "open the credential directory") {
+				t.Fatalf("error %q lacks the fixed text", err)
+			}
+			if strings.Contains(err.Error(), missing) {
+				t.Fatalf("error %q names the host directory", err)
+			}
 		}
 	})
 	t.Run("file in place of the directory is an error", func(t *testing.T) {
