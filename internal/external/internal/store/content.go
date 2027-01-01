@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/external"
 )
 
@@ -54,7 +55,9 @@ func DecodeChangeContent(s string) (ChangeContent, error) {
 	return c, nil
 }
 
-func contentOf(c external.Change) ChangeContent {
+// ContentOf returns the content of change c. ContentOf and ChangeOf are the
+// only mapping between a change and its row.
+func ContentOf(c external.Change) ChangeContent {
 	content := ChangeContent{
 		CloseReason:  c.CloseReason,
 		Branch:       c.Branch,
@@ -70,4 +73,31 @@ func contentOf(c external.Change) ChangeContent {
 		content.Comment = &CommentContent{ID: c.Comment.ID, URL: c.Comment.URL, Author: c.Comment.Author, At: c.Comment.At.UTC()}
 	}
 	return content
+}
+
+// ChangeOf returns the change row r holds.
+func ChangeOf(r ChangeRow) (external.Change, error) {
+	content, err := DecodeChangeContent(r.Content)
+	if err != nil {
+		return external.Change{}, err
+	}
+	c := external.Change{
+		Number:       r.Number,
+		Project:      ids.ProjectID(r.ProjectID),
+		Kind:         external.ChangeKind(r.Kind),
+		At:           r.AppendedAt.UTC(),
+		CloseReason:  content.CloseReason,
+		Branch:       content.Branch,
+		OldHead:      content.OldHead,
+		NewHead:      content.NewHead,
+		BranchGone:   content.BranchGone,
+		TokenFailure: content.TokenFailure,
+	}
+	if content.Issue != nil {
+		c.Issue = external.IssueRef{Ref: content.Issue.Ref, URL: content.Issue.URL}
+	}
+	if content.Comment != nil {
+		c.Comment = &external.Comment{ID: content.Comment.ID, URL: content.Comment.URL, Author: content.Comment.Author, At: content.Comment.At.UTC()}
+	}
+	return c, nil
 }

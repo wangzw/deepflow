@@ -61,6 +61,40 @@ func TestChangeContentEmpty(t *testing.T) {
 	}
 }
 
+// TestChangeMappingRoundTrip checks that ChangeOf gives back every field of a
+// change from a row holding its columns and the content ContentOf mapped.
+func TestChangeMappingRoundTrip(t *testing.T) {
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	p := ids.ProjectID("p")
+	issue := external.IssueRef{Ref: "acme/deepflow#12", URL: "https://github.com/acme/deepflow/issues/12"}
+	for _, c := range []external.Change{
+		{
+			Number: 1, Project: p, Kind: external.ChangeIssueCommented, At: at, Issue: issue,
+			Comment: &external.Comment{ID: "IC_1", URL: "https://example.test/c/1", Author: "octocat", At: at.Add(-time.Minute)},
+		},
+		{Number: 2, Project: p, Kind: external.ChangeIssueClosed, At: at, Issue: issue, CloseReason: external.CloseReason("completed")},
+		{Number: 3, Project: p, Kind: external.ChangeBranchMoved, At: at, Branch: "main", OldHead: "a1", NewHead: "b2", BranchGone: true},
+		{Number: 4, Project: p, Kind: external.ChangeTokenInvalid, At: at, TokenFailure: external.TokenRejected},
+		{Number: 5, Project: p, Kind: external.ChangeTokenRestored, At: at},
+	} {
+		content, err := ContentOf(c).Encode()
+		if err != nil {
+			t.Fatalf("encode %s: %v", c.Kind, err)
+		}
+		row := ChangeRow{Number: c.Number, ProjectID: string(c.Project), Kind: string(c.Kind), AppendedAt: c.At, Content: content}
+		got, err := ChangeOf(row)
+		if err != nil {
+			t.Fatalf("ChangeOf(%+v): %v", row, err)
+		}
+		if !reflect.DeepEqual(got, c) {
+			t.Errorf("ChangeOf(%+v) = %+v, want %+v", row, got, c)
+		}
+	}
+	if _, err := ChangeOf(ChangeRow{Number: 6, Content: "not json"}); err == nil {
+		t.Error("ChangeOf a row with malformed content succeeded")
+	}
+}
+
 // TestChangeContentDecodesStoreRow checks that a row the store wrote decodes
 // with the exported codec.
 func TestChangeContentDecodesStoreRow(t *testing.T) {

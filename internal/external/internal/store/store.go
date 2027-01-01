@@ -56,7 +56,7 @@ func (s *Store) appendChanges(ctx context.Context, tx *gorm.DB, changes []extern
 	}
 	rows := make([]ChangeRow, len(changes))
 	for i, c := range changes {
-		content, err := contentOf(c).Encode()
+		content, err := ContentOf(c).Encode()
 		if err != nil {
 			return err
 		}
