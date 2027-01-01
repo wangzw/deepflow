@@ -29,7 +29,7 @@ The service is written in Go on top of speed's modules (configuration, logging, 
 - The documents describe deepflow on its own terms. They do not cite another project as the source of a design, and do not mention phases, drafts or who decided something.
 - Requirements documents contain no design; design documents cite requirements and decision records by id.
 - The sections "算法保持的性质和验证" state how far each property was checked. Keep them factual: what was explored exhaustively, what was truncated, what was not run, what is only reasoned.
-- `drafts/` and `.tmp/` are ignored by git. Working notes and model code live in `drafts/`; temporary files go under `.tmp/`.
+- `drafts/` is ignored by git; working notes and model code live there. Temporary files go under `.workflow/tmp/` (see "Temporary Files").
 
 ## Design rules for code
 
@@ -48,6 +48,53 @@ The full list is "架构不变量" in `docs/design/architecture.md`. The ones th
 
 When code and a document disagree, fix whichever is wrong in the same commit; a change to a rule in `flow` or `train` also updates the properties section of that module's document.
 
+## Go Layout
+
+- The Go module is `github.com/wangzw/deepflow`. `cmd/deepflow` is the service program; among this module's packages it imports only `internal/host`.
+- Each module in the module table of `docs/design/architecture.md` is the package `internal/<module>`, named after the module, with its sub-packages under that directory. The other top-level packages under `internal/` are the shared packages `internal/base` and `internal/stepkit`, which import no module, and `internal/archtest`.
+- `make deps-check` runs `internal/archtest`, which checks the imports of every package, test files and the scheduled-suite build tags included: a module imports only modules after it in the module order; `stats` does not import `reconcile`; `internal/base` and `internal/stepkit` import no module; speed's `sandbox` packages are imported only by `exec` and `host`, its `credential` packages only by `exec`, `external` and `host`, and its `audit` packages only by `exec` and `host`; every top-level package under `internal/` is a module or on the shared-package list in `internal/archtest`. A new top-level package joins that list in the commit that adds it.
+- Repository scripts live in `tools/`; the test of `tools/<script>.sh` is `tools/<script>-test.sh`.
+
+## Toolchain and speed
+
+- `.mise.toml` pins Go, golangci-lint, actionlint and shellcheck; `mise install` sets them up, and CI installs the same versions from it. The `go` line of `go.mod` mirrors the Go pin; change both together.
+- speed is required as `github.com/vislake/speed/pkg v0.0.0` and replaced by a pseudo-version of `github.com/wangzw/speed/pkg`. `go.mod` also lists speed's sandbox supervisor and credential helper as `tool` directives; the release build uses them.
+- The speed version moves forward only in a commit of its own, scope `repo`, whose message says why, for example which speed request landed. Compute the pseudo-version from a clone of `github.com/wangzw/speed` with `TZ=UTC git -C <speed clone> log -1 --abbrev=12 --date=format-local:%Y%m%d%H%M%S --format='v0.0.0-%cd-%h' <commit>`, put it on the `replace` line, run `tools/with-tmpdir.sh go mod tidy`, then the basic checks.
+- Base functionality belongs to speed. When speed lacks something deepflow needs or has a defect, raise it with the architect, who requests it from speed; deepflow carries no workaround.
+
+## Basic Checks
+
+These are the basic checks of this repository: mechanical checks that run no test. Run the ones that match what the change touches, before submitting for review and on a merge segment after it is rebuilt and before it is pushed, on the checkout that holds the change, written `<checkout>` below.
+
+- Go code, `go.mod` or the lint configuration changed: `make -C <checkout> fmt-check lint vet build tidy-check deps-check`. `deps-check` runs as a Go test but only reads the import graph; it is a basic check.
+- Workflows under `.github/` changed: `make -C <checkout> actionlint`.
+- Shell scripts under `tools/` changed: `make -C <checkout> shellcheck`.
+- Documents under `docs/` changed: `check_documents.py --root <checkout>` from the `document-standards` skill, and render every Mermaid diagram in each changed file.
+
+`make fmt` rewrites formatting in place; it is not a check.
+
+## Targeted Tests
+
+- Run Go tests through `make -C <checkout> test PKG=<packages> RUN='<pattern>'`, for example `make test PKG=./internal/archtest RUN='^TestModuleDependencies$'`. `PKG` is one or more package paths without `...`. `RUN` is required and names the tests, anchored: `'^TestA$'`, `'^(TestA|TestB)$'`, `'^TestA$/^case$'`. The target runs the tests with `-race -count=1 -v` and fails when a named package runs no test, so a misspelt name does not pass. Add `TAGS=<tag>` to run a named test of a scheduled suite.
+- A shell test runs by name: `tools/<script>-test.sh`.
+- Plans, reviews and local runs name tests this way. Do not run a whole-module test pattern (`./...`), a package without `-run`, `make ci-unit-tests`, `make ci-scheduled` or `make tools-test` locally; the full suites run in CI.
+
+## Gate and Scheduled Suites
+
+- The gate is `.github/workflows/ci.yml` on every pull request. Job `basic-checks` runs the basic checks; job `unit-tests` runs every Go test without a build tag (`make ci-unit-tests`) and every `tools/*-test.sh` (`make tools-test`). These two job names are the required checks of `main`. A change that splits one of them keeps a job with the same name that succeeds only when all of its parts succeed.
+- Suites behind a build tag are outside the gate and run daily in `.github/workflows/scheduled.yml` through `make ci-scheduled TAG=<tag>`: `integration` needs Docker or a real service process, `browser` a real browser, `deepcheck` runs model checks with wide bounds. They are neither required checks nor basic checks: do not run them as a suite locally and do not trigger them remotely for a change. A plan may ask for a single named test of one of them with `make test … TAGS=<tag>`.
+- A new tag goes into `SCHEDULED_TAGS` in the `Makefile`, `run.build-tags` in `.golangci.yml`, the tag list in `internal/archtest` and the matrix of `.github/workflows/scheduled.yml`, in one commit.
+- Every CI job finishes within 10 minutes. When one does not: remove tests that are not needed, split the job, or move what need not run on every change to the scheduled workflow.
+
+## Temporary Files
+
+- The Go targets of the `Makefile` run each recipe line through `tools/with-tmpdir.sh`: it creates a directory under `.workflow/tmp/` of the checkout, points `TMPDIR` and `GOTMPDIR` at it, and removes it when the command ends. To run a `go` command outside `make`, write `tools/with-tmpdir.sh go …`.
+- Other temporary files go under `.workflow/tmp/<purpose>/` of the checkout and are removed after use. Nothing is written to `/tmp`.
+
+## Generated and Test Files
+
+`.gitattributes` marks generated files `linguist-generated`, and test code whose file name and directory do not follow common test naming (`_test.go`, `*-test.sh`, a `testdata/` directory) `devflow-test`. The entry lands in the commit that adds the file.
+
 ## Commit Convention
 
 Supplements the `commit-convention` skill.
@@ -59,4 +106,4 @@ Supplements the `commit-convention` skill.
 - `prd`: `docs/prd`
 - `adr`: `docs/adr`
 - `docs`: cross-cutting documentation changes
-- `repo`: repository-level configuration
+- `repo`: repository-level configuration and tooling: `CLAUDE.md`, `go.mod`, `Makefile`, `.mise.toml`, `.golangci.yml`, `.gitattributes`, `.gitignore`, `.github/`, `tools/`, `internal/archtest`
