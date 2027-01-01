@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/agent/agenttest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
@@ -23,9 +24,10 @@ import (
 	"github.com/wangzw/deepflow/internal/telemetry"
 )
 
-// statsRuns answers the run reads of stats with one finished run.
+// statsRuns answers the run reads of stats with one finished run and every
+// other read of agent with its embedded double.
 type statsRuns struct {
-	agent.RecordReads
+	agent.Reads
 	records []agent.RunRecord
 }
 
@@ -46,7 +48,7 @@ func statsLower() wiringEntry {
 		},
 		PlansFunc: func(context.Context, *gorm.DB, []ids.ItemID) ([]ledger.ItemPlans, error) { return nil, nil },
 	}
-	runs := &statsRuns{records: []agent.RunRecord{{
+	runs := &statsRuns{Reads: agenttest.New(), records: []agent.RunRecord{{
 		ID: "r1", Kind: agent.KindAssistant, StartedAt: ended.Add(-time.Hour), EndedAt: ended,
 		Outcome: &agent.Outcome{Kind: agent.OutcomeValidResult},
 		Usage: &agent.RunUsage{
@@ -63,7 +65,7 @@ func statsLower() wiringEntry {
 	}
 	return asmEntry("statstest-lower",
 		lower("ledger", (*ledger.Reader)(nil), reader),
-		lower("agent", (*agent.RecordReads)(nil), runs),
+		lower("agent", (*agent.Reads)(nil), runs),
 	)
 }
 

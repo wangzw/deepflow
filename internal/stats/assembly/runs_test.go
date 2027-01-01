@@ -16,7 +16,7 @@ import (
 )
 
 type agentStub struct {
-	agent.RecordReads
+	agent.Reads
 	callLog
 	recs  []agent.RunRecord
 	query agent.RunQuery

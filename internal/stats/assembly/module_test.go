@@ -33,7 +33,7 @@ func TestModuleDescriptor(t *testing.T) {
 		{Token: (*clock.Clock)(nil), Optional: true},
 		{Token: (*external.Projects)(nil)},
 		{Token: (*ledger.Reader)(nil)},
-		{Token: (*agent.RecordReads)(nil)},
+		{Token: (*agent.Reads)(nil)},
 		{Token: (*telemetry.Reads)(nil)},
 	}
 	if !reflect.DeepEqual(m.Requires, wantRequires) {
@@ -97,7 +97,7 @@ func TestModuleNewBuildsService(t *testing.T) {
 	})
 	reg.Register(provider("stats-test-external", projects, (*external.Projects)(nil)))
 	reg.Register(provider("stats-test-ledger", &ledgerStub{}, (*ledger.Reader)(nil)))
-	reg.Register(provider("stats-test-agent", runs, (*agent.RecordReads)(nil)))
+	reg.Register(provider("stats-test-agent", runs, (*agent.Reads)(nil)))
 	reg.Register(provider("stats-test-telemetry", &telemetryStub{}, (*telemetry.Reads)(nil)))
 	reg.Register(Module(stats.Options{}))
 
@@ -202,7 +202,7 @@ func TestModuleMissingCapabilityRefusesStart(t *testing.T) {
 	})
 	reg.Register(provider("stats-test-external", &projectsStub{}, (*external.Projects)(nil)))
 	reg.Register(provider("stats-test-ledger", &ledgerStub{}, (*ledger.Reader)(nil)))
-	reg.Register(provider("stats-test-agent", &agentStub{}, (*agent.RecordReads)(nil)))
+	reg.Register(provider("stats-test-agent", &agentStub{}, (*agent.Reads)(nil)))
 	reg.Register(Module(stats.Options{}))
 
 	err := reg.Drive(t.Context(), core.Drive{

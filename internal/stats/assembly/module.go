@@ -73,7 +73,7 @@ func Module(stats.Options) core.Module {
 			{Token: (*clock.Clock)(nil), Optional: true},
 			{Token: (*external.Projects)(nil)},
 			{Token: (*ledger.Reader)(nil)},
-			{Token: (*agent.RecordReads)(nil)},
+			{Token: (*agent.Reads)(nil)},
 			{Token: (*telemetry.Reads)(nil)},
 		},
 		Provides: []core.Provision{
@@ -92,7 +92,7 @@ func Module(stats.Options) core.Module {
 			if l.reader, err = core.Resolve[ledger.Reader](reg); err != nil {
 				return nil, fmt.Errorf("stats: %w", err)
 			}
-			if l.runs, err = core.Resolve[agent.RecordReads](reg); err != nil {
+			if l.runs, err = core.Resolve[agent.Reads](reg); err != nil {
 				return nil, fmt.Errorf("stats: %w", err)
 			}
 			if l.telemetry, err = core.Resolve[telemetry.Reads](reg); err != nil {
