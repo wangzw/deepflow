@@ -3,6 +3,7 @@ package core
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 // TestPauseReplies covers pause and resume from either state and with entries in several states, and their
@@ -285,6 +286,23 @@ func TestPausedTrainStops(t *testing.T) {
 		h.state.Branch.RecordedTip = "T1"
 		h.apply(Resume{})
 		wantEntry(t, h.entry(1), EntryQueued, 1)
+	})
+	t.Run("awaiting an answer: the deadline stands still and an answer waits for the resume", func(t *testing.T) {
+		h := twoOnTrain(t)
+		failAt(h, 1, "a.go")
+		h.apply(Pause{})
+		h.now = h.now.Add(time.Hour)
+		if d := h.round(); len(voidedEvents(d)) != 0 {
+			t.Fatalf("voided while paused: %+v", d.Events)
+		}
+		h.apply(RebuildAnswer{Report: 1})
+		if d := h.round(); len(voidedEvents(d)) != 0 || h.segment(1).Status != SegmentFailed {
+			t.Fatalf("the answer was carried out while paused: %+v", d.Events)
+		}
+		h.apply(Resume{})
+		if got := voidedEvents(h.round()); len(got) != 2 || got[0].Reason != VoidAnswer || got[1].Reason != VoidCascaded {
+			t.Fatalf("voided after the resume %+v", got)
+		}
 	})
 	t.Run("a hold and a pause both set: the build goes on once both are lifted", func(t *testing.T) {
 		for _, lift := range [][]Input{{Resume{}, Release{Unit: "U"}}, {Release{Unit: "U"}, Resume{}}} {

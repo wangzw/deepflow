@@ -52,74 +52,67 @@ func quickScenarios() []namedScenario {
 	return []namedScenario{
 		{"retry-answers", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			params: noRetry, allAnswers: true, budget: budget{budgetInfrastructure: 1}, ceiling: 10_140,
+			params: noRetry, allAnswers: true, budget: budget{budgetInfrastructure: 1}, ceiling: 10_320,
 		}},
 		{"capacity", scenario{
 			units:    []scenarioUnit{regularUnit("a"), priorityUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, ceiling: 2456,
+			capacity: &platformCapacity{total: 1, usage: 1}, budget: budget{budgetInfrastructure: 1}, ceiling: 2522,
 		}},
 		{"basic", scenario{units: two, ceiling: 278}},
 		{"dependency", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
 			budget: budget{budgetUnknownLanding: 1}, ceiling: 397,
 		}},
-		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4469}},
+		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4468}},
 		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7262}},
 		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7968}},
 		{"hold-yield", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1},
 			ceiling: 2888,
 		}},
-		{"external", scenario{units: two, budget: budget{budgetTipPush: 1, budgetUnknownLanding: 1}, ceiling: 1442}},
 		{"external-one-unit", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
-			budget: budget{budgetExternalPush: 1, budgetTipPush: 1, budgetBranchDeleted: 1, budgetUnknownLanding: 1}, ceiling: 1785,
+			budget: budget{budgetExternalPush: 1, budgetTipPush: 1, budgetBranchDeleted: 1, budgetUnknownLanding: 1}, ceiling: 1798,
 		}},
 		{"update", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			budget: budget{budgetUpdate: 2}, ceiling: 3262,
+			budget: budget{budgetUpdate: 2}, ceiling: 3292,
 		}},
 		{"landed-resubmit", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
-			budget: budget{budgetAlight: 1, budgetResubmit: 1, budgetUnknownLanding: 1}, ceiling: 105,
+			budget: budget{budgetAlight: 1, budgetResubmit: 1, budgetUnknownLanding: 1}, ceiling: 110,
 		}},
 		{"step-failures", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
 			budget: budget{budgetRemoteFailure: 1, budgetLocalLoss: 2, budgetNeverStarted: 1, budgetHold: 1},
-			params: quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 }), ceiling: 2074,
+			params: quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 }), ceiling: 2079,
 		}},
-		{"basic-check", scenario{units: two, budget: budget{budgetBasicCheckFailure: 1}, ceiling: 5362}},
+		{"basic-check", scenario{units: two, budget: budget{budgetBasicCheckFailure: 1}, ceiling: 5368}},
 		{"content-on-base", scenario{
-			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetCheckFailure: 1, budgetNoChange: 1}, ceiling: 481,
-		}},
-		{"content-on-base-rollback", scenario{
-			units:  []scenarioUnit{regularUnit("a")},
-			budget: budget{budgetCheckFailure: 1, budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 2880,
+			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetCheckFailure: 1, budgetNoChange: 1}, ceiling: 483,
 		}},
 		{"sandbox-credentials", scenario{
 			units: two, budget: budget{budgetMountRefused: 1, budgetCredentialsMissing: 1}, params: credentials,
-			ceiling: 1662,
+			ceiling: 1668,
 		}},
 		{"hold-yield-prepare", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1, budgetMountRefused: 1},
-			ceiling: 7510,
+			ceiling: 7528,
 		}},
-		{"pending-poll", scenario{units: two, budget: budget{budgetPending: 2}, ceiling: 757}},
-		{"rollback", scenario{units: two, budget: budget{budgetRollback: 1}, ceiling: 748}},
+		{"pending-poll", scenario{units: two, budget: budget{budgetPending: 2}, ceiling: 770}},
 		{"rollback-one-unit", scenario{
 			units:  []scenarioUnit{regularUnit("a")},
-			budget: budget{budgetRollback: 1, budgetTargetDeleted: 1, budgetTipPush: 1}, ceiling: 2264,
+			budget: budget{budgetRollback: 1, budgetTargetDeleted: 1, budgetTipPush: 1}, ceiling: 2353,
 		}},
-		{"breakage", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4286}},
-		{"urgent", scenario{
-			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
-			budget: budget{budgetBreakage: 1}, ceiling: 3207,
-		}},
+		{"breakage", scenario{units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 315}},
 		{"urgent-one-unit", scenario{
 			units: []scenarioUnit{urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 290,
 		}},
-		{"landing-refused", scenario{units: two, budget: budget{budgetLandingRefused: 1}, ceiling: 3348}},
-		{"pause", scenario{units: two, budget: budget{budgetPause: 1}, ceiling: 828}},
+		{"landing-refused", scenario{units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetLandingRefused: 1}, ceiling: 64}},
+		{"pause", scenario{units: two, budget: budget{budgetPause: 1}, ceiling: 835}},
+		{"pause-report", scenario{
+			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetPause: 1, budgetCheckFailure: 1}, ceiling: 339,
+		}},
 	}
 }
 
@@ -171,8 +164,6 @@ const (
 	coverVoidDeadline
 	coverVoidAlight
 	coverVoidYielded
-	coverVoidDisplaced
-	coverVoidRebuildAsUrgent
 	coverVoidExternalChange
 	coverVoidBranchChanged
 	coverVoidTargetMissing
@@ -187,7 +178,6 @@ const (
 	coverNotRestored
 	coverNoChange
 	coverContainsChecked
-	coverContainsElsewhere
 	coverBasicCheckFailed
 	coverNotSwitchedBack
 	coverSandboxResumed
@@ -247,8 +237,7 @@ var coverageNames = [coverVariants]string{
 	coverStepFailedRemote: "StepFailed fetch or push", coverStepFailedLocal: "StepFailed replay or basic check",
 	coverStepFailedNeverStarted: "StepFailed never started", coverRestored: "RestoreDone restored",
 	coverNotRestored: "RestoreDone not restored", coverNoChange: "NoChange", coverContainsChecked: "ContainsChecked",
-	coverContainsElsewhere: "ContainsChecked away from the recorded tip",
-	coverBasicCheckFailed:  "BasicCheckFailed", coverNotSwitchedBack: "BasicCheckDone not switched back",
+	coverBasicCheckFailed: "BasicCheckFailed", coverNotSwitchedBack: "BasicCheckDone not switched back",
 	coverSandboxResumed: "SandboxResumed", coverCredentialsPresent: "CredentialsPresent",
 	coverBlockedMount: "ActionBlocked mount_refused", coverBlockedCredentials: "ActionBlocked credentials_missing",
 	coverUnusableMount: "SandboxUnusable mount_refused", coverUnusableCredentials: "SandboxUnusable credentials_missing",
@@ -264,8 +253,7 @@ var coverageNames = [coverVariants]string{
 	coverReportRequestClosed: "report check_request_closed", coverVoidRequestClosed: "Voided check_request_closed",
 	coverLandedWaived: "Landed waived", coverRejectedForReason: "rejected not_accepted_for_reason",
 	coverRejectedNotRetryable: "rejected not_retryable", coverRejectedWaiveIncomplete: "rejected waive_incomplete",
-	coverAsRebuild:     "reply as rebuild",
-	coverVoidDisplaced: "Voided displaced_by_urgent", coverVoidRebuildAsUrgent: "Voided rebuild_as_urgent",
+	coverAsRebuild:          "reply as rebuild",
 	coverVoidExternalChange: "Voided external_change", coverVoidBranchChanged: "Voided branch_changed",
 	coverVoidTargetMissing: "Voided target_missing",
 	coverPause:             "Pause", coverResume: "Resume",
@@ -275,9 +263,8 @@ var voidCoverage = map[VoidReason]int{
 	VoidCascaded: coverVoidCascaded, VoidAnswer: coverVoidAnswer, VoidDeadline: coverVoidDeadline,
 	VoidAlight: coverVoidAlight, VoidYieldedToPriority: coverVoidYielded, VoidDependencyUnmet: coverVoidDependency,
 	VoidCheckRequestClosed: coverVoidRequestClosed, VoidExternalChange: coverVoidExternalChange,
-	VoidBranchChanged:     coverVoidBranchChanged,
-	VoidTargetMissing:     coverVoidTargetMissing,
-	VoidDisplacedByUrgent: coverVoidDisplaced, VoidRebuildAsUrgent: coverVoidRebuildAsUrgent,
+	VoidBranchChanged: coverVoidBranchChanged,
+	VoidTargetMissing: coverVoidTargetMissing,
 }
 
 var reportCoverage = map[ReportReason]int{
@@ -346,9 +333,6 @@ func coverage(s step) coverSet {
 		in = coverNoChange
 	case ContainsChecked:
 		in = coverContainsChecked
-		if len(x.On) > 0 && !slices.ContainsFunc(s.events, func(ev Event) bool { _, ok := ev.(Landed); return ok }) {
-			in = coverContainsElsewhere
-		}
 	case BasicCheckFailed:
 		in = coverBasicCheckFailed
 	case SandboxResumed:

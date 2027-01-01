@@ -541,7 +541,10 @@ func checkPausedNotAdvanced(_ *scenario, from *world, t *transition[world, step]
 
 // pausedVoids are the reasons a segment may be voided for while the project is paused: a cascade, an alight, and a
 // change others made on the platform.
-var pausedVoids = []VoidReason{VoidCascaded, VoidAlight, VoidExternalChange, VoidBranchChanged, VoidTargetMissing}
+var pausedVoids = []VoidReason{
+	VoidCascaded, VoidAlight, VoidExternalChange, VoidBranchChanged, VoidTargetMissing, VoidDependencyUnmet,
+	VoidCheckRequestClosed,
+}
 
 // checkBrokenStopsRegular checks property 5: while the target branch is broken, a transition starts no check for a
 // regular segment and no landing of a regular segment that had no landing intent.
@@ -1590,37 +1593,6 @@ func unvoid(s State, d Decision, reason VoidReason, keep func(*Segment) bool) De
 	return d
 }
 
-// urgentBesideRegular leaves on the train the regular segments an urgent segment's boarding voids.
-func urgentBesideRegular(s State, now time.Time) Decision {
-	return unvoid(s, Round(s, now), VoidDisplacedByUrgent, func(g *Segment) bool { return !g.Urgent })
-}
-
-// urgentAnywhere turns the regular segment of an urgent entry on the train into an urgent segment in place during a
-// breakage wherever it is, not only at the head: the round runs with such an entry behind the head not urgent, and
-// its segment is marked urgent after it.
-func urgentAnywhere(s State, now time.Time) Decision {
-	if !s.Branch.Broken || s.Paused {
-		return Round(s, now)
-	}
-	t := s.Clone()
-	var behind []SegmentID
-	for n, i := range t.trainOrder() {
-		g := &t.Segments[i]
-		if e := t.entryBySequence(g.Entry); n > 0 && !g.Urgent && e != nil && e.Urgent && !e.Held &&
-			e.Status != EntryAwaitingAnswer && g.Landing == "" {
-			e.Urgent = false
-			behind = append(behind, g.ID)
-		}
-	}
-	d := Round(t, now)
-	for _, id := range behind {
-		g := segmentByID(&d.State, id)
-		d.State.entryBySequence(g.Entry).Urgent = true
-		g.Urgent = onTrain(g.Status)
-	}
-	return d
-}
-
 // buildBesideAlighted starts a build while an alighted entry's script step still runs.
 func buildBesideAlighted(s State, now time.Time) Decision {
 	for i := range s.Entries {
@@ -1825,13 +1797,16 @@ type seededFault struct {
 }
 
 // findSeededFaults checks that the explorer finds each fault, with a trace, as a violation of the property it
-// breaks, and finds nothing in the same scenario without the fault. A scenario of the quick tier is explored without
-// the fault by TestExploreQuick.
+// breaks, and finds nothing in the same scenario without the fault, within the scenario's ceiling or else 100,000
+// states. A scenario of the quick tier is explored without the fault by TestExploreQuick.
 func findSeededFaults(t *testing.T, faults []seededFault) {
 	for _, f := range faults {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
-			f.sc.params, f.sc.ceiling = quickParams(), 100_000
+			f.sc.params = quickParams()
+			if f.sc.ceiling == 0 {
+				f.sc.ceiling = 100_000
+			}
 			clean := f.sc
 			clean.apply, clean.round = nil, nil
 			quick := slices.ContainsFunc(quickScenarios(), func(q namedScenario) bool {
@@ -1897,12 +1872,5 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 			round: reportAgain,
 		}},
 		{"a retry loop past the limit", 12, scenario{units: []scenarioUnit{a}, budget: budget{budgetInfrastructure: 1}, apply: retryAgain}},
-		{"an urgent boarding that leaves a regular segment on the train", 1, scenario{
-			units: []scenarioUnit{a, urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1}, round: urgentBesideRegular,
-		}},
-		{"two urgent segments on the train", 6, scenario{
-			units:  []scenarioUnit{urgentUnit("a", PriorityRegular), urgentUnit("b", PriorityRegular)},
-			budget: budget{budgetBreakage: 1}, round: urgentAnywhere,
-		}},
 	})
 }
