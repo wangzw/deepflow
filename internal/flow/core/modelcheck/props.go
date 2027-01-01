@@ -164,8 +164,9 @@ func streaming(w *World) bool {
 }
 
 // busyObjects returns the objects with an unfinished action, a run of one of
-// their sessions, or an entry naming them in an architect's queue or
-// mailbox or in the dispatcher queue.
+// their sessions, or an entry naming them in an architect's queue or in the
+// dispatcher queue. A mailbox entry resumes nothing, so it keeps no object
+// busy.
 func busyObjects(w *World) map[core.ObjectRef]bool {
 	busy := map[core.ObjectRef]bool{}
 	for _, r := range w.Actions {
@@ -182,13 +183,10 @@ func busyObjects(w *World) map[core.ObjectRef]bool {
 		}
 	}
 	for id, t := range w.Snapshot.Tasks {
-		if len(t.Queue)+len(t.Mailbox) > 0 {
+		if len(t.Queue) > 0 {
 			busy[core.ObjectRef{Kind: core.ObjectTask, ID: string(id)}] = true
 		}
 		for _, e := range t.Queue {
-			units(e.Units)
-		}
-		for _, e := range t.Mailbox {
 			units(e.Units)
 		}
 	}

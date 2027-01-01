@@ -47,6 +47,12 @@ func TestPropertiesCatchPlantedViolations(t *testing.T) {
 		{"2", toyFlow{n: 1, anyAdvancing: true}, "processing input run-outcome " + string(toyUnits[0].engineerRun) + ": next step of unit " + string(toyUnits[0].id) + ": property 2: ", 2},
 		{"3", toyFlow{n: 1, resume: true}, "property 3: begin start-engineer resume-u1 began", 4},
 		{"7 stuck", toyFlow{n: 1, noTrainRow: true}, "property 7: unit " + string(toyUnits[0].id) + " is open", 15},
+		{"7 stuck, named in a notice", toyFlow{n: 1, noTrainRow: true, notice: true}, "property 7: unit " + string(toyUnits[0].id) + " is open", 15},
+		{
+			"7 not waiting, named in a notice",
+			toyFlow{n: 2, short: true, notice: true, decided: skipWaiting, noAgreement: true},
+			"property 7: unit " + string(toyUnits[1].id) + " is open with no unfinished action, run or queue entry and its next step of row " + startRow + " does more than wait", 4,
+		},
 		{"7 unreachable goal", toyFlow{n: 1, noLanding: true}, "property 7: reaching the end: configuration 0 cannot reach the goal", 0},
 		{"13", toyFlow{n: 1, endEarly: true}, "property 13: task " + string(task), 3},
 		{"19", toyFlow{n: 1, noWorktree: true}, "property 19: unit " + string(toyUnits[0].id) + " has a train record without a ready worktree", 13},

@@ -96,8 +96,12 @@ type toyFlow struct {
 	noWorktree bool
 	// reportRow registers a next-step row the flow never reaches.
 	reportRow bool
+	// notice puts a notice naming every unit in the task's mailbox.
+	notice bool
 	// decided replaces core.DecidedSet.
 	decided func(*core.Snapshot, core.Input, []core.ObjectRef, core.Registered, core.Relations) core.Decided
+	// noAgreement switches the agreement check off.
+	noAgreement bool
 }
 
 func unitRefOf(id ids.ItemID) core.ObjectRef {
@@ -146,10 +150,11 @@ func (c toyFlow) scenario(t *testing.T) modelcheck.Scenario {
 			core.ActionStartReview:   {Begin: beginRun(modelcheck.RoleReview), Outcomes: done},
 			core.ActionHandOver:      {Outcomes: done},
 		},
-		Sources: []modelcheck.Source{{Name: "sessions", Events: sessionEvents}, {Name: "train", Events: trainEvents}},
-		Budgets: map[string]int{modelcheck.ClassRestart: restarts},
-		Ceiling: toyCeilings[toyShape{c.n, c.short}],
-		Rows:    rows,
+		Sources:     []modelcheck.Source{{Name: "sessions", Events: sessionEvents}, {Name: "train", Events: trainEvents}},
+		Budgets:     map[string]int{modelcheck.ClassRestart: restarts},
+		Ceiling:     toyCeilings[toyShape{c.n, c.short}],
+		Rows:        rows,
+		NoAgreement: c.noAgreement,
 	}
 }
 
@@ -159,8 +164,10 @@ func (c toyFlow) scenario(t *testing.T) modelcheck.Scenario {
 func (c toyFlow) world(t *testing.T) *modelcheck.World {
 	t.Helper()
 	var infos []port.ItemInfo
+	var named []ids.ItemID
 	opts := []coretest.Option{nil}
 	for i, tu := range toyUnits[:c.n] {
+		named = append(named, tu.id)
 		state, status := flow.UnitAwaitingStart, port.StatusRegistered
 		edits := []coretest.UnitEdit{coretest.OfTask(task), func(u *core.UnitView) {
 			u.Ledger.Issue = &port.IssueRef{Ref: "issue-" + tu.name}
@@ -174,7 +181,12 @@ func (c toyFlow) world(t *testing.T) *modelcheck.World {
 		opts = append(opts, coretest.WithUnit(tu.id, state, edits...))
 		infos = append(infos, port.ItemInfo{ID: tu.id, Kind: port.ItemKindUnit, Project: project, Task: task, Status: status})
 	}
-	opts[0] = coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) { v.Ledger.Units = infos })
+	opts[0] = coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) {
+		v.Ledger.Units = infos
+		if c.notice {
+			v.Mailbox = []core.MailboxEntry{{Kind: flow.MailboxApproved, Units: named, Since: t0}}
+		}
+	})
 	w, err := modelcheck.NewWorld(coretest.NewSnapshot(project, t0, opts...), &fixtureLedger{})
 	if err != nil {
 		t.Fatalf("new world: %v", err)
