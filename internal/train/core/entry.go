@@ -25,6 +25,16 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.fastForwardDone(in)
 	case TipReadDone:
 		d.tipReadDone(in)
+	case ReplayConflict:
+		d.replayConflict(in)
+	case CheckFailed:
+		d.checkFailed(in)
+	case Alight:
+		d.alight(in)
+	case FixAnswer:
+		d.answer(in.Report, Answer{Kind: AnswerFix, Fix: &in.Fix})
+	case RebuildAnswer:
+		d.answer(in.Report, Answer{Kind: AnswerRebuild})
 	}
 	return d.decision()
 }

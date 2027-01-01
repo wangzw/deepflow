@@ -49,8 +49,52 @@ type Landed struct {
 	Checks           []Check
 }
 
-func (Boarded) event() {}
-func (Landed) event()  {}
+// ReportDetail is what a train report event carries.
+type ReportDetail struct {
+	Unit     UnitRef
+	Approval ApprovalRef
+	Number   ReportNumber
+	Reason   ReportReason
+	Evidence Evidence
+}
+
+// AuthorNeeded is appended when a report needs the author's work.
+type AuthorNeeded struct{ ReportDetail }
+
+// JudgementNeeded is appended when a report needs a judgement the train cannot make.
+type JudgementNeeded struct{ ReportDetail }
+
+// Voided is appended when a segment is voided; Next is what its boarding entry does now.
+type Voided struct {
+	Unit     UnitRef
+	Approval ApprovalRef
+	Segment  SegmentID
+	Reason   VoidReason
+	Next     VoidNext
+}
+
+// YieldCause is why the train yields a build location.
+type YieldCause string
+
+// Yield causes.
+const (
+	YieldAlight YieldCause = "alight"
+)
+
+// Yielded is appended when no script step of the train runs on the build location any more after a
+// boarding entry alighted; it is the entry's last event.
+type Yielded struct {
+	Unit     UnitRef
+	Approval ApprovalRef
+	Cause    YieldCause
+}
+
+func (Boarded) event()         {}
+func (AuthorNeeded) event()    {}
+func (JudgementNeeded) event() {}
+func (Voided) event()          {}
+func (Yielded) event()         {}
+func (Landed) event()          {}
 
 type keyed struct{ key ActionKey }
 
@@ -70,6 +114,14 @@ type Replay struct {
 	Location BuildLocationRef
 	Base     CommitRef
 	Commits  CommitRange
+	// Fix is the fixed segment of the last answer with a fix; nil when none.
+	Fix *FixedSegment
+}
+
+// CancelCheck cancels the running checks of a check request.
+type CancelCheck struct {
+	keyed
+	CheckRequest CheckRequestRef
 }
 
 // RunBasicCheck runs the basic check on Tip.

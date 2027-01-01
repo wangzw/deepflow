@@ -50,10 +50,17 @@ func (d *decider) collectConclusions() {
 		g.CheckKey = ActionKey(fmt.Sprintf("conclude/%d", g.ID))
 		d.actions = append(d.actions, ReadConclusion{keyed: keyed{g.CheckKey}, Request: g.CheckRequest})
 	}
+	d.expireFailures()
 }
 
 func (d *decider) checkStartDone(in CheckStartDone) {
 	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.CheckKey })
+	if g != nil && g.Status == SegmentVoided && g.CheckRequest == "" {
+		// The segment was voided while its check started: the request it got is closed.
+		g.CheckKey = ""
+		d.cleanup(in.Request, "")
+		return
+	}
 	if g == nil || g.Status != SegmentChecking || g.CheckRequest != "" {
 		return
 	}

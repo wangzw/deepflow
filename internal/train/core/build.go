@@ -16,15 +16,18 @@ func segmentBranch(target BranchRef, id SegmentID) BranchRef {
 
 func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 	d.actions = append(d.actions, Cleanup{
-		keyed: keyed{ActionKey("cleanup/" + string(branch))}, CheckRequest: request, Branch: branch,
+		keyed: keyed{ActionKey("cleanup/" + string(branch) + "/" + string(request))}, CheckRequest: request, Branch: branch,
 	})
 }
 
 // advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build.
 func (d *decider) advanceBuilding() {
 	for i := range d.state.Entries {
-		if e := &d.state.Entries[i]; e.Status == EntryBuilding && e.Build != nil {
-			d.advanceBuild(e)
+		if e := &d.state.Entries[i]; e.Build != nil {
+			// An alighted entry's step still runs on its build location: nothing else starts meanwhile.
+			if e.Status == EntryBuilding {
+				d.advanceBuild(e)
+			}
 			return
 		}
 	}
@@ -53,9 +56,17 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 	}
 	switch b.Step {
 	case StepFetch:
+		if e.Fix != nil && e.Fix.Base == b.Base {
+			b.Step, b.Tip = StepReplay, e.Fix.Tip
+			d.advanceBuild(e)
+			return
+		}
 		b.Step = StepReplay
 		b.StepKey = stepKey(b.Step, e, b)
-		d.actions = append(d.actions, Replay{keyed: keyed{b.StepKey}, Location: e.Location, Base: b.Base, Commits: e.Commits})
+		d.actions = append(d.actions, Replay{
+			keyed: keyed{b.StepKey}, Location: e.Location, Base: b.Base, Commits: e.Commits,
+			Fix: clonePtr(e.Fix, FixedSegment.clone),
+		})
 	case StepReplay:
 		b.Step = StepBasicCheck
 		b.StepKey = stepKey(b.Step, e, b)
@@ -112,14 +123,25 @@ func (d *decider) setSegmentStatus(g *Segment, st SegmentStatus) {
 // stepDone records the success of the script step in flight under key; it reports false for a key the state no
 // longer waits for.
 func (d *decider) stepDone(key ActionKey, record func(*Build)) bool {
-	for i := range d.state.Entries {
-		if b := d.state.Entries[i].Build; b != nil && key != "" && b.StepKey == key {
-			record(b)
-			b.StepKey = ""
-			return true
+	e := d.state.entryByStepKey(key)
+	if e == nil {
+		return false
+	}
+	record(e.Build)
+	e.Build.StepKey = ""
+	if e.Status == EntryAlighted {
+		d.finishAlight(e)
+	}
+	return true
+}
+
+func (s *State) entryByStepKey(key ActionKey) *BoardingEntry {
+	for i := range s.Entries {
+		if b := s.Entries[i].Build; b != nil && key != "" && b.StepKey == key {
+			return &s.Entries[i]
 		}
 	}
-	return false
+	return nil
 }
 
 func (d *decider) pushDone(in PushDone) {

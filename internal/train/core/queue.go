@@ -150,6 +150,10 @@ func (d *decider) submit(in Submit) {
 		d.reject(ErrEmptyCommitRange)
 		return
 	}
+	if e := d.state.latestEntry(in.Unit); e != nil && e.Status == EntryAlighted && e.Build != nil {
+		d.reject(ErrLocationNotYielded)
+		return
+	}
 	d.reply = &Reply{}
 	if e := d.state.unfinishedEntry(in.Unit); e != nil {
 		if e.Approval != in.Approval {

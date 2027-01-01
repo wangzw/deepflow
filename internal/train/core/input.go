@@ -84,7 +84,43 @@ type TipReadDone struct {
 	Tip CommitRef
 }
 
+// ReplayConflict is the result of a Replay action that met a conflict; Commits and Files name what conflicted.
+type ReplayConflict struct {
+	Key     ActionKey
+	Commits []CommitRef
+	Files   []string
+}
+
+// CheckFailed is the result of a ReadConclusion action that found the check failed. Failures are the failed
+// items with their files; ChangedFiles are the files the segment changes.
+type CheckFailed struct {
+	Key          ActionKey
+	Failures     []CheckFailure
+	ChangedFiles []string
+}
+
+// Alight makes the unit's boarding entry leave the train. It is an operation.
+type Alight struct {
+	Unit UnitRef
+}
+
+// FixAnswer answers a report with a fixed segment to board again. It is an operation.
+type FixAnswer struct {
+	Report ReportNumber
+	Fix    FixedSegment
+}
+
+// RebuildAnswer answers a report by building the segment again. It is an operation.
+type RebuildAnswer struct {
+	Report ReportNumber
+}
+
 func (Submit) input()          {}
+func (ReplayConflict) input()  {}
+func (CheckFailed) input()     {}
+func (Alight) input()          {}
+func (FixAnswer) input()       {}
+func (RebuildAnswer) input()   {}
 func (FetchDone) input()       {}
 func (ReplayDone) input()      {}
 func (BasicCheckDone) input()  {}
