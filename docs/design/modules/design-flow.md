@@ -329,6 +329,69 @@ flowchart TD
 
 导出的改动由步骤自己写进调用方给出的路径，路径在主克隆之内、不在单元的 worktree 之内；结果里只有路径、SHA-256 和字节数，改动的内容不进动作记录和数据库，读它的会话和评审从这个路径读。改动规模把改动的文件分为代码、测试、文档和生成的文件，分别给出增删的行数，二进制文件不计行数。
 
+#### 改动规模的分类
+
+改动规模里每个文件只属于一类，按下面的次序取第一个适用的。属性从末端提交的树里读，不读工作区里的 `.gitattributes`；属性值为 `set` 或 `true` 算已设置，`unset` 或 `false` 算已取消，其余算未指定。
+
+1. `linguist-generated` 已设置：生成的文件。
+2. `linguist-documentation` 已设置：文档。
+3. `devflow-test` 已设置：测试。
+4. `linguist-generated` 未指定，文件名是 `go.sum`、`package-lock.json`、`pnpm-lock.yaml`、`yarn.lock`、`Cargo.lock`、`poetry.lock` 或 `uv.lock`：生成的文件。
+5. `devflow-test` 未指定，文件名含 `_test.`、`.test.` 或 `.spec.`，或是 `test_*.py`、`*.bats`，或是 `*-test.sh`、`test-*.sh`、`test_*.sh`，或路径中有名为 `test`、`tests`、`testdata`、`e2e`、`fixtures`、`__tests__`、`__fixtures__`、`__mocks__` 的目录：测试。
+6. `linguist-documentation` 未指定，扩展名为 `.md`、`.rst` 或 `.adoc`，或文件名以 `LICENSE` 开头，或路径中有名为 `docs` 的目录：文档。
+7. 其余的：代码。
+
+第 4 至第 6 条的名字清单是规则本身，不是示例。属性已取消的，那一类不再按文件名归入，文件落到后面的条目。重命名的文件只算一个文件，按新路径归类，增删的行数是重命名之外的改动。
+
+#### 修复的导出
+
+`flow-export-fix` 的输入是批准的范围 `start..end`、修好的合并段 `base..tip` 和列出的修复。导出文件依次有两部分，各以一行 `#` 开头的标题起头。
+
+- 追加的修复：取 `base..tip` 第一父链上的提交，从列出的修复里最靠前的一个起到末端，按先后顺序用 `git log --patch` 导出，每个提交带提交信息和补丁。这个修复之前的那个提交记作未修复的末端，修复就是链上第一个提交的，未修复的末端是 `base`，没有列出修复的是 `tip`。未修复的末端就是 `tip` 时，这一部分为空。
+- 冲突的解决：先用 `git merge-tree --write-tree --merge-base=<start> <base> <end>` 把批准的范围重放到 `base` 上，有冲突时退出码为 1，冲突标记留在结果树里，照常使用；导出这棵重放树到未修复的末端的差异。
+
+下列情形步骤报告错误，不写导出文件：`start` 不是 `end` 的祖先，原因为 `range-invalid`；`base` 不是 `tip` 的祖先，原因为 `segment-invalid`；列出的修复不在 `base..tip` 的第一父链上，原因为 `fix-not-in-segment`。
+
+`flow-worktree-remove` 用 `git worktree remove --force` 删除 worktree，用 `git branch --delete --force` 删除工作分支，所以 worktree 里没提交的改动和分支上没合并的提交都会丢弃。调用方要保留的内容必须在调用之前取走。worktree 登记已失效（目录已不在）的，用 `git worktree prune` 清掉登记。
+
+#### 各步骤报告的原因
+
+步骤自身出错时，结果带一个原因，调用方按原因处理。所有步骤都可能报告 `usage`（参数缺失或不合法）；用到 git 的步骤还可能报告 `unsafe-config`（仓库的配置里有被拒绝的键）。下表列出各步骤在此之外报告的原因，不含这两个。
+
+| 步骤 | 原因 | 情形 |
+|---|---|---|
+| `flow-check-target` | `fetch-failed` | git 不能设置，或抓取失败 |
+| | `object-error` | 远端跟踪引用或路径读不出来 |
+| `flow-fetch` | `fetch-failed` | git 不能设置，抓取失败，或抓取前读不了远端跟踪引用 |
+| | `object-error` | 单元的末端查不到，或不能和目标分支比较，或抓取后读不了远端跟踪引用 |
+| `flow-checkout` | `target-missing` | 抓取之后仍没有这个目标分支的远端跟踪引用 |
+| | `path-occupied` | 检出的路径上有检出以外的东西 |
+| | `checkout-failed` | git 不能设置，读不了引用，列不出 worktree，或检出不能移动、不能建立 |
+| `flow-worktree-create` | `fetch-failed` | 给出目标分支时抓取失败 |
+| | `target-missing` | 远端没有这个目标分支，或它的远端跟踪引用读不了 |
+| | `object-error` | 给出的起点不在仓库里 |
+| | `branch-exists` | 工作分支已经在，既不在起点，也不在可替换的那个提交上 |
+| | `path-occupied` | 路径上是别的分支的 worktree，或有 worktree 以外的东西 |
+| | `ref-update-failed` | 工作分支读不了，或不能建立、不能移到新的起点 |
+| | `worktree-failed` | git 不能设置，列不出 worktree，工作分支已在别的 worktree 检出，或 worktree 不能移除、不能加上 |
+| `flow-worktree-check` | `path-occupied` | 要求重建，路径上是别的分支的 worktree 或别的东西 |
+| | `worktree-failed` | git 不能设置，工作分支读不了，列不出 worktree，工作分支已在别的 worktree 检出，或 worktree 不能加上 |
+| `flow-worktree-remove` | `path-occupied` | 路径上是别的分支的 worktree，留着不动 |
+| | `worktree-failed` | git 不能设置，列不出 worktree，或 worktree 不能移除 |
+| | `ref-delete-failed` | 工作分支读不了或不能删除 |
+| `flow-verify-submission` | `branch-missing` | 工作分支不存在 |
+| | `worktree-missing` | 路径上没有这个主克隆的 worktree |
+| | `status-failed` | 列不出 worktree，或读不了 worktree 的状态 |
+| | `object-error` | git 不能设置，工作分支读不了，起点不在仓库里，提交数、改动规模或导出的改动算不出 |
+| | `export-failed` | 导出文件写不进去 |
+| `flow-export-fix` | `range-invalid`、`segment-invalid`、`fix-not-in-segment` | 见“修复的导出” |
+| | `object-error` | 给出的提交不在仓库里，祖先关系查不出，或重放、导出的 git 命令失败 |
+| | `export-failed` | 导出文件写不进去 |
+| `flow-change-size` | `object-error` | 提交不在仓库里，或改动规模算不出 |
+| `flow-ls-remote` | `remote-unreachable` | git 不能设置，或 `git ls-remote` 失败 |
+
+`flow-verify-submission` 核对没有通过时退出码为 12，结果里列出没通过的项：`no-commits`（要求有提交而起点之后没有）、`has-commits`（不改代码的送审而起点之后有提交）、`start-not-ancestor`（起点不是分支末端的祖先）、`tip-mismatch`（证据写明的提交不是分支末端）、`worktree-not-on-branch`（worktree 不在这个工作分支上）、`worktree-dirty`（worktree 里有没提交的改动，忽略的文件不算）。
+
 ### 登记项目
 
 登记项目时这个项目还没有处理线，由这项控制自己按次序做完：
