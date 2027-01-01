@@ -129,8 +129,10 @@ func (r *Runner) takeUp(ctx context.Context, rs port.RunState, st port.CommandSt
 }
 
 // resumeLine hands rs's running command, replayed, to a resumed processing
-// line, then delivers the stop levels recorded since rs was read, as a
-// launch does once its line runs.
+// line, then delivers the stop levels the run has recorded, as a launch does
+// once its line runs: the service may have stopped after recording a level
+// and before delivering it, and the line writes the stop message only when
+// it is not registered yet.
 func (r *Runner) resumeLine(ctx context.Context, rs port.RunState, first port.Message) {
 	f, from, ok := r.replay(ctx, rs, false)
 	if !ok {
@@ -145,13 +147,7 @@ func (r *Runner) resumeLine(ctx context.Context, rs port.RunState, first port.Me
 	}) {
 		return
 	}
-	if rec, err := r.cfg.Store.Run(ctx, nil, run); err != nil || levelsOf(rec) != levelsOf(rs.Run) {
-		r.deliverLateStops(ctx, run, cmd)
-	}
-}
-
-func levelsOf(rec agent.RunRecord) [3]bool {
-	return [3]bool{!rec.StopRequestedAt.IsZero(), rec.Interrupted, rec.TerminatedByUser}
+	r.deliverLateStops(ctx, run, cmd)
 }
 
 // replay feeds the saved stdout of rs's command to a new Follower on which

@@ -303,7 +303,8 @@ func (r *Runner) continueLaunch(ctx context.Context, rs port.RunState, token str
 // deliverLateStops delivers a stop, interrupt or termination recorded after
 // the launch's last check, when the request found neither a command nor a
 // line: a termination cancels cmd, a stop and an interrupt go to the run's
-// line, which writes each of them once, after the first input.
+// line, which writes each of them once, after the first input. An interrupt
+// the line already made or was resumed with is not asked for again.
 func (r *Runner) deliverLateStops(ctx context.Context, run ids.RunID, cmd ids.CommandID) {
 	rec, err := r.cfg.Store.Run(ctx, nil, run)
 	switch {
@@ -327,7 +328,7 @@ func (r *Runner) deliverLateStops(ctx context.Context, run ids.RunID, cmd ids.Co
 		if !rec.StopRequestedAt.IsZero() {
 			l.stop(lctx)
 		}
-		if rec.Interrupted {
+		if rec.Interrupted && !l.interrupted {
 			ierr = l.interrupt(lctx)
 		}
 	}); err == nil {

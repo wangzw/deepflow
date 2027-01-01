@@ -420,6 +420,57 @@ func TestRecoverGapTranscriptErrorKeepsOpen(t *testing.T) {
 	}
 }
 
+// TestRecoverDeliversRecordedStop checks the stop levels recorded before a
+// restart on a command that still runs: a stop whose message was not
+// registered gets the message once, and an interrupt already recorded is not
+// delivered again.
+func TestRecoverDeliversRecordedStop(t *testing.T) {
+	t.Run("stop message not registered", func(t *testing.T) {
+		g := newRestartRig(t, agent.KindEngineer)
+		if _, err := g.store.RecordStop(g.ctx, g.run.Run, port.StopLevelStop, g.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		g.out(t, outInit, outEcho(g.uuid("first-input")), outAssistant)
+		g.recover(t)
+		g.store.await(t, "the stop message", func() bool {
+			return slices.ContainsFunc(g.store.calls, func(c call) bool {
+				return c.Method == "RecordMessage" && c.Args[1].(port.Message).Purpose == agent.PurposeStop
+			})
+		})
+		g.exec.await(t, "a write to stdin", func() bool { return len(g.exec.commands[g.cmd].stdin) > 0 })
+		if err := g.r.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var stops []port.Message
+		for _, c := range g.store.callsOf("RecordMessage") {
+			if m := c.Args[1].(port.Message); m.Purpose == agent.PurposeStop {
+				stops = append(stops, m)
+			}
+		}
+		if len(stops) != 1 {
+			t.Fatalf("stop messages registered %+v; want one", stops)
+		}
+		checkStdin(t, g.stdin(t), userLine(t, stopMessage, g.uuid(stops[0].ID)))
+	})
+	t.Run("interrupt recorded", func(t *testing.T) {
+		g := newRestartRig(t, agent.KindEngineer)
+		if _, err := g.store.RecordStop(g.ctx, g.run.Run, port.StopLevelInterrupt, g.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		g.out(t, g.done()...)
+		rs, err := g.store.RunState(g.ctx, g.run.Run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.r.resumeLine(g.ctx, rs, firstInput(rs))
+		g.settle(t)
+		checkStdin(t, g.stdin(t), "close")
+		if logs := g.logs.String(); strings.Contains(logs, "failed to deliver") {
+			t.Errorf("the interrupt recorded before the restart was delivered again:\n%s", logs)
+		}
+	})
+}
+
 // sessionsHook runs after, when set, once Sessions has listed.
 type sessionsHook struct {
 	Store
