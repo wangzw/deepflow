@@ -23,6 +23,16 @@ func shuffled[T any](r *rand.Rand, s []T) []T {
 	return c
 }
 
+// testGraph builds the wait graph of snap and fails the test on an error.
+func testGraph(t *testing.T, snap Snapshot, direct func(Object) []WaitFact) *waitGraph {
+	t.Helper()
+	g, err := buildWaitGraph(snap, direct)
+	if err != nil {
+		t.Fatalf("buildWaitGraph: %v", err)
+	}
+	return g
+}
+
 func describeWaitGraph(g *waitGraph) map[string]string {
 	label := func(n waitNode) string {
 		l := n.object.Kind.String() + ":" + n.object.ID
@@ -88,7 +98,7 @@ func TestBuildWaitGraph(t *testing.T) {
 		},
 	}
 	calls := map[objectKey]int{}
-	g := buildWaitGraph(snap, func(o Object) []WaitFact {
+	g := testGraph(t, snap, func(o Object) []WaitFact {
 		calls[keyOf(o)]++
 		return waits[o]
 	})
@@ -133,7 +143,7 @@ func TestBuildWaitGraph(t *testing.T) {
 		s.Flow.Items = shuffled(r, snap.Flow.Items)
 		s.Agent.Sessions = shuffled(r, snap.Agent.Sessions)
 		s.Train.Segments = shuffled(r, snap.Train.Segments)
-		got := buildWaitGraph(s, func(o Object) []WaitFact { return shuffled(r, waits[o]) })
+		got := testGraph(t, s, func(o Object) []WaitFact { return shuffled(r, waits[o]) })
 		if !reflect.DeepEqual(got, g) {
 			t.Fatalf("seed %d: shuffled input gives a different graph:\n got %v\nwant %v",
 				seed, describeWaitGraph(got), describeWaitGraph(g))

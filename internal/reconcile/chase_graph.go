@@ -2,6 +2,8 @@ package reconcile
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -52,12 +54,15 @@ type waitGraphBuilder struct {
 	known    map[objectKey]Object
 	resolved map[objectKey]resolvedObject
 	g        *waitGraph
+	errs     []error
 }
 
 // buildWaitGraph builds the graph from the waiting units of s, calling
 // direct once for each object reached. An edge target is missing when s has
-// no fact of it and direct gives it no wait.
-func buildWaitGraph(s Snapshot, direct func(Object) []WaitFact) *waitGraph {
+// no fact of it and direct gives it no wait. The error joins one error per
+// wait fact whose target kind is not valid, each matching ErrInvalidCauseKey;
+// the graph is then nil.
+func buildWaitGraph(s Snapshot, direct func(Object) []WaitFact) (*waitGraph, error) {
 	b := &waitGraphBuilder{
 		direct:   direct,
 		known:    knownObjects(s),
@@ -83,7 +88,10 @@ func buildWaitGraph(s Snapshot, direct func(Object) []WaitFact) *waitGraph {
 	for i := 0; i < len(b.g.nodes); i++ {
 		b.expand(i)
 	}
-	return b.g
+	if err := errors.Join(b.errs...); err != nil {
+		return nil, err
+	}
+	return b.g, nil
 }
 
 func knownObjects(s Snapshot) map[objectKey]Object {
@@ -120,11 +128,17 @@ func (b *waitGraphBuilder) resolve(ref Object) resolvedObject {
 	if !present {
 		o = ref
 	}
-	waits := slices.Clone(b.direct(o))
-	if len(waits) == 0 {
-		waits = nil
+	given := slices.Clone(b.direct(o))
+	slices.SortFunc(given, compareWaitFacts)
+	var waits []WaitFact
+	for _, f := range given {
+		if !f.Target.Kind.Valid() {
+			b.errs = append(b.errs, fmt.Errorf("wait of %s %q: %w", o.Kind, o.ID,
+				invalidKey("wait target kind %d is unknown", int(f.Target.Kind))))
+			continue
+		}
+		waits = append(waits, f)
 	}
-	slices.SortFunc(waits, compareWaitFacts)
 	r := resolvedObject{object: o, waits: waits, present: present || waits != nil}
 	b.resolved[k] = r
 	return r

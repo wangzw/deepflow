@@ -270,7 +270,7 @@ func TestCyclesMatchBruteForce(t *testing.T) {
 	var withCycle, withoutItems, ruleMatters int
 	for round := range 500 {
 		snap, waits := randomWaits(r)
-		g := buildWaitGraph(snap, directOf(waits))
+		g := testGraph(t, snap, directOf(waits))
 		wantCycles, wantKeys := bruteForceCycles(snap, waits, true)
 		if got := describeCycles(g); !slices.Equal(got, wantCycles) {
 			t.Fatalf("round %d: cycles\n got %q\nwant %q\nwaits %v", round, got, wantCycles, waits)
@@ -312,7 +312,7 @@ func TestOwnEntryLoopIsNotACycle(t *testing.T) {
 		e:   {waitFor(WaitTrainSegment, seg), waitFor(WaitOwnerUnit, u)},
 		seg: {waitFor(WaitOwnerUnit, u), waitFor(WaitMergeSegment, seg)},
 	}
-	g := buildWaitGraph(unitsSnapshot(u), directOf(waits))
+	g := testGraph(t, unitsSnapshot(u), directOf(waits))
 	if _, ok := g.index[waitNodeKey{objectKey: keyOf(u), second: true}]; !ok {
 		t.Fatalf("graph %v has no second node of the unit", describeWaitGraph(g))
 	}
@@ -336,7 +336,7 @@ func TestCycleThroughOwnEntryAndAnotherUnit(t *testing.T) {
 		e: {waitFor(WaitOwnerUnit, a)},
 		b: {waitFor(WaitDependency, a)},
 	}
-	g := buildWaitGraph(unitsSnapshot(a, b), directOf(waits))
+	g := testGraph(t, unitsSnapshot(a, b), directOf(waits))
 	want := []string{"item:a,item:a',item:b,train-entry:ea"}
 	if got := describeCycles(g); !slices.Equal(got, want) {
 		t.Fatalf("cycles = %q, want %q", got, want)
@@ -382,7 +382,7 @@ func TestCycleAnomalyListsEveryItem(t *testing.T) {
 	want := []Anomaly{{Key: key, Source: SourceReconcile, Affected: affected, Since: testNow}}
 
 	snap := unitsSnapshot(items...)
-	got, err := findCycles(buildWaitGraph(snap, directOf(waits)), snap.Now, nil)
+	got, err := findCycles(testGraph(t, snap, directOf(waits)), snap.Now, nil)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("findCycles = %+v, %v\nwant %+v", got, err, want)
 	}
@@ -390,7 +390,7 @@ func TestCycleAnomalyListsEveryItem(t *testing.T) {
 	for range 5 {
 		s := snap
 		s.Flow.Items = shuffled(r, snap.Flow.Items)
-		got, err = findCycles(buildWaitGraph(s, func(o Object) []WaitFact {
+		got, err = findCycles(testGraph(t, s, func(o Object) []WaitFact {
 			return shuffled(r, waits[o])
 		}), s.Now, nil)
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -403,7 +403,7 @@ func TestCycleAnomalyListsEveryItem(t *testing.T) {
 		items[0]: {waitFor(WaitDependency, bad)},
 		bad:      {waitFor(WaitDependency, items[0])},
 	}
-	got, err = findCycles(buildWaitGraph(unitsSnapshot(items[0]), directOf(waits)), testNow, nil)
+	got, err = findCycles(testGraph(t, unitsSnapshot(items[0]), directOf(waits)), testNow, nil)
 	if !errors.Is(err, ErrInvalidCauseKey) || got != nil {
 		t.Errorf("findCycles with item %q = %v, %v; want ErrInvalidCauseKey and no anomaly", bad.ID, got, err)
 	}
@@ -421,7 +421,7 @@ func TestCycleSkippedWhenExempt(t *testing.T) {
 		s: {waitFor(WaitHoldCounterpart, a)},
 		c: {{Target: WaitTarget{Kind: WaitHoldOpen}, Since: testSince}},
 	}
-	g := buildWaitGraph(unitsSnapshot(a), directOf(waits))
+	g := testGraph(t, unitsSnapshot(a), directOf(waits))
 	for _, tc := range []struct {
 		exempt Object
 		want   int
@@ -459,7 +459,7 @@ func TestCycleWithoutItemsIsNotAnAnomaly(t *testing.T) {
 		e:   {waitFor(WaitTrainSegment, seg)},
 		seg: {waitFor(WaitTrainSegment, seg)},
 	}
-	g := buildWaitGraph(unitsSnapshot(u), directOf(waits))
+	g := testGraph(t, unitsSnapshot(u), directOf(waits))
 	want := []string{"merge-segment:g", "session:s1,session:s2"}
 	if got := describeCycles(g); !slices.Equal(got, want) {
 		t.Fatalf("cycles = %q, want %q", got, want)

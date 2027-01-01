@@ -2,10 +2,13 @@ package reconcile
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -87,6 +90,56 @@ func TestChaseResult(t *testing.T) {
 	res, err := Chase(unitsSnapshot(a), directOf(badWaits), nil)
 	if !errors.Is(err, ErrInvalidCauseKey) || !reflect.DeepEqual(res, ChaseResult{}) {
 		t.Errorf("bad key: %+v, %v; want ErrInvalidCauseKey and no result", res, err)
+	}
+}
+
+// TestChaseRefusesInvalidWaitTargetKind checks that a wait fact whose target
+// kind is zero, negative or past the last kind, on a waiting unit or on an
+// object reached from it, makes Chase fail with ErrInvalidCauseKey naming the
+// object, and gives no result.
+func TestChaseRefusesInvalidWaitTargetKind(t *testing.T) {
+	u, y := testObject(ObjectItem, "u"), testObject(ObjectItem, "y")
+	last := WaitTargetUnknown
+	for k := WaitTargetUnknown + 1; k.Valid(); k++ {
+		last = k
+	}
+	for _, k := range []WaitTargetKind{WaitTargetUnknown, -1, last + 1} {
+		bad := WaitFact{Target: WaitTarget{Kind: k}, Since: testSince}
+		for _, tc := range []struct {
+			name  string
+			at    Object
+			waits map[Object][]WaitFact
+		}{
+			{"unit", u, map[Object][]WaitFact{
+				u: {bad, waitFor(WaitDependency, y)},
+				y: {waitFor(WaitHoldOpen, Object{})},
+			}},
+			{"reached", y, map[Object][]WaitFact{
+				u: {waitFor(WaitDependency, y)},
+				y: {bad},
+			}},
+		} {
+			t.Run(fmt.Sprintf("kind %d at %s", int(k), tc.name), func(t *testing.T) {
+				res, err := Chase(unitsSnapshot(u), directOf(tc.waits), nil)
+				if !errors.Is(err, ErrInvalidCauseKey) || !reflect.DeepEqual(res, ChaseResult{}) {
+					t.Fatalf("Chase = %+v, %v; want ErrInvalidCauseKey and no result", res, err)
+				}
+				if !strings.Contains(err.Error(), strconv.Quote(tc.at.ID)) {
+					t.Errorf("error %q does not name %q", err, tc.at.ID)
+				}
+			})
+		}
+	}
+
+	both := map[Object][]WaitFact{
+		u: {waitFor(WaitDependency, y), {Target: WaitTarget{Kind: -1}}},
+		y: {{Target: WaitTarget{Kind: WaitTargetUnknown}}},
+	}
+	_, err := Chase(unitsSnapshot(u), directOf(both), nil)
+	for _, id := range []string{"u", "y"} {
+		if !errors.Is(err, ErrInvalidCauseKey) || !strings.Contains(fmt.Sprint(err), strconv.Quote(id)) {
+			t.Errorf("two invalid waits: error %v does not match ErrInvalidCauseKey naming %q", err, id)
+		}
 	}
 }
 

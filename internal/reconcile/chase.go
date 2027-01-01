@@ -22,13 +22,17 @@ type ChaseResult struct {
 // with no item on it is not reported as a cycle: the units that reach it
 // appear in DeadEnds with DeadEndObjectCycle.
 //
-// A cycle whose key cannot be built gives an error wrapping
-// ErrInvalidCauseKey and no result.
+// A wait fact whose target kind is not valid, or a cycle whose key cannot be
+// built, gives an error wrapping ErrInvalidCauseKey and no result; the error
+// of an invalid wait names the object direct gave it for.
 func Chase(s Snapshot, direct func(Object) []WaitFact, exempt func(Object) bool) (ChaseResult, error) {
 	if direct == nil {
 		direct = func(Object) []WaitFact { return nil }
 	}
-	g := buildWaitGraph(s, direct)
+	g, err := buildWaitGraph(s, direct)
+	if err != nil {
+		return ChaseResult{}, err
+	}
 	cycles, err := findCycles(g, s.Now, exempt)
 	if err != nil {
 		return ChaseResult{}, err

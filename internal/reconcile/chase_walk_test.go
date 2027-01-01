@@ -13,11 +13,12 @@ import (
 )
 
 // walkAll runs walkToEnds on snap with the given waits, fails unless the
-// same facts in another order give an equal result and the units are sorted
-// by id, and returns the waiting units by unit id and the dead ends.
+// same facts in another order give an equal result, the units are sorted by
+// id and every end has a valid kind and class, and returns the waiting units
+// by unit id and the dead ends.
 func walkAll(t *testing.T, snap Snapshot, waits map[Object][]WaitFact) (map[string]WaitingUnit, []DeadEnd) {
 	t.Helper()
-	units, dead := walkToEnds(buildWaitGraph(snap, directOf(waits)))
+	units, dead := walkToEnds(testGraph(t, snap, directOf(waits)))
 
 	r := rand.New(rand.NewPCG(4, 13))
 	mixed := snap
@@ -27,7 +28,7 @@ func walkAll(t *testing.T, snap Snapshot, waits map[Object][]WaitFact) (map[stri
 	for _, o := range slices.SortedFunc(maps.Keys(waits), compareObjects) {
 		mixedWaits[o] = shuffled(r, waits[o])
 	}
-	mixedUnits, mixedDead := walkToEnds(buildWaitGraph(mixed, directOf(mixedWaits)))
+	mixedUnits, mixedDead := walkToEnds(testGraph(t, mixed, directOf(mixedWaits)))
 	if !reflect.DeepEqual(units, mixedUnits) || !reflect.DeepEqual(dead, mixedDead) {
 		t.Fatalf("fact order changed the walk:\n%+v %+v\n%+v %+v", units, dead, mixedUnits, mixedDead)
 	}
@@ -36,6 +37,11 @@ func walkAll(t *testing.T, snap Snapshot, waits map[Object][]WaitFact) (map[stri
 	for i, u := range units {
 		if i > 0 && units[i-1].Unit.ID >= u.Unit.ID {
 			t.Fatalf("units not sorted by id: %s before %s", units[i-1].Unit.ID, u.Unit.ID)
+		}
+		for _, e := range u.Ends {
+			if !e.Kind.Valid() || !e.Class.Valid() {
+				t.Fatalf("unit %s has an end of kind %s and class %s", u.Unit.ID, e.Kind, e.Class)
+			}
 		}
 		byID[u.Unit.ID] = u
 	}
