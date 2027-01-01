@@ -4,11 +4,14 @@ import "github.com/wangzw/deepflow/internal/base/ids"
 
 // Excluded describes runs left out of the totals (design-stats, "没有算进合计的运行").
 // WithoutUsage counts finished runs with no usage. BackFilled counts runs whose
-// usage came from telemetry back-fill and may be too small.
+// usage came from telemetry back-fill and may be too small. NoCost counts
+// finished runs that are in the totals and whose record has no cost figure; their
+// cost counts as zero.
 type Excluded struct {
 	InProgress   *InProgress
 	WithoutUsage int
 	BackFilled   int
+	NoCost       int
 }
 
 // InProgress lists the runs still going. Excluded.InProgress is nil when the
