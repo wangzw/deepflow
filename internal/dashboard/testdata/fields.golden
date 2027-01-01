@@ -171,7 +171,7 @@ Share.cost float64
 SnapshotEvent.now time.Time
 SnapshotEvent.today dashboard.Date
 SnapshotEvent.page_version string
-SnapshotEvent.project ids.ProjectID
+SnapshotEvent.project *ids.ProjectID
 SnapshotEvent.blocks map[dashboard.BlockName]jsontext.Value
 SnapshotEvent.conversation *dashboard.OpenConversation
 StageCounts.queued int

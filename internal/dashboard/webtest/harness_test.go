@@ -38,8 +38,8 @@ func TestBrowserHarnessMountsView(t *testing.T) {
 		if got := p.Text("#harness-label"); got != "Sample" {
 			t.Errorf("label = %q, want Sample", got)
 		}
-		if got := p.Text("#harness-badge"); got != "2" {
-			t.Errorf("badge = %q, want 2", got)
+		if got := p.Text("#harness-badge"); got != "1" {
+			t.Errorf("badge = %q, want 1", got)
 		}
 		if got := p.Count(`.raised[data-time="2027-01-01T09:50:00Z"][data-time-format="ago"]`); got != 1 {
 			t.Errorf("live time marks = %d, want 1", got)

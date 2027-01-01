@@ -25,7 +25,7 @@ type Event interface {
 }
 
 // SnapshotEvent is the first event of a connection. Today is the host-local
-// date of Now. Project echoes the stream's project parameter and is empty
+// date of Now. Project echoes the stream's project parameter and is nil
 // without one. Blocks holds the encoded value of every block, keyed by block
 // name. Conversation is the conversation the stream names, nil when it names
 // none.
@@ -33,7 +33,7 @@ type SnapshotEvent struct {
 	Now          time.Time                     `json:"now"`
 	Today        Date                          `json:"today"`
 	PageVersion  string                        `json:"page_version"`
-	Project      ids.ProjectID                 `json:"project"`
+	Project      *ids.ProjectID                `json:"project"`
 	Blocks       map[BlockName]json.RawMessage `json:"blocks"`
 	Conversation *OpenConversation             `json:"conversation"`
 }

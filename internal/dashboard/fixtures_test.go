@@ -14,10 +14,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 var baseEventFixtures = []string{
-	"snapshot.json", "snapshot-empty.json", "update.json", "message.json", "reply.json", "ping.json",
+	"snapshot.json", "snapshot-empty.json", "snapshot-all.json", "update.json", "message.json", "reply.json", "ping.json",
 }
 
 func readFixture(t *testing.T, path string) []byte {
@@ -274,9 +276,75 @@ func checkOpenConversation(t *testing.T, path string, o OpenConversation) {
 	}
 }
 
+// streamSnapshots names, for an update fixture, the snapshot fixture of the
+// stream it continues.
+var streamSnapshots = map[string]string{
+	"testdata/events/update.json": "testdata/events/snapshot.json",
+}
+
+// checkStream fails for a block of a fixture that does not fit the stream's
+// project: usage must cover all projects without one and that project with
+// one, and the objects whose project the wire states directly must belong to
+// it. A nil project is a stream of all projects.
+func checkStream(t *testing.T, path string, project *ids.ProjectID, values []any) {
+	t.Helper()
+	var owners []ids.ProjectID
+	for _, v := range values {
+		switch v := v.(type) {
+		case *UsageBlock:
+			for _, r := range v.Ranges {
+				if (project != nil) != (r.Project != nil) || (project == nil) != (r.Service != nil) {
+					t.Errorf("%s: usage range of %d days does not fit the stream project %v", path, r.Days, project)
+				}
+			}
+		case *DispatchStopBlock:
+			for _, r := range v.Reasons {
+				for _, p := range r.Projects {
+					owners = append(owners, p.Project)
+				}
+			}
+		case *PendingBlock:
+			for _, p := range v.Items {
+				owners = append(owners, p.Target.Project)
+			}
+		case *DemandsBlock:
+			for _, d := range v.Demands {
+				owners = append(owners, d.Demand.Project)
+			}
+		case *UnitsBlock:
+			for _, u := range v.Units {
+				owners = append(owners, u.Project)
+			}
+		case *TrainBlock:
+			for _, p := range v.Projects {
+				owners = append(owners, p.Project)
+			}
+		case *RecentBlock:
+			for _, e := range v.Events {
+				owners = append(owners, e.Project)
+			}
+		case *ConversationsBlock:
+			for _, c := range v.Conversations {
+				if c.Project != "" {
+					owners = append(owners, c.Project)
+				}
+			}
+		}
+	}
+	if project == nil {
+		return
+	}
+	for _, o := range owners {
+		if o != *project {
+			t.Errorf("%s: an object of project %s is in the stream of project %s", path, o, *project)
+		}
+	}
+}
+
 // TestEventFixturesMatchTypes checks that every event fixture decodes strictly
-// into its types, re-encodes to the same JSON and keeps the rules of the
-// contract on usage ranges and the open conversation.
+// into its types, re-encodes to the same JSON, keeps the rules of the contract
+// on usage ranges and the open conversation, and fits the project of its
+// stream.
 func TestEventFixturesMatchTypes(t *testing.T) {
 	paths := eventFixtures(t)
 	for _, b := range baseEventFixtures {
@@ -284,8 +352,23 @@ func TestEventFixturesMatchTypes(t *testing.T) {
 			t.Errorf("base fixture %s is missing", b)
 		}
 	}
+	decoded := map[string][]any{}
 	for _, p := range paths {
-		checkRules(t, p, decodeEventFixture(t, p))
+		decoded[p] = decodeEventFixture(t, p)
+		checkRules(t, p, decoded[p])
+	}
+	for _, p := range paths {
+		snapshot := p
+		if s, ok := streamSnapshots[p]; ok {
+			snapshot = s
+		}
+		if len(decoded[snapshot]) == 0 {
+			t.Errorf("%s: no snapshot fixture %s", p, snapshot)
+			continue
+		}
+		if s, ok := decoded[snapshot][0].(*SnapshotEvent); ok {
+			checkStream(t, p, s.Project, decoded[p])
+		}
 	}
 }
 
@@ -398,17 +481,19 @@ func present(v any, seen map[string]bool) {
 	})
 }
 
+// TestFixturesCoverEveryField checks that the event fixtures together give
+// every member of the event and block types a value at least once.
 func TestFixturesCoverEveryField(t *testing.T) {
 	seen := map[string]bool{}
-	for _, b := range baseEventFixtures {
-		for _, v := range decodeEventFixture(t, filepath.Join("testdata/events", b)) {
+	for _, p := range eventFixtures(t) {
+		for _, v := range decodeEventFixture(t, p) {
 			present(v, seen)
 		}
 	}
 	for _, l := range memberLines(reachable(eventRoots())) {
 		key, _, _ := strings.Cut(l, " ")
 		if !seen[key] {
-			t.Errorf("no base event fixture gives %s a value", key)
+			t.Errorf("no event fixture gives %s a value", key)
 		}
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 func encodedBlocks(t *testing.T, names ...BlockName) map[BlockName]json.RawMessage {
@@ -31,7 +33,7 @@ func TestEncodeEvents(t *testing.T) {
 	now := time.Date(2027, 1, 1, 9, 30, 0, 0, time.UTC)
 	entry := ConversationEntry{No: 9, Kind: EntryUser, Time: now, Text: "go on", User: &UserWords{Key: "k1", Delivery: DeliveryReceived}}
 	snapshot := SnapshotEvent{
-		Now: now, Today: "2027-01-01", PageVersion: "v1", Project: "p1",
+		Now: now, Today: "2027-01-01", PageVersion: "v1", Project: new(ids.ProjectID("p1")),
 		Blocks:       encodedBlocks(t, BlockNames()...),
 		Conversation: &OpenConversation{ID: "c1", Entries: []ConversationEntry{entry}, Live: &LiveReply{Run: "r1", Text: "hi"}},
 	}

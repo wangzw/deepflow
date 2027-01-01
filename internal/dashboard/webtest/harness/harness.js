@@ -223,7 +223,7 @@ function fromSnapshot(data) {
     connection: "live",
     disconnectedSince: null,
     params: {
-      project: data.project === "" ? null : data.project,
+      project: data.project,
       view: view.name,
       layout: null,
       conversation: data.conversation === null ? null : data.conversation.id,

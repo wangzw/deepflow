@@ -73,17 +73,6 @@
                 "title": "Add the export button"
               }
             ]
-          },
-          {
-            "id": "pd-10",
-            "question_html": "<p>Project B has no target branch. Register one?</p>",
-            "background_html": "",
-            "options": [],
-            "recommendation_html": "",
-            "raised_by": {"engine": true, "session": null},
-            "target": {"kind": "project", "id": "project-b", "project": "project-b", "item": null, "session": null, "title": "Project B"},
-            "raised_at": "2027-01-01T02:10:00Z",
-            "blocks": []
           }
         ]
       },
@@ -567,8 +556,7 @@
               },
               {"target": "release/1.0", "state": "broken", "broken_since": "2027-01-01T05:30:00Z", "last_landed": null, "segments": [], "queue": [], "blockers": []}
             ]
-          },
-          {"project": "project-b", "paused": true, "paused_since": "2027-01-01T00:30:00Z", "branches": []}
+          }
         ]
       },
       "recent": {
@@ -744,7 +732,45 @@
               "tasks_ended": 0,
               "units_ended": 0,
               "average_per_ended_unit": null,
-              "tasks": []
+              "tasks": [
+                {
+                  "task": {
+                    "id": "10",
+                    "kind": "task",
+                    "project": "project-a",
+                    "issue": {"text": "#10", "url": "https://github.com/example/project-a/issues/10"},
+                    "title": "Export the audit log"
+                  },
+                  "status": "open",
+                  "total": {"tokens": {"input": 6000, "output": 1500, "cache_read": 45000, "cache_write": 4000}, "cost_micro_usd": 205000, "runs": 5, "duration_ms": 450000},
+                  "units_total": 3,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {
+                        "id": "12",
+                        "kind": "unit",
+                        "project": "project-a",
+                        "issue": {"text": "#12", "url": "https://github.com/example/project-a/issues/12"},
+                        "title": "Write the export endpoint"
+                      },
+                      "status": "on-train",
+                      "total": {"tokens": {"input": 3600, "output": 900, "cache_read": 27000, "cache_write": 2400}, "cost_micro_usd": 123000, "runs": 3, "duration_ms": 270000}
+                    },
+                    {
+                      "unit": {
+                        "id": "13",
+                        "kind": "unit",
+                        "project": "project-a",
+                        "issue": {"text": "#13", "url": "https://github.com/example/project-a/issues/13"},
+                        "title": "Add the export button"
+                      },
+                      "status": "implementing",
+                      "total": {"tokens": {"input": 2400, "output": 600, "cache_read": 18000, "cache_write": 1600}, "cost_micro_usd": 82000, "runs": 2, "duration_ms": 180000}
+                    }
+                  ]
+                }
+              ]
             }
           },
           {
@@ -972,8 +998,8 @@
                 }
               ],
               "tasks_ended": 1,
-              "units_ended": 2,
-              "average_per_ended_unit": {"tokens": 48500.5, "cost_micro_usd": 205000},
+              "units_ended": 1,
+              "average_per_ended_unit": {"tokens": 45200, "cost_micro_usd": 164000},
               "tasks": [
                 {
                   "task": {
@@ -986,7 +1012,7 @@
                   "status": "open",
                   "total": {"tokens": {"input": 19200, "output": 4800, "cache_read": 144000, "cache_write": 12800}, "cost_micro_usd": 656000, "runs": 16, "duration_ms": 1440000},
                   "units_total": 3,
-                  "units_ended": 1,
+                  "units_ended": 0,
                   "units": [
                     {
                       "unit": {
@@ -1001,14 +1027,14 @@
                     },
                     {
                       "unit": {
-                        "id": "15",
+                        "id": "13",
                         "kind": "unit",
                         "project": "project-a",
-                        "issue": {"text": "#15", "url": "https://github.com/example/project-a/issues/15"},
-                        "title": "Fix the month-end filter"
+                        "issue": {"text": "#13", "url": "https://github.com/example/project-a/issues/13"},
+                        "title": "Add the export button"
                       },
-                      "status": "ended",
-                      "total": {"tokens": {"input": 4800, "output": 1200, "cache_read": 36000, "cache_write": 3200}, "cost_micro_usd": 164000, "runs": 4, "duration_ms": 360000}
+                      "status": "implementing",
+                      "total": {"tokens": {"input": 9600, "output": 2400, "cache_read": 72000, "cache_write": 6400}, "cost_micro_usd": 328000, "runs": 8, "duration_ms": 720000}
                     }
                   ]
                 },
@@ -1298,8 +1324,8 @@
                 }
               ],
               "tasks_ended": 1,
-              "units_ended": 2,
-              "average_per_ended_unit": {"tokens": 48500.5, "cost_micro_usd": 205000},
+              "units_ended": 1,
+              "average_per_ended_unit": {"tokens": 135600, "cost_micro_usd": 492000},
               "tasks": [
                 {
                   "task": {
@@ -1312,7 +1338,7 @@
                   "status": "open",
                   "total": {"tokens": {"input": 57600, "output": 14400, "cache_read": 432000, "cache_write": 38400}, "cost_micro_usd": 1968000, "runs": 48, "duration_ms": 4320000},
                   "units_total": 3,
-                  "units_ended": 1,
+                  "units_ended": 0,
                   "units": [
                     {
                       "unit": {
@@ -1332,19 +1358,14 @@
                     },
                     {
                       "unit": {
-                        "id": "15",
+                        "id": "13",
                         "kind": "unit",
                         "project": "project-a",
-                        "issue": {"text": "#15", "url": "https://github.com/example/project-a/issues/15"},
-                        "title": "Fix the month-end filter"
+                        "issue": {"text": "#13", "url": "https://github.com/example/project-a/issues/13"},
+                        "title": "Add the export button"
                       },
-                      "status": "ended",
-                      "total": {
-                        "tokens": {"input": 14400, "output": 3600, "cache_read": 108000, "cache_write": 9600},
-                        "cost_micro_usd": 492000,
-                        "runs": 12,
-                        "duration_ms": 1080000
-                      }
+                      "status": "implementing",
+                      "total": {"tokens": {"input": 28800, "output": 7200, "cache_read": 216000, "cache_write": 19200}, "cost_micro_usd": 984000, "runs": 24, "duration_ms": 2160000}
                     }
                   ]
                 },

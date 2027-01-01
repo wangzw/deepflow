@@ -4,7 +4,7 @@
     "now": "2027-01-01T10:30:00Z",
     "today": "2027-01-01",
     "page_version": "2027.1",
-    "project": "",
+    "project": null,
     "blocks": {
       "projects": {"projects": []},
       "dispatch_stop": {"reasons": []},
