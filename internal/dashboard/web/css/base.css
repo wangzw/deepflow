@@ -110,8 +110,8 @@ body > a:first-child:focus {
   transform: none;
 }
 
-/* The live region is read aloud but never drawn. */
-[role="status"] {
+/* The skeleton's live region is read aloud but never drawn. */
+body > [role="status"] {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
