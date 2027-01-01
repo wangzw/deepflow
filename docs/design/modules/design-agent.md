@@ -104,6 +104,77 @@
 
 `replies` 可以附在任何一种结果上。各种会话有哪些结果种类、各带什么，见 [flow 的会话交回的结果](design-flow.md#会话交回的结果)；助理会话只有一种，即给用户的答复。每个种类有一份 schema，随服务发布，会话和 `agent` 用的是同一份。
 
+各种会话的结果种类，连同它们的 Go 类型和 schema，都定义在 `internal/agent/results/kinds`。schema 由 Go 类型导出，校验命令和 `agent` 链接同一个包，`flow` 也用这个包解码结果，不另写一份定义。种类的名字写作“会话.结论”，就是结果里 `kind` 的取值：
+
+| 会话 | 种类 | 对应 flow 的结果 |
+|---|---|---|
+| architect | `architect.result` | 只作答复之外的全部结果，其中对交办的事的结论必填，其余各项可以不带 |
+| architect | `architect.reply_only` | 只作答复 |
+| engineer | `engineer.submit` | 可以送审 |
+| engineer | `engineer.report` | 没有提交的报告 |
+| engineer | `engineer.need_worktree` | 需要 worktree |
+| engineer | `engineer.revisit` | 到点再看 |
+| engineer | `engineer.wait` | 等答复 |
+| engineer | `engineer.blocked` | 做不下去，实施时和处理上车问题时都用这一种 |
+| engineer | `engineer.no_rework` | 对照新计划，不需要返工 |
+| engineer | `engineer.rework` | 对照新计划，需要返工 |
+| engineer | `engineer.mechanical_fix` | 机械修正 |
+| engineer | `engineer.substantive` | 实质问题 |
+| engineer | `engineer.reply_only` | 只作答复 |
+| 评审 | `reviewer.approve` | 批准 |
+| 评审 | `reviewer.return` | 退回，材料不够的退回也是这一种 |
+| 评审 | `reviewer.rereview_pass` | 重审通过 |
+| 评审 | `reviewer.rereview_return` | 重审退回 |
+| 评审 | `reviewer.fix_pass` | 机械修正核对通过 |
+| 评审 | `reviewer.fix_fail` | 机械修正核对不过，材料不够的也是这一种 |
+| 调度会话 | `dispatcher.plan_check` | 对照计划的结论，每个单元一条 |
+| 调度会话 | `dispatcher.root_cause` | 目标分支故障的起因 |
+| 受理会话 | `triager.accept` | 受理 |
+| 受理会话 | `triager.recommend` | 建议受理而没有授权 |
+| 受理会话 | `triager.existing` | 本项目已有条目在做 |
+| 受理会话 | `triager.decline` | 不受理 |
+| 受理会话 | `triager.insufficient` | 信息不够 |
+| 助理会话 | `assistant.reply` | 给用户的答复 |
+
+architect 对交办的事的结论写明是哪件事和结论的标识。结论的标识只有下列这些；一件事接受哪几种，由 `flow` 按[交给 architect 的事和它的结论](design-flow.md#交给-architect-的事和它的结论)检查：
+
+| 标识 | 结论 |
+|---|---|
+| `fix_units` | 登记修复单元并标为紧急，或另开紧急的修复单元 |
+| `not_caused_here` | 故障不是本任务引起，带理由 |
+| `no_fix` | 目标分支已经恢复，不再修复 |
+| `mark_urgent` | 把单元标为紧急，紧急单元所依赖的单元也在内 |
+| `drop_dependency` | 去掉依赖或取消等待 |
+| `merge_into_fix` | 把需要的内容并进修复单元 |
+| `reply` | 答复用户的话或提问 |
+| `decide` | 把用户对待定事项的答复落成决策 |
+| `answer_train` | 答复合并列车的报告 |
+| `remedy` | 给出办法，登记成决策 |
+| `change_plan` | 改计划或依赖，交回新计划，补上缺的内容，或把依据写进计划 |
+| `cancel` | 撤销单元 |
+| `resplit` | 重新拆分，即撤销单元并登记替代它的单元 |
+| `restart` | 工作分支不在了，从头做 |
+| `add_units` | 另开单元，或接着拆出新的单元 |
+| `not_needed` | 不需要改动或不再需要；对重开任务的缘由，还表示任务可以结束 |
+| `dispose_issues` | 逐条写明评审问题改计划还是驳回 |
+| `keep_plan` | 按原计划继续 |
+| `withdraw_plan` | 收回计划 |
+| `other_changed` | 定义冲突的对方已经改了 |
+| `wait_for` | 写明还要等哪些条目、等到哪一步 |
+| `report` | 发出报告，或补充之后另写一份报告 |
+| `finish` | 报告的发起方撤回了需求，做完 |
+| `stop` | 报告的发起方撤回了需求，停掉，撤销没有结束的单元 |
+| `abandon` | 放弃，另作安排 |
+| `breakdown` | 拆解：新增、修改或撤销单元，登记新任务，写计划 |
+| `no_units` | 任务下不需要单元，可以验收 |
+| `verify` | 验收的结论，内容在结果的验收一项里 |
+| `continue` | 目标分支恢复之后，修复单元继续 |
+| `waiting` | 提出了待定事项或已经提问，等答复，这件事还没有结论 |
+
+一份结果里新登记的单元、工作项、任务和决策可以带局部引用 `ref`，同一份结果里的依赖、计划和报告用它指向这些还没有标识的记录。
+
+schema 只查形式：`kind` 的取值；没有多余的字段；必填的字段齐全，必填的文字不为空；取值在封闭的集合里；标识、提交号、时刻、局部引用和路径的写法；两个字段只能有一个、某个取值下另一个字段必填这类搭配。解码另查重复：一份结果里的局部引用、一份问题清单里的问题标识、一个单元下的工作项编号、一份对照结论里的单元都不能重复。下列情形由 `flow` 按自己的规定处理，schema 和解码都不拦：放行没有写理由，报告没有写明依据，只改了接口清单而没有写明哪些单元受影响，结论与交办的事对不上。条目存不存在、属不属于本任务，局部引用指不指得到，依赖的步骤与对方的种类是否相配，由 `flow` 和 `ledger` 检查；文字是否合乎[账上文字的格式](design-ledger.md#账上文字的格式)由 `ledger` 检查。
+
 ### 沙箱里的校验命令
 
 沙箱里有一个校验命令，随服务发布，放在以只读方式挂载进沙箱的程序目录里，见 [exec 的自带程序](design-exec.md#自带程序)，各种会话都能运行。它从环境里取得这次运行的目录，读出允许的结果种类和结果文件，按 schema 检查，合法时退出码为 0，不合法时退出码不为 0 并逐条写明哪里不对。
@@ -650,6 +721,7 @@ engineer 把工作项派给 subagent 之后，主会话要等 subagent 交回才
 | 启动和恢复会话 | 未实现 | — |
 | 会话的沙箱管理 | 未实现 | — |
 | 消息文件和角色说明 | 部分实现 | `internal/agent/brief` |
+| 结果种类和它们的 schema | 已实现 | `internal/agent/results/kinds` 的 `All` |
 | 结果的校验和校验命令 | 未实现 | — |
 | 判定运行的结局 | 未实现 | — |
 | 向运行中的会话送消息 | 未实现 | — |
