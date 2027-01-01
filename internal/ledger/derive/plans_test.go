@@ -228,3 +228,67 @@ func TestPlanVersionStates(t *testing.T) {
 		})
 	}
 }
+
+// TestPlansUnboardedTip checks the tip of the latest boarded event before the
+// latest unboarded event, both live, for the orders of boardings, unboardings
+// and landings, for deletions, and for a task.
+func TestPlansUnboardedTip(t *testing.T) {
+	const u = ids.ItemID("unit-u")
+	board := func(tip ledger.Commit) func(f *fixture) []ledger.EventRecord {
+		return func(f *fixture) []ledger.EventRecord {
+			return []ledger.EventRecord{f.event(u, ledger.Boarded{Segment: "seg", Base: "base", Tip: tip})}
+		}
+	}
+	unboard := func(f *fixture) []ledger.EventRecord {
+		return []ledger.EventRecord{f.event(u, ledger.Unboarded{Reason: ledger.UnboardReasonRework})}
+	}
+	land := func(f *fixture) []ledger.EventRecord {
+		return []ledger.EventRecord{f.event(u, ledger.Landed{Base: "base", Tip: "landed"})}
+	}
+	cases := []struct {
+		name  string
+		steps []func(f *fixture) []ledger.EventRecord
+		del   []int
+		want  ledger.Commit
+	}{
+		{"never unboarded", []func(f *fixture) []ledger.EventRecord{board("t1")}, nil, ""},
+		{"boarded then unboarded", []func(f *fixture) []ledger.EventRecord{board("t1"), unboard}, nil, "t1"},
+		{"boarded twice then unboarded", []func(f *fixture) []ledger.EventRecord{board("t1"), board("t2"), unboard}, nil, "t2"},
+		{"unboarded, boarded again and landed", []func(f *fixture) []ledger.EventRecord{board("t1"), unboard, board("t2"), land}, nil, "t1"},
+		{"latest unboarding wins", []func(f *fixture) []ledger.EventRecord{board("t1"), unboard, board("t2"), unboard}, nil, "t2"},
+		{"deleted boarded skipped", []func(f *fixture) []ledger.EventRecord{board("t1"), board("t2"), unboard}, []int{1}, "t1"},
+		{"deleted unboarded skipped", []func(f *fixture) []ledger.EventRecord{board("t1"), unboard, board("t2"), unboard}, []int{3}, "t1"},
+		{"unboarding with no boarding before it", []func(f *fixture) []ledger.EventRecord{unboard, board("t1")}, nil, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := unitWithPlan()
+			var evs []ledger.EventRecord
+			for _, step := range tc.steps {
+				evs = append(evs, step(f)...)
+			}
+			for _, i := range tc.del {
+				f.deleteEvent(evs[i])
+			}
+			got, err := Plans(f.book, u)
+			if err != nil {
+				t.Fatalf("Plans: %v", err)
+			}
+			if got.UnboardedTip != tc.want {
+				t.Errorf("UnboardedTip = %q, want %q", got.UnboardedTip, tc.want)
+			}
+		})
+	}
+	t.Run("task", func(t *testing.T) {
+		f := unitWithPlan()
+		f.event("task-t", ledger.Boarded{Segment: "seg", Tip: "t1"})
+		f.event("task-t", ledger.Unboarded{Reason: ledger.UnboardReasonRework})
+		got, err := Plans(f.book, "task-t")
+		if err != nil {
+			t.Fatalf("Plans: %v", err)
+		}
+		if got.UnboardedTip != "" {
+			t.Errorf("UnboardedTip = %q, want empty for a task", got.UnboardedTip)
+		}
+	})
+}

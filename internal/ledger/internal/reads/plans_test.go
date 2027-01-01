@@ -277,3 +277,27 @@ func TestPlanQueriesRequireTenant(t *testing.T) {
 		t.Errorf("a query without a tenant read: %d Load rounds, %d lookups", len(rec.scopes), rec.lookups)
 	}
 }
+
+// TestReaderPlansUnboardedTip checks that Plans returns the unboarded tip as
+// derive gives it.
+func TestReaderPlansUnboardedTip(t *testing.T) {
+	book := Fixture()
+	events := book.Events[UnitLanded]
+	book.Events[UnitLanded] = append(events, ledger.EventRecord{
+		ID: "event-unboarded-tip", Item: UnitLanded, Seq: len(events) + 1,
+		Kind: ledger.EventUnboarded, Payload: ledger.Unboarded{Reason: ledger.UnboardReasonRework},
+		By: events[0].By, At: events[len(events)-1].At.Add(time.Minute),
+	})
+	r, _ := newPlanReader(t, book)
+	got, err := r.Plans(tenantContext(t), nil, []ids.ItemID{UnitLanded, UnitReturned})
+	if err != nil {
+		t.Fatalf("Plans: %v", err)
+	}
+	if got[0].UnboardedTip != "tip-1" || got[1].UnboardedTip != "" {
+		t.Errorf("UnboardedTip = %q and %q, want tip-1 and empty", got[0].UnboardedTip, got[1].UnboardedTip)
+	}
+	want, err := derive.Plans(book, UnitLanded)
+	if err != nil || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("Plans = %+v, want derive's %+v (%v)", got[0], want, err)
+	}
+}

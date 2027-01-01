@@ -57,6 +57,10 @@ type ItemPlans struct {
 	OpenIssues []ReviewIssue
 	// OnTrain reports whether the unit's merge segment is on the train.
 	OnTrain bool
+	// UnboardedTip is the Tip of the latest boarded event before the unit's
+	// latest unboarded event, neither deleted; empty when the unit has no such
+	// pair, and for a task.
+	UnboardedTip Commit
 }
 
 // PlanVersion is a plan version with its derived state.

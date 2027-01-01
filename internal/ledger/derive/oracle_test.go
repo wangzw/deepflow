@@ -83,6 +83,8 @@ type oracleItem struct {
 	issues          []ledger.ReviewIssue
 	reviewReturns   int
 	onTrain         bool
+	boardedTip      ledger.Commit
+	unboardedTip    ledger.Commit
 	returns         map[ids.SubmissionID][]ledger.Return
 	approvals       map[ids.SubmissionID][]ledger.Approval
 
@@ -168,8 +170,10 @@ func (o *oracleItem) apply(e ledger.EventRecord) {
 	case ledger.Reworked, ledger.Cancelled:
 		o.approval, o.valid, o.reworked = nil, false, true
 	case ledger.Boarded:
-		o.onTrain = true
-	case ledger.Voided, ledger.Unboarded, ledger.Landed:
+		o.onTrain, o.boardedTip = true, p.Tip
+	case ledger.Unboarded:
+		o.onTrain, o.unboardedTip = false, o.boardedTip
+	case ledger.Voided, ledger.Landed:
 		o.onTrain = false
 	case ledger.Reopened:
 		o.reopened, o.declared, o.verified = true, nil, nil
@@ -239,6 +243,7 @@ func oraclePlans(b *model.Book, id ids.ItemID) ledger.ItemPlans {
 		plans.ValidSubmission = o.latest
 	}
 	plans.ValidApproval, plans.ReviewReturns, plans.OnTrain = o.approval, o.reviewReturns, o.onTrain
+	plans.UnboardedTip = o.unboardedTip
 	rejected := map[string]bool{}
 	for _, d := range b.Decisions {
 		if d.Item == id {

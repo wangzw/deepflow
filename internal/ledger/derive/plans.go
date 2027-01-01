@@ -124,6 +124,7 @@ func review(b *model.Book, id ids.ItemID, live []ledger.EventRecord, plans *ledg
 		latest   ids.SubmissionID
 		returned bool
 		issues   []ledger.ReviewIssue
+		tip      ledger.Commit
 	)
 	for _, e := range live {
 		switch p := e.Payload.(type) {
@@ -142,8 +143,10 @@ func review(b *model.Book, id ids.ItemID, live []ledger.EventRecord, plans *ledg
 		case ledger.Reworked, ledger.Cancelled:
 			latest, plans.ValidApproval = "", nil
 		case ledger.Boarded:
-			plans.OnTrain = true
-		case ledger.Voided, ledger.Unboarded, ledger.Landed:
+			plans.OnTrain, tip = true, p.Tip
+		case ledger.Unboarded:
+			plans.OnTrain, plans.UnboardedTip = false, tip
+		case ledger.Voided, ledger.Landed:
 			plans.OnTrain = false
 		}
 	}
