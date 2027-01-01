@@ -17,6 +17,14 @@ type Submit struct {
 	Location     BuildLocationRef
 }
 
+// Update sets the urgent flag, priority and dependencies of the unit's latest boarding entry. It is an operation.
+type Update struct {
+	Unit         UnitRef
+	Urgent       bool
+	Priority     Priority
+	Dependencies []Dependency
+}
+
 // FetchDone is the success of a Fetch action.
 type FetchDone struct {
 	Key ActionKey
@@ -126,6 +134,7 @@ type Release struct {
 }
 
 func (Submit) input()          {}
+func (Update) input()          {}
 func (Hold) input()            {}
 func (Release) input()         {}
 func (ReplayConflict) input()  {}

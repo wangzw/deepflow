@@ -9,6 +9,8 @@ func Apply(s State, in Input, now time.Time) Decision {
 	switch in := in.(type) {
 	case Submit:
 		d.submit(in)
+	case Update:
+		d.update(in)
 	case FetchDone:
 		d.stepDone(in.Key, func(*Build) {})
 	case ReplayDone:

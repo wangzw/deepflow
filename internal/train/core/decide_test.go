@@ -58,7 +58,8 @@ func sameDecision(a, b Decision) bool {
 	if a.Reply == nil || b.Reply == nil {
 		return a.Reply == b.Reply
 	}
-	return errors.Is(a.Reply.Err, b.Reply.Err) && errors.Is(b.Reply.Err, a.Reply.Err) && a.Reply.Outcome == b.Reply.Outcome
+	return errors.Is(a.Reply.Err, b.Reply.Err) && errors.Is(b.Reply.Err, a.Reply.Err) && a.Reply.Outcome == b.Reply.Outcome &&
+		a.Reply.Unchanged == b.Reply.Unchanged && a.Reply.Sequence == b.Reply.Sequence
 }
 
 func (h *harness) apply(in Input) Decision {
@@ -141,6 +142,35 @@ func (h *harness) build(tip CommitRef) SegmentID {
 		h.t.Fatalf("event is %T", d.Events[0])
 	}
 	return ev.Segment
+}
+
+// land builds the queue head onto tip, passes its check, lands it and returns the segment identifier.
+func (h *harness) land(tip CommitRef) SegmentID {
+	h.t.Helper()
+	seg := h.build(tip)
+	h.apply(CheckStartDone{Key: find[StartCheck](h.t, h.round()).Key(), Request: CheckRequestRef("cr-" + tip)})
+	h.apply(CheckConcluded{Key: find[ReadConclusion](h.t, h.round()).Key(), Conclusion: ConclusionPassed})
+	h.apply(FastForwardDone{Key: find[FastForward](h.t, h.round()).Key(), Outcome: FastForwardSucceeded})
+	if g := h.segment(seg); g.Status != SegmentLanded {
+		h.t.Fatalf("segment %+v did not land", g)
+	}
+	return seg
+}
+
+// wantReply applies in and fails unless the reply is exactly want and, when want is a rejection or says nothing
+// changed, the state stays as before with no event or action.
+func (h *harness) wantReply(in Input, want Reply) Decision {
+	h.t.Helper()
+	before := h.state.Clone()
+	d := h.apply(in)
+	if d.Reply == nil || !errors.Is(d.Reply.Err, want.Err) || d.Reply.Outcome != want.Outcome ||
+		d.Reply.Unchanged != want.Unchanged || d.Reply.Sequence != want.Sequence {
+		h.t.Fatalf("%T: reply %+v, want %+v", in, d.Reply, want)
+	}
+	if (want.Err != nil || want.Unchanged) && (!reflect.DeepEqual(d.State, before) || len(d.Events)+len(d.Actions) != 0) {
+		h.t.Fatalf("%T with reply %+v changed something: %+v", in, want, d)
+	}
+	return d
 }
 
 func TestDecisionIsDeterministic(t *testing.T) {
@@ -297,6 +327,49 @@ func TestQueueHeadPriorityAndDependencies(t *testing.T) {
 	})
 }
 
+// TestQueueHeadSelection checks that an entry waiting for its base after an answer to end as landed is not the
+// queue head, does not occupy it and does not make a held segment yield to it.
+func TestQueueHeadSelection(t *testing.T) {
+	awaiting := func(h *harness, seq SequenceNumber) { h.state.entryBySequence(seq).LandAsLandedBase = "B1" }
+
+	for _, first := range []Submit{submit("A"), submit("A", priority)} {
+		t.Run("skipped, the regular entry behind it builds ("+string(first.Priority)+")", func(t *testing.T) {
+			h := newHarness(t, baseState())
+			h.apply(first)
+			h.apply(submit("B"))
+			awaiting(h, 1)
+			if fetch := only[Fetch](t, h.round()); fetch.Location != "loc-B" {
+				t.Fatalf("fetch %+v", fetch)
+			}
+			wantEntry(t, h.entry(1), EntryQueued, 1)
+		})
+	}
+
+	t.Run("does not occupy the head", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("A"))
+		h.apply(submit("B"))
+		awaiting(h, 1)
+		h.apply(Hold{Unit: "A"})
+		h.apply(Hold{Unit: "B"})
+		if !h.entry(1).BlockingSince.IsZero() || h.entry(2).BlockingSince.IsZero() {
+			t.Fatalf("blocking since %v and %v", h.entry(1).BlockingSince, h.entry(2).BlockingSince)
+		}
+	})
+
+	t.Run("a held segment does not yield to it", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.build("U1")
+		h.apply(Hold{Unit: "U"})
+		h.apply(submit("P", priority))
+		awaiting(h, 2)
+		if d := h.round(); len(voidedEvents(d)) != 0 || h.segment(1).Status == SegmentVoided {
+			t.Fatalf("voided: %+v", d.Events)
+		}
+	})
+}
+
 func TestSubmitRules(t *testing.T) {
 	h := newHarness(t, baseState())
 	for _, r := range []CommitRange{{From: "a", To: "a"}, {From: "a", To: ""}} {
@@ -321,4 +394,52 @@ func TestSubmitRules(t *testing.T) {
 	if e := h.entry(2); e.Sequence != 2 || h.state.NextSequence != 3 {
 		t.Fatalf("second entry %+v, next %d", e, h.state.NextSequence)
 	}
+}
+
+// TestSubmitIdempotency checks the replies of submit: a landed unit gets its outcome whatever the approval, an
+// unfinished entry is met again, and a new entry, also after an alight, reports its sequence number.
+func TestSubmitIdempotency(t *testing.T) {
+	t.Run("a new entry", func(t *testing.T) {
+		s := baseState()
+		s.NextSequence = 7
+		h := newHarness(t, s)
+		h.wantReply(submit("U"), Reply{Sequence: 7})
+		wantEntry(t, h.entry(7), EntryQueued, 7)
+	})
+
+	t.Run("an unfinished entry is met again", func(t *testing.T) {
+		s := baseState()
+		s.NextSequence = 4
+		h := newHarness(t, s)
+		h.apply(submit("U"))
+		h.wantReply(submit("U"), Reply{Unchanged: true, Sequence: 4})
+		h.build("U1")
+		wantEntry(t, h.entry(4), EntryOnTrain, 4)
+		h.wantReply(submit("U"), Reply{Unchanged: true, Sequence: 4})
+	})
+
+	t.Run("a landed unit returns landed and creates no entry", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.land("U1")
+		wantEntry(t, h.entry(1), EntryLanded, 1)
+		other := submit("U")
+		other.Approval = "ap-other"
+		for _, in := range []Submit{submit("U"), other} {
+			h.wantReply(in, Reply{Outcome: EntryLanded, Unchanged: true})
+		}
+		if len(h.state.Entries) != 1 || h.state.NextSequence != 2 {
+			t.Fatalf("entries %+v, next %d", h.state.Entries, h.state.NextSequence)
+		}
+	})
+
+	t.Run("an alighted unit gets a new entry with a new sequence number", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.wantReply(Alight{Unit: "U"}, Reply{})
+		h.wantReply(Alight{Unit: "U"}, Reply{Outcome: EntryAlighted, Unchanged: true})
+		h.wantReply(submit("U"), Reply{Sequence: 2})
+		wantEntry(t, h.entry(1), EntryAlighted, 1)
+		wantEntry(t, h.entry(2), EntryQueued, 2)
+	})
 }

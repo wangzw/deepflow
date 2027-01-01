@@ -150,12 +150,12 @@ func (s *State) occupies(e *BoardingEntry) bool {
 	if e.Status == EntryBuilding || s.hasSegmentOnTrain(e.Sequence) {
 		return true
 	}
-	if e.Status != EntryQueued || !s.dependenciesMet(e) {
+	if e.Status != EntryQueued || awaitingBase(e) || !s.dependenciesMet(e) {
 		return false
 	}
 	for i := range s.Entries {
 		o := &s.Entries[i]
-		if o == e || o.Status != EntryQueued || o.Sequence > e.Sequence || !s.dependenciesMet(o) {
+		if o == e || o.Status != EntryQueued || awaitingBase(o) || o.Sequence > e.Sequence || !s.dependenciesMet(o) {
 			continue
 		}
 		if e.Priority != PriorityHigh && o.Priority != PriorityHigh || e.Priority == PriorityHigh && o.Held && o.Priority == PriorityHigh {

@@ -115,13 +115,18 @@ func (s *State) dependenciesMet(e *BoardingEntry) bool {
 	return !slices.ContainsFunc(e.Dependencies, func(dep Dependency) bool { return !s.dependencyMet(dep) })
 }
 
-// queueHead returns the queued entry whose dependencies are met: priority before regular and, among priority
-// entries, those not held first, then the lowest sequence number.
+// awaitingBase tells that e waits for its base to land after an answer to end as landed.
+func awaitingBase(e *BoardingEntry) bool {
+	return e.LandAsLandedBase != ""
+}
+
+// queueHead returns the queued entry whose dependencies are met and that does not wait for its base: priority
+// before regular and, among priority entries, those not held first, then the lowest sequence number.
 func (s *State) queueHead() *BoardingEntry {
 	var head *BoardingEntry
 	for i := range s.Entries {
 		e := &s.Entries[i]
-		if e.Status != EntryQueued || !s.dependenciesMet(e) {
+		if e.Status != EntryQueued || awaitingBase(e) || !s.dependenciesMet(e) {
 			continue
 		}
 		if head == nil || headRank(e) < headRank(head) || headRank(e) == headRank(head) && e.Sequence < head.Sequence {
@@ -161,17 +166,25 @@ func (d *decider) submit(in Submit) {
 		d.reject(ErrEmptyCommitRange)
 		return
 	}
-	if e := d.state.latestEntry(in.Unit); e != nil && e.Status == EntryAlighted && e.Build != nil {
-		d.reject(ErrLocationNotYielded)
-		return
+	if e := d.state.latestEntry(in.Unit); e != nil {
+		switch {
+		case e.Status == EntryAlighted && e.Build != nil:
+			d.reject(ErrLocationNotYielded)
+			return
+		case e.Status == EntryLanded:
+			d.reply = &Reply{Outcome: EntryLanded, Unchanged: true}
+			return
+		}
 	}
-	d.reply = &Reply{}
 	if e := d.state.unfinishedEntry(in.Unit); e != nil {
 		if e.Approval != in.Approval {
 			d.reject(ErrOtherUnfinishedEntry)
+			return
 		}
+		d.reply = &Reply{Unchanged: true, Sequence: e.Sequence}
 		return
 	}
+	d.reply = &Reply{Sequence: d.state.NextSequence}
 	d.state.Entries = append(d.state.Entries, BoardingEntry{
 		Sequence:     d.state.NextSequence,
 		Unit:         in.Unit,

@@ -188,6 +188,11 @@ type Reply struct {
 	// Outcome is EntryLanded or EntryAlighted when the operation met a boarding entry that had already ended; empty
 	// otherwise.
 	Outcome EntryStatus
+	// Unchanged tells that an accepted submit, update or alight changed nothing, an Outcome included.
+	Unchanged bool
+	// Sequence is, for an accepted submit without an Outcome, the sequence number of the boarding entry it met or
+	// created; zero otherwise.
+	Sequence SequenceNumber
 }
 
 // Rejection errors, matched with errors.Is.

@@ -19,11 +19,11 @@ func (d *decider) alight(in Alight) {
 		d.reject(ErrUnitNotSubmitted)
 		return
 	}
-	d.reply = &Reply{}
-	if e.Status == EntryLanded || e.Status == EntryAlighted {
-		d.reply.Outcome = e.Status
+	if ended(e) {
+		d.reply = &Reply{Outcome: e.Status, Unchanged: true}
 		return
 	}
+	d.reply = &Reply{}
 	g := d.state.firstSegment(e.Sequence)
 	if g != nil && d.state.landingIn(e.Sequence) {
 		d.reject(ErrLandingInProgress)
