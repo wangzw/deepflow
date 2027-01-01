@@ -8,3 +8,4 @@
 
 internal/reconcile/reconciletest/*.go devflow-test
 internal/exec/internal/sandboxfake/*.go devflow-test
+internal/exec/exectest/*.go devflow-test
