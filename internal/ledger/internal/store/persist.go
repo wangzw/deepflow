@@ -28,10 +28,7 @@ func (s *Store) Persist(ctx context.Context, tx *gorm.DB, w model.Writes) error 
 	if _, ok := tenant.FromContext(ctx); !ok {
 		return fmt.Errorf("ledger store: persist: %w", tenant.ErrNoTenantInContext)
 	}
-	if tx == nil {
-		return fmt.Errorf("ledger store: persist: %w", dbtx.ErrNotTransaction)
-	}
-	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
+	if tx == nil || !inTransaction(tx) {
 		return fmt.Errorf("ledger store: persist: %w", dbtx.ErrNotTransaction)
 	}
 	if err := checkPayloads(w); err != nil {

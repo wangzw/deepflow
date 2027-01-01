@@ -31,10 +31,14 @@ var groupSize = 500
 //
 // The number of statements does not depend on the number of identifiers up to
 // groupSize of each kind, nor on the number of open items. tx is the caller's
-// transaction, or nil for a read-only one of its own.
+// transaction, or nil for a read-only one of its own; a handle outside a
+// transaction is refused with dbtx.ErrNotTransaction, for an empty scope too.
 func (s *Store) Load(ctx context.Context, tx *gorm.DB, scope model.Scope) (*model.Book, error) {
 	if _, ok := tenant.FromContext(ctx); !ok {
 		return nil, fmt.Errorf("ledger store: load: %w", tenant.ErrNoTenantInContext)
+	}
+	if tx != nil && !inTransaction(tx) {
+		return nil, fmt.Errorf("ledger store: load: %w", dbtx.ErrNotTransaction)
 	}
 	if !scope.OpenGraph && scopeNamesNothing(scope) {
 		return newBook(), nil

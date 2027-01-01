@@ -28,6 +28,13 @@ func New(c Config) (*Store, error) {
 	return &Store{db: c.DB}, nil
 }
 
+// inTransaction reports whether tx is inside a transaction, as dbtx.ReadOnly
+// requires of a caller's handle.
+func inTransaction(tx *gorm.DB) bool {
+	_, ok := tx.Statement.ConnPool.(gorm.TxCommitter)
+	return ok
+}
+
 // Tables returns the names of the ledger's tables, in a new slice on each call.
 func Tables() []string {
 	return []string{

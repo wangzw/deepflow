@@ -594,6 +594,24 @@ func TestLoadUsesCallerTx(t *testing.T) {
 	}
 }
 
+// TestLoadEmptyScopeChecksTx checks that a scope that names nothing refuses a
+// handle outside a transaction as any other scope does, and accepts nil and a
+// transaction.
+func TestLoadEmptyScopeChecksTx(t *testing.T) {
+	tn := openLoadTenants(t)
+	if _, err := tn.store.Load(tn.ctx1, tn.first, model.Scope{}); !errors.Is(err, dbtx.ErrNotTransaction) {
+		t.Errorf("an empty scope on a handle that is not a transaction: error %v, want dbtx.ErrNotTransaction", err)
+	}
+	mustLoad(t, tn.store, tn.ctx1, nil, model.Scope{})
+	err := dbtx.ReadOnly(tn.ctx1, tn.first, nil, func(tx *gorm.DB) error {
+		mustLoad(t, tn.store, tn.ctx1, tx, model.Scope{})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestLoadTenantScoped checks that another tenant's rows with the same
 // identifiers are invisible and that a context without a tenant is refused.
 func TestLoadTenantScoped(t *testing.T) {
