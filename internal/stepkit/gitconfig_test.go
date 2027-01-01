@@ -597,8 +597,23 @@ func neutralisedCases(t *testing.T) []struct {
 			return local(fx, repo, [][2]string{{"core.fsmonitor", fx.program("program", "")}}, "status")
 		}},
 		{"core.pager", func(fx *fixture, repo string) neutralised {
-			n := local(fx, repo, [][2]string{{"core.pager", fx.program("program", "")}}, "log")
-			n.plain = func() { fx.runOnTerminal(repo, "log") }
+			program := fx.program("program", "")
+			var pager string
+			n := local(fx, repo, [][2]string{{"core.pager", program}}, "log")
+			n.plain = func() {
+				fx.runOnTerminal(repo, "log")
+				if out, err := fx.run(repo, "", nil, "var", "GIT_PAGER"); err != nil || strings.TrimSpace(out) != program {
+					fx.t.Fatalf("control: plain git var GIT_PAGER = %q, %v; want the configured pager", out, err)
+				}
+			}
+			// Git gives git no terminal, so git never pages through it; git var GIT_PAGER
+			// names the pager git would start on a terminal.
+			n.step = func(ctx context.Context, g *Git) error {
+				out, err := g.Run(ctx, repo, "var", "GIT_PAGER")
+				pager = strings.TrimSpace(string(out))
+				return err
+			}
+			n.ran = func() bool { return fx.ran("program") || pager == program }
 			return n
 		}},
 		{"core.editor", func(fx *fixture, repo string) neutralised {

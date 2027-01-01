@@ -176,6 +176,20 @@ func authServer(t *testing.T) string {
 	return srv.URL + "/repo.git"
 }
 
+// alive reports whether process pid exists and is not a zombie: a test running as PID 1 in
+// a container never reaps the processes that were reparented to it.
+func alive(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	end := bytes.LastIndexByte(stat, ')')
+	return end < 0 || end+2 >= len(stat) || stat[end+2] != 'Z'
+}
+
 func requireGitError(t *testing.T, err error) *GitError {
 	t.Helper()
 	var gitErr *GitError
@@ -681,7 +695,7 @@ func TestGitProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(5 * time.Second)
-		for syscall.Kill(pid, 0) == nil {
+		for alive(pid) {
 			if time.Now().After(deadline) {
 				t.Fatalf("process %d that git started is still running after the cancellation", pid)
 			}
@@ -689,6 +703,28 @@ func TestGitProcess(t *testing.T) {
 		}
 		if _, err := fx.runner("").Run(ctx, repo, "status"); !errors.Is(err, cause) {
 			t.Errorf("Run with a cancelled context = %v, want the cause", err)
+		}
+	})
+
+	t.Run("zombie counts as exited", func(t *testing.T) {
+		t.Parallel()
+		if _, err := os.Stat("/proc/self/stat"); err != nil {
+			t.Skip("no /proc to tell a zombie apart")
+		}
+		cmd := exec.Command("true")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = cmd.Wait() }()
+		deadline := time.Now().Add(5 * time.Second)
+		for alive(cmd.Process.Pid) {
+			if time.Now().After(deadline) {
+				t.Fatalf("process %d still counts as alive after it exited", cmd.Process.Pid)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if syscall.Kill(cmd.Process.Pid, 0) != nil {
+			t.Fatal("control: the exited child is already gone, not a zombie; the fixture is broken")
 		}
 	})
 }
