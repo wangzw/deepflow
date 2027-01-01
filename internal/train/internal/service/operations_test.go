@@ -12,6 +12,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/core"
+	"github.com/wangzw/deepflow/internal/train/internal/store"
 )
 
 func fixAnswer() train.FixAnswer {
@@ -141,25 +142,28 @@ func TestOperationRejections(t *testing.T) {
 	}
 }
 
-// TestSubmitReplies checks the outcome and Seq of a submit that was applied,
-// repeated and answered as landed.
+// TestSubmitReplies checks the outcome, Seq and Entry of a submit that was
+// applied, repeated and answered as landed on the same and on another target.
 func TestSubmitReplies(t *testing.T) {
 	b := newBench(t)
 	b.seedTip("main")
 	first := b.submit(request(unitA, approval1, "main"))
 	e := b.entry(unitA)
-	if first.Outcome != train.OutcomeApplied || first.Seq != e.Seq || first.Seq == 0 {
-		t.Fatalf("first Submit = %+v, want applied with the entry's Seq %d", first, e.Seq)
+	if first != (train.SubmitResult{Outcome: train.OutcomeApplied, Seq: e.Seq, Entry: store.EntryIDOf(e.Seq)}) || first.Seq == 0 {
+		t.Fatalf("first Submit = %+v, want applied with the entry's Seq %d and id", first, e.Seq)
 	}
-	if again := b.submit(request(unitA, approval1, "main")); again != (train.SubmitResult{Outcome: train.OutcomeUnchanged, Seq: e.Seq}) {
-		t.Fatalf("repeated Submit = %+v, want unchanged with Seq %d", again, e.Seq)
+	if again := b.submit(request(unitA, approval1, "main")); again != (train.SubmitResult{Outcome: train.OutcomeUnchanged, Seq: e.Seq, Entry: first.Entry}) {
+		t.Fatalf("repeated Submit = %+v, want unchanged with Seq %d and its id", again, e.Seq)
 	}
 	second := b.submit(request(unitB, approval1, "main"))
-	if second.Outcome != train.OutcomeApplied || second.Seq != e.Seq+1 {
-		t.Fatalf("Submit of another unit = %+v, want applied with Seq %d", second, e.Seq+1)
+	if second != (train.SubmitResult{Outcome: train.OutcomeApplied, Seq: e.Seq + 1, Entry: store.EntryIDOf(e.Seq + 1)}) {
+		t.Fatalf("Submit of another unit = %+v, want applied with Seq %d and its id", second, e.Seq+1)
 	}
 
 	b.land(unitA)
+	if same := b.submit(request(unitA, approval1, "main")); same != (train.SubmitResult{Outcome: train.OutcomeLanded}) {
+		t.Fatalf("Submit of a landed approval to its target = %+v, want landed with Seq 0 and no id", same)
+	}
 	landed := b.submit(request(unitA, approval1, "dev"))
 	if landed != (train.SubmitResult{Outcome: train.OutcomeLanded}) {
 		t.Fatalf("Submit of a landed approval to another target = %+v, want landed with Seq 0", landed)

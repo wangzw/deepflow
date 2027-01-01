@@ -21,11 +21,12 @@ import (
 	"github.com/wangzw/deepflow/internal/train/port"
 )
 
-// ProjectLookup finds a registered project in the caller's transaction; a
-// project that is not registered is port.ErrNotFound. port.External
-// satisfies it.
+// ProjectLookup finds a registered project and the web link of a branch in
+// its repository, in the caller's transaction; a project that is not
+// registered is port.ErrNotFound. port.External satisfies it.
 type ProjectLookup interface {
 	Project(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (port.ProjectInfo, error)
+	BranchLink(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error)
 }
 
 // ActionRecorder records the actions of a processing's decisions.

@@ -13,6 +13,7 @@ import (
 // External is a fake port.External. It is safe for concurrent use.
 type External struct {
 	ProjectFunc           func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (port.ProjectInfo, error)
+	BranchLinkFunc        func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error)
 	StartCheckFunc        func(ctx context.Context, req port.StartCheckRequest) (train.CheckRequestRef, error)
 	SegmentConclusionFunc func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef) (port.Conclusion, error)
 	TipConclusionFunc     func(ctx context.Context, project ids.ProjectID, target string, tip train.Commit) (port.Conclusion, error)
@@ -41,6 +42,15 @@ func (e *External) Project(ctx context.Context, tx *gorm.DB, project ids.Project
 		return port.ProjectInfo{}, notScripted("Project")
 	}
 	return e.ProjectFunc(ctx, tx, project)
+}
+
+// BranchLink implements port.External.
+func (e *External) BranchLink(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error) {
+	e.rec.record("BranchLink", project, branch)
+	if e.BranchLinkFunc == nil {
+		return "", notScripted("BranchLink")
+	}
+	return e.BranchLinkFunc(ctx, tx, project, branch)
 }
 
 // StartCheck implements port.External.

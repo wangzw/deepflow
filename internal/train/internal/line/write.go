@@ -2,6 +2,7 @@ package line
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -13,19 +14,25 @@ import (
 	"github.com/wangzw/deepflow/internal/train/core"
 	"github.com/wangzw/deepflow/internal/train/internal/mapping"
 	"github.com/wangzw/deepflow/internal/train/internal/store"
+	"github.com/wangzw/deepflow/internal/train/port"
 )
 
 // write stores the target, entry, segment and report records that differ
 // from those written so far, in that order, then the results of the basic
 // check on bases that d's state has and before lacks, and appends d's events.
 // A build whose check on its base d starts holds the digest of that check's
-// command; output is the output of the failed basic check d handled.
+// command; output is the output of the failed basic check d handled. A
+// segment written for the first time holds the link of its branch, which its
+// boarded event carries.
 func (p *Processing) write(ctx context.Context, before *core.State, d core.Decision, output string) error {
 	out, err := mapping.Records(p.written, p.states, p.now)
 	if err != nil {
 		return err
 	}
 	recordDigests(out.Entries, d.Actions)
+	if err = p.branchLinks(ctx, out.Segments); err != nil {
+		return err
+	}
 	st, tx, was := p.proc.store, p.tx, p.written
 	err = putChanged(ctx, tx, was.Targets, out.Targets, func(r store.TargetRecord) string { return r.Target }, st.PutTarget)
 	if err == nil {
@@ -47,6 +54,7 @@ func (p *Processing) write(ctx context.Context, before *core.State, d core.Decis
 	if err != nil {
 		return err
 	}
+	linkBoarded(events, out.Segments)
 	if len(events) > 0 {
 		appended, appendErr := st.AppendEvents(ctx, tx, p.id, events)
 		if appendErr != nil {
@@ -71,6 +79,44 @@ func recordDigests(entries []store.EntryRecord, actions []core.Action) {
 				e.Build.BaseCheckDigest = store.DigestCommand(c.Command)
 			}
 		}
+	}
+}
+
+// branchLinks gives each of segments that is not written yet the link of its
+// branch, read in the processing's transaction; the link of a project the
+// lookup does not know is empty.
+func (p *Processing) branchLinks(ctx context.Context, segments []store.SegmentRecord) error {
+	for i := range segments {
+		g := &segments[i]
+		if g.Branch == "" || slices.ContainsFunc(p.written.Segments, func(w store.SegmentRecord) bool { return w.Number == g.Number }) {
+			continue
+		}
+		link, err := p.proc.projects.BranchLink(ctx, p.tx, p.id, g.Branch)
+		switch {
+		case errors.Is(err, port.ErrNotFound):
+			link = ""
+		case err != nil:
+			return fmt.Errorf("read the link of branch %s: %w", g.Branch, err)
+		}
+		g.BranchLink = link
+	}
+	return nil
+}
+
+// linkBoarded gives each boarded event of events the link its segment among
+// segments holds.
+func linkBoarded(events []train.Event, segments []store.SegmentRecord) {
+	for i, e := range events {
+		payload, ok := e.Payload.(train.BoardedPayload)
+		if !ok || e.Segment == nil {
+			continue
+		}
+		for _, g := range segments {
+			if store.SegmentIDOf(g.Number) == e.Segment.ID {
+				payload.BranchLink = g.BranchLink
+			}
+		}
+		events[i].Payload = payload
 	}
 }
 

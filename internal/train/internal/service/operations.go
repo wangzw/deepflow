@@ -101,16 +101,12 @@ func (s *Service) Submit(ctx context.Context, req train.SubmitRequest) (train.Su
 				return nil
 			}
 		}
-		outcome, state, err := apply(ctx, p, req.Target, coreSubmit(req))
+		outcome, d, err := apply(ctx, p, req.Target, coreSubmit(req))
 		if err != nil {
 			return err
 		}
-		res.Outcome = outcome
-		for _, e := range state.Entries {
-			if e.Unit == core.UnitRef(req.Unit) && int64(e.Sequence) > res.Seq {
-				res.Seq = int64(e.Sequence)
-			}
-		}
+		seq := int64(d.Reply.Sequence)
+		res = train.SubmitResult{Outcome: outcome, Seq: seq, Entry: store.EntryIDOf(seq)}
 		return nil
 	})
 	if err != nil {
@@ -271,17 +267,17 @@ func (s *Service) latest(ctx context.Context, tx *gorm.DB, project ids.ProjectID
 }
 
 // apply applies in to target in p and returns the contract's outcome and the
-// state the decision left; the contract's rejection is the error.
-func apply(ctx context.Context, p *line.Processing, target string, in core.Input) (train.Outcome, core.State, error) {
+// decision, whose reply is set; the contract's rejection is the error.
+func apply(ctx context.Context, p *line.Processing, target string, in core.Input) (train.Outcome, core.Decision, error) {
 	before, d, err := p.Apply(ctx, target, in)
 	if err != nil {
-		return "", core.State{}, err
+		return "", core.Decision{}, err
 	}
 	out, err := mapping.Outcome(before, d)
 	if err != nil {
-		return "", core.State{}, err
+		return "", core.Decision{}, err
 	}
-	return out, d.State, nil
+	return out, d, nil
 }
 
 func unsupported(what string) error {

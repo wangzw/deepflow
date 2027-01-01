@@ -9,8 +9,10 @@ import (
 )
 
 // TestReplyMapping checks that every core rejection becomes the contract's
-// rejection, that every reply outcome becomes the contract's outcome, and that
-// a reply the mapping cannot map is an error that is no rejection.
+// rejection, a not-applicable answer with its reason, that every reply
+// outcome, a reply marked unchanged or carried out as a rebuild and a repeated
+// answer become the contract's outcome, and that a reply the mapping cannot
+// map is an error that is no rejection.
 func TestReplyMapping(t *testing.T) {
 	var s core.State
 	rejected := func(err error) core.Decision { return core.Decision{State: s, Reply: &core.Reply{Err: err}} }
@@ -28,9 +30,32 @@ func TestReplyMapping(t *testing.T) {
 			t.Errorf("Outcome of %v = %q, %v; want the rejection %v", tc.core, got, err, tc.want)
 		}
 	}
-	var notApplicable *train.NotApplicableError
-	if _, err := Outcome(s, rejected(core.ErrAnswerNotApplicable)); !errors.As(err, &notApplicable) || notApplicable.Reason != train.NotAcceptedForReason {
-		t.Errorf("Outcome of %v = %v; want a NotApplicableError with %s", core.ErrAnswerNotApplicable, err, train.NotAcceptedForReason)
+	reasons := []pair[core.NotApplicableReason, train.NotApplicableReason]{
+		{core.NotAcceptedForReason, train.NotAcceptedForReason},
+		{core.NotRetryable, train.NotRetryable},
+		{core.WaiveIncomplete, train.WaiveIncomplete},
+		{core.WaiveRefused, train.WaiveRefused},
+	}
+	checkEnum(t, notApplicableReasons, reasons)
+	for _, r := range reasons {
+		var notApplicable *train.NotApplicableError
+		_, err := Outcome(s, rejected(core.NotApplicableError{Reason: r.core}))
+		if !errors.As(err, &notApplicable) || notApplicable.Reason != r.contract || !train.IsRejection(err) {
+			t.Errorf("Outcome of the reason %s = %v; want a NotApplicableError with %s", r.core, err, r.contract)
+		}
+	}
+
+	changed := core.State{NextSequence: 2}
+	for _, c := range []struct {
+		reply core.Reply
+		want  train.Outcome
+	}{
+		{core.Reply{Unchanged: true, Sequence: 1}, train.OutcomeUnchanged},
+		{core.Reply{AsRebuild: true}, train.OutcomeAsRebuild},
+	} {
+		if got, err := Outcome(s, core.Decision{State: changed, Reply: &c.reply}); got != c.want || err != nil {
+			t.Errorf("Outcome of %+v = %q, %v; want %q", c.reply, got, err, c.want)
+		}
 	}
 
 	for status, want := range map[core.EntryStatus]train.Outcome{core.EntryLanded: train.OutcomeLanded, core.EntryAlighted: train.OutcomeAlighted} {
@@ -62,6 +87,15 @@ func TestReplyMapping(t *testing.T) {
 		}
 		state = d.State
 	}
+	state.Entries = []core.BoardingEntry{{Sequence: 1, Unit: "u1", Approval: "a1", Status: core.EntryAwaitingAnswer, Report: 1}}
+	state.Reports = []core.TrainReport{{Number: 1, Entry: 1, Reason: core.ReasonCheckFailedUnclear, Evidence: core.Evidence{Retryable: true}}}
+	for i, want := range []train.Outcome{train.OutcomeAsRebuild, train.OutcomeUnchanged} {
+		d := core.Apply(state, core.RetryAnswer{Report: 1}, at(10+i))
+		if got, err := Outcome(state, d); got != want || err != nil {
+			t.Errorf("retry %d of a report without a segment: Outcome = %q, %v; want %q", i+1, got, err, want)
+		}
+		state = d.State
+	}
 
 	accepted := &core.Reply{}
 	for name, d := range map[string]core.Decision{
@@ -77,6 +111,7 @@ func TestReplyMapping(t *testing.T) {
 		"no reply":           {State: s},
 		"unknown core error": rejected(errors.New("boom")),
 		"unknown outcome":    {State: s, Reply: &core.Reply{Outcome: core.EntryQueued}},
+		"unknown reason":     rejected(core.NotApplicableError{Reason: "vague"}),
 	} {
 		if got, err := Outcome(s, d); got != "" || err == nil || train.IsRejection(err) {
 			t.Errorf("Outcome with %s = %q, %v; want an error that is no rejection", name, got, err)

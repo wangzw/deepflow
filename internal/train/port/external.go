@@ -17,6 +17,11 @@ type External interface {
 	// ErrNotFound.
 	Project(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (ProjectInfo, error)
 
+	// BranchLink returns the web link of branch in the registered project's
+	// repository without reading the platform. tx follows the convention of
+	// Project. An unregistered project is ErrNotFound.
+	BranchLink(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error)
+
 	// StartCheck opens a check request for a branch. The same branch gives
 	// the same check request.
 	StartCheck(ctx context.Context, req StartCheckRequest) (train.CheckRequestRef, error)

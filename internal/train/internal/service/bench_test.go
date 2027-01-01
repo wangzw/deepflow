@@ -92,7 +92,7 @@ func (r *roster) EnterRegistered(ctx context.Context, id tenant.ID) (context.Con
 }
 
 // bench is a Service on a fresh database in one tenant, over real lines whose
-// project lookup finds every project but projectNew.
+// project lookup finds every project but projectNew and links every branch.
 type bench struct {
 	t       *testing.T
 	ctx     context.Context
@@ -120,8 +120,11 @@ func newBench(t *testing.T) *bench {
 		}
 		return port.ProjectInfo{MainClone: "/srv/clone", Remote: "https://git.example/x.git"}, nil
 	}
+	link := func(_ context.Context, _ *gorm.DB, _ ids.ProjectID, branch string) (string, error) {
+		return "https://git.example/x/tree/" + branch, nil
+	}
 	b.lines, err = line.New(line.Config{
-		Store: b.repo, Projects: &porttest.External{ProjectFunc: found}, Roster: &roster{t: t},
+		Store: b.repo, Projects: &porttest.External{ProjectFunc: found, BranchLinkFunc: link}, Roster: &roster{t: t},
 		Clock: clocktest.New(epoch), Actions: b.rec,
 	})
 	if err != nil {

@@ -98,8 +98,9 @@ type pending struct {
 }
 
 // bench is Lines on a fresh database in one tenant, with a recorder and a
-// project lookup that finds every project. It keeps the actions that
-// committed processings recorded, to answer them as a test drives it.
+// project lookup that finds every project and links every branch. It keeps
+// the actions that committed processings recorded, to answer them as a test
+// drives it.
 type bench struct {
 	t       *testing.T
 	ctx     context.Context
@@ -108,6 +109,7 @@ type bench struct {
 	repo    *storefake.FailingRepository
 	rec     *recorder
 	roster  *roster
+	ext     *porttest.External
 	lines   *Lines
 	pending []pending
 	read    int
@@ -137,8 +139,9 @@ func (b *bench) newLines(rec *recorder) *Lines {
 		}
 		return port.ProjectInfo{MainClone: "/srv/clone", Remote: "https://git.example/x.git"}, nil
 	}
+	b.ext = &porttest.External{ProjectFunc: found, BranchLinkFunc: linkOf}
 	l, err := New(Config{
-		Store: b.repo, Projects: &porttest.External{ProjectFunc: found}, Roster: b.roster,
+		Store: b.repo, Projects: b.ext, Roster: b.roster,
 		Clock: clocktest.New(epoch), Actions: rec,
 	})
 	if err != nil {
@@ -150,6 +153,14 @@ func (b *bench) newLines(rec *recorder) *Lines {
 		}
 	})
 	return l
+}
+
+// linkOf is the link of branch in the processing's transaction.
+func linkOf(_ context.Context, tx *gorm.DB, _ ids.ProjectID, branch string) (string, error) {
+	if tx == nil {
+		return "", errors.New("link read outside the processing's transaction")
+	}
+	return "https://git.example/x/tree/" + branch, nil
 }
 
 // settle keeps the actions of the calls since the last settle when the
@@ -1057,5 +1068,66 @@ func TestTargetMissingAcrossProcessings(t *testing.T) {
 	b.mustSubmit("release", "z")
 	if r := b.branch("release"); r.Branch.Missing || entryOf(t, r, "z").Build == nil {
 		t.Errorf("release after the first submit to it = %+v, want it existing with z building", r)
+	}
+}
+
+// TestBoardedEventCarriesBranchLink checks that the link of a segment's
+// branch is read once, by the processing that first writes the segment, and
+// is stored with it and carried by its boarded event; that a branch the
+// platform does not know leaves both empty; and that another error writes
+// nothing and the processing given again succeeds.
+func TestBoardedEventCarriesBranchLink(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	b.seedTip("dev")
+	b.mustSubmit("main", "x")
+	push := b.driveTo(is[core.Push])
+	errLink := errors.New("link failed")
+	b.ext.BranchLinkFunc = func(context.Context, *gorm.DB, ids.ProjectID, string) (string, error) { return "", errLink }
+	before := b.dump()
+	if err := b.deliver(push.target, success(push.action)); !errors.Is(err, errLink) {
+		t.Fatalf("deliver the push with the link failing = %v, want %v", err, errLink)
+	}
+	if got := b.dump(); !reflect.DeepEqual(got, before) {
+		t.Errorf("a failed link read left changes:\n got %+v\nwant %+v", got, before)
+	}
+	b.ext.BranchLinkFunc = linkOf
+	if err := b.deliver(push.target, success(push.action)); err != nil {
+		t.Fatalf("deliver the push again: %v", err)
+	}
+	b.driveTo(is[core.ReadConclusion])
+
+	b.ext.BranchLinkFunc = func(context.Context, *gorm.DB, ids.ProjectID, string) (string, error) { return "", port.ErrNotFound }
+	b.mustSubmit("dev", "y")
+	push = b.driveTo(is[core.Push])
+	if err := b.deliver(push.target, success(push.action)); err != nil {
+		t.Fatalf("deliver the push of y: %v", err)
+	}
+	segments, err1 := b.store.Segments(b.ctx, nil, store.SegmentFilter{Projects: []ids.ProjectID{benchProject}})
+	events, err2 := b.store.Events(b.ctx, nil, benchProject, 0, 1000)
+	if err := errors.Join(err1, err2); err != nil || len(segments) != 2 {
+		t.Fatalf("segments %+v, %v; want x's and y's", segments, err)
+	}
+	var links, boarded, reads []string
+	for _, g := range segments {
+		links = append(links, g.Target+" "+g.BranchLink)
+	}
+	for _, e := range events {
+		if p, ok := e.Payload.(train.BoardedPayload); ok {
+			boarded = append(boarded, e.Entry.Target+" "+p.BranchLink)
+		}
+	}
+	for _, c := range b.ext.Calls() {
+		if c.Method == "BranchLink" {
+			reads = append(reads, fmt.Sprint(c.Args...))
+		}
+	}
+	want := []string{"main https://git.example/x/tree/" + segments[0].Branch, "dev "}
+	if !slices.Equal(links, want) || !slices.Equal(boarded, want) {
+		t.Errorf("stored links %q and boarded links %q, want %q", links, boarded, want)
+	}
+	x, y := fmt.Sprint(benchProject, segments[0].Branch), fmt.Sprint(benchProject, segments[1].Branch)
+	if wantReads := []string{x, x, y}; !slices.Equal(reads, wantReads) {
+		t.Errorf("link reads %q, want %q: the failed and the committed read of x's branch, one of y's", reads, wantReads)
 	}
 }
