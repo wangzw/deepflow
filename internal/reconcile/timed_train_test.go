@@ -309,6 +309,14 @@ func TestJudgeTrainBlocked(t *testing.T) {
 			cand: []string{string(plat)},
 		},
 		{
+			name: "dispatch-stopping cause over the limit is a candidate only",
+			b: base(func(b *BlockedActionFact) {
+				backend := CauseSandboxBackend
+				b.Cause = &backend
+			}),
+			cand: []string{string(CauseSandboxBackend)},
+		},
+		{
 			name: "platform need subtracts unreadable time",
 			b:    base(func(b *BlockedActionFact) { b.NeedsPlatform = true }), period: PeriodPlatformUnreadable,
 		},

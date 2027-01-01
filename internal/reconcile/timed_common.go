@@ -11,13 +11,16 @@ import (
 // TimedResult is the outcome of judging the timed rows of design-reconcile
 // "停滞的清单" over one Snapshot.
 type TimedResult struct {
-	// Found holds the objects over their limit: one Anomaly per object, with
-	// Source SourceReconcile, StopsDispatch false and one Affected whose Since
-	// is the anomaly's Since. Anomalies with the same key are not merged.
+	// Found holds the objects over their limit whose key is not a marker under
+	// which the engine stops dispatching: one Anomaly per object, with Source
+	// SourceReconcile, StopsDispatch false and one Affected whose Since is the
+	// anomaly's Since. Anomalies with the same key are not merged.
 	Found []Anomaly
-	// Candidates holds the objects below their limit whose key is a shared
-	// marker, shaped like Found. Each belongs under an anomaly of the same key
-	// when there is one, and is not an anomaly on its own.
+	// Candidates holds, shaped like Found, the objects below their limit
+	// whose key is a shared marker and the objects whose key is a marker
+	// under which the engine stops dispatching, over their limit or not. Each
+	// belongs under an anomaly of the same key when there is one, and is not
+	// an anomaly on its own.
 	Candidates []Anomaly
 	// Propose holds the runs over a limit for which Snapshot.Flow.Stalls has
 	// no record with the run's key for that situation.
@@ -112,6 +115,28 @@ func timedActionKey(id string, cause *CauseKey) (CauseKey, error) {
 	return own, nil
 }
 
+// timedPendingKey returns the key of the action id that flow recorded and
+// has not done: its cause when that is a marker under which the engine stops
+// dispatching, else the action's own action-pending key. The id and a cause
+// that is set must both be valid.
+func timedPendingKey(id string, cause *CauseKey) (CauseKey, error) {
+	own, err := ActionPendingKey(id)
+	if err != nil {
+		return "", err
+	}
+	if cause == nil {
+		return own, nil
+	}
+	k, err := ParseCauseKey(string(*cause))
+	if err != nil {
+		return "", fmt.Errorf("cause of action %q: %w", id, err)
+	}
+	if k.StopsDispatch() {
+		return k, nil
+	}
+	return own, nil
+}
+
 // timedWaitsForUser reports whether an action of project blocked by cause
 // waits for the user: cause is a credential marker and an unanswered pending
 // item of project names that credential. Such an action is neither found nor
@@ -132,11 +157,15 @@ func timedWaitsForUser(cause *CauseKey, project ids.ProjectID, pending []Pending
 	return false
 }
 
-// timedDueOrCandidate adds a to res.Found when waited exceeds limit, to
-// res.Candidates when it does not and a's key is a shared marker, and
-// nowhere otherwise.
+// timedDueOrCandidate adds a to res.Candidates when its key is a marker
+// under which the engine stops dispatching: such a cause is an anomaly
+// through the engine's stall record, not through the timed rows. Otherwise a
+// goes to res.Found when waited exceeds limit, to res.Candidates when it does
+// not and its key is a shared marker, and nowhere else.
 func timedDueOrCandidate(res *TimedResult, a Anomaly, waited, limit time.Duration) {
 	switch {
+	case a.Key.StopsDispatch():
+		res.Candidates = append(res.Candidates, a)
 	case waited > limit:
 		res.Found = append(res.Found, a)
 	case a.Key.IsShared():

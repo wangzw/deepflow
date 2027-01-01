@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,36 @@ func TestJudgeFlowActions(t *testing.T) {
 		timedFlowWant(t, timedFlowRun(t, s), "action-pending:a1", "")
 		s.Ledger.Pending[0].Credential, s.Ledger.Pending[0].Project = "x", "q"
 		timedFlowWant(t, timedFlowRun(t, s), "action-pending:a1", "")
+	})
+
+	t.Run("an action blocked by a dispatch-stopping cause is a candidate only", func(t *testing.T) {
+		backend := CauseSandboxBackend
+		retry := timedFlowRetry("a1", &backend)
+		timedFlowWant(t, timedFlowRun(t, timedFlowSnapshot(retry)), "", string(CauseSandboxBackend))
+
+		token := CausePlatformToken
+		old := timedFlowAction("a2")
+		old.Cause = &token
+		young := timedFlowAction("a3")
+		young.Cause, young.CreatedAt = &token, timedFlowAt(10, 45)
+		timedFlowWant(t, timedFlowRun(t, timedFlowSnapshot(old, young)), "",
+			string(CausePlatformToken)+","+string(CausePlatformToken))
+
+		capacity := CauseSandboxCapacity
+		other := timedFlowAction("a4")
+		other.Cause = &capacity
+		timedFlowWant(t, timedFlowRun(t, timedFlowSnapshot(other)), "action-pending:a4", "")
+	})
+
+	t.Run("an action not done with a malformed cause is an error", func(t *testing.T) {
+		bad := CauseKey("Sandbox-Backend")
+		a := timedFlowAction("a1")
+		a.Cause = &bad
+		s := timedFlowSnapshot(a)
+		res, err := timedJudgeFlow(s, timedTrainElapsed{now: s.Now})
+		if !errors.Is(err, ErrInvalidCauseKey) || len(res.Found)+len(res.Candidates) != 0 {
+			t.Errorf("res = %+v, err = %v; want an ErrInvalidCauseKey error", res, err)
+		}
 	})
 
 	t.Run("an unresolved limit or a bad id is an error", func(t *testing.T) {

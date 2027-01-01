@@ -64,7 +64,7 @@ func timedJudgeNotDone(res *TimedResult, s Snapshot, el Elapsed, waits map[strin
 	if err != nil {
 		return err
 	}
-	key, err := ActionPendingKey(a.ID)
+	key, err := timedPendingKey(a.ID, a.Cause)
 	if err != nil {
 		return err
 	}

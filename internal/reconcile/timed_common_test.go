@@ -191,6 +191,7 @@ func TestTimedDueOrCandidate(t *testing.T) {
 		t.Error("timedAnomaly shares its waits with the fact")
 	}
 	shared := timedAnomaly(CauseSandboxCapacity, affected)
+	stopping := timedAnomaly(CauseSandboxBackend, affected)
 
 	const limit = 30 * time.Minute
 	cases := []struct {
@@ -201,10 +202,12 @@ func TestTimedDueOrCandidate(t *testing.T) {
 	}{
 		{"own key over the limit", own, limit + time.Second, true, false},
 		{"shared key over the limit", shared, limit + time.Second, true, false},
+		{"dispatch-stopping key over the limit", stopping, limit + time.Second, false, true},
 		{"own key at the limit", own, limit, false, false},
 		{"shared key at the limit", shared, limit, false, true},
 		{"own key below the limit", own, time.Minute, false, false},
 		{"shared key below the limit", shared, 0, false, true},
+		{"dispatch-stopping key below the limit", stopping, 0, false, true},
 	}
 	for _, c := range cases {
 		var res TimedResult
