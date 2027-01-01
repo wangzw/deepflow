@@ -77,6 +77,7 @@ func correctEvent(b *model.Book, in ledger.CorrectionInput) (model.CorrectionWri
 	var issues map[string]string
 	err = firstError(
 		func() error { return checkAmendBy(in.By) },
+		func() error { return checkNewReason(e, f.Reason) },
 		func() error { return checkNewCause(cause) },
 		func() (err error) { issues, err = issueTexts(e, f.IssueTexts); return err },
 		func() error { return checkCause(b, cause) },
@@ -89,6 +90,18 @@ func correctEvent(b *model.Book, in ledger.CorrectionInput) (model.CorrectionWri
 	}
 	old, now := diffEvent(e, issues, *f)
 	return model.CorrectionWrite{Event: e.ID, Record: ledger.CorrectionRecord{Event: old}, NewEvent: now}, nil
+}
+
+// reasonRequired lists the kinds of event registered only with a reason.
+var reasonRequired = []ledger.EventKind{ledger.EventReworked, ledger.EventCancelled, ledger.EventReopened}
+
+// checkNewReason returns a form error when reason, a new reason of e, is blank
+// and e's kind is registered only with a reason.
+func checkNewReason(e ledger.EventRecord, reason *string) error {
+	if reason == nil || !slices.Contains(reasonRequired, e.Kind) {
+		return nil
+	}
+	return requireText("CorrectionInput.EventFix.Reason", *reason)
 }
 
 // checkNewCause returns a form error unless c, an event's new cause, is zero

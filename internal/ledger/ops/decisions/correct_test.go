@@ -410,6 +410,32 @@ func TestCorrectReasonRequired(t *testing.T) {
 	}
 }
 
+// TestCorrectKeepsRequiredReason checks that a correction cannot blank the
+// reason of a rework, a reopening or a cancellation, which are registered
+// only with a reason, and can blank the reason of another event.
+func TestCorrectKeepsRequiredReason(t *testing.T) {
+	f := amendBook()
+	required := []ids.EventID{
+		f.event("item-u", ledger.Reworked{Report: 1}),
+		f.event("item-t", ledger.Reopened{}),
+		f.event("item-o", ledger.Cancelled{}),
+	}
+	b := f.book
+	for _, e := range required {
+		for _, reason := range []string{"", " \n"} {
+			_, err := applyMutation(t, b, eventCorrection(e, ledger.EventFix{Reason: &reason}))
+			if !isForm(err, "CorrectionInput.EventFix.Reason") {
+				t.Errorf("Apply(%s, reason %q) = %v, want ErrForm naming CorrectionInput.EventFix.Reason", e, reason, err)
+			}
+		}
+	}
+	w, err := applyMutation(t, b, eventCorrection(unitStarted, ledger.EventFix{Reason: new("")}))
+	want := eventWrites(unitStarted, ledger.EventFix{Reason: new("the engine saw it")}, ledger.EventFix{Reason: new("")})
+	if err != nil || !reflect.DeepEqual(w, want) {
+		t.Errorf("Apply(started event, empty reason) = %+v, %v; want %+v", w, err, want)
+	}
+}
+
 // asNotFound returns err's *ledger.NotFoundError, nil when it has none.
 func asNotFound(err error) *ledger.NotFoundError {
 	nf, _ := errors.AsType[*ledger.NotFoundError](err)
