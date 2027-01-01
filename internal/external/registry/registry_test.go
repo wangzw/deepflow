@@ -111,6 +111,10 @@ func TestMethodsNeedTenant(t *testing.T) {
 			_, err := r.reg.ForgeGuide(ctx, nil, id)
 			return err
 		},
+		"BranchURL": func(ctx context.Context) error {
+			_, err := r.reg.BranchURL(ctx, nil, id, "main")
+			return err
+		},
 		"Forges": func(ctx context.Context) error {
 			_, err := r.reg.Forges(ctx)
 			return err
@@ -387,6 +391,13 @@ func TestQueriesPassCallerTx(t *testing.T) {
 		}
 	}
 
+	if _, err := r.reg.BranchURL(r.ctx, tx, p.ID, "main"); err != nil {
+		t.Errorf("BranchURL: %v", err)
+	}
+	if calls := r.store.callsTo(mProjectRepo); len(calls) != 2 || calls[1].tx != tx {
+		t.Errorf("store %s calls after BranchURL = %v, want the second with the caller's tx", mProjectRepo, calls)
+	}
+
 	before := len(r.store.callLog())
 	if _, err := r.reg.ProjectByName(r.ctx, tx, ""); !errors.Is(err, external.ErrInvalid) {
 		t.Errorf("ProjectByName(\"\") = %v, want ErrInvalid", err)
@@ -427,6 +438,51 @@ func TestForgeGuide(t *testing.T) {
 	}
 	if _, err := r.reg.ForgeGuide(r.ctx, nil, ids.New[ids.ProjectID]()); !errors.Is(err, external.ErrProjectNotFound) {
 		t.Errorf("ForgeGuide(unknown) = %v, want ErrProjectNotFound", err)
+	}
+}
+
+// TestBranchURL checks that BranchURL forms the link from the registration
+// of a confirmed project, a pending first registration and a project on a
+// second forge, and fails for an unknown project, a forge no longer
+// configured and an empty branch.
+func TestBranchURL(t *testing.T) {
+	const otherURL = "https://other.test"
+	other := forgetest.NewForge(otherURL, nil)
+	r := newRig(t, other)
+	confirmed := r.project("confirmed")
+	r.store.addProject(r.ctx, confirmed, forgeURL, repoOf(confirmed), remoteOf(forgeURL, confirmed))
+	first := r.project("first")
+	r.store.addPending(r.ctx, first, forgeURL, repoOf(first), remoteOf(forgeURL, first))
+	onOther := r.project("on-other")
+	r.store.addProject(r.ctx, onOther, otherURL, repoOf(onOther), remoteOf(otherURL, onOther))
+	gone := r.project("gone")
+	r.store.addProject(r.ctx, gone, "https://gone.test", repoOf(gone), remoteOf("https://gone.test", gone))
+
+	for _, tc := range []struct {
+		p      external.Project
+		branch string
+		want   string
+	}{
+		{confirmed, "main", forgeURL + "/owner/confirmed/tree/main"},
+		{first, "release/1.0", forgeURL + "/owner/first/tree/release/1.0"},
+		{onOther, "feat x", otherURL + "/owner/on-other/tree/feat%20x"},
+	} {
+		if got, err := r.reg.BranchURL(r.ctx, nil, tc.p.ID, tc.branch); err != nil || got != tc.want {
+			t.Errorf("BranchURL(%s, %q) = %q, %v; want %q", tc.p.Name, tc.branch, got, err, tc.want)
+		}
+	}
+	if _, err := r.reg.BranchURL(r.ctx, nil, gone.ID, "main"); !errors.Is(err, external.ErrUnknownForge) {
+		t.Errorf("BranchURL(forge not configured) = %v, want ErrUnknownForge", err)
+	}
+	if _, err := r.reg.BranchURL(r.ctx, nil, ids.New[ids.ProjectID](), "main"); !errors.Is(err, external.ErrProjectNotFound) {
+		t.Errorf("BranchURL(unknown) = %v, want ErrProjectNotFound", err)
+	}
+	before := len(r.store.callLog())
+	if _, err := r.reg.BranchURL(r.ctx, nil, confirmed.ID, ""); !errors.Is(err, external.ErrInvalid) {
+		t.Errorf("BranchURL(empty branch) = %v, want ErrInvalid", err)
+	}
+	if after := len(r.store.callLog()); after != before {
+		t.Errorf("BranchURL(empty branch) reached the store")
 	}
 }
 

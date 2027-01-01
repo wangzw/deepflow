@@ -260,6 +260,30 @@ func (r *Registry) ForgeGuide(ctx context.Context, tx *gorm.DB, project ids.Proj
 	return "", fmt.Errorf("%w: %s of project %s", external.ErrUnknownForge, forgeURL, project)
 }
 
+// BranchURL implements external.Materials with the web link of branch in the
+// project's repository on its forge, formed from the registration without
+// reading the forge. The branch need not exist. An empty branch is
+// external.ErrInvalid; a project whose forge is not among Options.Forges
+// gives an error wrapping external.ErrUnknownForge.
+func (r *Registry) BranchURL(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error) {
+	if err := needTenant(ctx); err != nil {
+		return "", err
+	}
+	if branch == "" {
+		return "", fmt.Errorf("%w: empty branch", external.ErrInvalid)
+	}
+	forgeURL, repo, err := r.o.Store.ProjectRepo(ctx, tx, project)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range r.o.Forges {
+		if f.URL() == forgeURL {
+			return f.BranchURL(forge.Repo{Path: repo.Path}, branch), nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s of project %s", external.ErrUnknownForge, forgeURL, project)
+}
+
 // Forges implements external.Materials: Options.Forges in their order, each
 // with its forge-level Guide.
 func (r *Registry) Forges(ctx context.Context) ([]external.Forge, error) {
