@@ -24,8 +24,9 @@ var groupSize = 500
 // decision or pending item, each with its events, its constraints as the
 // waiting side, its holds, plan versions and submissions; the named decisions
 // and pending items; and the decisions the scope's session runs registered. An
-// identifier that names nothing is absent. Scope.Closure, Scope.OpenGraph and
-// Scope.Projects are not read here.
+// identifier that names nothing is absent. Scope.Closure adds the objects a
+// write can affect (rule 2, loadClosure). Scope.OpenGraph and Scope.Projects
+// are not read here.
 //
 // The number of statements does not depend on the number of identifiers up to
 // groupSize of each kind. tx is the caller's transaction, or nil for a
@@ -40,10 +41,15 @@ func (s *Store) Load(ctx context.Context, tx *gorm.DB, scope model.Scope) (*mode
 	var book *model.Book
 	err := dbtx.ReadOnly(ctx, s.db, tx, func(tx *gorm.DB) error {
 		l := newLoader(tx)
-		if err := l.loadNamed(scope); err != nil {
+		s0, err := l.loadNamed(scope)
+		if err != nil {
 			return err
 		}
-		var err error
+		if scope.Closure {
+			if err = l.loadClosure(s0); err != nil {
+				return err
+			}
+		}
 		book, err = l.finish()
 		return err
 	})
@@ -93,31 +99,31 @@ func newLoader(tx *gorm.DB) *loader {
 
 // loadNamed reads what scope names: the named decisions and pending items, the
 // decisions of the session runs, and every item the scope reaches with all its
-// records.
-func (l *loader) loadNamed(scope model.Scope) error {
+// records. It returns those items, S0.
+func (l *loader) loadNamed(scope model.Scope) ([]ids.ItemID, error) {
 	s0 := newItemSet(scope.Items...)
 	events, err := pluck[ids.ItemID](l.tx, &eventRow{}, "item_id", "id", scope.Events)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s0.add(events...)
 	holds, err := selectIn[holdRow](l.tx, "id", scope.Holds, func(q *gorm.DB) *gorm.DB {
 		return q.Select("item_id", "counterpart_id")
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, h := range holds {
 		s0.add(h.ItemID, h.CounterpartID)
 	}
 	submissions, err := pluck[ids.ItemID](l.tx, &submissionRow{}, "unit_id", "id", scope.Submissions)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s0.add(submissions...)
 	decisions, err := l.loadDecisions(scope.Decisions, scope.SessionRuns)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, d := range decisions {
 		if slices.Contains(scope.Decisions, d.ID) {
@@ -126,12 +132,12 @@ func (l *loader) loadNamed(scope model.Scope) error {
 	}
 	pendings, err := l.loadPendings(scope.Pendings)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, p := range pendings {
 		s0.add(p.Subject.Item)
 	}
-	return l.loadItemsWithRecords(s0.list())
+	return s0.list(), l.loadItemsWithRecords(s0.list())
 }
 
 // loadItemsWithRecords reads the items, their events and the records of
@@ -180,8 +186,11 @@ func (l *loader) loadEvents(items []ids.ItemID) error {
 	if err != nil {
 		return err
 	}
+	// Only an event's correction has an item. The condition repeats the WHERE of
+	// ledger_corrections_item so that SQLite uses that partial index; a
+	// condition on target_kind would make it prefer the primary key.
 	corrections, err := selectIn[correctionRow](l.tx, "item_id", items, func(q *gorm.DB) *gorm.DB {
-		return q.Where("target_kind = ?", targetEvent)
+		return q.Where("item_id <> ''")
 	})
 	if err != nil {
 		return err

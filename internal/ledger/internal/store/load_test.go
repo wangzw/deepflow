@@ -85,8 +85,8 @@ func seedWalkthrough(t *testing.T, f *fixture) walkthrough {
 // TestLoadNamed checks what each field of Scope brings: the items it names
 // directly or through a named record, each with its events, constraints as
 // the waiting side, holds, plan versions and submissions, the named decisions
-// and pending items, and the decisions of the session runs. Projects and the
-// two flags are not read here.
+// and pending items, and the decisions of the session runs. Projects and
+// OpenGraph are not read here.
 func TestLoadNamed(t *testing.T) {
 	tn := openLoadTenants(t)
 	w := seedWalkthrough(t, newFixture(t, tn.first))
@@ -112,9 +112,9 @@ func TestLoadNamed(t *testing.T) {
 		{name: "pendings", scope: model.Scope{Pendings: []ids.PendingID{w.pending}}, items: []ids.ItemID{w.v}, pendings: []ids.PendingID{w.pending}},
 		{name: "session runs", scope: model.Scope{SessionRuns: []ids.RunID{w.run}}, decisions: []ids.DecisionID{w.runDecision}},
 		{
-			name: "projects and flags are not read",
+			name: "projects and OpenGraph are not read",
 			scope: model.Scope{
-				Items: []ids.ItemID{w.u1}, Projects: []ids.ProjectID{w.p, w.q}, Closure: true, OpenGraph: true,
+				Items: []ids.ItemID{w.u1}, Projects: []ids.ProjectID{w.p, w.q}, OpenGraph: true,
 			},
 			items: []ids.ItemID{w.u1},
 		},
