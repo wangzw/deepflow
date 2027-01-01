@@ -320,15 +320,15 @@ func TestTranscriptFieldsBounded(t *testing.T) {
 }
 
 // expectErrorLine fails the test unless a line logged at Error level
-// contains msg and cause.
-func expectErrorLine(t *testing.T, r *rig, msg, cause string) {
+// contains msg and attr.
+func expectErrorLine(t *testing.T, r *rig, msg, attr string) {
 	t.Helper()
 	for _, line := range r.logs.errorLines() {
-		if strings.Contains(line, msg) && strings.Contains(line, cause) {
+		if strings.Contains(line, msg) && strings.Contains(line, attr) {
 			return
 		}
 	}
-	t.Errorf("no line at Error level has %q and %q; logged %q", msg, cause, r.logs.matching(""))
+	t.Errorf("no line at Error level has %q and %q; logged %q", msg, attr, r.logs.matching(""))
 }
 
 // failReads makes every read of table on r's database fail with err.
@@ -380,20 +380,20 @@ func TestCompleteEndedCancelledLogsNothing(t *testing.T) {
 }
 
 // TestCompleteEndedFailureLogsError checks that a read of CompleteEnded that
-// fails while its ctx is live is logged at Error level.
+// fails while its ctx is live is logged at Error level with its class.
 func TestCompleteEndedFailureLogsError(t *testing.T) {
 	t.Run("agent's run records", func(t *testing.T) {
 		r := newRig(t)
 		r.runs.set(tenantA, endedRun("run-1"))
 		r.runs.hook.set(failCall("Infos", errors.New("agent down")))
 		r.c.CompleteEnded(r.ctx(tenantA), []ids.RunID{"run-1"})
-		expectErrorLine(t, r, "could not read agent's run records", "agent down")
+		expectErrorLine(t, r, "could not read agent's run records", "error=failed")
 	})
 	t.Run("stored states", func(t *testing.T) {
 		r := newRig(t)
 		r.runs.set(tenantA, endedRun("run-1"))
 		failReads(t, r, "telemetry_runs", errors.New("read refused"))
 		r.c.CompleteEnded(r.ctx(tenantA), []ids.RunID{"run-1"})
-		expectErrorLine(t, r, "could not read the runs' states", "read refused")
+		expectErrorLine(t, r, "could not read the runs' states", "error=failed")
 	})
 }

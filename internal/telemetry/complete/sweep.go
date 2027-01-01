@@ -38,7 +38,7 @@ func (c *Completer) sweep(ctx context.Context, kind sweepKind) {
 	logger := log.FromContext(ctx)
 	tenants, err := c.cfg.Tenants.List(ctx)
 	if err != nil {
-		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not list the tenants", "error", err)
+		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not list the tenants", "error", errorClass(err))
 		return
 	}
 	now := c.cfg.Clock.Now()
@@ -48,7 +48,8 @@ func (c *Completer) sweep(ctx context.Context, kind sweepKind) {
 		}
 		tctx, err := c.cfg.Tenants.EnterRegistered(ctx, t.ID)
 		if err != nil {
-			logFailure(ctx, logger, slog.LevelError, "telemetry completion could not enter a tenant", "tenant", t.ID, "error", err)
+			logFailure(ctx, logger, slog.LevelError, "telemetry completion could not enter a tenant",
+				"tenant", t.ID, "error", errorClass(err))
 			continue
 		}
 		var since time.Time
@@ -63,7 +64,7 @@ func (c *Completer) sweep(ctx context.Context, kind sweepKind) {
 		}
 		mark, err := c.sweepTenant(tctx, since)
 		if err != nil {
-			logFailure(tctx, log.FromContext(tctx), slog.LevelError, "telemetry completion sweep failed", "error", err)
+			logFailure(tctx, log.FromContext(tctx), slog.LevelError, "telemetry completion sweep failed", "error", errorClass(err))
 			continue
 		}
 		if !since.IsZero() {

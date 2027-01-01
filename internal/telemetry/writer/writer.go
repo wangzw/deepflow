@@ -423,7 +423,7 @@ func (w *Writer) enter(ctx context.Context, id tenant.ID) entered {
 func (w *Writer) listTenants(ctx context.Context) ([]entered, bool) {
 	list, err := w.cfg.Tenants.List(ctx)
 	if err != nil {
-		log.FromContext(ctx).Error("telemetry writer could not list tenants", "error", err)
+		log.FromContext(ctx).Error("telemetry writer could not list tenants", "error", errorClass(err))
 		return nil, false
 	}
 	out := make([]entered, 0, len(list))
@@ -571,7 +571,7 @@ func (w *Writer) writeTenant(ctx context.Context, wk *work) bool {
 			continue
 		}
 		logger.Error("telemetry writer dropped a batch it could not write",
-			"tenant", b.Tenant, "run", b.Run, "events", b.Len(), "error", ferr)
+			"tenant", b.Tenant, "run", b.Run, "events", b.Len(), "error", errorClass(ferr))
 		w.cfg.Queue.RecordDrop(queue.Drop{
 			Tenant: b.Tenant, Run: b.Run, Day: w.cfg.Clock.Now(),
 			Reason: telemetry.DropWriteFailed, Count: int64(b.Len()),
@@ -582,7 +582,7 @@ func (w *Writer) writeTenant(ctx context.Context, wk *work) bool {
 	}
 	if dropsErr != nil {
 		logger.Error("telemetry writer could not write drop counts; they wait for the next round",
-			"tenant", wk.id, "error", dropsErr)
+			"tenant", wk.id, "error", errorClass(dropsErr))
 		for _, d := range drops {
 			d.Tenant = wk.id
 			w.cfg.Queue.RecordDrop(d)
@@ -593,6 +593,30 @@ func (w *Writer) writeTenant(ctx context.Context, wk *work) bool {
 		logDrop(ctx, wk.id, d)
 	}
 	return len(failed) > 0
+}
+
+// classes are the error classes logged in place of an error's text, which
+// may carry the words of speed or the database driver, host paths among
+// them, while sessions can read the service log.
+var classes = []struct {
+	err  error
+	name string
+}{
+	{context.Canceled, "canceled"},
+	{context.DeadlineExceeded, "deadline exceeded"},
+	{store.ErrOverflow, "counter overflow"},
+	{tenant.ErrInvalidTenant, "invalid tenant"},
+	{tenant.ErrTenantDeleted, "tenant deleted"},
+}
+
+// errorClass names the class of err for a log record, never its text.
+func errorClass(err error) string {
+	for _, c := range classes {
+		if errors.Is(err, c.err) {
+			return c.name
+		}
+	}
+	return "failed"
 }
 
 func logDrop(ctx context.Context, id tenant.ID, d queue.Drop) {
@@ -624,7 +648,8 @@ func (w *Writer) cleanup(ctx context.Context, tenants []entered) bool {
 		})
 		if err != nil {
 			if ctx.Err() == nil {
-				log.FromContext(ctx).Error("telemetry writer could not clean up raw events", "tenant", t.id, "error", err)
+				log.FromContext(ctx).Error("telemetry writer could not clean up raw events",
+					"tenant", t.id, "error", errorClass(err))
 			}
 			continue
 		}

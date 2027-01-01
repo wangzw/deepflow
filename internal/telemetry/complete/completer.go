@@ -124,7 +124,7 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 	}
 	infos, err := c.cfg.Runs.Infos(ctx, runs)
 	if err != nil {
-		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read agent's run records", "error", err)
+		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read agent's run records", "error", errorClass(err))
 		return
 	}
 	var ended []telemetry.RunInfo
@@ -141,7 +141,7 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 	}
 	stored, err := readRuns(ctx, c.cfg.DB, endedRuns, store.RunDetails)
 	if err != nil {
-		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read the runs' states", "error", err)
+		logFailure(ctx, logger, slog.LevelError, "telemetry completion could not read the runs' states", "error", errorClass(err))
 		return
 	}
 	for _, info := range ended {
@@ -153,7 +153,8 @@ func (c *Completer) CompleteEnded(ctx context.Context, runs []ids.RunID) {
 		}
 		err = c.flights.do(ctx, flightKey{tenant: id, run: info.Run}, func() error { return c.complete(ctx, info) })
 		if err != nil {
-			logFailure(ctx, logger, slog.LevelWarn, "telemetry completion failed; the run stays pending", "run", info.Run, "error", err)
+			logFailure(ctx, logger, slog.LevelWarn, "telemetry completion failed; the run stays pending",
+				"run", info.Run, "error", errorClass(err))
 		}
 	}
 }
@@ -269,7 +270,7 @@ func (c *Completer) backfill(ctx context.Context, tx *gorm.DB, run ids.RunID, st
 		return c.cfg.Usage.BackfillUsage(ctx, tx, run, u)
 	})
 	if errors.Is(err, telemetry.ErrNotBackfillable) {
-		log.FromContext(ctx).Info("telemetry completion wrote back no usage", "run", run, "error", err)
+		log.FromContext(ctx).Info("telemetry completion wrote back no usage", "run", run, "error", errorClass(err))
 		return nil
 	}
 	return err
@@ -283,6 +284,31 @@ func logFailure(ctx context.Context, logger *slog.Logger, level slog.Level, msg 
 		return
 	}
 	logger.Log(ctx, level, msg, args...)
+}
+
+// classes are the error classes logged in place of an error's text, which
+// may carry the words of speed, the database driver or agent, host paths
+// among them, while sessions can read the service log.
+var classes = []struct {
+	err  error
+	name string
+}{
+	{context.Canceled, "canceled"},
+	{context.DeadlineExceeded, "deadline exceeded"},
+	{queue.ErrStopped, "writer stopped"},
+	{telemetry.ErrUnknownRun, "unknown run"},
+	{telemetry.ErrNotBackfillable, "not backfillable"},
+	{store.ErrOverflow, "counter overflow"},
+}
+
+// errorClass names the class of err for a log record, never its text.
+func errorClass(err error) string {
+	for _, c := range classes {
+		if errors.Is(err, c.err) {
+			return c.name
+		}
+	}
+	return "failed"
 }
 
 // readRuns runs read on runs in a read-only transaction of its own on h.

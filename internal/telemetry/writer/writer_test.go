@@ -54,7 +54,7 @@ var (
 )
 
 // fakeTenants lists fixed tenants and enters them with tenanttest, refusing
-// the ones marked refused.
+// the ones marked refused. listErr, when set, fails List.
 type fakeTenants struct {
 	t   *testing.T
 	ids []tenant.ID
@@ -62,11 +62,18 @@ type fakeTenants struct {
 	// strict makes EnterRegistered refuse the tenants List does not return.
 	strict bool
 
-	mu     sync.Mutex
-	refuse map[tenant.ID]bool
+	mu      sync.Mutex
+	refuse  map[tenant.ID]bool
+	listErr error
 }
 
 func (f *fakeTenants) List(context.Context) ([]tenant.Tenant, error) {
+	f.mu.Lock()
+	err := f.listErr
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	out := make([]tenant.Tenant, len(f.ids))
 	for i, id := range f.ids {
 		out[i] = tenant.Tenant{ID: id, Name: string(id)}
@@ -88,6 +95,12 @@ func (f *fakeTenants) setRefused(id tenant.ID, refused bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refuse[id] = refused
+}
+
+func (f *fakeTenants) failList(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listErr = err
 }
 
 // testLog writes the writer's log records to the test's log.
@@ -133,7 +146,15 @@ func newRig(t *testing.T, tenants ...tenant.ID) *rig {
 
 func (r *rig) start() {
 	r.t.Helper()
-	r.w.Start(log.WithLogger(r.t.Context(), slog.New(slog.NewTextHandler(testLog{r.t}, nil))))
+	r.startLogging(io.Discard)
+}
+
+// startLogging starts the writer with its log records written to the test's
+// log and to out, and stops it when the test ends.
+func (r *rig) startLogging(out io.Writer) {
+	r.t.Helper()
+	handler := slog.NewTextHandler(io.MultiWriter(testLog{r.t}, out), nil)
+	r.w.Start(log.WithLogger(r.t.Context(), slog.New(handler)))
 	r.t.Cleanup(func() {
 		if err := r.stop(); err != nil {
 			r.t.Errorf("Stop: %v", err)
@@ -797,5 +818,108 @@ func TestUnlistedTenantDropsDiscardedOnce(t *testing.T) {
 	}
 	if got := r.events(tenantA, "run-a"); len(got) != 2 {
 		t.Errorf("events of the listed tenant = %v, want 2", got)
+	}
+}
+
+// records keeps log records written from several goroutines.
+type records struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *records) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, strings.TrimSuffix(string(p), "\n"))
+	return len(p), nil
+}
+
+func (l *records) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.lines)
+}
+
+// hostPath stands for the host path that the text of a speed or database
+// error can hold.
+const hostPath = "/srv/deepflow/state/deepflow.db"
+
+// TestLogsCarryErrorClassOnly checks that while the writer's loop runs, a
+// failure of listing the tenants, of writing a batch, of writing drop counts
+// or of cleaning up is logged with its class, and that no log record, the
+// loop's own included, carries the text of the error, which holds a path.
+func TestLogsCarryErrorClassOnly(t *testing.T) {
+	pathErr := fmt.Errorf("disk I/O error: open %s", hostPath)
+	failing := func(table string) func(*gorm.DB) {
+		return func(tx *gorm.DB) {
+			if tx.Statement.Table == table {
+				_ = tx.AddError(pathErr)
+			}
+		}
+	}
+	register := func(t *testing.T, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("register callback: %v", err)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, *rig)
+		msg   string
+	}{
+		{
+			name:  "listing the tenants",
+			setup: func(_ *testing.T, r *rig) { r.tenants.failList(pathErr) },
+			msg:   "could not list tenants",
+		},
+		{
+			name: "writing a batch",
+			setup: func(t *testing.T, r *rig) {
+				register(t, r.db.Callback().Create().Before("gorm:create").Register("test:fail", failing("telemetry_raw_events")))
+			},
+			msg: "dropped a batch",
+		},
+		{
+			name: "writing drop counts",
+			setup: func(t *testing.T, r *rig) {
+				register(t, r.db.Callback().Create().Before("gorm:create").Register("test:fail", failing("telemetry_drop_counts")))
+			},
+			msg: "could not write drop counts",
+		},
+		{
+			name: "cleaning up",
+			setup: func(t *testing.T, r *rig) {
+				register(t, r.db.Callback().Query().Before("gorm:query").Register("test:fail", failing("telemetry_raw_events")))
+			},
+			msg: "could not clean up raw events",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, tenantA)
+			tc.setup(t, r)
+			var logs records
+			r.startLogging(&logs)
+			r.q.RecordDrop(queue.Drop{Tenant: tenantA, Run: "run-1", Day: t0, Reason: telemetry.DropQueueFull, Count: 1})
+			r.offer(requests(tenantA, "run-1", t0, 1))
+			r.flush()
+			if err := r.stop(); err != nil {
+				t.Fatalf("Stop: %v", err)
+			}
+
+			lines := logs.all()
+			classed := false
+			for _, l := range lines {
+				if strings.Contains(l, hostPath) {
+					t.Errorf("log record %q carries the error's text", l)
+				}
+				if strings.Contains(l, tc.msg) && strings.Contains(l, "error=failed") {
+					classed = true
+				}
+			}
+			if !classed {
+				t.Errorf("no log record has %q with the class failed; logged %q", tc.msg, lines)
+			}
+		})
 	}
 }

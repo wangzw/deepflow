@@ -105,7 +105,7 @@ func (c *Completer) waitChanges(ctx context.Context, seen uint64) {
 		s, err := c.cfg.Runs.WaitChange(ctx, seen)
 		if err != nil {
 			if ctx.Err() == nil {
-				log.FromContext(ctx).Error("telemetry completion stopped waiting for agent's changes", "error", err)
+				log.FromContext(ctx).Error("telemetry completion stopped waiting for agent's changes", "error", errorClass(err))
 			}
 			return
 		}

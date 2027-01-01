@@ -233,6 +233,14 @@ func (f *fakeRuns) tenantLocked(ctx context.Context) (map[ids.RunID]telemetry.Ru
 	return f.infos[id], nil
 }
 
+// WaitChange runs the hook as "WaitChange", then waits on the sequence.
+func (f *fakeRuns) WaitChange(ctx context.Context, seen uint64) (uint64, error) {
+	if err := f.hook.run(ctx, "WaitChange"); err != nil {
+		return 0, err
+	}
+	return f.Seq.WaitChange(ctx, seen)
+}
+
 func (f *fakeRuns) Infos(ctx context.Context, runs []ids.RunID) (map[ids.RunID]telemetry.RunInfo, error) {
 	if err := f.hook.run(ctx, "Infos"); err != nil {
 		return nil, err

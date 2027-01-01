@@ -3,7 +3,9 @@ package complete
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -160,7 +162,7 @@ func TestSweepErrorDoesNotEndLoop(t *testing.T) {
 	hook, sweeps := recordSweeps()
 	r.start(hook)
 	expectSweep(t, sweeps, sweepStartup, "the startup sweep")
-	if lines := r.logs.matching("agent down"); len(lines) == 0 {
+	if lines := r.logs.matching("telemetry completion sweep failed"); len(lines) == 0 {
 		t.Error("the agent failure was not logged")
 	}
 	if d := r.mustDetail(tenantA, "run-1"); d.State != telemetry.StatePending {
@@ -274,33 +276,32 @@ func waitOnAnotherFlight(t *testing.T, r *rig) <-chan struct{} {
 }
 
 // TestSweepFailureLogsError checks that a sweep step that fails while the
-// sweep's ctx is live is logged at Error level.
+// sweep's ctx is live is logged at Error level with its class.
 func TestSweepFailureLogsError(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(*rig)
 		msg   string
-		cause string
 	}{
 		{
 			name:  "listing the tenants",
 			setup: func(r *rig) { r.tenants.hook.set(failCall("List", errors.New("catalog down"))) },
-			msg:   "could not list the tenants", cause: "catalog down",
+			msg:   "could not list the tenants",
 		},
 		{
 			name:  "entering a tenant",
 			setup: func(r *rig) { r.tenants.hook.set(failCall("EnterRegistered", errors.New("tenant gone"))) },
-			msg:   "could not enter a tenant", cause: "tenant gone",
+			msg:   "could not enter a tenant",
 		},
 		{
 			name:  "reading the pending runs",
 			setup: func(r *rig) { failReads(r.t, r, "telemetry_runs", errors.New("read refused")) },
-			msg:   "sweep failed", cause: "read refused",
+			msg:   "sweep failed",
 		},
 		{
 			name:  "asking agent for ended runs",
 			setup: func(r *rig) { r.runs.hook.set(failCall("EndedSince", errors.New("agent down"))) },
-			msg:   "sweep failed", cause: "agent down",
+			msg:   "sweep failed",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -309,7 +310,112 @@ func TestSweepFailureLogsError(t *testing.T) {
 			hook, sweeps := recordSweeps()
 			r.start(hook)
 			expectSweep(t, sweeps, sweepStartup, "the startup sweep")
-			expectErrorLine(t, r, tc.msg, tc.cause)
+			expectErrorLine(t, r, tc.msg, "error=failed")
+		})
+	}
+}
+
+// hostPath stands for the host path that the text of an error from speed, the
+// database driver or agent can hold.
+const hostPath = "/srv/deepflow/state/deepflow.db"
+
+// TestLogsCarryErrorClassOnly checks that while the completion's loop runs, a
+// failure of each of its steps is logged with its class, and that no log
+// record carries the text of the error, which holds a path.
+func TestLogsCarryErrorClassOnly(t *testing.T) {
+	pathErr := fmt.Errorf("disk I/O error: open %s", hostPath)
+	for _, tc := range []struct {
+		name  string
+		setup func(*rig)
+		msg   string
+		class string
+	}{
+		{
+			name:  "listing the tenants",
+			setup: func(r *rig) { r.tenants.hook.set(failCall("List", pathErr)) },
+			msg:   "could not list the tenants",
+		},
+		{
+			name:  "entering a tenant",
+			setup: func(r *rig) { r.tenants.hook.set(failCall("EnterRegistered", pathErr)) },
+			msg:   "could not enter a tenant",
+		},
+		{
+			name:  "reading the pending runs",
+			setup: func(r *rig) { failReads(r.t, r, "telemetry_runs", pathErr) },
+			msg:   "sweep failed",
+		},
+		{
+			name:  "asking agent for ended runs",
+			setup: func(r *rig) { r.runs.hook.set(failCall("EndedSince", pathErr)) },
+			msg:   "sweep failed",
+		},
+		{
+			name:  "asking agent for the runs",
+			setup: func(r *rig) { r.runs.hook.set(failCall("Infos", pathErr)) },
+			msg:   "could not read agent's run records",
+		},
+		{
+			name:  "reading the runs' states",
+			setup: func(r *rig) { failReads(r.t, r, "telemetry_tool_usage", pathErr) },
+			msg:   "could not read the runs' states",
+		},
+		{
+			name:  "writing the completion",
+			setup: func(r *rig) { r.applier.failAfter(pathErr) },
+			msg:   "the run stays pending",
+		},
+		{
+			name: "agent refusing the backfill",
+			setup: func(r *rig) {
+				r.usage.setHook(func(context.Context, *gorm.DB, ids.RunID) error {
+					return fmt.Errorf("%w: %w", pathErr, telemetry.ErrNotBackfillable)
+				})
+			},
+			msg:   "wrote back no usage",
+			class: "not backfillable",
+		},
+		{
+			name:  "waiting for agent's changes",
+			setup: func(r *rig) { r.runs.hook.set(failCall("WaitChange", pathErr)) },
+			msg:   "stopped waiting for agent's changes",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			r.store(tenantA, "run-1", bash(1, "T1", "ls"))
+			r.runs.set(tenantA, noTotal("run-1", t0.Add(-time.Hour)))
+			tc.setup(r)
+			hook, sweeps := recordSweeps()
+			r.start(hook)
+			expectSweep(t, sweeps, sweepStartup, "the startup sweep")
+			ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+			defer cancel()
+			if err := r.c.Stop(ctx); err != nil {
+				t.Fatalf("Stop: %v", err)
+			}
+
+			class := tc.class
+			if class == "" {
+				class = "failed"
+			}
+			want := fmt.Sprintf("error=%q", class)
+			if !strings.Contains(class, " ") {
+				want = "error=" + class
+			}
+			classed := false
+			lines := r.logs.matching("")
+			for _, l := range lines {
+				if strings.Contains(l, hostPath) {
+					t.Errorf("log record %q carries the error's text", l)
+				}
+				if strings.Contains(l, tc.msg) && strings.Contains(l, want) {
+					classed = true
+				}
+			}
+			if !classed {
+				t.Errorf("no log record has %q with %s; logged %q", tc.msg, want, lines)
+			}
 		})
 	}
 }
