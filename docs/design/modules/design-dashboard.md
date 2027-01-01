@@ -556,4 +556,4 @@ SSE 连接只用 speed 的 SSE 写入，不用它的消息中心，因为消息�
 | 用量视图 | 未实现 | — |
 | 对话栏 | 未实现 | — |
 | Markdown 的渲染 | 未实现 | — |
-| 中英文界面 | 部分实现 | `internal/dashboard/web/skeleton/i18n.js` 和 `messages.js`：语言的选择和保存，骨架自己的中英文词表，各视图的词表按视图分开查找，两种语言的时间写法。各视图的文字由视图的单元提供 |
+| 中英文界面 | 部分实现 | `internal/dashboard/web/skeleton/i18n.js` 和 `messages.js`：语言的选择和保存，骨架自己的中英文词表，各视图的词表按视图分开查找；`format.js` 和 `timetext.js`：两种语言里数字和时间的写法。各视图的文字由视图的单元提供 |
