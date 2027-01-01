@@ -33,6 +33,7 @@ const (
 	rateLimitWait  = time.Minute
 	userAgent      = "deepflow"
 	redirectText   = "redirect not followed: it leads to another origin or past the tenth redirect"
+	emptyTokenText = "the token source gave an empty token"
 )
 
 // Options configures New.
@@ -42,7 +43,8 @@ type Options struct {
 	ForgeURL string
 	// APIBase is the root of the REST API, DefaultAPIBase in production.
 	APIBase string
-	// Tokens gives the token of every request.
+	// Tokens gives the token of every request. A request whose token is empty
+	// is not sent and fails with a *external.TokenError of TokenUnobtainable.
 	Tokens forge.TokenSource
 	// Gate admits every request and learns of every reply.
 	Gate forge.Gate
@@ -164,6 +166,9 @@ func (c *Client) do(ctx context.Context, r request) (int, http.Header, []byte, e
 	token, err := c.tokens.Token(ctx, c.forgeURL)
 	if err != nil {
 		return 0, nil, nil, err
+	}
+	if token == "" {
+		return 0, nil, nil, &external.TokenError{Failure: external.TokenUnobtainable, Text: emptyTokenText}
 	}
 	rctx, cancel := clock.WithTimeout(ctx, c.clock, requestTimeout)
 	defer cancel()

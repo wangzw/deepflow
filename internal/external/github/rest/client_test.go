@@ -201,6 +201,25 @@ func TestTokenFailureNotSent(t *testing.T) {
 	}
 }
 
+// TestEmptyTokenNotSent checks that an empty token from the source sends no
+// request and fails as an unobtainable token.
+func TestEmptyTokenNotSent(t *testing.T) {
+	f := newFixture(t, ok)
+	ctx := context.Background()
+	f.tokens.SetToken(testForge, "", nil)
+	s1, _, err1 := f.client.Get(ctx, "/a", nil, false)
+	s2, _, err2 := f.client.Send(ctx, http.MethodPost, "/b", map[string]int{"n": 1})
+	for _, err := range []error{err1, err2} {
+		var te *external.TokenError
+		if !errors.As(err, &te) || te.Failure != external.TokenUnobtainable || !errors.Is(err, external.ErrTokenInvalid) {
+			t.Errorf("err = %v, want a *TokenError with TokenUnobtainable", err)
+		}
+	}
+	if s1 != 0 || s2 != 0 || len(f.requests()) != 0 || len(f.gate.Reports()) != 0 {
+		t.Errorf("empty token: statuses %d %d, %d requests, %d reports", s1, s2, len(f.requests()), len(f.gate.Reports()))
+	}
+}
+
 func TestReportAfterEveryReply(t *testing.T) {
 	reset := time.Now().Add(time.Hour).Truncate(time.Second)
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
