@@ -109,6 +109,9 @@ func (d *decider) noChange(in NoChange) {
 	d.stepEnded(e)
 }
 
+// containsChecked lands e by its voided segment whose tip the check found on the target branch, when the check ran
+// against the recorded tip. Against another tip the entry queues again and waits, as after a fetch that found that
+// tip, for the next observation, whose handling of the external change lands it.
 func (d *decider) containsChecked(in ContainsChecked) {
 	i := slices.IndexFunc(d.state.Entries, func(e BoardingEntry) bool {
 		return e.Build != nil && in.Key != "" && e.Build.ContainsKey == in.Key
@@ -120,6 +123,11 @@ func (d *decider) containsChecked(in ContainsChecked) {
 	e.Build.ContainsKey = ""
 	for i := range d.state.Segments {
 		if g := &d.state.Segments[i]; g.Entry == e.Sequence && g.Status == SegmentVoided && slices.Contains(in.On, g.Tip) {
+			if br := &d.state.Branch; in.Tip != br.RecordedTip {
+				br.FetchedTip, br.FetchedAgainst = in.Tip, br.RecordedTip
+				d.requeueBuild(e)
+				return
+			}
 			d.landVoided(e, g)
 			return
 		}
@@ -133,8 +141,8 @@ func (d *decider) reportContentOnBase(e *BoardingEntry) {
 	d.reportBuild(e, ReasonContentOnBase, Evidence{Base: base, UnlandedInBase: unlanded})
 }
 
-// landVoided ends e as landed by its voided segment g, whose tip the target branch already contains. The recorded tip
-// stays: the target branch may be past g's tip.
+// landVoided ends e as landed by its voided segment g, whose tip the recorded tip already contains, so the recorded
+// tip stays.
 func (d *decider) landVoided(e *BoardingEntry, g *Segment) {
 	d.setSegmentStatus(g, SegmentLanded)
 	g.VoidReason = ""

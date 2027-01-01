@@ -195,7 +195,7 @@ func TestEveryLandingIsRecorded(t *testing.T) {
 		h.fetched(only[Fetch](t, h.round()).Key())
 		read := only[CheckContains](t, h.apply(NoChange{Key: only[Replay](t, h.round()).Key()}))
 		h.state.Branch.Updates = 3
-		h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}})
+		h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}, Tip: h.state.Branch.RecordedTip})
 		wantRecordedLanded(t, h, 1, 3, "U")
 	})
 	t.Run("an entry ended as landed on its base", func(t *testing.T) {

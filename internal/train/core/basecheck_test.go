@@ -257,7 +257,7 @@ func TestContentOnBase(t *testing.T) {
 
 	t.Run("a voided segment's tip on the target branch lands the entry", func(t *testing.T) {
 		h, read := voided(t)
-		d := h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}})
+		d := h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}, Tip: "T0"})
 		wantEvents(t, d, Landed{
 			Unit: "U", Approval: "ap-U", Segment: 1, Base: "T0", Tip: "U1", CheckRequest: "cr1", CheckRequestLink: "link1",
 		})
@@ -301,10 +301,25 @@ func TestContentOnBase(t *testing.T) {
 		judgement(t, h.apply(ContainsChecked{Key: read.Key()}), 2, "U", Evidence{Base: "T0"})
 	})
 
+	t.Run("a voided segment's tip on a branch away from the recorded tip: queued, landed by the observation", func(t *testing.T) {
+		h, read := voided(t)
+		d := h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}, Tip: "U1"})
+		if l := landedEvents(d); len(l) != 0 {
+			t.Fatalf("landed at a tip other than the recorded tip: %+v", l)
+		}
+		wantEntry(t, h.entry(1), EntryQueued, 1)
+		if b := h.state.Branch; b.FetchedTip != "U1" || b.FetchedAgainst != "T0" || b.RecordedTip != "T0" || h.entry(1).Build != nil {
+			t.Fatalf("branch %+v, entry %+v", b, h.entry(1))
+		}
+		wantEvents(t, h.apply(readResult(h, "U1", []CommitRef{"U1", "T0"})), Landed{
+			Unit: "U", Approval: "ap-U", Segment: 1, Base: "T0", Tip: "U1", CheckRequest: "cr1", CheckRequestLink: "link1",
+		})
+	})
+
 	t.Run("held while the read runs: landed and no longer held", func(t *testing.T) {
 		h, read := voided(t)
 		h.apply(Hold{Unit: "U"})
-		h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}})
+		h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}, Tip: "T0"})
 		if e := h.entry(1); e.Status != EntryLanded || e.Held || !e.HeldAt.IsZero() || !e.BlockingSince.IsZero() {
 			t.Fatalf("entry %+v", e)
 		}

@@ -92,6 +92,10 @@ func quickScenarios() []namedScenario {
 		{"content-on-base", scenario{
 			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetCheckFailure: 1, budgetNoChange: 1}, ceiling: 481,
 		}},
+		{"content-on-base-rollback", scenario{
+			units:  []scenarioUnit{regularUnit("a")},
+			budget: budget{budgetCheckFailure: 1, budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 2880,
+		}},
 		{"sandbox-credentials", scenario{
 			units: two, budget: budget{budgetMountRefused: 1, budgetCredentialsMissing: 1}, params: credentials,
 			ceiling: 1662,
@@ -183,6 +187,7 @@ const (
 	coverNotRestored
 	coverNoChange
 	coverContainsChecked
+	coverContainsElsewhere
 	coverBasicCheckFailed
 	coverNotSwitchedBack
 	coverSandboxResumed
@@ -242,7 +247,8 @@ var coverageNames = [coverVariants]string{
 	coverStepFailedRemote: "StepFailed fetch or push", coverStepFailedLocal: "StepFailed replay or basic check",
 	coverStepFailedNeverStarted: "StepFailed never started", coverRestored: "RestoreDone restored",
 	coverNotRestored: "RestoreDone not restored", coverNoChange: "NoChange", coverContainsChecked: "ContainsChecked",
-	coverBasicCheckFailed: "BasicCheckFailed", coverNotSwitchedBack: "BasicCheckDone not switched back",
+	coverContainsElsewhere: "ContainsChecked away from the recorded tip",
+	coverBasicCheckFailed:  "BasicCheckFailed", coverNotSwitchedBack: "BasicCheckDone not switched back",
 	coverSandboxResumed: "SandboxResumed", coverCredentialsPresent: "CredentialsPresent",
 	coverBlockedMount: "ActionBlocked mount_refused", coverBlockedCredentials: "ActionBlocked credentials_missing",
 	coverUnusableMount: "SandboxUnusable mount_refused", coverUnusableCredentials: "SandboxUnusable credentials_missing",
@@ -340,6 +346,9 @@ func coverage(s step) coverSet {
 		in = coverNoChange
 	case ContainsChecked:
 		in = coverContainsChecked
+		if len(x.On) > 0 && !slices.ContainsFunc(s.events, func(ev Event) bool { _, ok := ev.(Landed); return ok }) {
+			in = coverContainsElsewhere
+		}
 	case BasicCheckFailed:
 		in = coverBasicCheckFailed
 	case SandboxResumed:

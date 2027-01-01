@@ -61,10 +61,11 @@ type BasicCheckFailed struct {
 }
 
 // ContainsChecked is the result of a CheckContains action; On are the commits of the action the target branch
-// contains.
+// contains, and Tip is the tip of the target branch the check ran against.
 type ContainsChecked struct {
 	Key ActionKey
 	On  []CommitRef
+	Tip CommitRef
 }
 
 // StepFailed is the result of a script step that ended without a result: lost, terminated at its timeout, or

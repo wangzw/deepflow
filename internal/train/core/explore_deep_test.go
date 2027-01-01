@@ -19,6 +19,9 @@ func deepScenarios() []namedScenario {
 	return []namedScenario{
 		{"pause-hold", scenario{units: two, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 3470}},
 		{"rollback-tip-push", scenario{units: two, budget: budget{budgetRollback: 1, budgetTipPush: 1}, ceiling: 8608}},
+		{"content-on-base-rollback", scenario{
+			units: two, budget: budget{budgetNoChange: 1, budgetTipPush: 1, budgetRollback: 1}, ceiling: 122_452,
+		}},
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),
 		}, budget: budget{budgetHold: 1}, ceiling: 17_607}},

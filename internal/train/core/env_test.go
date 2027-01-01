@@ -748,7 +748,7 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 				on = append(on, c)
 			}
 		}
-		success(ContainsChecked{Key: k, On: on}, nil)
+		success(ContainsChecked{Key: k, On: on, Tip: w.Tip}, nil)
 	case CheckLandedPage:
 		success(landedPage(w, a), nil)
 	default:
