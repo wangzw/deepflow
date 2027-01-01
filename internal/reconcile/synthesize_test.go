@@ -135,6 +135,46 @@ func TestSynthesizeKeepsFirstFound(t *testing.T) {
 	synthCheck(t, reconcile.Synthesize(found, nil, nil, previous), want)
 }
 
+// TestSynthesizeIgnoresZeroSince checks that a zero Since, an unknown start,
+// never wins as the earliest over a known one, whether it comes with a found
+// anomaly, a candidate or the anomaly's own Since against previous, and that
+// an anomaly keeps a zero Since only when no time is known.
+func TestSynthesizeIgnoresZeroSince(t *testing.T) {
+	zero := func(key reconcile.CauseKey, affected ...reconcile.Affected) reconcile.Anomaly {
+		return reconcile.Anomaly{Key: key, Source: reconcile.SourceReconcile, Affected: affected}
+	}
+	a1 := onReadObj("p1", reconcile.ObjectAction, "a1")
+	a2 := onReadObj("p1", reconcile.ObjectAction, "a2")
+	a3 := onReadObj("p1", reconcile.ObjectAction, "a3")
+	p1 := onReadObj("p1", reconcile.ObjectProject, "p1")
+	r1 := onReadObj("p1", reconcile.ObjectRun, "r1")
+	u1 := onReadObj("p1", reconcile.ObjectItem, "u1")
+	b9 := reconcile.Object{Kind: reconcile.ObjectSandbox, ID: "b9"}
+
+	found := []reconcile.Anomaly{
+		zero("action-pending:a1", synthAffected(a1, 1)),
+		synthAnomaly("action-pending:a1", 5, synthAffected(a2, 5)),
+		synthAnomaly(reconcile.CausePlatformUnreadable, 4, synthAffected(p1, 4)),
+		zero("item-unexplained:u1", synthAffected(u1, 1)),
+		zero("sandbox-unrecorded:b9", synthAffected(b9, 1)),
+	}
+	candidates := []reconcile.Anomaly{
+		zero(reconcile.CausePlatformUnreadable, synthAffected(a3, 2)),
+		zero(reconcile.CauseUsageLimit, synthAffected(a1, 2)),
+		synthAnomaly(reconcile.CauseUsageLimit, 6, synthAffected(a2, 6)),
+	}
+	stalls := []reconcile.StallFact{{Key: reconcile.CauseUsageLimit, Object: r1, Since: onReadAt(1)}}
+	previous := []reconcile.Anomaly{synthAnomaly("item-unexplained:u1", 3)}
+	want := []reconcile.Anomaly{
+		zero("sandbox-unrecorded:b9", synthAffected(b9, 1)),
+		synthAnomaly("item-unexplained:u1", 3, synthAffected(u1, 1)),
+		synthAnomaly(reconcile.CausePlatformUnreadable, 4, synthAffected(a3, 2), synthAffected(p1, 4)),
+		synthAnomaly("action-pending:a1", 5, synthAffected(a1, 1), synthAffected(a2, 5)),
+		synthAnomaly(reconcile.CauseUsageLimit, 6, synthAffected(a1, 2), synthAffected(a2, 6)),
+	}
+	synthCheck(t, reconcile.Synthesize(found, candidates, stalls, previous), want)
+}
+
 // TestSynthesizeResultFitsStore checks that the result has unique valid keys,
 // source reconcile, no dispatch stop or mark, the required order, does not
 // depend on the order of distinct findings and leaves the inputs unchanged.

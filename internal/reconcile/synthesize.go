@@ -13,8 +13,10 @@ import (
 // marker carried by a found anomaly or by a stall record in stalls, the anomaly
 // being created when only a stall record carries it; other candidates are
 // dropped. Nothing else of a stall record is taken. For a key reported on
-// read, Since is the earlier of its own and the earliest non-zero Since of the
-// same key in previous. Every anomaly has source SourceReconcile,
+// read, Since is the earlier of its own and the earliest Since of the same key
+// in previous. A zero Since, an unknown start, never counts as the earliest:
+// an anomaly's Since is zero only when every Since it is taken from is zero.
+// Every anomaly has source SourceReconcile,
 // StopsDispatch false and Known nil; affected objects are sorted by project,
 // kind and ID, and anomalies by Since, then key. Keys are taken as given, so
 // the result holds valid keys when the inputs do. The inputs are not modified.
@@ -26,7 +28,7 @@ func Synthesize(found, candidates []Anomaly, stalls []StallFact, previous []Anom
 			m = &Anomaly{Key: a.Key, Source: SourceReconcile, Since: a.Since}
 			merged[a.Key] = m
 		}
-		if a.Since.Before(m.Since) {
+		if synthEarlier(a.Since, m.Since) {
 			m.Since = a.Since
 		}
 		for _, af := range a.Affected {
@@ -50,13 +52,13 @@ func Synthesize(found, candidates []Anomaly, stalls []StallFact, previous []Anom
 
 	first := map[CauseKey]time.Time{}
 	for _, p := range previous {
-		if t, ok := first[p.Key]; p.Key.ReportedOnRead() && !p.Since.IsZero() && (!ok || p.Since.Before(t)) {
+		if p.Key.ReportedOnRead() && synthEarlier(p.Since, first[p.Key]) {
 			first[p.Key] = p.Since
 		}
 	}
 	var result []Anomaly
 	for _, m := range merged {
-		if t, ok := first[m.Key]; ok && t.Before(m.Since) {
+		if t := first[m.Key]; synthEarlier(t, m.Since) {
 			m.Since = t
 		}
 		slices.SortFunc(m.Affected, func(a, b Affected) int { return onReadCompareObject(a.Object, b.Object) })
@@ -66,4 +68,10 @@ func Synthesize(found, candidates []Anomaly, stalls []StallFact, previous []Anom
 		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.Key, b.Key))
 	})
 	return result
+}
+
+// synthEarlier reports whether t is to replace earliest as the earliest
+// time: t is not zero, and earliest is zero or later than t.
+func synthEarlier(t, earliest time.Time) bool {
+	return !t.IsZero() && (earliest.IsZero() || t.Before(earliest))
 }
