@@ -137,6 +137,7 @@ func TestReportUnrestricted(t *testing.T) {
 	f, d := reportBook()
 	f.event("work-a", ledger.Cancelled{})
 	d.status["work-a"] = f.book.Events["work-a"][1]
+	d.ended["work-a"] = true
 	if _, err := report(f.book, d, reportOn("work-a", ledger.EventStarted)); err != nil {
 		t.Errorf("report on a cancelled work item: %v", err)
 	}

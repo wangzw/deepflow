@@ -45,6 +45,7 @@ func New(cfg Config) (*Writer, error) {
 // CreateItems creates the items of in with their dependencies and their
 // created events. Errors are those of the Runner, and of the call: ErrForm for
 // a malformed call, a *ledger.TextError for a text that breaks its format,
+// *ledger.NotFoundError for a project that is not registered,
 // *ledger.NotFoundError and *ledger.TargetNotFoundError for a missing item,
 // and a *ledger.CycleError for a dependency cycle. Errors come back unchanged.
 func (w *Writer) CreateItems(ctx context.Context, tx *gorm.DB, in ledger.CreateInput) (ledger.CreateResult, error) {
@@ -60,8 +61,10 @@ func (w *Writer) CreateItems(ctx context.Context, tx *gorm.DB, in ledger.CreateI
 // identifier, with the approval identifier for an approved event. Errors are
 // those of the Runner, and of the call: ErrForm for a malformed call or a kind
 // that is not recordable, a *ledger.TextError for a text that breaks its
-// format, and *ledger.NotFoundError and *ledger.TargetNotFoundError for a
-// missing item, submission, plan version or cause. They come back unchanged.
+// format, ledger.ErrEnded for an item that has ended and takes no event of
+// that kind, and *ledger.NotFoundError and *ledger.TargetNotFoundError for a
+// missing item, submission, plan version, cause or, for dependency-arranged,
+// dependency. They come back unchanged.
 func (w *Writer) RecordEvent(ctx context.Context, tx *gorm.DB, in ledger.EventInput) (ledger.EventResult, error) {
 	applied, err := w.runner.Run(ctx, tx, &recordEvent{in: in, derivation: w.derivation})
 	if err != nil {
