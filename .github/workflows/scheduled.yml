@@ -73,3 +73,55 @@ jobs:
 
       - name: Run the suite
         run: make ci-scheduled TAG=${{ matrix.suite }}
+
+  scheduled-dist:
+    name: scheduled-dist-${{ matrix.arch }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Limit mise to Go
+        run: echo "MISE_ENABLE_TOOLS=go" >> "${GITHUB_ENV}"
+
+      - name: Install Go from .mise.toml
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: go
+
+      - name: Resolve the Go cache directories
+        id: go-cache
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "${GITHUB_OUTPUT}"
+          echo "buildcache=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore the Go module cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+
+      - name: Restore the Go build cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-scheduled-dist-${{ matrix.arch }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-scheduled-dist-${{ matrix.arch }}-${{ runner.os }}-
+
+      - name: Build the release directory
+        run: make dist DIST_ARCHS=${{ matrix.arch }}
+
+      - name: Check the release directory
+        run: make dist-check DIST_ARCHS=${{ matrix.arch }}
