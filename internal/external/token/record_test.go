@@ -81,3 +81,23 @@ func TestLoadStartsInvalid(t *testing.T) {
 		t.Fatal("want the store failure returned")
 	}
 }
+
+// TestLoadRejectsUnknownFailure checks that a stored invalid state whose failure
+// is not a known one is an error and does not make the forge token-invalid,
+// while another tenant's valid record is still loaded.
+func TestLoadRejectsUnknownFailure(t *testing.T) {
+	r := newRoundRig(t, "tok-1")
+	r.store.states[storeKey{credTenant, roundForge}] = storedState{invalid: true, failure: "bogus"}
+	if err := r.k.Load(r.ctx); err == nil {
+		t.Fatal("want an error for the unknown stored failure")
+	}
+	if r.mode() != forge.GateAvailable || r.wakes.Load() != 0 {
+		t.Fatalf("unknown failure loaded: mode %q, notifications %d", r.mode(), r.wakes.Load())
+	}
+
+	r.store.states[storeKey{tenantB, roundForge}] = storedState{invalid: true, failure: external.TokenRejected}
+	if err := r.k.Load(r.ctx); err == nil {
+		t.Fatal("want an error for the unknown stored failure")
+	}
+	wantRoundTokenError(t, "other tenant loaded", r.k.Gate().Admit(r.ctx, roundForge), external.TokenRejected)
+}
