@@ -1,7 +1,6 @@
 package kinds
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -233,9 +232,7 @@ func TestJudgeKinds(t *testing.T) {
 			doc := `{"kind":"` + kind + `","submission":"` + judgeSubmission + `","issues":[` +
 				`{"id":"I1","owner":"plan","text":"a"},{"id":"I2","owner":"plan","text":"b"},{"id":"I1","owner":"plan","text":"c"}]}`
 			_, err := Decode([]byte(doc))
-			if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), "/issues/2/id") {
-				t.Errorf("%s: err = %v, want ErrMalformed naming /issues/2/id", kind, err)
-			}
+			checkPointer(t, err, "/issues/2/id")
 			ok := strings.Replace(doc, `"id":"I1","owner":"plan","text":"c"`, `"id":"I3","owner":"plan","text":"c"`, 1)
 			if _, err := Decode([]byte(ok)); err != nil {
 				t.Errorf("%s: distinct ids rejected: %v", kind, err)
@@ -249,9 +246,7 @@ func TestJudgeKinds(t *testing.T) {
 			`{"unit":"` + judgeUnitB + `","version":1,"conclusion":"start"},` +
 			`{"unit":"` + judgeUnitA + `","version":2,"conclusion":"start"}]}`
 		_, err := Decode([]byte(doc))
-		if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), "/units/2/unit") {
-			t.Errorf("err = %v, want ErrMalformed naming /units/2/unit", err)
-		}
+		checkPointer(t, err, "/units/2/unit")
 		ok := strings.Replace(doc, judgeUnitA+`","version":2`, "9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f\",\"version\":2", 1)
 		if _, err := Decode([]byte(ok)); err != nil {
 			t.Errorf("distinct units rejected: %v", err)

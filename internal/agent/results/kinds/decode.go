@@ -22,9 +22,24 @@ var (
 	// a JSON object, a member has the wrong JSON type or is null, a member is
 	// unknown, an integer is outside ±(2^53-1), data follows the document or a
 	// local identifier repeats. The message names the JSON pointer of the
-	// offending member when it is known.
+	// offending member when it is known, and the error is then a
+	// *PointerError.
 	ErrMalformed = errors.New("malformed result")
 )
+
+// PointerError is the error of Decode for a malformed member it can locate.
+// Its message is the message of Err.
+type PointerError struct {
+	// Pointer is the JSON pointer (RFC 6901) of the offending member.
+	Pointer string
+	// Err describes the problem and wraps ErrMalformed.
+	Err error
+}
+
+func (e *PointerError) Error() string { return e.Err.Error() }
+
+// Unwrap returns Err.
+func (e *PointerError) Unwrap() error { return e.Err }
 
 // Decode decodes a result document into the Go type of the kind its kind
 // member names, then checks that the kind's local identifiers do not repeat.
@@ -34,7 +49,9 @@ var (
 // sets or forms: callers decode documents that passed the kind's schema. An
 // integer member written with a zero fraction or an exponent, which the schema
 // counts as an integer, decodes to its value. The error wraps ErrUnknownKind
-// or ErrMalformed. Safe for concurrent use.
+// or ErrMalformed; a malformed member Decode can locate, a repeated local
+// identifier included, is reported as a *PointerError. Safe for concurrent
+// use.
 func Decode(data []byte) (Result, error) {
 	return global.decode(data)
 }
@@ -71,7 +88,7 @@ func (r *registry) decode(data []byte) (Result, error) {
 	}
 	if c, ok := res.(duplicateChecker); ok {
 		if err := c.checkDuplicates(); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrMalformed, err)
+			return nil, err
 		}
 	}
 	return res, nil
@@ -101,7 +118,7 @@ func canonicalValue(v any, t reflect.Type, ptr string) (any, error) {
 		t = t.Elem()
 	}
 	if v == nil {
-		return nil, fmt.Errorf("%w: %s: null is not a value", ErrMalformed, displayPointer(ptr))
+		return nil, atPointer(ptr, fmt.Errorf("%w: %s: null is not a value", ErrMalformed, displayPointer(ptr)))
 	}
 	if t == timeType {
 		s, ok := v.(string)
@@ -110,11 +127,11 @@ func canonicalValue(v any, t reflect.Type, ptr string) (any, error) {
 		}
 		encoded, err := json.Marshal(s)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %w", ErrMalformed, displayPointer(ptr), err)
+			return nil, atPointer(ptr, fmt.Errorf("%w: %s: %w", ErrMalformed, displayPointer(ptr), err))
 		}
 		var tm time.Time
 		if err := tm.UnmarshalJSON(encoded); err != nil {
-			return nil, fmt.Errorf("%w: %s: %w", ErrMalformed, displayPointer(ptr), err)
+			return nil, atPointer(ptr, fmt.Errorf("%w: %s: %w", ErrMalformed, displayPointer(ptr), err))
 		}
 		return s, nil
 	}
@@ -131,7 +148,8 @@ func canonicalValue(v any, t reflect.Type, ptr string) (any, error) {
 		for _, name := range slices.Sorted(maps.Keys(obj)) {
 			ft, ok := fields[name]
 			if !ok {
-				return nil, fmt.Errorf("%w: %s: unknown member", ErrMalformed, pointer(ptr, name))
+				p := pointer(ptr, name)
+				return nil, atPointer(p, fmt.Errorf("%w: %s: unknown member", ErrMalformed, p))
 			}
 			c, err := canonicalValue(obj[name], ft, pointer(ptr, name))
 			if err != nil {
@@ -168,11 +186,11 @@ func canonicalValue(v any, t reflect.Type, ptr string) (any, error) {
 		}
 		i, ok := integerValue(n.String(), t.Bits())
 		if !ok || i > maxSafeInteger || i < -maxSafeInteger {
-			return nil, fmt.Errorf("%w: %s: %s is not an integer within ±%d that fits %v", ErrMalformed, displayPointer(ptr), n, int64(maxSafeInteger), t)
+			return nil, atPointer(ptr, fmt.Errorf("%w: %s: %s is not an integer within ±%d that fits %v", ErrMalformed, displayPointer(ptr), n, int64(maxSafeInteger), t))
 		}
 		return i, nil
 	default:
-		return nil, fmt.Errorf("%w: %s: result documents do not use Go kind %v", ErrMalformed, displayPointer(ptr), t.Kind())
+		return nil, atPointer(ptr, fmt.Errorf("%w: %s: result documents do not use Go kind %v", ErrMalformed, displayPointer(ptr), t.Kind()))
 	}
 	return v, nil
 }
@@ -213,12 +231,16 @@ func integerValue(lit string, bits int) (int64, bool) {
 }
 
 func wrongType(ptr, want string) error {
-	return fmt.Errorf("%w: %s: want %s", ErrMalformed, displayPointer(ptr), want)
+	return atPointer(ptr, fmt.Errorf("%w: %s: want %s", ErrMalformed, displayPointer(ptr), want))
+}
+
+func atPointer(ptr string, err error) error {
+	return &PointerError{Pointer: ptr, Err: err}
 }
 
 // duplicateChecker is implemented by a kind type that has duplicate rules.
-// Decode calls it on the decoded value; the error names the JSON pointer of the
-// repeated value.
+// Decode calls it on the decoded value and returns its error as is: a
+// *PointerError that names the repeated value.
 type duplicateChecker interface {
 	checkDuplicates() error
 }
@@ -234,11 +256,11 @@ func newUniqueValues(member string) *uniqueValues {
 	return &uniqueValues{member: member, first: map[string]string{}}
 }
 
-// add records value, found at the JSON pointer ptr. It returns an error naming
-// both pointers when the value was added before.
+// add records value, found at the JSON pointer ptr. It returns a *PointerError
+// at ptr, whose message names both pointers, when the value was added before.
 func (u *uniqueValues) add(value, ptr string) error {
 	if first, ok := u.first[value]; ok {
-		return fmt.Errorf("%s: %s %q repeats %s", ptr, u.member, value, first)
+		return atPointer(ptr, fmt.Errorf("%w: %s: %s %q repeats %s", ErrMalformed, ptr, u.member, value, first))
 	}
 	u.first[value] = ptr
 	return nil

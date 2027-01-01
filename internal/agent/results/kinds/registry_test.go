@@ -185,36 +185,48 @@ func TestDecode(t *testing.T) {
 		})
 	}
 
+	// message is a part of the error's message; pointer is the Pointer of the
+	// *PointerError, empty when Decode cannot locate the problem.
 	for _, c := range []struct {
-		name   string
-		doc    string
-		member string
+		name    string
+		doc     string
+		message string
+		pointer string
 	}{
-		{"not JSON", `{"kind": `, ""},
-		{"not an object", `["assistant.reply"]`, ""},
-		{"trailing data", assistantDoc + ` {}`, ""},
-		{"trailing garbage", assistantDoc + ` x`, ""},
-		{"an unknown member", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": "a"}], "colour": "red"}`, "/colour"},
-		{"an unknown nested member", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": "a", "colour": "red"}]}`, "/replies/0/colour"},
-		{"a member name in another case", `{"kind": "assistant.reply", "Replies": [{"to": "q1", "text": "a"}]}`, "/Replies"},
-		{"a list of the wrong type", `{"kind": "assistant.reply", "replies": "a"}`, "/replies"},
-		{"a nested string of the wrong type", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": 1}]}`, "/replies/0/text"},
-		{"a repeated local identifier", `{"kind": "sample.duplicates", "entries": [{"ref": "a"}, {"ref": "b"}, {"ref": "a"}]}`, `/entries/2/ref: ref "a" repeats /entries/0/ref`},
-		{"a fractional integer", `{"kind": "sample.rules", "count": 1.5}`, "/count"},
-		{"an integer out of range", `{"kind": "sample.rules", "count": 1e30}`, "/count"},
-		{"an integer with a huge exponent", `{"kind": "sample.rules", "count": 1e-999999999999}`, "/count"},
-		{"an integer above the safe range", `{"kind": "sample.rules", "count": 9007199254740992}`, "/count"},
-		{"an integer below the safe range", `{"kind": "sample.rules", "count": -9007199254740992}`, "/count"},
-		{"an integer above the safe range with a zero fraction", `{"kind": "sample.rules", "count": 9007199254740992.0}`, "/count"},
-		{"an integer above the safe range with an exponent", `{"kind": "sample.rules", "count": 9007200000000000e0}`, "/count"},
-		{"a null required member", `{"kind": "sample.rules", "title": null}`, "/title"},
-		{"a null optional member", `{"kind": "sample.rules", "right": null}`, "/right"},
-		{"a time that does not exist", `{"kind": "sample.rules", "at": "2027-02-30T00:00:00Z"}`, "/at"},
+		{"not JSON", `{"kind": `, "", ""},
+		{"not an object", `["assistant.reply"]`, "", ""},
+		{"trailing data", assistantDoc + ` {}`, "", ""},
+		{"trailing garbage", assistantDoc + ` x`, "", ""},
+		{"an unknown member", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": "a"}], "colour": "red"}`, "/colour", "/colour"},
+		{"an unknown nested member", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": "a", "colour": "red"}]}`, "/replies/0/colour", "/replies/0/colour"},
+		{"a member name in another case", `{"kind": "assistant.reply", "Replies": [{"to": "q1", "text": "a"}]}`, "/Replies", "/Replies"},
+		{"a member name that needs escaping", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": "a"}], "a/b~c": 1}`, "/a~1b~0c", "/a~1b~0c"},
+		{"a list of the wrong type", `{"kind": "assistant.reply", "replies": "a"}`, "/replies", "/replies"},
+		{"a nested string of the wrong type", `{"kind": "assistant.reply", "replies": [{"to": "q1", "text": 1}]}`, "/replies/0/text", "/replies/0/text"},
+		{"a repeated local identifier", `{"kind": "sample.duplicates", "entries": [{"ref": "a"}, {"ref": "b"}, {"ref": "a"}]}`, `malformed result: /entries/2/ref: ref "a" repeats /entries/0/ref`, "/entries/2/ref"},
+		{"a fractional integer", `{"kind": "sample.rules", "count": 1.5}`, "/count", "/count"},
+		{"an integer out of range", `{"kind": "sample.rules", "count": 1e30}`, "/count", "/count"},
+		{"an integer with a huge exponent", `{"kind": "sample.rules", "count": 1e-999999999999}`, "/count", "/count"},
+		{"an integer above the safe range", `{"kind": "sample.rules", "count": 9007199254740992}`, "/count", "/count"},
+		{"an integer below the safe range", `{"kind": "sample.rules", "count": -9007199254740992}`, "/count", "/count"},
+		{"an integer above the safe range with a zero fraction", `{"kind": "sample.rules", "count": 9007199254740992.0}`, "/count", "/count"},
+		{"an integer above the safe range with an exponent", `{"kind": "sample.rules", "count": 9007200000000000e0}`, "/count", "/count"},
+		{"a null required member", `{"kind": "sample.rules", "title": null}`, "malformed result: /title: null is not a value", "/title"},
+		{"a null optional member", `{"kind": "sample.rules", "right": null}`, "/right", "/right"},
+		{"a time that does not exist", `{"kind": "sample.rules", "at": "2027-02-30T00:00:00Z"}`, "/at", "/at"},
+		{"a time that is not a string", `{"kind": "sample.rules", "at": 1}`, "malformed result: /at: want a string", "/at"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := testRegistry(t).decode([]byte(c.doc))
-			if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), c.member) {
-				t.Errorf("error %v, want ErrMalformed naming %q", err, c.member)
+			if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), c.message) {
+				t.Errorf("error %v, want ErrMalformed naming %q", err, c.message)
+			}
+			if c.pointer != "" {
+				checkPointer(t, err, c.pointer)
+				return
+			}
+			if pe := (*PointerError)(nil); errors.As(err, &pe) {
+				t.Errorf("error %v locates the problem at %q, want no location", err, pe.Pointer)
 			}
 		})
 	}
@@ -274,6 +286,16 @@ func testRegistry(t *testing.T) *registry {
 		t.Fatalf("newRegistry: %v", err)
 	}
 	return r
+}
+
+// checkPointer fails unless err is a *PointerError at want that wraps
+// ErrMalformed and whose message names want.
+func checkPointer(t *testing.T, err error, want string) {
+	t.Helper()
+	var pe *PointerError
+	if !errors.As(err, &pe) || pe.Pointer != want || !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), want) {
+		t.Errorf("error %v, want a *PointerError at %s that wraps ErrMalformed", err, want)
+	}
 }
 
 // TestAssistantKinds checks the form of assistant.reply: at least one reply

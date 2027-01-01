@@ -1,7 +1,6 @@
 package kinds
 
 import (
-	"errors"
 	"maps"
 	"os"
 	"reflect"
@@ -219,10 +218,10 @@ func TestArchitectResult(t *testing.T) {
 			{"added work item repeats a unit", doc("t1", "d1", "u1"), "/modify/0/add_work_items/0/ref"},
 			{"decision repeats a task", doc("d1", "d1", "w2"), "/add_tasks/0/ref"},
 		} {
-			_, err := Decode([]byte(c.doc))
-			if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), c.pointer) {
-				t.Errorf("%s: err = %v, want ErrMalformed naming %s", c.name, err, c.pointer)
-			}
+			t.Run(c.name, func(t *testing.T) {
+				_, err := Decode([]byte(c.doc))
+				checkPointer(t, err, c.pointer)
+			})
 		}
 		if _, err := Decode([]byte(doc("t1", "d1", "w2"))); err != nil {
 			t.Errorf("distinct refs rejected: %v", err)
@@ -247,10 +246,10 @@ func TestArchitectResult(t *testing.T) {
 			{"within a new unit", doc(unit("u1", "1", "1"), change(testUUID, "1")), "/add_units/0/work_items/1/number"},
 			{"across changes of one item", doc(unit("u1", "1", "2"), change(testUUID, "3")+","+change(testUUID, "3")), "/modify/1/add_work_items/0/number"},
 		} {
-			_, err := Decode([]byte(c.doc))
-			if !errors.Is(err, ErrMalformed) || !strings.Contains(err.Error(), c.pointer) {
-				t.Errorf("%s: err = %v, want ErrMalformed naming %s", c.name, err, c.pointer)
-			}
+			t.Run(c.name, func(t *testing.T) {
+				_, err := Decode([]byte(c.doc))
+				checkPointer(t, err, c.pointer)
+			})
 		}
 		distinct := doc(unit("u1", "1", "2")+","+unit("u2", "1", "2"), change(testUUID, "1")+","+change(testUUID2, "1"))
 		if _, err := Decode([]byte(distinct)); err != nil {
