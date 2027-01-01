@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -37,7 +38,8 @@ var (
 	accepted, existing, elsewhere     = ids.ReportID(uid(41)), ids.ReportID(uid(42)), ids.ReportID(uid(43))
 	sent, declined, unknownReport     = ids.ReportID(uid(44)), ids.ReportID(uid(45)), ids.ReportID(uid(46))
 	engineer, engineerRun, pendingOne = ids.SessionID(uid(51)), ids.RunID(uid(52)), ids.PendingID(uid(61))
-	collator                          = ids.SessionID(uid(57))
+	architect, architectRun           = ids.SessionID(uid(53)), ids.RunID(uid(54))
+	dispatcher, idle, collator        = ids.SessionID(uid(55)), ids.SessionID(uid(56)), ids.SessionID(uid(57))
 	conversation                      = ids.ConversationID(uid(71))
 )
 
@@ -56,12 +58,15 @@ type rig struct {
 // with an engine record and one with a train record, all three ended; the
 // reports accepted, existing (pointing to the open unit) and declined; the
 // fault of main repaired in the open task by the repair unit; an action on
-// the open unit; a batch of the collated unit that a dispatcher session
-// collates and one of the queued unit whose collation waits; and, for
-// another project, a report of its own and the report the open task sent.
-// The ports answer for the open unit and task, the repair unit (landed), the
-// task from the accepted report, the engineer of the open unit and the issue
-// of the open task.
+// the open unit; the open task's architect queue, whose entry about the open
+// unit the architect's run took; train report 7 about the open unit; the
+// dispatcher looking into the fault of main; a batch of the collated unit
+// that a dispatcher session collates and one of the queued unit whose
+// collation waits; and, for another project, a report of its own, the report
+// the open task sent and its own train report 7. The ports answer for the
+// open unit and task, the repair unit (landed), the task from the accepted
+// report, the architect, the dispatchers, the engineer of the open unit and
+// the issue of the open task.
 func open(t *testing.T) rig {
 	t.Helper()
 	s, err := store.New(store.Config{DB: storetest.Open(t), Seq: changeseq.New()})
@@ -93,7 +98,23 @@ func open(t *testing.T) rig {
 	if err := s.Transact(r.ctx, func(ctx context.Context, tx *gorm.DB) error { _, _, err := s.AddAction(ctx, tx, action); return err }); err != nil {
 		t.Fatalf("AddAction: %v", err)
 	}
+	queued := func(units []ids.ItemID, run ids.RunID) store.QueueItem {
+		return store.QueueItem{
+			Project: project, Owner: store.Object{Kind: string(flow.ObjectTask), ID: string(openTask)}, Box: records.BoxArchitect,
+			Kind: string(flow.OriginTrainReport), Units: units, CreatedAt: at(1), TakenRun: run,
+		}
+	}
 	rows := func(ctx context.Context, tx *gorm.DB) error {
+		for _, q := range []store.QueueItem{queued([]ids.ItemID{treeUnit}, ""), queued([]ids.ItemID{openUnit}, architectRun)} {
+			if _, err := s.AddQueueItem(ctx, tx, q); err != nil {
+				return err
+			}
+		}
+		for p, unit := range map[ids.ProjectID]ids.ItemID{project: openUnit, otherProject: "unit-o"} {
+			if err := s.PutTrainReport(ctx, tx, store.TrainReport{Project: p, Unit: unit, No: 7, ReceivedAt: at(1)}); err != nil {
+				return err
+			}
+		}
 		for unit, session := range map[ids.ItemID]ids.SessionID{collatedUnit: collator, queuedUnit: ""} {
 			b, err := s.AddPlanBatch(ctx, tx, store.PlanBatch{
 				Project: project, Task: openTask, Step: string(flow.BatchCollating), Members: []store.BatchMember{{Unit: unit, Version: 1}}, CreatedAt: at(1),
@@ -106,7 +127,8 @@ func open(t *testing.T) rig {
 				return err
 			}
 		}
-		return nil
+		_, err := s.AddDispatchEntry(ctx, tx, store.DispatchEntry{Project: project, Kind: "investigate", TargetBranch: "main", Session: dispatcher, CreatedAt: at(1)})
+		return err
 	}
 	if err := s.Transact(r.ctx, rows); err != nil {
 		t.Fatalf("store rows: %v", err)
@@ -181,8 +203,16 @@ func (r *rig) ports() {
 		},
 	}
 	owner := port.Owner{Project: project, Item: openUnit}
+	sessions := map[ids.SessionID]port.SessionInfo{
+		architect:  {ID: architect, Kind: port.SessionKindArchitect, Owner: port.Owner{Project: project, Item: openTask}},
+		dispatcher: {ID: dispatcher, Kind: port.SessionKindDispatcher, Owner: port.Owner{Project: project}},
+		idle:       {ID: idle, Kind: port.SessionKindDispatcher, Owner: port.Owner{Project: project}},
+	}
 	r.agent = &porttest.Agent{
 		SessionFunc: func(_ context.Context, _ *gorm.DB, id ids.SessionID) (port.SessionInfo, error) {
+			if s, ok := sessions[id]; ok {
+				return s, nil
+			}
 			return port.SessionInfo{ID: id, Kind: port.SessionKindEngineer, Owner: owner}, nil
 		},
 		RunFunc: func(_ context.Context, _ *gorm.DB, id ids.RunID) (port.RunInfo, error) {
@@ -233,6 +263,26 @@ func conclusion(report ids.ReportID) core.Input {
 	return input(core.InputDeliveryConclusion, core.DeliveryInput{Report: report, Number: 1, From: otherProject, Conclusion: flow.ReportAccepted})
 }
 
+func run(s ids.SessionID, r kinds.Result) core.Input {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		panic(err)
+	}
+	out := port.Outcome{Kind: port.OutcomeValidResult, Result: &port.Result{Kind: string(r.ResultKind()), Raw: raw}}
+	return input(core.InputRunOutcome, core.RunInput{Run: architectRun, Session: s, Outcome: out, Result: r})
+}
+
+func trainAnswer(no int64) core.Input {
+	return run(architect, &kinds.ArchitectResult{
+		Conclusion:  kinds.Conclusion{Matter: "2", Outcome: kinds.OutcomeAnswerTrain},
+		TrainAnswer: &kinds.TrainAnswer{Report: no, Answer: kinds.TrainAnswerKindRetry},
+	})
+}
+
+func rootCause(s ids.SessionID) core.Input {
+	return run(s, &kinds.DispatcherRootCause{Cause: kinds.CauseKindUnit, Explanation: "broke it", Unit: repairUnit})
+}
+
 func to(t core.Table, in core.TableInput, kind core.ObjectKind, id string) core.Route {
 	return core.Route{Table: t, Input: in, Object: core.ObjectRef{Kind: kind, ID: id}}
 }
@@ -244,8 +294,10 @@ func to(t core.Table, in core.TableInput, kind core.ObjectKind, id string) core.
 // have all ended, or whose task's requirement is withdrawn; the task that
 // sent a report stored by the receiving project; the object of a recorded
 // action; the item of an issue; the owner of a session and of a run; the
-// subject of a pending item; the report a reopened task came from; and
-// whether a cancelled unit is in a batch a dispatcher session collates.
+// subject of a pending item; the report a reopened task came from; the unit
+// of a train report and of the queue entry an architect's run took; the
+// target branch a dispatcher looks into; and whether a cancelled unit is in a
+// batch a dispatcher session collates.
 func TestRouterReads(t *testing.T) {
 	const paused, ended, stop = "暂停和恢复项目", "一个任务或单元结束", "重试、丢弃会话、中断和终止运行"
 	unitOf := func(in core.TableInput, id ids.ItemID) core.Route {
@@ -285,6 +337,13 @@ func TestRouterReads(t *testing.T) {
 		{"interrupt", control(flow.InterruptRun{Run: engineerRun}), []core.Route{unitOf(stop, openUnit)}},
 		{"answer", control(flow.AnswerPending{Pending: pendingOne, Choice: "go"}), []core.Route{unitOf("engineer 的待定事项和用户的答复", openUnit)}},
 		{"reopened", event(reportTask, port.EventReopened), []core.Route{trigger(core.ObjectTask, reportTask), reportOf("出自它的任务重开", accepted)}},
+		{"train answer", trainAnswer(7), []core.Route{
+			taskOf("用户对 architect 说的话", openTask), unitOf("对报告的答复", openUnit), unitOf("对交办的事的结论", openUnit),
+		}},
+		{"root cause", rootCause(dispatcher), []core.Route{
+			to(core.TableDispatcher, "用户的话", core.ObjectProject, ""), to(core.TableDispatcher, "目标分支故障的起因", core.ObjectProject, ""),
+			to(core.TableFaults, "调度会话指出起因", core.ObjectTargetBranch, "main"), taskOf("目标分支故障指向它的单元", openTask),
+		}},
 		{"cancel in a collation", control(flow.CancelUnit{Unit: collatedUnit}), []core.Route{
 			unitOf("撤销单元", collatedUnit), to(core.TableDispatcher, "对照期间批里的单元撤销、计划收回，或写明按原计划继续", core.ObjectProject, ""),
 		}},
@@ -304,12 +363,21 @@ func TestRouterReads(t *testing.T) {
 	}
 }
 
-// TestRouterMissing checks that a report nobody stored, an action not
+// TestRouterMissing checks that a report nobody stored, a train report the
+// project did not receive, a dispatcher looking into no fault, an action not
 // recorded and a task the ledger does not know are errors.
 func TestRouterMissing(t *testing.T) {
 	r := open(t)
 	if _, err := r.route(conclusion(unknownReport)); !errors.Is(err, core.ErrUnknownItem) {
 		t.Errorf("unknown report: %v, want ErrUnknownItem", err)
+	}
+	r.ports()
+	if _, err := r.route(trainAnswer(8)); !errors.Is(err, core.ErrUnknownItem) {
+		t.Errorf("unknown train report: %v, want ErrUnknownItem", err)
+	}
+	r.ports()
+	if _, err := r.route(rootCause(idle)); !errors.Is(err, core.ErrUnknownItem) {
+		t.Errorf("no fault looked into: %v, want ErrUnknownItem", err)
 	}
 	r.ports()
 	if _, err := r.route(control(flow.Retry{Target: flow.RetryTarget{Action: "start-engineer:x"}})); !errors.Is(err, store.ErrNotFound) {

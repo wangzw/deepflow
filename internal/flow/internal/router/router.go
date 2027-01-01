@@ -14,6 +14,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/internal/records"
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -185,6 +186,39 @@ func (v resolver) Faults() ([]core.FaultRef, error) {
 		out[i] = core.FaultRef{Branch: f.TargetBranch, Task: f.Task, RepairUnits: f.RepairUnits}
 	}
 	return out, err
+}
+
+// Matter finds the open entry of task's architect queue that run took.
+func (v resolver) Matter(task ids.ItemID, run ids.RunID) ([]ids.ItemID, error) {
+	items, err := v.repo.QueueItems(v.ctx, v.tx, store.QueueFilter{
+		Projects: []ids.ProjectID{v.project}, Owners: []store.Object{{Kind: string(flow.ObjectTask), ID: string(task)}},
+		Boxes: []string{records.BoxArchitect}, OpenOnly: true,
+	})
+	i := slices.IndexFunc(items, func(q store.QueueItem) bool { return q.TakenRun == run })
+	if err != nil || i < 0 {
+		return nil, err
+	}
+	return items[i].Units, nil
+}
+
+func (v resolver) TrainReport(no int64) (ids.ItemID, error) {
+	reports, err := v.repo.TrainReports(v.ctx, v.tx, store.UnitFilter{Projects: []ids.ProjectID{v.project}})
+	i := slices.IndexFunc(reports, func(r store.TrainReport) bool { return r.No == no })
+	if err != nil || i < 0 {
+		return "", firstError(err, fmt.Errorf("%w: train report %d", core.ErrUnknownItem, no))
+	}
+	return reports[i].Unit, nil
+}
+
+// Investigation finds the open entry of the dispatcher queue that session
+// works on.
+func (v resolver) Investigation(session ids.SessionID) (string, error) {
+	entries, err := v.repo.DispatchEntries(v.ctx, v.tx, store.DispatchFilter{Projects: []ids.ProjectID{v.project}, OpenOnly: true})
+	i := slices.IndexFunc(entries, func(e store.DispatchEntry) bool { return e.Session == session && e.TargetBranch != "" })
+	if err != nil || i < 0 {
+		return "", firstError(err, fmt.Errorf("%w: fault looked into by %s", core.ErrUnknownItem, session))
+	}
+	return entries[i].TargetBranch, nil
 }
 
 func firstError(errs ...error) error {

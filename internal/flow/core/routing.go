@@ -43,6 +43,14 @@ type Resolver interface {
 	Reports() ([]ReportRef, error)
 	// Faults returns the current faults of the project's target branches.
 	Faults() ([]FaultRef, error)
+	// Matter returns the units of the entry of task's architect queue that
+	// run was given, none when it was given none.
+	Matter(task ids.ItemID, run ids.RunID) ([]ids.ItemID, error)
+	// TrainReport returns the unit of the merge train report numbered no.
+	TrainReport(no int64) (ids.ItemID, error)
+	// Investigation returns the target branch whose fault the dispatcher
+	// session is looking into.
+	Investigation(session ids.SessionID) (string, error)
 }
 
 // ReportRef is a report the project received as routing reads it.
@@ -71,9 +79,10 @@ type FaultRef struct {
 // which the text after that table names as only making the engine decide
 // again, gives a TableTrigger route about its item, a work item standing for
 // its unit, and the rows of reports and faults that the end of a unit or
-// task or the reopening of a task concerns. It returns ErrInvalid for an
-// input that fails Input.Validate, whose kind it does not route, or whose
-// route fails Route.Validate, and the errors of r.
+// task or the reopening of a task concerns. A route equal to an earlier one
+// is left out. It returns ErrInvalid for an input that fails Input.Validate,
+// whose kind it does not route, or whose route fails Route.Validate, and the
+// errors of r.
 func RouteInput(in Input, r Resolver) ([]Route, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
@@ -96,18 +105,30 @@ func RouteInput(in Input, r Resolver) ([]Route, error) {
 		routes, err = rt.delivery(in.Kind, p.Report)
 	case TimerInput:
 		routes = []Route{timerRoute(in.Kind, p.Object)}
+	case RunInput:
+		routes, err = rt.outcome(p)
+	case QuestionInput:
+		routes, err = rt.question(in.Kind, p.Question, in.Project)
+	case ActionResultInput:
+		routes = []Route{actionRoute(p)}
+	case AssistantInput:
+		routes = []Route{otherRoute("它的运行已经结束", ref(ObjectSession, string(p.Session)))}
 	default:
 		return nil, invalid("input %s has no route", in.Kind)
 	}
 	if err != nil {
 		return nil, err
 	}
+	var out []Route
 	for _, route := range routes {
 		if err := route.Validate(); err != nil {
 			return nil, invalid("route of input %s: %v", in.Kind, err)
 		}
+		if !slices.Contains(out, route) {
+			out = append(out, route)
+		}
 	}
-	return routes, nil
+	return out, nil
 }
 
 // The rows, and the names in "输入的清单", that several inputs share.
@@ -292,23 +313,29 @@ func (rt router) item(item ids.ItemID, unitRow, taskRow TableInput) ([]Route, er
 	return one(itemRoute(in, unitRow, taskRow))
 }
 
-// ownedRoute routes an input about session, of kind and owner, to the row
-// rows give the table of the session's owner: the unit of an engineer or
-// reviewer, the task of an architect, the report of a triage session, the
-// dispatcher queue of the project. Without such a row, and for an assistant
-// session, it goes to TableOther by name about the owner or the session.
-func ownedRoute(session ids.SessionID, kind port.SessionKind, o port.Owner, name TableInput, rows map[Table]TableInput) Route {
-	t, obj := TableOther, ref(ObjectSession, string(session))
+// owner returns the table and object of a session of kind and owner o: the
+// unit of an engineer or reviewer, the task of an architect, the report of a
+// triage session, the dispatcher queue of the project, and for an assistant
+// session the session in TableOther.
+func owner(session ids.SessionID, kind port.SessionKind, o port.Owner) (Table, ObjectRef) {
 	switch kind {
 	case port.SessionKindEngineer, port.SessionKindReviewer:
-		t, obj = TableUnits, ref(ObjectUnit, string(o.Item))
+		return TableUnits, ref(ObjectUnit, string(o.Item))
 	case port.SessionKindArchitect:
-		t, obj = TableTasks, ref(ObjectTask, string(o.Item))
+		return TableTasks, ref(ObjectTask, string(o.Item))
 	case port.SessionKindTriager:
-		t, obj = TableReports, ref(ObjectReport, string(o.Report))
+		return TableReports, ref(ObjectReport, string(o.Report))
 	case port.SessionKindDispatcher:
-		t, obj = TableDispatcher, projectRef
+		return TableDispatcher, projectRef
 	}
+	return TableOther, ref(ObjectSession, string(session))
+}
+
+// ownedRoute routes an input about session, of kind and owner, to the row
+// rows give the table of the session's owner. Without such a row it goes to
+// TableOther by name about the owner.
+func ownedRoute(session ids.SessionID, kind port.SessionKind, o port.Owner, name TableInput, rows map[Table]TableInput) Route {
+	t, obj := owner(session, kind, o)
 	if row, ok := rows[t]; ok {
 		return Route{Table: t, Input: row, Object: obj}
 	}

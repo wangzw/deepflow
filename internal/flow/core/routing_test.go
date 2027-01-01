@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
@@ -25,6 +26,7 @@ var (
 
 	rEngineer, rReviewer, rArchitect = ids.SessionID(uid(121)), ids.SessionID(uid(122)), ids.SessionID(uid(123))
 	rTriager, rDispatcher, rAssist   = ids.SessionID(uid(124)), ids.SessionID(uid(125)), ids.SessionID(uid(126))
+	rForeign                         = ids.SessionID(uid(127))
 	rEngineerRun, rArchitectRun      = ids.RunID(uid(131)), ids.RunID(uid(132))
 	rAssistRun                       = ids.RunID(uid(133))
 
@@ -52,6 +54,9 @@ type resolverFake struct {
 	tasks    []ids.ItemID
 	reports  []core.ReportRef
 	faults   []core.FaultRef
+	matters  map[ids.RunID][]ids.ItemID
+	trains   map[int64]ids.ItemID
+	looks    map[ids.SessionID]string
 	collated []ids.ItemID
 	fail     error
 }
@@ -112,6 +117,17 @@ func (f *resolverFake) Reports() ([]core.ReportRef, error) { return f.reports, f
 
 func (f *resolverFake) Faults() ([]core.FaultRef, error) { return f.faults, f.fail }
 
+func (f *resolverFake) Matter(task ids.ItemID, run ids.RunID) ([]ids.ItemID, error) {
+	if task != rTask {
+		return nil, fmt.Errorf("matter of task %s", task)
+	}
+	return f.matters[run], f.fail
+}
+
+func (f *resolverFake) TrainReport(no int64) (ids.ItemID, error) { return f.trains[no], f.fail }
+
+func (f *resolverFake) Investigation(s ids.SessionID) (string, error) { return f.looks[s], f.fail }
+
 func routingProject() *resolverFake {
 	unit := func(id, task ids.ItemID, st port.Status) port.ItemInfo {
 		return port.ItemInfo{ID: id, Kind: port.ItemKindUnit, Project: testProject, Task: task, Unit: id, Status: st}
@@ -147,6 +163,7 @@ func routingProject() *resolverFake {
 			rTriager:    session(port.SessionKindTriager, port.Owner{Project: testProject, Report: rTriaging}),
 			rDispatcher: session(port.SessionKindDispatcher, port.Owner{Project: testProject}),
 			rAssist:     session(port.SessionKindAssistant, port.Owner{Conversation: testConversation}),
+			rForeign:    session(port.SessionKindArchitect, port.Owner{Project: testOtherProject, Item: ids.ItemID(uid(112))}),
 		},
 		runs: map[ids.RunID]ids.SessionID{rEngineerRun: rEngineer, rArchitectRun: rArchitect, rAssistRun: rAssist},
 		actions: map[ids.IdempotencyKey]core.ObjectRef{
@@ -170,6 +187,9 @@ func routingProject() *resolverFake {
 			{Branch: "main", Task: rTask, RepairUnits: []ids.ItemID{rRepair1, rRepair2}},
 			{Branch: "dev", Task: rTaskB, RepairUnits: []ids.ItemID{rRepair3, rRepair4}},
 		},
+		matters:  map[ids.RunID][]ids.ItemID{rArchitectRun: {rUnit, rClosing}},
+		trains:   map[int64]ids.ItemID{7: rUnit},
+		looks:    map[ids.SessionID]string{rDispatcher: "dev"},
 		collated: []ids.ItemID{rCollated},
 	}
 }
@@ -512,15 +532,236 @@ func laterCases() []routeCase {
 	}
 }
 
+func runIn(s ids.SessionID, r kinds.Result) core.Input {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		panic(err)
+	}
+	out := port.Outcome{Kind: port.OutcomeValidResult, Result: &port.Result{Kind: string(r.ResultKind()), Raw: raw}}
+	return routed(core.InputRunOutcome, core.RunInput{Run: rArchitectRun, Session: s, Outcome: out, Result: r})
+}
+
+func endedIn(s ids.SessionID, out port.Outcome) core.Input {
+	return routed(core.InputRunOutcome, core.RunInput{Run: rEngineerRun, Session: s, Outcome: out})
+}
+
+func questionIn(k core.InputKind, s ids.SessionID) core.Input {
+	q := port.QuestionRecord{ID: "question-1", Run: rEngineerRun, Session: s, Target: rTask, Text: "which branch?"}
+	if k != core.InputQuestionAsked {
+		q.Answer = &port.Answer{Text: "main"}
+	}
+	return routed(k, core.QuestionInput{Question: q})
+}
+
+func resultCases() []routeCase {
+	const (
+		tellUnit, tellTask, tellReport = "用户的话和对它的答复", "用户对 architect 说的话", "用户的话和对它的答复"
+		matter, credentials            = "对交办的事的结论", "凭证取不到而没有启动"
+	)
+	project, task := objectOf(core.ObjectProject, ""), objectOf(core.ObjectTask, string(rTask))
+	dispatcher := func(in core.TableInput) core.Route {
+		return core.Route{Table: core.TableDispatcher, Input: in, Object: project}
+	}
+	withTell := func(r core.Route) []core.Route {
+		tell := map[core.Table]core.Route{
+			core.TableUnits: unitRoute(tellUnit, rUnit), core.TableTasks: taskRoute(tellTask, rTask),
+			core.TableReports: reportRoute(tellReport, rTriaging), core.TableDispatcher: dispatcher("用户的话"),
+		}
+		return []core.Route{tell[r.Table], r}
+	}
+	pending := []kinds.PendingItem{{Kind: "decision", Question: "which?"}}
+	architect := &kinds.ArchitectResult{
+		Conclusion: kinds.Conclusion{Matter: "7", Outcome: kinds.OutcomeChangePlan},
+		Decisions:  []kinds.Decision{{Question: "which?"}}, AddUnits: []kinds.NewUnit{{Ref: "u1", Title: "new"}},
+		Modify: []kinds.ItemChange{{Item: rWork, Title: "renamed"}}, Cancel: []kinds.Cancellation{{Item: rRepair4}, {Item: rWork}},
+		Plans: []kinds.PlanFile{{Unit: rUnit, Path: "plan.md"}, {UnitRef: "u1", Path: "new.md"}}, WithdrawPlans: []ids.ItemID{rClosing},
+		AddTasks: []kinds.NewTask{{Title: "more"}}, Task: &kinds.TaskUpdate{Scope: "less"},
+		Halt: []kinds.UnitRequest{{Unit: rUnit}}, Unboard: []kinds.UnitRequest{{Unit: rUnit}}, Pending: pending,
+		Reports: []kinds.Report{{Project: testOtherProject, Content: "needs"}}, TrainAnswer: &kinds.TrainAnswer{Report: 7, Answer: kinds.TrainAnswerKindRetry},
+		Verification: &kinds.Verification{Result: kinds.VerificationResultPassed, Text: "ok"}, NoMoreUnits: true,
+	}
+	fix := &kinds.ArchitectResult{Conclusion: kinds.Conclusion{Matter: "8", Outcome: kinds.OutcomeNotCausedHere, Reason: "outside"}}
+	failed := &kinds.ArchitectResult{
+		Conclusion:   kinds.Conclusion{Matter: "9", Outcome: kinds.OutcomeVerify},
+		Verification: &kinds.Verification{Result: kinds.VerificationResultFailed, Text: "no"},
+	}
+	noMatter := runIn(rArchitect, failed).Payload.(core.RunInput)
+	noMatter.Run = rEngineerRun
+	cause := &kinds.DispatcherRootCause{Cause: kinds.CauseKindUnit, Explanation: "broke it", Unit: rRepair4}
+	notStarted := func(r port.NotStartedReason) port.Outcome {
+		return port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: r}
+	}
+	const start = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+	return []routeCase{
+		{
+			"engineer submits with a pending item", runIn(rEngineer, &kinds.EngineerSubmit{Pending: pending}),
+			slices.Concat([]core.Route{unitRoute("engineer 的待定事项和用户的答复", rUnit)}, withTell(unitRoute("可以送审或报告", rUnit))),
+		},
+		{"engineer reports", runIn(rEngineer, &kinds.EngineerReport{}), withTell(unitRoute("可以送审或报告", rUnit))},
+		{"engineer needs a worktree", runIn(rEngineer, &kinds.EngineerNeedWorktree{}), withTell(unitRoute("需要 worktree", rUnit))},
+		{"engineer revisits", runIn(rEngineer, &kinds.EngineerRevisit{}), withTell(unitRoute("到点再看", rUnit))},
+		{"engineer waits", runIn(rEngineer, &kinds.EngineerWait{}), withTell(unitRoute("等答复", rUnit))},
+		{"engineer blocked", runIn(rEngineer, &kinds.EngineerBlocked{}), withTell(unitRoute("做不下去", rUnit))},
+		{"engineer needs no rework", runIn(rEngineer, &kinds.EngineerNoRework{}), withTell(unitRoute("对照新计划的结论", rUnit))},
+		{"engineer reworks", runIn(rEngineer, &kinds.EngineerRework{}), withTell(unitRoute("对照新计划的结论", rUnit))},
+		{"engineer fixes mechanically", runIn(rEngineer, &kinds.EngineerMechanicalFix{}), withTell(unitRoute("机械修正或实质问题", rUnit))},
+		{"engineer finds it substantive", runIn(rEngineer, &kinds.EngineerSubstantive{}), withTell(unitRoute("机械修正或实质问题", rUnit))},
+		{"engineer only replies", runIn(rEngineer, &kinds.EngineerReplyOnly{}), []core.Route{unitRoute(tellUnit, rUnit)}},
+		{"review approves", runIn(rReviewer, &kinds.ReviewerApprove{}), withTell(unitRoute("评审的结论", rUnit))},
+		{"review returns", runIn(rReviewer, &kinds.ReviewerReturn{}), withTell(unitRoute("评审的结论", rUnit))},
+		{"re-review passes", runIn(rReviewer, &kinds.ReviewerRereviewPass{}), withTell(unitRoute("重审的结论", rUnit))},
+		{"re-review returns", runIn(rReviewer, &kinds.ReviewerRereviewReturn{}), withTell(unitRoute("重审的结论", rUnit))},
+		{"fix check passes", runIn(rReviewer, &kinds.ReviewerFixPass{}), withTell(unitRoute("机械修正核对的结论", rUnit))},
+		{"fix check fails", runIn(rReviewer, &kinds.ReviewerFixFail{}), withTell(unitRoute("机械修正核对的结论", rUnit))},
+		{"triage accepts", runIn(rTriager, &kinds.TriagerAccept{}), withTell(reportRoute("受理", rTriaging))},
+		{"triage recommends", runIn(rTriager, &kinds.TriagerRecommend{}), withTell(reportRoute("建议受理", rTriaging))},
+		{"triage finds an item", runIn(rTriager, &kinds.TriagerExisting{}), withTell(reportRoute("本项目已有条目在做", rTriaging))},
+		{"triage declines", runIn(rTriager, &kinds.TriagerDecline{}), withTell(reportRoute("不受理、信息不够", rTriaging))},
+		{"triage lacks information", runIn(rTriager, &kinds.TriagerInsufficient{}), withTell(reportRoute("不受理、信息不够", rTriaging))},
+		{"plan check", runIn(rDispatcher, &kinds.DispatcherPlanCheck{}), withTell(dispatcher("对照计划的结论"))},
+		{
+			"cause in a unit, to the fault looked into and the unit's task", runIn(rDispatcher, cause),
+			append(withTell(dispatcher("目标分支故障的起因")), faultRoute("调度会话指出起因", "dev"), taskRoute("目标分支故障指向它的单元", rTaskB)),
+		},
+		{
+			"architect result in the order of the input list, a duplicate route once", runIn(rArchitect, architect),
+			[]core.Route{
+				otherRoute("新的决策", task), taskRoute("新增、修改或撤销单元，交回计划", rTask), unitRoute("修改单元", rUnit),
+				unitRoute("交回新计划", rUnit), unitRoute("收回计划", rClosing), taskRoute("登记任务", rTask),
+				otherRoute("改本任务的范围和完成标准", task), taskRoute("待定事项", rTask), unitRoute("叫停单元", rUnit),
+				unitRoute("撤销单元", rRepair4), unitRoute("让单元下车", rUnit),
+				dispatcher("对照期间批里的单元撤销、计划收回，或写明按原计划继续"), taskRoute("architect 写出跨项目的报告", rTask),
+				taskRoute(tellTask, rTask), unitRoute("对报告的答复", rUnit), unitRoute(matter, rUnit), unitRoute(matter, rClosing),
+				taskRoute("验收通过", rTask), taskRoute("“没有后续”的声明", rTask),
+			},
+		},
+		{
+			"architect repairing a fault concludes it", runIn(rArchitect, fix),
+			[]core.Route{taskRoute(tellTask, rTask), faultRoute("architect 认为不是本任务引起", "main")},
+		},
+		{
+			"architect concludes a matter without units", routed(core.InputRunOutcome, noMatter),
+			[]core.Route{taskRoute(tellTask, rTask), otherRoute(matter, task), taskRoute("验收不通过", rTask)},
+		},
+		{"architect only replies", runIn(rArchitect, &kinds.ArchitectReplyOnly{}), []core.Route{taskRoute(tellTask, rTask)}},
+
+		{"engineer stopped", endedIn(rEngineer, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{unitRoute("已经停下", rUnit)}},
+		{"architect stopped", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{taskRoute("architect 已经停下", rTask)}},
+		{"triage stopped", endedIn(rTriager, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{reportRoute("受理会话已经停下", rTriaging)}},
+		{"dispatcher stopped", endedIn(rDispatcher, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{dispatcher("已经停下")}},
+		{"engineer run lost", endedIn(rEngineer, port.Outcome{Kind: port.OutcomeLost}), []core.Route{unitRoute("没有合法的结果", rUnit)}},
+		{
+			"architect result invalid", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeInvalidResult, Problems: []string{"x"}}),
+			[]core.Route{taskRoute("architect 没有合法的结果", rTask)},
+		},
+		{"triage without result", endedIn(rTriager, port.Outcome{Kind: port.OutcomeNoResult}), []core.Route{reportRoute("受理会话没有合法的结果", rTriaging)}},
+		{"dispatcher server error", endedIn(rDispatcher, port.Outcome{Kind: port.OutcomeServerError}), []core.Route{dispatcher("没有合法的结果")}},
+		{
+			"engineer login expired", endedIn(rEngineer, port.Outcome{Kind: port.OutcomeLoginExpired}),
+			[]core.Route{otherRoute("因登录过期、限流或额度用完而失败", objectOf(core.ObjectUnit, string(rUnit)))},
+		},
+		{"architect rate limited", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeRateLimited}), []core.Route{otherRoute("因登录过期、限流或额度用完而失败", task)}},
+		{
+			"engineer without credentials", endedIn(rEngineer, notStarted(port.NotStartedCredentialsMissing)),
+			[]core.Route{unitRoute(credentials, rUnit)},
+		},
+		{
+			"review without credentials", endedIn(rReviewer, notStarted(port.NotStartedCredentialsMissing)),
+			[]core.Route{otherRoute("服务重启后重发启动之前取不到凭证，按凭证取不到而没有启动处理", objectOf(core.ObjectUnit, string(rUnit)))},
+		},
+		{"architect without a place", endedIn(rArchitect, notStarted(port.NotStartedNoCapacity)), []core.Route{otherRoute(start, task)}},
+
+		{
+			"engineer asks its task", questionIn(core.InputQuestionAsked, rEngineer),
+			[]core.Route{unitRoute("engineer 的提问", rUnit), taskRoute("engineer 或别的 architect 的提问", rTask)},
+		},
+		{
+			"another project's architect asks", questionIn(core.InputQuestionAsked, rForeign),
+			[]core.Route{taskRoute("engineer 或别的 architect 的提问", rTask)},
+		},
+		{"answer to an engineer", questionIn(core.InputQuestionAnswered, rEngineer), []core.Route{unitRoute("对 engineer 提问的答复", rUnit)}},
+		{"answer released to an architect", questionIn(core.InputQuestionAnswerReleased, rArchitect), []core.Route{taskRoute("对 architect 提问的答复", rTask)}},
+		{
+			"answer to another project's architect", questionIn(core.InputQuestionAnswered, rForeign),
+			[]core.Route{otherRoute("对提问的答复，包括别的项目的处理线放行的", task)},
+		},
+		{
+			"assistant run ended", serviceLevel(routed(core.InputAssistantRunEnded, core.AssistantInput{Run: rAssistRun, Session: rAssist})),
+			[]core.Route{otherRoute("它的运行已经结束", objectOf(core.ObjectSession, string(rAssist)))},
+		},
+	}
+}
+
+func actionCases() []routeCase {
+	unit, report := objectOf(core.ObjectUnit, string(rUnit)), objectOf(core.ObjectReport, string(rTriaging))
+	task, project := objectOf(core.ObjectTask, string(rTask)), objectOf(core.ObjectProject, "")
+	requirement := objectOf(core.ObjectRequirement, string(rRequirement))
+	act := func(k core.ActionKind, st core.ActionStatus, o core.ObjectRef, want core.Route) routeCase {
+		p := core.ActionResultInput{Action: core.ActionRef{Kind: k, Key: ids.IdempotencyKey(string(k) + ":1"), Object: o}, Outcome: core.ActionOutcome{Status: st}, Try: 1}
+		return routeCase{string(k) + " " + string(st), routed(core.InputActionResult, p), []core.Route{want}}
+	}
+	onUnit := func(k core.ActionKind, st core.ActionStatus, in core.TableInput) routeCase {
+		return act(k, st, unit, unitRoute(in, rUnit))
+	}
+	const (
+		start = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+		check = "需求和受理结论的核对"
+		issue = "任务 issue 的开、重新打开、关联和取消关联"
+		fetch = "更新远端跟踪引用，定时抓取也在内，发现下车之后合并段由外部合入的写明是哪些单元"
+	)
+	return []routeCase{
+		onUnit(core.ActionPrepareWorktree, core.StatusDone, "worktree 备好"),
+		onUnit(core.ActionOpenUnitIssue, core.StatusFailed, "补开 issue 的结果"),
+		onUnit(core.ActionCheckSubmission, core.StatusDone, "送审核对的结果"),
+		onUnit(core.ActionCheckWorkBranch, core.StatusDone, "工作分支不在了"),
+		onUnit(core.ActionExportAndCheckFix, core.StatusNotExecuted, "修正导出"),
+		onUnit(core.ActionHandOver, core.StatusDone, "交来和更新单元的结果"),
+		onUnit(core.ActionUpdateHandedUnit, core.StatusFailed, "交来和更新单元的结果"),
+		onUnit(core.ActionAnswerReport, core.StatusDone, "答复报告的结果"),
+		onUnit(core.ActionUnboardForRework, core.StatusDone, "下车的结果"),
+		onUnit(core.ActionUnboardToWait, core.StatusDone, "下车的结果"),
+		onUnit(core.ActionUnboardForCancel, core.StatusFailed, "下车的结果"),
+		onUnit(core.ActionHoldOnTrain, core.StatusDone, "搁置和解除的结果"),
+		onUnit(core.ActionReleaseOnTrain, core.StatusDone, "搁置和解除的结果"),
+		onUnit(core.ActionCheckSubmission, core.StatusRetryLimit, "重试到上限"),
+		onUnit(core.ActionStartEngineer, core.StatusRetryLimit, "重试到上限"),
+		onUnit(core.ActionStartEngineer, core.StatusCredentialsMissing, "凭证取不到而没有启动"),
+		act(core.ActionStartReview, core.StatusCredentialsMissing, unit, otherRoute(start, unit)),
+		act(core.ActionStartEngineer, core.StatusNoSandboxPlace, unit, otherRoute(start, unit)),
+		act(core.ActionStartEngineer, core.StatusDone, unit, otherRoute(start, unit)),
+		act(core.ActionComputeChangeSize, core.StatusDone, unit, otherRoute("算出改动规模", unit)),
+		act(core.ActionCleanUpBranchAndWorktree, core.StatusFailed, unit, otherRoute("清理分支和 worktree", unit)),
+		act(core.ActionReopenUnitIssue, core.StatusDone, unit, otherRoute(issue, unit)),
+		act(core.ActionLinkUnitIssue, core.StatusDone, unit, otherRoute(issue, unit)),
+		act(core.ActionCloseUnitIssue, core.StatusDone, unit, otherRoute("关 issue", unit)),
+		act(core.ActionCheckTriageConclusion, core.StatusDone, report, reportRoute("受理或建议受理核对的结果", rTriaging)),
+		act(core.ActionCheckTriageConclusion, core.StatusRetryLimit, report, otherRoute(check, report)),
+		act(core.ActionDeliverToProject, core.StatusDone, report, otherRoute("停下的消息，中断和终止，投递", report)),
+		act(core.ActionCheckRequirement, core.StatusDone, requirement, otherRoute(check, requirement)),
+		act(core.ActionCheckRequirement, core.StatusRetryLimit, requirement, otherRoute(check, requirement)),
+		act(core.ActionStartArchitect, core.StatusRetryLimit, task, otherRoute(start, task)),
+		act(core.ActionOpenTaskIssue, core.StatusDone, task, otherRoute(issue, task)),
+		act(core.ActionSetTrainParams, core.StatusDone, project, otherRoute("设定列车参数", project)),
+		act(core.ActionPauseProjectOnTrain, core.StatusDone, project, otherRoute("暂停和恢复", project)),
+		act(core.ActionCreateProjectSandbox, core.StatusSandboxBackendUnreachable, project,
+			otherRoute("建立、恢复、挂起和另建专用沙箱，其中建立和恢复同样有没有名额和沙箱后端连不上两种", project)),
+		act(core.ActionFetchTargetBranch, core.StatusDone, objectOf(core.ObjectTargetBranch, "main"), otherRoute(fetch, objectOf(core.ObjectTargetBranch, "main"))),
+		act(core.ActionStopRun, core.StatusDone, objectOf(core.ObjectSession, string(rEngineer)),
+			otherRoute("停下的消息，中断和终止，投递", objectOf(core.ObjectSession, string(rEngineer)))),
+	}
+}
+
 // TestRouteInputs checks that each input of a control, a train event, a
-// ledger change, an external change, a situation, a delivery or a timer
-// routes to the rows design-flow's tables give it, about the objects the
-// resolver finds, in order; that an input with no row for its object goes to
-// the inputs outside the tables by its name in "输入的清单"; and that a
-// ledger registration triggers its item and reaches the reports and faults
-// an ending or reopening concerns.
+// ledger change, an external change, a situation, a delivery, a timer, a run,
+// a question, an action or an assistant session routes to the rows
+// design-flow's tables give it, about the objects the resolver finds, in
+// order; that an input with no row for its object goes to the inputs outside
+// the tables by its name in "输入的清单"; that a ledger registration
+// triggers its item and reaches the reports and faults an ending or
+// reopening concerns; and that the items of one result route in the order
+// of "输入的清单", each route once.
 func TestRouteInputs(t *testing.T) {
-	for _, c := range slices.Concat(controlCases(), eventCases(), laterCases()) {
+	for _, c := range slices.Concat(controlCases(), eventCases(), laterCases(), resultCases(), actionCases()) {
 		t.Run(c.name, func(t *testing.T) {
 			if err := c.in.Validate(); err != nil {
 				t.Fatalf("input: %v", err)
@@ -530,6 +771,24 @@ func TestRouteInputs(t *testing.T) {
 				t.Errorf("RouteInput = %+v, %v\nwant %+v", got, err, c.want)
 			}
 		})
+	}
+}
+
+// TestRouteEveryActionResult checks that every outcome of every action kind
+// routes to one row, or to one name outside the tables.
+func TestRouteEveryActionResult(t *testing.T) {
+	for _, k := range core.ActionKind("").Values() {
+		for _, st := range core.ActionStatus("").Values() {
+			o := objectOf(k.Props().Object, "object-1")
+			if o.Kind == core.ObjectProject {
+				o.ID = ""
+			}
+			p := core.ActionResultInput{Action: core.ActionRef{Kind: k, Key: "key:1", Object: o}, Outcome: core.ActionOutcome{Status: st}, Try: 1}
+			got, err := core.RouteInput(routed(core.InputActionResult, p), routingProject())
+			if err != nil || len(got) != 1 {
+				t.Errorf("%s %s: RouteInput = %+v, %v", k, st, got, err)
+			}
+		}
 	}
 }
 
