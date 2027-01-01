@@ -169,7 +169,8 @@ func (RecentBlock) Block() BlockName { return BlockRecent }
 // seen marks. Outcome is the EndKind for RecentUnitEnded, "done" or
 // "withdrawn" for RecentDemandDone, "accepted", "declined" or "insufficient"
 // for RecentReportConcluded, the control's name for RecentControlNotApplied,
-// and empty otherwise.
+// the cause name (the anomaly key before its first colon) for
+// RecentAnomalyAppeared and RecentAnomalyCleared, and empty otherwise.
 type RecentEvent struct {
 	ID         string        `json:"id"`
 	Kind       RecentKind    `json:"kind"`
