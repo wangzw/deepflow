@@ -175,6 +175,66 @@ func TestStepReportsStallAndUnregistered(t *testing.T) {
 	}
 }
 
+// TestStepRegistersResultBeforeFinishing checks what registration reads of
+// the action a done result finishes (design-flow "处理一条输入"): routing and
+// the first route read the snapshot from before the action was finished, a
+// route after one that wrote or stalled reads it again and sees the action
+// finished, a route after one that wrote nothing does not, and the next stage
+// sees it finished.
+func TestStepRegistersResultBeforeFinishing(t *testing.T) {
+	due, rechecks := true, 0
+	m, w := starter(t, &due, &rechecks, outcome(core.StatusDone, ""))
+	done := take(t, moves(t, m, take(t, moves(t, m, w), "begin start-engineer start-1").To), "end start-engineer start-1 done").To
+	advancing := func(s *core.Snapshot) string {
+		if a := s.Units[unit].Flow.Advancing; a != nil {
+			return string(a.Key)
+		}
+		return "none"
+	}
+	plans := map[core.TableInput]core.Plan{
+		"fixture-discard": {Row: row, Verdict: core.VerdictDiscard},
+		"fixture-write":   plan([]core.FlowWrite{core.TaskRecordWrite{Task: task, ArchitectReturned: true}}),
+		"fixture-stall":   {Row: row, Verdict: core.VerdictStall, Stall: &core.StallNote{Detail: "cannot occur"}},
+		"fixture-read":    {Row: row, Verdict: core.VerdictDiscard},
+	}
+	for _, tc := range []struct {
+		name   string
+		inputs []core.TableInput
+		// want is what routing and then each route's registration read.
+		want []string
+	}{
+		{"after a write", []core.TableInput{"fixture-discard", "fixture-write", "fixture-read"}, []string{"start-1", "start-1", "start-1", "none"}},
+		{"after a stall", []core.TableInput{"fixture-stall", "fixture-read"}, []string{"start-1", "start-1", "none"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			routes := []core.Route{{Table: core.TableTrigger, Object: taskRef}}
+			for _, in := range tc.inputs {
+				routes = append(routes, core.Route{Table: core.TableUnits, Input: in, Object: unitRef})
+			}
+			var saw, next []string
+			m.Stages.Routes = func(s *core.Snapshot, _ core.Input) ([]core.Route, error) {
+				saw = append(saw, advancing(s))
+				return routes, nil
+			}
+			m.Stages.Register = func(s *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
+				saw = append(saw, advancing(s))
+				return plans[r.Input], nil
+			}
+			m.Stages.Next = func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error) {
+				if o == unitRef {
+					next = append(next, advancing(s))
+				}
+				return core.Next{}, false, nil
+			}
+			read := take(t, moves(t, m, done), delivery(result(1, core.StatusDone)))
+			equal(t, "advancing action routing and each registration read", saw, tc.want)
+			equal(t, "advancing action the next stage read", next, []string{"none"})
+			equal(t, "registered actions, phase after", []any{read.Step.Registered.Actions, read.To.Actions[0].Phase},
+				[]any{[]core.ActionRef{start.Ref()}, modelcheck.PhaseFinished})
+		})
+	}
+}
+
 // TestStreamsDeliverInOrder checks that the ledger, train and external
 // streams are delivered in order, skipping what belongs to another project,
 // and that a tool's ledger write joins the end of the ledger stream.

@@ -40,8 +40,8 @@ type Stages struct {
 // the whole project after a restart of the service.
 type Step struct {
 	Input core.Input
-	// Before is the snapshot as it was before registration, nil for a
-	// restart.
+	// Before is the snapshot read before registration, the one routing and
+	// the first route read; nil for a restart.
 	Before *core.Snapshot
 	// Routes are the input's routes and Plans the plans registered, one per
 	// route at its index: the zero Plan for a trigger route and for a cell
@@ -62,11 +62,12 @@ type Step struct {
 }
 
 // process handles in on w as the processing line does (design-flow
-// "处理一条输入"): it keeps the snapshot from before registration, ends the
+// "处理一条输入"): it keeps the snapshot read before registration, ends the
 // run a run's result reports and finishes the action a result finishes,
-// registers the input route by route, each plan applied before the next
-// route, works out what the input re-decides and applies the next steps of
-// those objects.
+// routes the input and registers it route by route on the snapshot read
+// before, each plan applied before the next route and the snapshot read
+// again after a route that wrote or stalled, works out what the input
+// re-decides and applies the next steps of those objects.
 func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
@@ -75,12 +76,13 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	var out Applied
 	w.endRun(in)
 	w.finishResult(in, &out)
-	routes, err := st.Routes(w.Snapshot, in)
+	routes, err := st.Routes(step.Before, in)
 	if err != nil {
 		return nil, fmt.Errorf("routing input %s: %w", in.Kind, err)
 	}
 	step.Routes, step.Plans = routes, make([]core.Plan, len(routes))
 	var objects []core.ObjectRef
+	read, stale := step.Before, false
 	for i, r := range routes {
 		if err = r.Validate(); err != nil {
 			return nil, fmt.Errorf("route %d of input %s: %w", i, in.Kind, err)
@@ -91,8 +93,11 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 		if r.Table == core.TableTrigger {
 			continue
 		}
+		if stale {
+			read = w.Snapshot
+		}
 		var p core.Plan
-		p, err = st.Register(w.Snapshot, in, r)
+		p, err = st.Register(read, in, r)
 		switch {
 		case errors.Is(err, core.ErrNoRule):
 			step.Unregistered = append(step.Unregistered, err)
@@ -106,6 +111,7 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 			return nil, fmt.Errorf("applying the plan of row %s: %w", p.Row, err)
 		}
 		step.Plans[i] = p
+		stale = p.Verdict == core.VerdictStall || len(p.Ledger)+len(p.Bound)+len(p.Flow)+len(p.Actions) > 0
 	}
 	step.Registered = core.Registered{Flow: out.Flow, Actions: out.Actions, Changed: out.Changed}
 	if st.Decided == nil {
