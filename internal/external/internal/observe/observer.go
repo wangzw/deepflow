@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/forge"
@@ -237,19 +238,19 @@ func (o *Observer) watch(ctx context.Context, seen uint64, done chan<- struct{})
 func (o *Observer) discover(ctx context.Context) error {
 	tenants, err := o.opts.Tenants.List(ctx)
 	if err != nil {
-		return fmt.Errorf("list tenants: %w", err)
+		return stepFailed("external observation discovery: list tenants", err)
 	}
 	var failed error
 	for _, t := range tenants {
 		tenantCtx, err := o.opts.Tenants.Enter(ctx, t.ID)
 		if err != nil {
-			log.FromContext(ctx).Warn("external observation skips a tenant it cannot enter", "tenant", t.ID, "error", err)
+			log.FromContext(ctx).Warn("external observation skips a tenant it cannot enter", "tenant", t.ID, "class", errclass.Of(err))
 			continue
 		}
 		projects, err := o.opts.Projects.ListProjects(tenantCtx, nil)
 		if err != nil {
 			if failed == nil {
-				failed = fmt.Errorf("list projects of tenant %s: %w", t.ID, err)
+				failed = stepFailed("external observation discovery: list projects of tenant "+string(t.ID), err)
 			}
 			continue
 		}

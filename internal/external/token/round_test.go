@@ -241,7 +241,7 @@ func TestBeginRoundFailureBeforeLaterUpdate(t *testing.T) {
 			t.Fatalf("gate mode %q, want token-invalid", r.mode())
 		}
 		if err := r.k.gate.check(roundForge); err != nil {
-			t.Fatalf("no probe after the later update: %v", err)
+			t.Fatalf("probe refused after the later update: %v", err)
 		}
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/vislake/speed/pkg/clock"
 	"github.com/vislake/speed/pkg/loop"
 
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/forge"
@@ -40,6 +41,21 @@ type projectLoop struct {
 	timer   clock.Timer
 }
 
+// stepError is an error handed to speed's loop, which logs its text: the text
+// names the step and the class of the failure, never the text of the cause.
+type stepError struct {
+	text string
+	err  error
+}
+
+func (e *stepError) Error() string { return e.text }
+func (e *stepError) Unwrap() error { return e.err }
+
+// stepFailed returns a stepError for a failed step of what.
+func stepFailed(what string, err error) error {
+	return &stepError{text: what + " failed (" + errclass.Of(err) + ")", err: err}
+}
+
 func (p *projectLoop) run(ctx context.Context) error {
 	p.mu.Lock()
 	p.running = true
@@ -52,10 +68,13 @@ func (p *projectLoop) run(ctx context.Context) error {
 	defer p.mu.Unlock()
 	p.running = false
 	if err != nil {
-		return err
+		return stepFailed("external observation of project "+string(p.project)+": round", err)
 	}
 	p.last = out
-	return p.armLocked(ctx)
+	if err := p.armLocked(ctx); err != nil {
+		return stepFailed("external observation of project "+string(p.project)+": interval", err)
+	}
+	return nil
 }
 
 func (p *projectLoop) reschedule(ctx context.Context) error {

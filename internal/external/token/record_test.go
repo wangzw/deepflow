@@ -61,6 +61,8 @@ func TestLoadStartsInvalid(t *testing.T) {
 		t.Fatalf("nothing stored: mode %q", r.mode())
 	}
 
+	// The unknown record stays stored, so Load fails again; it still loads the
+	// other tenant's record, which the gate check below shows.
 	r.store.states[storeKey{tenantB, roundForge}] = storedState{invalid: true, failure: external.TokenRejected}
 	if err := r.k.Load(r.ctx); err != nil {
 		t.Fatal(err)

@@ -39,9 +39,7 @@ type logTextException struct {
 }
 
 // logTextExceptions are the functions whose log calls still carry error text.
-var logTextExceptions = []logTextException{
-	{site: "internal/external/internal/observe/observer.go:(*Observer).discover", unit: "#30"},
-}
+var logTextExceptions = []logTextException{}
 
 // logTextCall is a log call that passes an error or its text.
 type logTextCall struct {

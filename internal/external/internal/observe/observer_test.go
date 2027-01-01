@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -47,13 +48,22 @@ type roundEvent struct {
 	round   external.Round
 }
 
-// roundProbe sends every recorded round to events.
+// errorMarker stands for the text of a lower error that no log record may
+// carry: a path and a driver message.
+const errorMarker = "/srv/secret/marker: driver exploded"
+
+// roundProbe sends every recorded round to events; while fail holds an error,
+// SaveRound returns it and records nothing.
 type roundProbe struct {
 	Store
 	events chan<- roundEvent
+	fail   *atomic.Pointer[error]
 }
 
 func (p roundProbe) SaveRound(ctx context.Context, project ids.ProjectID, round external.Round) error {
+	if err := p.fail.Load(); err != nil {
+		return *err
+	}
 	if err := p.Store.SaveRound(ctx, project, round); err != nil {
 		return err
 	}
@@ -79,7 +89,7 @@ func (r *roster) List(context.Context) ([]tenant.Tenant, error) {
 
 func (r *roster) Enter(ctx context.Context, id tenant.ID) (context.Context, error) {
 	if r.refused[id] {
-		return ctx, errors.New("tenant is disabled")
+		return ctx, errors.New("tenant is disabled: " + errorMarker)
 	}
 	return tenanttest.Enter(r.t, ctx, id), nil
 }
@@ -178,6 +188,7 @@ type obsRig struct {
 	gate     *forgetest.Gate
 	seq      *testSeq
 	events   chan roundEvent
+	saveFail atomic.Pointer[error]
 	logs     *syncBuffer
 	obs      *Observer
 }
@@ -197,7 +208,7 @@ func newObsRig(t *testing.T) *obsRig {
 		events: make(chan roundEvent, 100), logs: logs,
 	}
 	obs, err := New(Options{
-		Store: roundProbe{Store: r.store, events: r.events}, Projects: r.projects, Tenants: r.tenants,
+		Store: roundProbe{Store: r.store, events: r.events, fail: &r.saveFail}, Projects: r.projects, Tenants: r.tenants,
 		Forges: []forge.Forge{r.forge}, Tokens: r.tokens, Gate: r.gate, Changes: r.seq, Clock: clk,
 	})
 	if err != nil {
@@ -584,6 +595,47 @@ func TestEveryTenantObserved(t *testing.T) {
 		}
 		if logs := r.logs.String(); !strings.Contains(logs, "cannot enter") || !strings.Contains(logs, string(tenantC)) {
 			t.Fatalf("logs = %q, want the skipped tenant", logs)
+		}
+	})
+}
+
+// TestDiscoveryLogsNoErrorText checks that the record for a tenant that
+// cannot be entered names the tenant and a class, not the error's text.
+func TestDiscoveryLogsNoErrorText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		r.tenants.ids = []tenant.ID{tenantA, tenantC}
+		r.tenants.refused = map[tenant.ID]bool{tenantC: true}
+		r.addProject("one")
+		r.start()
+		r.nextRound()
+		r.quiescent("discovery", r.obs.discovery)
+		logs := r.logs.String()
+		if !strings.Contains(logs, string(tenantC)) || !strings.Contains(logs, "class=failed") {
+			t.Fatalf("logs = %q, want the tenant and a class", logs)
+		}
+		if strings.Contains(logs, "driver exploded") || strings.Contains(logs, "/srv/secret") {
+			t.Fatalf("logs carry the text of the error: %q", logs)
+		}
+	})
+}
+
+// TestLoopFailuresCarryNoStoreText checks that a store failure in a project's
+// round reaches speed's loop as an error naming the project and the step.
+func TestLoopFailuresCarryNoStoreText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		p := r.addProject("one")
+		fail := errors.New(errorMarker)
+		r.saveFail.Store(&fail)
+		r.start()
+		synctest.Wait()
+		logs := r.logs.String()
+		if !strings.Contains(logs, string(p)) || !strings.Contains(logs, "round failed (failed)") {
+			t.Fatalf("logs = %q, want the project and the step", logs)
+		}
+		if strings.Contains(logs, "driver exploded") || strings.Contains(logs, "/srv/secret") {
+			t.Fatalf("logs carry the text of the store error: %q", logs)
 		}
 	})
 }
