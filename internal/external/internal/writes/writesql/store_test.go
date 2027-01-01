@@ -2,9 +2,11 @@ package writesql_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,6 +94,40 @@ func service(t *testing.T, s writes.Store, clk clock.Clock) (*writes.Service, *f
 		t.Fatal(err)
 	}
 	return svc, fg, repo
+}
+
+// writeTxCounter passes statements to the pool it wraps and counts the
+// transactions begun on it that are not read-only.
+type writeTxCounter struct {
+	gorm.ConnPool
+	n atomic.Int64
+}
+
+// BeginTx implements gorm.ConnPoolBeginner.
+func (c *writeTxCounter) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	if opts == nil || !opts.ReadOnly {
+		c.n.Add(1)
+	}
+	switch b := c.ConnPool.(type) {
+	case gorm.TxBeginner:
+		tx, err := b.BeginTx(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		return tx, nil
+	case gorm.ConnPoolBeginner:
+		return b.BeginTx(ctx, opts)
+	}
+	return nil, gorm.ErrInvalidTransaction
+}
+
+// countWriteTxs returns a handle on gdb's database and the number of write
+// transactions begun through it so far.
+func countWriteTxs(gdb *gorm.DB) (*gorm.DB, *atomic.Int64) {
+	c := &writeTxCounter{ConnPool: gdb.Statement.ConnPool}
+	counted := gdb.Session(&gorm.Session{NewDB: true, Context: context.Background()})
+	counted.Statement.ConnPool = c
+	return counted, &c.n
 }
 
 // kindNamed returns external's query kind called name.
@@ -333,6 +369,78 @@ func TestSQLStoreStampsTargetBranch(t *testing.T) {
 	got := rows[store.TargetBranchRow](t, gdb, ctx, "project_id = ? AND branch = ?", proj, "main")
 	if len(got) != 1 || got[0].RecordedAt == nil || !got[0].RecordedAt.Equal(epoch) {
 		t.Errorf("target branch rows = %+v, want one recorded at %v", got, epoch)
+	}
+}
+
+// TestSecondReadOpensNoWriteTransaction checks that a conclusion read opens a
+// write transaction only to record a target branch the first time: a second
+// read of the same branch opens none.
+func TestSecondReadOpensNoWriteTransaction(t *testing.T) {
+	gdb, writeTxs := countWriteTxs(open(t))
+	clk := clocktest.New(epoch)
+	svc, fg, repo := service(t, writesql.New(gdb, clk), clk)
+	ctx := enter(t, tenantA)
+	req, err := svc.StartCheck(ctx, "k1", proj, "task/x", "c1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fg.SetHead(repo, "stable", "c2")
+	for _, c := range []struct {
+		name string
+		read func() error
+	}{
+		{"SegmentConclusion", func() error {
+			_, err := svc.SegmentConclusion(ctx, proj, req, "c1", "release")
+			return err
+		}},
+		{"BranchConclusion", func() error {
+			_, err := svc.BranchConclusion(ctx, proj, "stable")
+			return err
+		}},
+	} {
+		for i, want := range []int64{1, 0} {
+			before := writeTxs.Load()
+			if err := c.read(); err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			if got := writeTxs.Load() - before; got != want {
+				t.Errorf("read %d of %s opened %d write transactions, want %d", i+1, c.name, got, want)
+			}
+		}
+	}
+}
+
+// TestSQLStoreTargetBranchRecordedMeanwhile checks that a target branch
+// another caller records between the check for it and the insert is not an
+// error.
+func TestSQLStoreTargetBranchRecordedMeanwhile(t *testing.T) {
+	gdb := open(t)
+	clk := clocktest.New(epoch)
+	s := writesql.New(gdb, clk)
+	ctx := enter(t, tenantA)
+	var once sync.Once
+	insertFirst := func(tx *gorm.DB) {
+		if tx.Statement.Table != (store.TargetBranchRow{}).TableName() {
+			return
+		}
+		once.Do(func() {
+			_, err := tx.Statement.ConnPool.ExecContext(tx.Statement.Context,
+				"INSERT INTO external_target_branches (tenant_id, project_id, branch, recorded_at) VALUES (?, ?, ?, ?)",
+				string(tenantA), string(proj), "main", epoch.Add(-time.Minute))
+			if err != nil {
+				t.Errorf("insert the other caller's row: %v", err)
+			}
+		})
+	}
+	if err := gdb.Callback().Create().Before("gorm:create").Register("test:recorded-meanwhile", insertFirst); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddTargetBranch(ctx, proj, "main"); err != nil {
+		t.Errorf("AddTargetBranch = %v, want nil", err)
+	}
+	got := rows[store.TargetBranchRow](t, gdb, ctx, "project_id = ? AND branch = ?", proj, "main")
+	if len(got) != 1 || got[0].RecordedAt == nil || !got[0].RecordedAt.Equal(epoch.Add(-time.Minute)) {
+		t.Errorf("target branch rows = %+v, want the other caller's row", got)
 	}
 }
 

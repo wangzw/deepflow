@@ -12,6 +12,7 @@ import (
 	"github.com/vislake/speed/pkg/db"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -23,10 +24,11 @@ import (
 
 var _ writes.Store = (*Store)(nil)
 
-// Store implements writes.Store. Put and AddTargetBranch each commit in a
-// transaction of their own; the reads run in a read-only one of their own.
-// The tenant is the one the context carries. A Store is safe for concurrent
-// use.
+// Store implements writes.Store. Put commits in a transaction of its own, and
+// AddTargetBranch in one only when the branch is not yet recorded; the reads,
+// and AddTargetBranch's look for the branch, run in a read-only one of their
+// own. The tenant is the one the context carries. A Store is safe for
+// concurrent use.
 type Store struct {
 	gdb   *gorm.DB
 	clock clock.Clock
@@ -166,14 +168,20 @@ func (s *Store) AddTargetBranch(ctx context.Context, project ids.ProjectID, bran
 	if branch == "" {
 		return fmt.Errorf("%w: empty branch", external.ErrInvalid)
 	}
-	return db.Transact(ctx, s.gdb, func(_ context.Context, tx *gorm.DB) error {
+	var recorded bool
+	err := dbtx.ReadOnly(ctx, s.gdb, nil, func(tx *gorm.DB) error {
 		var rows []store.TargetBranchRow
 		err := tx.Select("branch").Where("project_id = ? AND branch = ?", string(project), branch).Limit(1).Find(&rows).Error
-		if err != nil || len(rows) > 0 {
-			return err
-		}
-		now := clock.NowUTC(s.clock)
-		return tx.Create(&store.TargetBranchRow{ProjectID: string(project), Branch: branch, RecordedAt: &now}).Error
+		recorded = len(rows) > 0
+		return err
+	})
+	if err != nil || recorded {
+		return err
+	}
+	now := clock.NowUTC(s.clock)
+	return db.Transact(ctx, s.gdb, func(_ context.Context, tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).
+			Create(&store.TargetBranchRow{ProjectID: string(project), Branch: branch, RecordedAt: &now}).Error
 	})
 }
 
