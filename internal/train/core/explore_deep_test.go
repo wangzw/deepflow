@@ -4,12 +4,15 @@ package core
 
 import "testing"
 
-// deepScenarios are the rungs of the scheduled tier, smallest first. Each ceiling is at most 1.2 times the states
-// the rung reached when its bounds were chosen.
+// deepScenarios are the rungs of the scheduled tier. Each ceiling is at most 1.2 times the states the rung reached
+// when its bounds were chosen.
 func deepScenarios() []namedScenario {
 	two := []scenarioUnit{regularUnit("a"), regularUnit("b")}
 	prio := []scenarioUnit{regularUnit("a"), priorityUnit("b")}
 	three := []scenarioUnit{regularUnit("a"), regularUnit("b"), regularUnit("c")}
+	dependent := []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})}
+	credentials := quickParamsWith(func(p *TrainParams) { p.BuildCredentials = []string{"token"} })
+	twoFailures := quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 })
 	return []namedScenario{
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),
@@ -26,7 +29,28 @@ func deepScenarios() []namedScenario {
 		{"two-hold-alight", scenario{units: two, budget: budget{
 			budgetHold: 1, budgetAlight: 1, budgetResubmit: 1, budgetConflict: 1,
 		}, ceiling: 268_726}},
-		{"priority-hold2-failure", scenario{units: prio, budget: budget{budgetHold: 2, budgetCheckFailure: 1}, ceiling: 442_611}},
+		{"priority-hold2-failure", scenario{units: prio, budget: budget{budgetHold: 2, budgetCheckFailure: 1}, ceiling: 590_954}},
+		{"two-update-hold", scenario{units: dependent, budget: budget{budgetUpdate: 2, budgetHold: 1}, ceiling: 18_390}},
+		{"priority-hold-sandbox-credentials", scenario{units: prio, budget: budget{
+			budgetHold: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
+		}, params: credentials, ceiling: 22_561}},
+		{"two-hold-basic-check", scenario{units: two, budget: budget{budgetHold: 1, budgetBasicCheckFailure: 1}, ceiling: 23_653}},
+		{"two-update-failure", scenario{units: dependent, budget: budget{budgetUpdate: 2, budgetCheckFailure: 1}, ceiling: 108_086}},
+		{"two-alight-local-losses", scenario{units: two, budget: budget{
+			budgetAlight: 1, budgetResubmit: 1, budgetLocalLoss: 2,
+		}, params: twoFailures, ceiling: 117_582}},
+		{"two-hold-failure-step-failures", scenario{units: two, budget: budget{
+			budgetHold: 1, budgetCheckFailure: 1, budgetRemoteFailure: 1, budgetLocalLoss: 1,
+		}, params: twoFailures, ceiling: 200_866}},
+		{"two-failure-basic-check", scenario{units: two, budget: budget{
+			budgetCheckFailure: 1, budgetBasicCheckFailure: 1,
+		}, ceiling: 269_055}},
+		{"priority-hold-failure-mount-refused", scenario{units: prio, budget: budget{
+			budgetHold: 1, budgetCheckFailure: 1, budgetMountRefused: 1,
+		}, params: credentials, ceiling: 412_186}},
+		{"two-hold-failure-content-on-base", scenario{units: two, budget: budget{
+			budgetHold: 1, budgetCheckFailure: 1, budgetNoChange: 1,
+		}, ceiling: 505_131}},
 	}
 }
 

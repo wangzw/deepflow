@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -52,6 +53,9 @@ var stepChecks = []stepCheck{
 
 func (sc *scenario) invariant(w world) error {
 	for _, c := range stateChecks {
+		if c.property == sc.unchecked {
+			continue
+		}
 		if err := c.check(sc, &w); err != nil {
 			return fmt.Errorf("property %d: %w", c.property, err)
 		}
@@ -61,6 +65,9 @@ func (sc *scenario) invariant(w world) error {
 
 func (sc *scenario) stepProperty(from world, t transition[world, step]) error {
 	for _, c := range stepChecks {
+		if c.property == sc.unchecked {
+			continue
+		}
 		if err := c.check(sc, &from, &t); err != nil {
 			return fmt.Errorf("property %d: %w", c.property, err)
 		}
@@ -88,13 +95,18 @@ func (sc *scenario) check(observe func(step)) (*exploration[world, step], error)
 }
 
 func (sc *scenario) reachability(g *exploration[world, step]) error {
-	if err := property12(g); err != nil {
-		return err
+	for _, c := range []struct {
+		property int
+		check    func(*exploration[world, step]) error
+	}{{12, property12}, {13, property13}, {14, sc.property14}} {
+		if c.property == sc.unchecked {
+			continue
+		}
+		if err := c.check(g); err != nil {
+			return err
+		}
 	}
-	if err := property13(g); err != nil {
-		return err
-	}
-	return sc.property14(g)
+	return nil
 }
 
 func (sc *scenario) marks(w world) uint64 {
@@ -132,11 +144,12 @@ func property13(g *exploration[world, step]) error {
 		kindSuccess, kindFailure, kindRound, kindTime), "property 13")
 }
 
-// property14 fails when a priority unit's entry that is not held, not awaiting an answer and has its dependencies
-// landed cannot land with successful results, rounds and time advances alone.
+// property14 fails when a priority entry that is not held, not awaiting an answer and has its dependencies landed
+// cannot land with successful results, rounds and time advances alone. A regular unit's entry is a priority entry
+// after an update that flips its priority.
 func (sc *scenario) property14(g *exploration[world, step]) error {
 	for i, u := range sc.units {
-		if u.priority != PriorityHigh {
+		if !slices.ContainsFunc(g.marks, func(m uint64) bool { return m&(1<<(markPriority+2*i)) != 0 }) {
 			continue
 		}
 		what := "property 14 for " + string(u.unit)
@@ -192,6 +205,7 @@ func hasLanded(s *State, u UnitRef) bool {
 	})
 }
 
+// stepLocation returns the build location a script step runs on; a restore of the location is one.
 func stepLocation(a Action) (BuildLocationRef, bool) {
 	switch a := a.(type) {
 	case Fetch:
@@ -201,6 +215,8 @@ func stepLocation(a Action) (BuildLocationRef, bool) {
 	case RunBasicCheck:
 		return a.Location, true
 	case Push:
+		return a.Location, true
+	case Restore:
 		return a.Location, true
 	}
 	return "", false
@@ -407,8 +423,9 @@ func checkLandsAfterDependencies(_ *scenario, from *world, t *transition[world, 
 }
 
 // checkHeldNotAdvanced checks property 4 for hold: while an entry is held, a transition other than its release or
-// alight starts no script step on its location, no check and no landing for its segments, and voids its segments
-// only as a cascade or to let a priority entry go first.
+// alight starts no script step on its location other than a restore, no check and no landing for its segments, and
+// voids its segments only as a cascade, to let a priority entry go first, or on an update of it that leaves its
+// dependencies unmet: that void comes from the update, not from the hold.
 func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	for i := range s.Entries {
@@ -427,16 +444,21 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 				if g != nil && g.Entry == e.Sequence && g.Landing == "" {
 					return fmt.Errorf("a landing started for segment %d of held %s", g.ID, e.Unit)
 				}
+			case Restore:
 			default:
 				if loc, ok := stepLocation(a); ok && loc == e.Location {
 					return fmt.Errorf("%T started on the location of held %s", a, e.Unit)
 				}
 			}
 		}
+		up, updated := t.label.input.(Update)
 		for _, ev := range t.label.events {
-			if v, ok := ev.(Voided); ok && v.Unit == e.Unit && v.Reason != VoidCascaded && v.Reason != VoidYieldedToPriority {
-				return fmt.Errorf("segment %d of held %s voided, reason %s", v.Segment, e.Unit, v.Reason)
+			v, ok := ev.(Voided)
+			if !ok || v.Unit != e.Unit || v.Reason == VoidCascaded || v.Reason == VoidYieldedToPriority ||
+				v.Reason == VoidDependencyUnmet && updated && up.Unit == e.Unit {
+				continue
 			}
+			return fmt.Errorf("segment %d of held %s voided, reason %s", v.Segment, e.Unit, v.Reason)
 		}
 	}
 	return nil
@@ -468,16 +490,26 @@ func checkLandingNotVoided(_ *scenario, from *world, t *transition[world, step])
 
 func isOperation(in Input) bool {
 	switch in.(type) {
-	case Submit, Hold, Release, Alight, FixAnswer, RebuildAnswer:
+	case Submit, Update, Hold, Release, Alight, FixAnswer, RebuildAnswer:
+		return true
+	}
+	return false
+}
+
+// repliesUnchanged tells whether the reply to in says when it changed nothing.
+func repliesUnchanged(in Input) bool {
+	switch in.(type) {
+	case Submit, Update, Alight:
 		return true
 	}
 	return false
 }
 
 // checkReplies checks property 10 on the caller's operations: the reply is one the operations table defines for
-// the state met; a rejected operation changes nothing; an accepted one, repeated, is accepted again with the same
-// outcome and changes nothing. "Nothing" is judged by the canonical key, so times the key leaves out are not
-// compared.
+// the state met; a rejected operation changes nothing; an accepted reply says it changed nothing exactly when it did
+// not, for the operations whose replies say so, and never otherwise; an accepted operation, repeated, is accepted
+// again with the same outcome and changes nothing. "Nothing" is judged by the canonical key, so times the key leaves
+// out are not compared.
 func checkReplies(sc *scenario, from *world, t *transition[world, step]) error {
 	in, r := t.label.input, t.label.reply
 	if !isOperation(in) {
@@ -489,14 +521,19 @@ func checkReplies(sc *scenario, from *world, t *transition[world, step]) error {
 	if err := definedReply(sc, from, t); err != nil {
 		return err
 	}
-	unchanged := len(t.label.events) == 0 && len(t.label.actions) == 0 && sameState(&from.State, &t.to.State, from.Flights)
+	unchanged := len(t.label.events) == 0 && len(t.label.actions) == 0 && sc.sameState(&from.State, &t.to.State, from.Flights)
 	if r.Err != nil {
 		if !unchanged {
 			return fmt.Errorf("rejected %T changed the state", in)
 		}
 		return nil
 	}
-	if unchanged {
+	switch {
+	case r.Unchanged && !unchanged:
+		return fmt.Errorf("%T replied unchanged and changed the state", in)
+	case !r.Unchanged && unchanged && repliesUnchanged(in):
+		return fmt.Errorf("%T changed nothing and did not reply unchanged", in)
+	case unchanged:
 		return nil
 	}
 	d := sc.applyIn(t.to.State, in, t.to.Now)
@@ -509,19 +546,21 @@ func checkReplies(sc *scenario, from *world, t *transition[world, step]) error {
 		return fmt.Errorf("%T accepted, then its repeat %s", in, replyText(d.Reply))
 	case d.Reply.Outcome != r.Outcome && d.Reply.Outcome != outcome:
 		return fmt.Errorf("%T replied outcome %q, then its repeat %q", in, r.Outcome, d.Reply.Outcome)
-	case len(d.Events) > 0 || len(d.Actions) > 0 || !sameState(&t.to.State, &d.State, t.to.Flights):
+	case len(d.Events) > 0 || len(d.Actions) > 0 || !sc.sameState(&t.to.State, &d.State, t.to.Flights):
 		return fmt.Errorf("the repeat of accepted %T changed the state", in)
+	case repliesUnchanged(in) && !d.Reply.Unchanged:
+		return fmt.Errorf("the repeat of accepted %T did not reply unchanged", in)
 	}
 	return nil
 }
 
 var keyBuffers = sync.Pool{New: func() any { return new([2][]byte) }}
 
-// sameState tells whether a and b have the same canonical key.
-func sameState(a, b *State, flights []Action) bool {
+// sameState tells whether a and b have the same canonical key in sc.
+func (sc *scenario) sameState(a, b *State, flights []Action) bool {
 	bufs := keyBuffers.Get().(*[2][]byte)
 	defer keyBuffers.Put(bufs)
-	ka, kb := keyWriter{buf: bufs[0][:0]}, keyWriter{buf: bufs[1][:0]}
+	ka, kb := sc.keyWriter(bufs[0][:0]), sc.keyWriter(bufs[1][:0])
 	ka.state(a, flights)
 	kb.state(b, flights)
 	bufs[0], bufs[1] = ka.buf, kb.buf
@@ -529,9 +568,11 @@ func sameState(a, b *State, flights []Action) bool {
 }
 
 // definedReply checks the reply to an operation against the operations table: a rejection the operation has, the
-// outcome exactly when the entry met has ended, "unit never submitted" exactly when it was not, "landing in
-// progress" exactly when the entry's segment has a landing intent, and "build location not yet yielded" exactly
-// when the caller has not read the yield that a release or a submit after an alight waits for.
+// outcome exactly when the entry met has ended (for a submit, landed), "unit never submitted" exactly when it was
+// not, "landing in progress" exactly when the entry's segment has a landing intent (for an update, one that changes
+// the dependencies), "build location not yet yielded" exactly when the caller has not read the yield that a release
+// or a submit after an alight waits for, the sequence number of the entry a submit meets or creates, and an update's
+// values on the entry once it is accepted.
 func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 	s, r := &from.State, t.label.reply
 	switch in := t.label.input.(type) {
@@ -539,8 +580,8 @@ func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 		if err := checkRejection(in, r, ErrEmptyCommitRange, ErrOtherUnfinishedEntry, ErrLocationNotYielded); err != nil {
 			return err
 		}
-		if r.Outcome != "" {
-			return fmt.Errorf("submit of %s replied outcome %s", in.Unit, r.Outcome)
+		if err := submitReply(s, &t.to.State, in, r); err != nil {
+			return err
 		}
 		if e := s.latestEntry(in.Unit); e != nil && e.Status == EntryAlighted {
 			read := from.Views[sc.unitIndex(in.Unit)].AlightYielded
@@ -551,6 +592,8 @@ func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 				return fmt.Errorf("submit of %s after its alight created no boarding entry", in.Unit)
 			}
 		}
+	case Update:
+		return updateReply(s, &t.to.State, in, r)
 	case Hold:
 		return unitReply(s, in.Unit, in, r, ErrUnitNotSubmitted)
 	case Release:
@@ -636,6 +679,68 @@ func answerReply(s *State, n ReportNumber, in Input, r *Reply) error {
 		return fmt.Errorf("%T to unknown report %d %s", in, n, replyText(r))
 	}
 	return checkOutcome(in, e, r)
+}
+
+// submitReply checks a submit's outcome and sequence number: a unit whose latest boarding entry landed gets the
+// outcome landed and no new entry; any other accepted submit names the unfinished entry it met or created.
+func submitReply(s, to *State, in Submit, r *Reply) error {
+	if e := s.latestEntry(in.Unit); e != nil && e.Status == EntryLanded {
+		if r.Err != nil || r.Outcome != EntryLanded || r.Sequence != 0 || len(to.Entries) != len(s.Entries) {
+			return fmt.Errorf("submit of landed %s %s, sequence %d, %d entries then %d",
+				in.Unit, replyText(r), r.Sequence, len(s.Entries), len(to.Entries))
+		}
+		return nil
+	}
+	if r.Outcome != "" {
+		return fmt.Errorf("submit of %s replied outcome %s", in.Unit, r.Outcome)
+	}
+	var want SequenceNumber
+	if r.Err == nil {
+		e := to.unfinishedEntry(in.Unit)
+		if e == nil {
+			return fmt.Errorf("accepted submit of %s left it without an unfinished entry", in.Unit)
+		}
+		want = e.Sequence
+	}
+	if r.Sequence != want {
+		return fmt.Errorf("submit of %s %s with sequence %d, not %d", in.Unit, replyText(r), r.Sequence, want)
+	}
+	return nil
+}
+
+// updateReply checks an update against the table of "更新单元": "landing in progress" exactly when the update
+// changes the dependencies, as a set, while the entry's segment has a landing intent; once accepted on an unfinished
+// entry, the entry has the update's values.
+func updateReply(s, to *State, in Update, r *Reply) error {
+	if err := unitReply(s, in.Unit, in, r, ErrUnitNotSubmitted, ErrLandingInProgress); err != nil {
+		return err
+	}
+	e := s.latestEntry(in.Unit)
+	if e == nil || ended(e) {
+		return nil
+	}
+	changes := !slices.Equal(dependencySet(e.Dependencies), dependencySet(in.Dependencies))
+	landing := changes && segmentOn(s, func(g *Segment) bool { return g.Entry == e.Sequence && g.Landing != "" }) != nil
+	if errors.Is(r.Err, ErrLandingInProgress) != landing {
+		return fmt.Errorf("update of %s changing its dependencies during a landing: %t, %s", in.Unit, landing, replyText(r))
+	}
+	if r.Err != nil {
+		return nil
+	}
+	n := to.latestEntry(in.Unit)
+	if n.Urgent != in.Urgent || n.Priority != in.Priority ||
+		!slices.Equal(dependencySet(n.Dependencies), dependencySet(in.Dependencies)) {
+		return fmt.Errorf("accepted update of %s left entry %d urgent %t, priority %s, dependencies %v",
+			in.Unit, n.Sequence, n.Urgent, n.Priority, n.Dependencies)
+	}
+	return nil
+}
+
+// dependencySet returns ds sorted and without repeats.
+func dependencySet(ds []Dependency) []Dependency {
+	set := slices.Clone(ds)
+	slices.SortFunc(set, func(a, b Dependency) int { return cmp.Or(cmp.Compare(a.Unit, b.Unit), cmp.Compare(a.Step, b.Step)) })
+	return slices.Compact(set)
 }
 
 // propsFixture is a valid configuration: unit a on the train with passed segment 1 on T0, unit b building on its
@@ -748,6 +853,13 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				w.State.Reports = []TrainReport{{Number: 1, Entry: 1}, {Number: 2, Entry: 1}}
 			}},
 			{"step on the caller's location", 9, func(w *world) { w.Views[1].TrainOwns = false }},
+			{"a restore beside a script step", 6, func(w *world) {
+				w.Flights = append(w.Flights, Restore{keyed: keyed{"restore/1/1"}, Location: location("a")})
+			}},
+			{"a restore on the caller's location", 9, func(w *world) {
+				w.Flights = []Action{Restore{keyed: keyed{"restore/2/2"}, Location: location("b")}}
+				w.Views[1].TrainOwns = false
+			}},
 		} {
 			t.Run(c.name, func(t *testing.T) { wantProperty(t, sc.invariant(changed(valid, c.change)), c.property) })
 		}
@@ -776,6 +888,24 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 		d.Events = append(d.Events, Yielded{Unit: "a", Approval: "ap-a", Cause: YieldHold})
 		return d
 	}
+	landedSubmit := *sc
+	landedSubmit.apply = submitLanded
+	heldB := changed(valid, func(w *world) {
+		e := &w.State.Entries[1]
+		e.Held, e.HoldYieldPending, e.Build.Step, e.Build.StepKey = true, true, StepReplay, "replay/2/2"
+		w.Flights = []Action{Replay{keyed: keyed{"replay/2/2"}, Location: location("b"), Base: "T0+a"}}
+	})
+	landingA := changed(valid, func(w *world) { w.State.Segments[0].Landing = "ff/1" })
+	alightedB := changed(valid, func(w *world) {
+		w.State.Entries[1].Status, w.State.Entries[1].Build, w.Flights = EntryAlighted, nil, nil
+	})
+	submitA := Submit{
+		Unit: "a", Approval: "ap-a", Priority: PriorityRegular, Commits: CommitRange{From: "T0", To: "a"}, Location: location("a"),
+	}
+	submitB := Submit{
+		Unit: "b", Approval: "ap-b", Priority: PriorityRegular, Commits: CommitRange{From: "T0", To: "b"}, Location: location("b"),
+	}
+	dependOnB := []Dependency{{Unit: "b", Step: DependencyBoarded}}
 	t.Run("transition properties", func(t *testing.T) {
 		for _, c := range []struct {
 			name     string
@@ -819,6 +949,37 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 			{"release accepted before the hold's yield", 10, sc, holdPending, at(kindRelease, Release{Unit: "b"},
 				&Reply{}, nil, nil, valid)},
 			{"repeated hold changes the state", 10, &everyHold, valid, applied(&everyHold, valid, kindHold, Hold{Unit: "b"})},
+			{"held entry's segment voided by its update", 0, sc, heldA, at(kindUpdate,
+				Update{Unit: "a", Priority: PriorityRegular, Dependencies: dependOnB}, &Reply{},
+				[]Event{Voided{Unit: "a", Segment: 1, Reason: VoidDependencyUnmet, Next: NextRequeue}}, nil,
+				changed(heldA, func(w *world) { w.State.Entries[0].Dependencies = dependOnB }))},
+			{"held entry's segment voided for its dependencies in a round", 4, sc, heldA, at(kindRound, nil, nil,
+				[]Event{Voided{Unit: "a", Segment: 1, Reason: VoidDependencyUnmet, Next: NextRequeue}}, nil, heldA)},
+			{"a restore for a held entry", 0, sc, heldB, at(kindFailure, StepFailed{Key: "replay/2/2"}, nil, nil,
+				[]Action{Restore{keyed: keyed{"restore/2/2"}, Location: location("b")}}, heldB)},
+			{"a push for a held entry", 4, sc, heldB, at(kindSuccess, ReplayDone{Key: "replay/2/2"}, nil, nil,
+				[]Action{Push{keyed: keyed{"push/2/2"}, Location: location("b")}}, heldB)},
+			{"submit of a landed unit", 0, sc, landedA, applied(sc, landedA, kindSubmit, submitA)},
+			{
+				"submit of a landed unit creates an entry", 10, &landedSubmit, landedA,
+				applied(&landedSubmit, landedA, kindSubmit, submitA),
+			},
+			{"repeated submit", 0, sc, valid, applied(sc, valid, kindSubmit, submitB)},
+			{"repeated submit without its sequence number", 10, sc, valid, at(kindSubmit, submitB,
+				&Reply{Unchanged: true}, nil, nil, valid)},
+			{"hold replied unchanged", 10, sc, valid, at(kindHold, Hold{Unit: "a"}, &Reply{Unchanged: true},
+				[]Event{Yielded{Unit: "a", Approval: "ap-a", Cause: YieldHold}}, nil, heldA)},
+			{"alight of an alighted entry not replied unchanged", 10, sc, alightedB, at(kindAlight, Alight{Unit: "b"},
+				&Reply{Outcome: EntryAlighted}, nil, nil, alightedB)},
+			{"update accepted", 0, sc, valid, applied(sc, valid, kindUpdate, Update{Unit: "b", Priority: PriorityHigh})},
+			{"update of a unit never submitted accepted", 10, sc, valid, at(kindUpdate, Update{Unit: "c"},
+				&Reply{}, nil, nil, valid)},
+			{"update not taking effect", 10, sc, valid, at(kindUpdate, Update{Unit: "b", Priority: PriorityHigh},
+				&Reply{}, nil, nil, valid)},
+			{"update of dependencies during a landing", 0, sc, landingA, applied(sc, landingA, kindUpdate,
+				Update{Unit: "a", Priority: PriorityRegular, Dependencies: dependOnB})},
+			{"update of priority rejected during a landing", 10, sc, landingA, at(kindUpdate,
+				Update{Unit: "a", Priority: PriorityHigh}, &Reply{Err: ErrLandingInProgress}, nil, nil, landingA)},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				err := c.s.stepProperty(c.from, c.t)
@@ -844,6 +1005,7 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 		})
 		held := changed(queued, func(w *world) { w.State.Entries[0].Held = true })
 		prio := &scenario{units: []scenarioUnit{{unit: "a", priority: PriorityHigh}}, params: quickParams()}
+		updated := &scenario{units: []scenarioUnit{{unit: "a", priority: PriorityRegular}}, params: quickParams()}
 		for _, c := range []struct {
 			name     string
 			property int
@@ -863,6 +1025,10 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				toyEdge{0, 1, kindRelease})},
 			{"a priority entry lands in rounds", 14, true, prio.property14, worldGraph(prio, []world{queued, landed},
 				toyEdge{0, 1, kindRound})},
+			{
+				"an entry updated to priority waits for a release", 14, false, updated.property14,
+				worldGraph(updated, []world{queued, landed}, toyEdge{0, 1, kindRelease}),
+			},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				g := mustExplore(t, c.sys)
@@ -1006,6 +1172,70 @@ func noYield(s State, now time.Time) Decision {
 	return d
 }
 
+// redoHeldPush emits a failed push again at once, also for a held entry, and appends no yield.
+func redoHeldPush(s State, in Input, now time.Time) Decision {
+	f, ok := in.(StepFailed)
+	e := s.entryByStepKey(f.Key)
+	if !ok || e == nil || f.Key != stepKey(StepPush, e, e.Build) {
+		return Apply(s, in, now)
+	}
+	d := Apply(s, in, now)
+	n := d.State.entryBySequence(e.Sequence)
+	n.Build.StepKey, n.Build.Redo, n.HoldYieldPending = f.Key, false, e.HoldYieldPending
+	d.Events = slices.DeleteFunc(d.Events, func(ev Event) bool {
+		_, y := ev.(Yielded)
+		return y
+	})
+	d.Actions = append(d.Actions, Push{
+		keyed: keyed{f.Key}, Location: e.Location, Tip: e.Build.Tip, Branch: segmentBranch(s.Branch.Name, e.Build.Segment),
+	})
+	return d
+}
+
+// yieldBeforeRestore appends the alight's yield when the lost step ends, while the restore of the location runs.
+func yieldBeforeRestore(s State, in Input, now time.Time) Decision {
+	d := Apply(s, in, now)
+	f, ok := in.(StepFailed)
+	e := s.entryByStepKey(f.Key)
+	if !ok || e == nil || e.Status != EntryAlighted {
+		return d
+	}
+	if n := d.State.entryBySequence(e.Sequence); n.Build != nil && n.Build.StepKey != "" && !yieldedIn(d.Events, YieldAlight) {
+		d.Events = append(d.Events, Yielded{Unit: e.Unit, Approval: e.Approval, Cause: YieldAlight})
+	}
+	return d
+}
+
+// submitLanded creates a boarding entry for a submit of a unit whose latest entry landed.
+func submitLanded(s State, in Input, now time.Time) Decision {
+	sub, ok := in.(Submit)
+	e := s.latestEntry(sub.Unit)
+	if !ok || e == nil || e.Status != EntryLanded {
+		return Apply(s, in, now)
+	}
+	t := s.Clone()
+	t.entryBySequence(e.Sequence).Status = EntryAlighted
+	d := Apply(t, in, now)
+	d.State.entryBySequence(e.Sequence).Status = EntryLanded
+	return d
+}
+
+// updateWithoutVoid takes an update's values without voiding the segment whose dependencies it leaves unmet.
+func updateWithoutVoid(s State, in Input, now time.Time) Decision {
+	d := Apply(s, in, now)
+	up, ok := in.(Update)
+	if !ok || !slices.ContainsFunc(d.Events, func(ev Event) bool {
+		v, ok := ev.(Voided)
+		return ok && v.Reason == VoidDependencyUnmet
+	}) {
+		return d
+	}
+	t := s.Clone()
+	e := t.latestEntry(up.Unit)
+	e.Urgent, e.Priority, e.Dependencies = up.Urgent, up.Priority, slices.Clone(up.Dependencies)
+	return Decision{State: t, Reply: &Reply{}}
+}
+
 // flipFlop flips a field no rule reads in every round.
 func flipFlop(s State, now time.Time) Decision {
 	d := Round(s, now)
@@ -1037,6 +1267,22 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 		{"no rebuild after an answer", 13, scenario{units: []scenarioUnit{a}, budget: budget{budgetCheckFailure: 1}, apply: noRebuild}},
 		{"no yield to priority", 14, scenario{units: []scenarioUnit{a, pb}, budget: budget{budgetHold: 1}, round: noYield}},
 		{"a round that flips a field", 12, scenario{units: []scenarioUnit{a}, round: flipFlop}},
+		{"a failed push redone while held", 4, scenario{
+			units: []scenarioUnit{a}, budget: budget{budgetHold: 1, budgetRemoteFailure: 1}, apply: redoHeldPush,
+		}},
+		{"the alight's yield before the restore ends", 9, scenario{
+			units: []scenarioUnit{a}, budget: budget{budgetAlight: 1, budgetLocalLoss: 1}, apply: yieldBeforeRestore,
+		}},
+		{"a landed unit's submit creating an entry", 10, scenario{
+			units: []scenarioUnit{a}, budget: budget{budgetResubmit: 1}, apply: submitLanded,
+		}},
+		{"a landed unit's submit creating an entry, replies unchecked", 1, scenario{
+			units: []scenarioUnit{a}, budget: budget{budgetResubmit: 1}, apply: submitLanded, unchecked: 10,
+		}},
+		{"an update leaving an unmet dependency's segment on the train", 3, scenario{
+			units:  []scenarioUnit{a, regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
+			budget: budget{budgetUpdate: 2}, apply: updateWithoutVoid,
+		}},
 	} {
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()

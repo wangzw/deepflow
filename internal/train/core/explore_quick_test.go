@@ -2,6 +2,7 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,10 +29,18 @@ func priorityUnit(u UnitRef, deps ...Dependency) scenarioUnit {
 	return scenarioUnit{unit: u, priority: PriorityHigh, deps: deps}
 }
 
+// quickParamsWith returns quickParams with change applied.
+func quickParamsWith(change func(*TrainParams)) TrainParams {
+	p := quickParams()
+	change(&p)
+	return p
+}
+
 // quickScenarios are the gate's scenarios; together they produce every variant of coverageNames. Each ceiling is
 // at most 1.2 times the states the scenario reached when its bounds were chosen.
 func quickScenarios() []namedScenario {
 	two := []scenarioUnit{regularUnit("a"), regularUnit("b")}
+	credentials := quickParamsWith(func(p *TrainParams) { p.BuildCredentials = []string{"token"} })
 	return []namedScenario{
 		{"basic", scenario{units: two, ceiling: 272}},
 		{"dependency", scenario{
@@ -44,6 +53,31 @@ func quickScenarios() []namedScenario {
 		{"hold-yield", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1},
 			ceiling: 2870,
+		}},
+		{"update", scenario{
+			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
+			budget: budget{budgetUpdate: 2}, ceiling: 3262,
+		}},
+		{"landed-resubmit", scenario{
+			units:  []scenarioUnit{regularUnit("a")},
+			budget: budget{budgetAlight: 1, budgetResubmit: 1, budgetUnknownLanding: 1}, ceiling: 105,
+		}},
+		{"step-failures", scenario{
+			units:  []scenarioUnit{regularUnit("a")},
+			budget: budget{budgetRemoteFailure: 1, budgetLocalLoss: 2, budgetNeverStarted: 1, budgetHold: 1},
+			params: quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 }), ceiling: 2074,
+		}},
+		{"basic-check", scenario{units: two, budget: budget{budgetBasicCheckFailure: 1}, ceiling: 5362}},
+		{"content-on-base", scenario{
+			units: []scenarioUnit{regularUnit("a")}, budget: budget{budgetCheckFailure: 1, budgetNoChange: 1}, ceiling: 481,
+		}},
+		{"sandbox-credentials", scenario{
+			units: two, budget: budget{budgetMountRefused: 1, budgetCredentialsMissing: 1}, params: credentials,
+			ceiling: 1662,
+		}},
+		{"hold-yield-prepare", scenario{
+			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1, budgetMountRefused: 1},
+			ceiling: 7510,
 		}},
 	}
 }
@@ -89,6 +123,29 @@ const (
 	coverVoidYielded
 	coverYieldHold
 	coverYieldAlight
+	coverUpdate
+	coverSubmitLanded
+	coverStepFailedRemote
+	coverStepFailedLocal
+	coverStepFailedNeverStarted
+	coverRestored
+	coverNotRestored
+	coverNoChange
+	coverContainsChecked
+	coverBasicCheckFailed
+	coverNotSwitchedBack
+	coverSandboxResumed
+	coverCredentialsPresent
+	coverBlockedMount
+	coverBlockedCredentials
+	coverUnusableMount
+	coverUnusableCredentials
+	coverVoidDependency
+	coverReportBasicCheck
+	coverReportContentOnBase
+	coverReportStepsFailing
+	coverBoardedBasicCheckFailure
+	coverYieldNotRestored
 	coverVariants
 )
 
@@ -103,17 +160,33 @@ var coverageNames = [coverVariants]string{
 	coverReportInChange: "report check_failed_in_change", coverReportUnclear: "report check_failed_unclear",
 	coverVoidCascaded: "Voided cascaded", coverVoidAnswer: "Voided answer", coverVoidDeadline: "Voided deadline",
 	coverVoidAlight: "Voided alight", coverVoidYielded: "Voided yielded_to_priority", coverYieldHold: "Yielded hold",
-	coverYieldAlight: "Yielded alight",
+	coverYieldAlight: "Yielded alight", coverUpdate: "Update", coverSubmitLanded: "Submit of a landed unit",
+	coverStepFailedRemote: "StepFailed fetch or push", coverStepFailedLocal: "StepFailed replay or basic check",
+	coverStepFailedNeverStarted: "StepFailed never started", coverRestored: "RestoreDone restored",
+	coverNotRestored: "RestoreDone not restored", coverNoChange: "NoChange", coverContainsChecked: "ContainsChecked",
+	coverBasicCheckFailed: "BasicCheckFailed", coverNotSwitchedBack: "BasicCheckDone not switched back",
+	coverSandboxResumed: "SandboxResumed", coverCredentialsPresent: "CredentialsPresent",
+	coverBlockedMount: "ActionBlocked mount_refused", coverBlockedCredentials: "ActionBlocked credentials_missing",
+	coverUnusableMount: "SandboxUnusable mount_refused", coverUnusableCredentials: "SandboxUnusable credentials_missing",
+	coverVoidDependency: "Voided dependency_unmet", coverReportBasicCheck: "report basic_check_failed",
+	coverReportContentOnBase: "report content_on_base", coverReportStepsFailing: "report steps_keep_failing",
+	coverBoardedBasicCheckFailure: "Boarded with a basic check failure", coverYieldNotRestored: "Yielded not restored",
 }
 
 var voidCoverage = map[VoidReason]int{
 	VoidCascaded: coverVoidCascaded, VoidAnswer: coverVoidAnswer, VoidDeadline: coverVoidDeadline,
-	VoidAlight: coverVoidAlight, VoidYieldedToPriority: coverVoidYielded,
+	VoidAlight: coverVoidAlight, VoidYieldedToPriority: coverVoidYielded, VoidDependencyUnmet: coverVoidDependency,
 }
 
 var reportCoverage = map[ReportReason]int{
 	ReasonReplayConflict: coverReportConflict, ReasonCheckFailedInChange: coverReportInChange,
-	ReasonCheckFailedUnclear: coverReportUnclear,
+	ReasonCheckFailedUnclear: coverReportUnclear, ReasonBasicCheckFailed: coverReportBasicCheck,
+	ReasonContentOnBase: coverReportContentOnBase, ReasonStepsKeepFailing: coverReportStepsFailing,
+}
+
+var blockCoverage = map[BlockCause][2]int{
+	BlockMountRefused:       {coverBlockedMount, coverUnusableMount},
+	BlockCredentialsMissing: {coverBlockedCredentials, coverUnusableCredentials},
 }
 
 // coverage returns the variants transition s produces, one bit each.
@@ -123,6 +196,39 @@ func coverage(s step) uint64 {
 	switch x := s.input.(type) {
 	case Submit:
 		in = coverSubmit
+		if s.reply != nil && s.reply.Outcome == EntryLanded {
+			m |= 1 << coverSubmitLanded
+		}
+	case Update:
+		in = coverUpdate
+	case StepFailed:
+		switch form, _, _ := strings.Cut(string(x.Key), "/"); {
+		case x.NeverStarted:
+			in = coverStepFailedNeverStarted
+		case form == string(StepFetch) || form == string(StepPush):
+			in = coverStepFailedRemote
+		default:
+			in = coverStepFailedLocal
+		}
+	case RestoreDone:
+		in = coverRestored
+		if !x.Restored {
+			in = coverNotRestored
+		}
+	case NoChange:
+		in = coverNoChange
+	case ContainsChecked:
+		in = coverContainsChecked
+	case BasicCheckFailed:
+		in = coverBasicCheckFailed
+	case SandboxResumed:
+		in = coverSandboxResumed
+	case CredentialsPresent:
+		in = coverCredentialsPresent
+	case ActionBlocked:
+		if c, ok := blockCoverage[x.Cause]; ok {
+			in = c[0]
+		}
 	case Hold:
 		in = coverHold
 	case Release:
@@ -139,6 +245,9 @@ func coverage(s step) uint64 {
 		in = coverReplayDone
 	case BasicCheckDone:
 		in = coverBasicCheckDone
+		if x.NotSwitchedBack {
+			in = coverNotSwitchedBack
+		}
 	case PushDone:
 		in = coverPushDone
 	case CheckStartDone:
@@ -164,6 +273,9 @@ func coverage(s step) uint64 {
 		switch ev := ev.(type) {
 		case Boarded:
 			m |= 1 << coverBoarded
+			if ev.BasicCheckFailure != "" {
+				m |= 1 << coverBoardedBasicCheckFailure
+			}
 		case Landed:
 			m |= 1 << coverLanded
 		case AuthorNeeded:
@@ -177,6 +289,13 @@ func coverage(s step) uint64 {
 				m |= 1 << coverYieldHold
 			} else {
 				m |= 1 << coverYieldAlight
+			}
+			if ev.NotRestored {
+				m |= 1 << coverYieldNotRestored
+			}
+		case SandboxUnusable:
+			if c, ok := blockCoverage[ev.Cause]; ok {
+				m |= 1 << c[1]
 			}
 		}
 	}

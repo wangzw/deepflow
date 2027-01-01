@@ -22,6 +22,7 @@ const (
 	kindRelease
 	kindAlight
 	kindAlightHeld
+	kindUpdate
 	kindAnswer
 	kindSuccess
 	kindFailure
@@ -31,8 +32,8 @@ const (
 
 var kindNames = [...]string{
 	kindSubmit: "submit", kindSubmitDependency: "submit dependency", kindHold: "hold", kindRelease: "release",
-	kindAlight: "alight", kindAlightHeld: "alight held", kindAnswer: "answer", kindSuccess: "result",
-	kindFailure: "failure", kindRound: "round", kindTime: "time",
+	kindAlight: "alight", kindAlightHeld: "alight held", kindUpdate: "update", kindAnswer: "answer",
+	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time",
 }
 
 // budgetClass is a class of events a scenario limits.
@@ -45,6 +46,19 @@ const (
 	budgetConflict
 	budgetCheckFailure
 	budgetUnknownLanding
+	// budgetUpdate counts the updates that change a boarding entry.
+	budgetUpdate
+	// budgetRemoteFailure counts fetches and pushes that end without a result.
+	budgetRemoteFailure
+	// budgetLocalLoss counts replays, basic checks and restores that end without a result or fail to restore, and
+	// basic checks that leave the build location mid-way.
+	budgetLocalLoss
+	// budgetNeverStarted counts local steps that end without having started.
+	budgetNeverStarted
+	budgetBasicCheckFailure
+	budgetNoChange
+	budgetMountRefused
+	budgetCredentialsMissing
 	budgetClasses
 	noBudget budgetClass = -1
 )
@@ -54,14 +68,16 @@ type budget [budgetClasses]int
 
 // scenario is one exploration of the core: the units the caller submits, the event budgets, the train params and
 // the state ceiling. apply and round are the entry points explored, so a test can wrap them; nil means Apply and
-// Round.
+// Round. unchecked is a property the search leaves unchecked, so a seeded fault can show that another one finds it;
+// zero checks every property.
 type scenario struct {
-	units   []scenarioUnit
-	budget  budget
-	params  TrainParams
-	ceiling int
-	apply   func(State, Input, time.Time) Decision
-	round   func(State, time.Time) Decision
+	units     []scenarioUnit
+	budget    budget
+	params    TrainParams
+	ceiling   int
+	apply     func(State, Input, time.Time) Decision
+	round     func(State, time.Time) Decision
+	unchecked int
 }
 
 // scenarioUnit is a unit the caller submits.
@@ -210,8 +226,8 @@ func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 }
 
 // operate emits the caller's operations on unit i. Each is attempted in every configuration, those the core
-// rejects included; one that changes the state beyond the budget of its class is left out. A unit that has landed
-// is not submitted again: the core has no rule for that submit.
+// rejects included; one that changes the state beyond the budget of its class is left out. Updates are attempted
+// only in a scenario with an update budget.
 func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) {
 	u := sc.units[i]
 	latest := w.State.latestEntry(u.unit)
@@ -223,14 +239,24 @@ func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) 
 	if dependedOn(&w.State, u.unit) {
 		kind = kindSubmitDependency
 	}
-	if latest == nil || latest.Status != EntryLanded {
-		sc.operation(w, kind, submit, emit, func(d Decision, n *world) budgetClass {
-			if latest == nil || len(d.State.Entries) == len(w.State.Entries) {
-				return noBudget
-			}
-			n.setView(i, func(v *unitView) { v.AlightYielded = false })
-			return budgetResubmit
-		})
+	sc.operation(w, kind, submit, emit, func(d Decision, n *world) budgetClass {
+		if latest == nil || len(d.State.Entries) == len(w.State.Entries) {
+			return noBudget
+		}
+		n.setView(i, func(v *unitView) { v.AlightYielded = false })
+		return budgetResubmit
+	})
+	if sc.budget[budgetUpdate] > 0 {
+		for _, in := range sc.updates(w, i) {
+			sc.operation(w, kindUpdate, in, emit, func(d Decision, _ *world) budgetClass {
+				e := d.State.latestEntry(u.unit)
+				if latest == nil || e.Priority == latest.Priority && e.Urgent == latest.Urgent &&
+					slices.Equal(e.Dependencies, latest.Dependencies) {
+					return noBudget
+				}
+				return budgetUpdate
+			})
+		}
 	}
 	sc.operation(w, kindHold, Hold{Unit: u.unit}, emit, func(d Decision, n *world) budgetClass {
 		if latest == nil || latest.Held || !d.State.latestEntry(u.unit).Held {
@@ -255,6 +281,31 @@ func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) 
 		}
 		return budgetAlight
 	})
+}
+
+// updates returns the updates the caller makes to unit i: its priority flipped and, for a unit submitted with
+// dependencies, its dependencies switched between those and none. Each starts from the values of the unit's latest
+// boarding entry, or those it is submitted with.
+func (sc *scenario) updates(w world, i int) []Update {
+	u := sc.units[i]
+	now := Update{Unit: u.unit, Priority: u.priority, Dependencies: u.deps}
+	if e := w.State.latestEntry(u.unit); e != nil {
+		now = Update{Unit: u.unit, Urgent: e.Urgent, Priority: e.Priority, Dependencies: e.Dependencies}
+	}
+	flipped := now
+	flipped.Priority = PriorityHigh
+	if now.Priority == PriorityHigh {
+		flipped.Priority = PriorityRegular
+	}
+	if len(u.deps) == 0 {
+		return []Update{flipped}
+	}
+	switched := now
+	switched.Dependencies = nil
+	if len(now.Dependencies) == 0 {
+		switched.Dependencies = u.deps
+	}
+	return []Update{flipped, switched}
 }
 
 // operation emits one operation. spend updates what the caller read and names the budget class the operation
@@ -297,26 +348,59 @@ func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, 
 }
 
 // results emits every result the environment may give to flight i, with its effect on the platform. Failures
-// spend the budget of their class.
+// spend the budget of their class; the result of the basic check on a build's base spends none, since it runs at
+// most once for each base.
 func (sc *scenario) results(w world, i int, a Action, emit func(transition[world, step])) error {
 	success := func(in Input, effect func(*world)) { sc.result(w, i, kindSuccess, noBudget, in, effect, emit) }
 	failure := func(c budgetClass, in Input, effect func(*world)) { sc.result(w, i, kindFailure, c, in, effect, emit) }
+	k := a.Key()
+	mountRefused := func() {
+		failure(budgetMountRefused, ActionBlocked{Key: k, Cause: BlockMountRefused, Directory: "cache"}, nil)
+	}
+	credentialsMissing := func(names []string) {
+		if len(names) > 0 {
+			failure(budgetCredentialsMissing, ActionBlocked{Key: k, Cause: BlockCredentialsMissing, Credentials: names}, nil)
+		}
+	}
+	remoteStepFails := func() {
+		failure(budgetRemoteFailure, StepFailed{Key: k}, nil)
+		mountRefused()
+	}
+	localStepFails := func() {
+		failure(budgetLocalLoss, StepFailed{Key: k}, nil)
+		failure(budgetNeverStarted, StepFailed{Key: k, NeverStarted: true}, nil)
+		mountRefused()
+	}
 	switch a := a.(type) {
 	case Fetch:
-		success(FetchDone{Key: a.Key(), Tip: w.Tip}, nil)
+		success(FetchDone{Key: k, Tip: w.Tip}, nil)
+		remoteStepFails()
 	case Replay:
 		unit := a.Commits.To
 		if a.Fix != nil {
 			unit += "!"
 		}
-		success(ReplayDone{Key: a.Key(), Tip: a.Base + "+" + unit}, nil)
-		failure(budgetConflict, ReplayConflict{Key: a.Key(), Commits: []CommitRef{a.Commits.To}, Files: []string{"conflicted"}}, nil)
+		success(ReplayDone{Key: k, Tip: a.Base + "+" + unit, ChangedFiles: []string{"changed"}}, nil)
+		failure(budgetConflict, ReplayConflict{Key: k, Commits: []CommitRef{a.Commits.To}, Files: []string{"conflicted"}}, nil)
+		failure(budgetNoChange, NoChange{Key: k}, nil)
+		localStepFails()
 	case RunBasicCheck:
-		success(BasicCheckDone{Key: a.Key()}, nil)
+		success(BasicCheckDone{Key: k}, nil)
+		if a.Base {
+			sc.result(w, i, kindFailure, noBudget, BasicCheckFailed{Key: k, Output: "fails on the base"}, nil, emit)
+		} else {
+			for _, file := range []string{"changed", "elsewhere"} {
+				failure(budgetBasicCheckFailure, BasicCheckFailed{Key: k, Output: "fails in " + file}, nil)
+			}
+		}
+		failure(budgetLocalLoss, BasicCheckDone{Key: k, NotSwitchedBack: true}, nil)
+		credentialsMissing(a.Credentials)
+		localStepFails()
 	case Push:
-		success(PushDone{Key: a.Key(), Branch: a.Branch}, func(n *world) {
+		success(PushDone{Key: k, Branch: a.Branch}, func(n *world) {
 			n.Pushed = append(slices.Clip(n.Pushed), pushedBranch{Branch: a.Branch, Tip: a.Tip})
 		})
+		remoteStepFails()
 	case StartCheck:
 		success(CheckStartDone{Key: a.Key(), Request: CheckRequestRef("req/" + a.Branch)}, nil)
 	case ReadConclusion:
@@ -337,11 +421,24 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 	case ReadTip:
 		success(TipReadDone{Key: a.Key(), Tip: w.Tip}, nil)
 	case Restore:
-		success(RestoreDone{Key: a.Key(), Restored: true}, nil)
+		success(RestoreDone{Key: k, Restored: true}, nil)
+		failure(budgetLocalLoss, RestoreDone{Key: k}, nil)
+		failure(budgetNeverStarted, StepFailed{Key: k, NeverStarted: true}, nil)
+		mountRefused()
 	case ResumeSandbox:
-		success(SandboxResumed{Key: a.Key()}, nil)
+		success(SandboxResumed{Key: k}, nil)
+		mountRefused()
 	case CheckCredentials:
-		success(CredentialsPresent{Key: a.Key()}, nil)
+		success(CredentialsPresent{Key: k}, nil)
+		credentialsMissing(a.Names)
+	case CheckContains:
+		var on []CommitRef
+		for _, c := range a.Commits {
+			if w.Tip == c || strings.HasPrefix(string(w.Tip), string(c)+"+") {
+				on = append(on, c)
+			}
+		}
+		success(ContainsChecked{Key: k, On: on}, nil)
 	default:
 		return fmt.Errorf("the environment has no result for %T", a)
 	}
@@ -484,12 +581,18 @@ func yieldedIn(events []Event, cause YieldCause) bool {
 // key appends the canonical key of w. Segment identifiers are replaced by labels in order of appearance, in the
 // fields that hold them and in the action keys and names that embed them; the counter of segment identifiers is
 // left out, since it only ever hands out one not in use. Ended segments are written only while a result in flight
-// can still reach them (keptSegments). The actions in flight and the pushed branches are written as multisets.
+// can still reach them (keptSegments), and, in a scenario that gives NoChange, what it reads of the voided ones
+// (voidedTips). The actions in flight and the pushed branches are written as multisets.
 // keyRules lists the fields left out or reduced; a report's times are reduced to its expiry.
 func (sc *scenario) key(w world, buf []byte) []byte {
-	k := keyWriter{buf: buf}
+	k := sc.keyWriter(buf)
 	k.world(&w)
 	return k.buf
+}
+
+// keyWriter returns a writer of sc's canonical key that appends to buf.
+func (sc *scenario) keyWriter(buf []byte) keyWriter {
+	return keyWriter{buf: buf, voided: sc.budget[budgetNoChange] > 0}
 }
 
 // expiry abstracts the times of report r to what the failure deadline reads of them: 0 when the deadline no
@@ -552,9 +655,11 @@ var keyRules = map[keyField]keyRule{
 }
 
 // keyWriter appends a canonical key; labels holds the segment identifiers met so far, in order of appearance.
+// voided tells that the environment gives NoChange, so the key writes what it reads of the voided segments.
 type keyWriter struct {
 	buf    []byte
 	labels []SegmentID
+	voided bool
 }
 
 func (k *keyWriter) int(v int64) { k.buf = binary.AppendVarint(k.buf, v) }
@@ -724,6 +829,9 @@ func (k *keyWriter) state(s *State, flights []Action) {
 		}
 		k.segmentRecord(g, rank)
 	}
+	if k.voided {
+		k.voidedTips(s)
+	}
 	k.int(int64(len(s.Reports)))
 	for i := range s.Reports {
 		k.report(&s.Reports[i])
@@ -826,8 +934,7 @@ func (k *keyWriter) waiver(w *Waiver) {
 // keptSegments returns the indexes of the segments the key writes: those on the train, and ended ones whose check
 // or landing key an action in flight carries, since its result still finds them. The rules read no other ended
 // segment except for the largest position, and they compare positions only among segments on the train, where the
-// key writes each position's rank. NoChange also reads voided segments, so a scenario whose environment gives it has
-// to keep them.
+// key writes each position's rank. NoChange also reads voided segments; voidedTips writes what it reads of them.
 func keptSegments(s *State, flights []Action) []int {
 	var kept []int
 	for i := range s.Segments {
@@ -839,6 +946,30 @@ func keptSegments(s *State, flights []Action) []int {
 		}
 	}
 	return kept
+}
+
+// voidedTips writes what NoChange reads of the voided segments: the tips of each unfinished entry's, in order, which it
+// checks on the target branch, and whether one has the recorded tip as its tip, which tells whether that base holds a
+// segment not yet landed. The rules read nothing else of them: the environment never finds such a tip on the target
+// branch, since the branch holds a unit's content only after one of the unit's entries landed, and a unit with an
+// unfinished entry has none that landed.
+func (k *keyWriter) voidedTips(s *State) {
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		if !e.unfinished() {
+			continue
+		}
+		var tips []CommitRef
+		for j := range s.Segments {
+			if g := &s.Segments[j]; g.Entry == e.Sequence && g.Status == SegmentVoided {
+				tips = append(tips, g.Tip)
+			}
+		}
+		k.commits(tips)
+	}
+	k.bool(slices.ContainsFunc(s.Segments, func(g Segment) bool {
+		return g.Status == SegmentVoided && g.Tip == s.Branch.RecordedTip
+	}))
 }
 
 func (k *keyWriter) segmentRecord(g *Segment, rank int) {
