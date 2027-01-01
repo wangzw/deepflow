@@ -26,6 +26,7 @@ type ReadRepository interface {
 	Actions(ctx context.Context, tx *gorm.DB, f ActionFilter) ([]ActionRecord, error)
 	Periods(ctx context.Context, tx *gorm.DB, f PeriodFilter) ([]PeriodRecord, error)
 	BaseCheck(ctx context.Context, tx *gorm.DB, project ids.ProjectID, base train.Commit, digest string) (BaseCheckRecord, bool, error)
+	LandedEntries(ctx context.Context, tx *gorm.DB, f LandedFilter) ([]LandedEntry, error)
 }
 
 // WriteRepository is every write of the store. Each method needs the ctx
@@ -43,6 +44,7 @@ type WriteRepository interface {
 	AppendEvents(ctx context.Context, tx *gorm.DB, project ids.ProjectID, events []train.Event) ([]train.Event, error)
 	AddAction(ctx context.Context, tx *gorm.DB, a ActionRecord) (ActionRecord, bool, error)
 	UpdateAction(ctx context.Context, tx *gorm.DB, a ActionRecord) (ActionRecord, error)
+	RenewAction(ctx context.Context, tx *gorm.DB, a ActionRecord, keepFailures bool) (ActionRecord, error)
 	PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error)
 	OpenPeriod(ctx context.Context, tx *gorm.DB, p PeriodRecord) (PeriodRecord, bool, error)
 	ClosePeriod(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string, reason train.UnavailableReason, endedAt time.Time) (bool, error)

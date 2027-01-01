@@ -171,6 +171,11 @@ func (f *FailingRepository) BaseCheck(ctx context.Context, tx *gorm.DB, project 
 	return f.inner.BaseCheck(ctx, tx, project, base, digest)
 }
 
+// LandedEntries counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) LandedEntries(ctx context.Context, tx *gorm.DB, q store.LandedFilter) ([]store.LandedEntry, error) {
+	return call(f, "LandedEntries", func() ([]store.LandedEntry, error) { return f.inner.LandedEntries(ctx, tx, q) })
+}
+
 // PutParams counts the call and fails or delegates as FailNext says.
 func (f *FailingRepository) PutParams(ctx context.Context, tx *gorm.DB, project ids.ProjectID, p train.Params) error {
 	if err := f.enter("PutParams"); err != nil {
@@ -251,6 +256,11 @@ func (f *FailingRepository) AddAction(ctx context.Context, tx *gorm.DB, a store.
 // UpdateAction counts the call and fails or delegates as FailNext says.
 func (f *FailingRepository) UpdateAction(ctx context.Context, tx *gorm.DB, a store.ActionRecord) (store.ActionRecord, error) {
 	return call(f, "UpdateAction", func() (store.ActionRecord, error) { return f.inner.UpdateAction(ctx, tx, a) })
+}
+
+// RenewAction counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) RenewAction(ctx context.Context, tx *gorm.DB, a store.ActionRecord, keepFailures bool) (store.ActionRecord, error) {
+	return call(f, "RenewAction", func() (store.ActionRecord, error) { return f.inner.RenewAction(ctx, tx, a, keepFailures) })
 }
 
 // PruneActions counts the call and fails or delegates as FailNext says.

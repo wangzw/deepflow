@@ -27,8 +27,13 @@ type External interface {
 	// TipConclusion reads the conclusion of a commit on a target branch.
 	TipConclusion(ctx context.Context, project ids.ProjectID, target string, tip train.Commit) (Conclusion, error)
 
-	// RetryCheck reruns the failed checks of a check request.
+	// RetryCheck reruns the failed checks of a check request, sent at most
+	// once per key; see ErrNotApplied.
 	RetryCheck(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
+
+	// RetryTipCheck reruns the failed checks of tip on target, sent at most
+	// once per key; see ErrNotApplied.
+	RetryTipCheck(ctx context.Context, project ids.ProjectID, target string, tip train.Commit, key ids.IdempotencyKey) error
 
 	// CancelCheck cancels the running checks of a check request.
 	CancelCheck(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
@@ -36,7 +41,8 @@ type External interface {
 	// CloseCheckRequest closes a check request.
 	CloseCheckRequest(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
 
-	// CheckCapacity reports how many more check requests the platform takes.
+	// CheckCapacity reports how many more checks the platform can run at the
+	// same time.
 	CheckCapacity(ctx context.Context, project ids.ProjectID) (Capacity, error)
 
 	// BranchTip reads the tip of a branch.
@@ -87,8 +93,8 @@ type Conclusion struct {
 	ClosedByTrain bool
 }
 
-// Capacity is how many more check requests the platform takes. Provided is
-// false when the platform does not say.
+// Capacity is how many more checks the platform can run at the same time.
+// Provided is false when the platform does not say.
 type Capacity struct {
 	Provided  bool
 	Available int

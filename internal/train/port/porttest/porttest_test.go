@@ -64,10 +64,24 @@ func TestPortsSatisfiedByFakes(t *testing.T) {
 		if err := x.DeleteBranch(ctx, "p", "b", "k"); !errors.Is(err, ErrNotScripted) {
 			t.Fatalf("unscripted DeleteBranch err = %v", err)
 		}
+		if err := x.RetryTipCheck(ctx, "p", "main", "abc", "k1"); !errors.Is(err, ErrNotScripted) || !strings.Contains(err.Error(), "RetryTipCheck") {
+			t.Fatalf("unscripted RetryTipCheck err = %v", err)
+		}
+		x.RetryTipCheckFunc = func(_ context.Context, _ ids.ProjectID, _ string, _ train.Commit, key ids.IdempotencyKey) error {
+			if key == "k2" {
+				return port.ErrNotApplied
+			}
+			return nil
+		}
+		if err := x.RetryTipCheck(ctx, "p", "main", "abc", "k2"); !errors.Is(err, port.ErrNotApplied) {
+			t.Fatalf("scripted RetryTipCheck err = %v", err)
+		}
 		want := []Call{
 			{Method: "BranchTip", Args: []any{ids.ProjectID("p"), "main"}},
 			{Method: "ContainsCommit", Args: []any{ids.ProjectID("p"), "main", train.Commit("abc")}},
 			{Method: "DeleteBranch", Args: []any{ids.ProjectID("p"), "b", ids.IdempotencyKey("k")}},
+			{Method: "RetryTipCheck", Args: []any{ids.ProjectID("p"), "main", train.Commit("abc"), ids.IdempotencyKey("k1")}},
+			{Method: "RetryTipCheck", Args: []any{ids.ProjectID("p"), "main", train.Commit("abc"), ids.IdempotencyKey("k2")}},
 		}
 		if got := x.Calls(); !reflect.DeepEqual(got, want) {
 			t.Fatalf("calls = %v, want %v", got, want)
