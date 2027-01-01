@@ -5,11 +5,14 @@ import (
 	"fmt"
 
 	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // AddPlanBatch adds b with the next number of its project and its members in
 // the order given, and returns it. It returns ErrInvalid when b has no
-// Project, a member has no Unit, or Reasons or a member's Detail is not JSON.
+// Project, a member has no Unit or repeats another's, or Reasons or a
+// member's Detail is not JSON.
 func (s *Store) AddPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) (PlanBatch, error) {
 	row := planBatchRow{PlanBatch: b}
 	err := s.write(ctx, tx, "plan batch", func(tx *gorm.DB) error {
@@ -53,8 +56,13 @@ func (s *Store) PutPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) erro
 
 func validPlanBatch(b PlanBatch) error {
 	errs := []error{need(b, "Project"), needJSON(b, "Reasons")}
+	seen := make(map[ids.ItemID]bool, len(b.Members))
 	for _, m := range b.Members {
 		errs = append(errs, need(m, "Unit"), needJSON(m, "Detail"))
+		if seen[m.Unit] {
+			errs = append(errs, fmt.Errorf("%w: BatchMember.Unit %q is repeated", ErrInvalid, m.Unit))
+		}
+		seen[m.Unit] = true
 	}
 	return firstErr(errs...)
 }

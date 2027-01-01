@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -166,4 +167,56 @@ func TestBranchFaultPut(t *testing.T) {
 		t.Errorf("BranchFaults of the other tenant: %+v, %v; want none", got, err)
 	}
 	checkSeq(t, "after three puts", s, 3)
+}
+
+// TestPlanBatchRefusesRepeatedUnit checks that AddPlanBatch and PutPlanBatch
+// refuse a batch whose members repeat a unit with ErrInvalid naming
+// BatchMember.Unit, before any statement, and write nothing.
+func TestPlanBatchRefusesRepeatedUnit(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	batch := PlanBatch{Project: projectA, Members: []BatchMember{{Unit: "unit-a"}}, CreatedAt: at(1)}
+	stored, err := inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (PlanBatch, error) { return s.AddPlanBatch(ctx, tx, batch) })
+	if err != nil {
+		t.Fatalf("AddPlanBatch: %v", err)
+	}
+	repeated := stored
+	repeated.Members = []BatchMember{{Unit: "unit-a", Version: 1}, {Unit: "unit-b"}, {Unit: "unit-a", Version: 2}}
+
+	statements := 0
+	count := func(*gorm.DB) { statements++ }
+	callbacks := tn.db.Callback()
+	for name, register := range map[string]func() error{
+		"create": func() error { return callbacks.Create().Before("gorm:create").Register("test:count", count) },
+		"query":  func() error { return callbacks.Query().Before("gorm:query").Register("test:count", count) },
+		"update": func() error { return callbacks.Update().Before("gorm:update").Register("test:count", count) },
+		"delete": func() error { return callbacks.Delete().Before("gorm:delete").Register("test:count", count) },
+		"row":    func() error { return callbacks.Row().Before("gorm:row").Register("test:count", count) },
+		"raw":    func() error { return callbacks.Raw().Before("gorm:raw").Register("test:count", count) },
+	} {
+		if regErr := register(); regErr != nil {
+			t.Fatalf("register the %s callback: %v", name, regErr)
+		}
+	}
+	for name, write := range map[string]func(context.Context, *gorm.DB) error{
+		"AddPlanBatch": func(ctx context.Context, tx *gorm.DB) error {
+			_, addErr := s.AddPlanBatch(ctx, tx, repeated)
+			return addErr
+		},
+		"PutPlanBatch": func(ctx context.Context, tx *gorm.DB) error { return s.PutPlanBatch(ctx, tx, repeated) },
+	} {
+		statements = 0
+		writeErr := s.Transact(tn.first, write)
+		if !errors.Is(writeErr, ErrInvalid) || !strings.Contains(writeErr.Error(), "BatchMember.Unit") {
+			t.Errorf("%s with a repeated unit: %v, want ErrInvalid naming BatchMember.Unit", name, writeErr)
+		}
+		if statements != 0 {
+			t.Errorf("%s with a repeated unit ran %d statements, want none", name, statements)
+		}
+	}
+	got, err := s.PlanBatches(tn.first, nil, BatchFilter{})
+	if err != nil || !sameRecord(got, []PlanBatch{stored}) {
+		t.Errorf("PlanBatches after the refused writes: %+v, %v; want %+v", got, err, stored)
+	}
+	checkSeq(t, "after the refused writes", s, 1)
 }
