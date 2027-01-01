@@ -25,6 +25,11 @@ type Loader interface {
 	// Load returns the snapshot of project at now with the objects of scope
 	// and what their rows read; with scope.Whole, every open item, every
 	// report and the dispatcher queue. It reads in tx and writes nothing.
+	// The snapshot of a step's first Load, read before registration, is the
+	// pre DecideFunc gets: it must also hold, as they are before
+	// registration, every unit that the flow writes and actions registered
+	// on it name, since core.DecidedSet reads whether such a unit counts as
+	// a running engineer.
 	Load(ctx context.Context, tx *gorm.DB, project ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error)
 }
 
