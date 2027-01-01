@@ -939,6 +939,7 @@ func (k *keyWriter) waiver(w *Waiver) {
 	if w != nil {
 		k.str(w.Reason)
 		k.str(string(w.By))
+		k.int(int64(w.Report))
 	}
 }
 

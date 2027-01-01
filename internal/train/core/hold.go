@@ -60,27 +60,11 @@ func (d *decider) release(in Release) {
 		}
 	}
 	e.Held, e.HeldAt, e.BlockingSince = false, time.Time{}, time.Time{}
-	d.applyRecordedAnswer(e)
+	d.settle(e)
 	if e.Status == EntryBuilding && e.Build != nil && e.Build.Base != d.state.nextBase() {
 		d.requeueBuild(e)
 	}
 	d.markBlocking()
-}
-
-// applyRecordedAnswer carries out the answer recorded while the entry was on hold.
-func (d *decider) applyRecordedAnswer(e *BoardingEntry) {
-	r := d.state.reportByNumber(e.Report)
-	if e.Report == 0 || r == nil || r.Answer == nil {
-		return
-	}
-	e.Report = 0
-	if r.Answer.Fix != nil {
-		e.Fix = clonePtr(r.Answer.Fix, FixedSegment.clone)
-	}
-	e.Status, e.Since = EntryQueued, d.now
-	if g := d.state.firstSegment(e.Sequence); g != nil {
-		d.voidFrom(g, VoidAnswer, NextRequeue)
-	}
 }
 
 // stepEnded runs when the script step on an entry's build location ends and the entry has a yield pending.
@@ -169,12 +153,12 @@ func (s *State) occupies(e *BoardingEntry) bool {
 	if e.Status == EntryBuilding || s.hasSegmentOnTrain(e.Sequence) {
 		return true
 	}
-	if e.Status != EntryQueued || awaitingBase(e) || !s.dependenciesMet(e) {
+	if e.Status != EntryQueued || s.awaitingBase(e) || !s.dependenciesMet(e) {
 		return false
 	}
 	for i := range s.Entries {
 		o := &s.Entries[i]
-		if o == e || o.Status != EntryQueued || awaitingBase(o) || o.Sequence > e.Sequence || !s.dependenciesMet(o) {
+		if o == e || o.Status != EntryQueued || s.awaitingBase(o) || o.Sequence > e.Sequence || !s.dependenciesMet(o) {
 			continue
 		}
 		if e.Priority != PriorityHigh && o.Priority != PriorityHigh || e.Priority == PriorityHigh && o.Held && o.Priority == PriorityHigh {

@@ -205,6 +205,32 @@ type RebuildAnswer struct {
 	Report ReportNumber
 }
 
+// RetryAnswer answers a report by retrying the failed check once, or by landing again after a refused landing. It is
+// an operation.
+type RetryAnswer struct {
+	Report ReportNumber
+}
+
+// WaiveAnswer answers a report by letting the failed segment pass; Reason and By, the run that made the judgement,
+// are both required. It is an operation.
+type WaiveAnswer struct {
+	Report ReportNumber
+	Reason string
+	By     RunRef
+}
+
+// WaitForAheadAnswer answers a report by retrying once when the segments ahead have landed and the target branch is
+// not broken. It is an operation.
+type WaitForAheadAnswer struct {
+	Report ReportNumber
+}
+
+// LandAsLandedAnswer answers a report that the content is already on the base by ending the boarding entry as
+// landed. It is an operation.
+type LandAsLandedAnswer struct {
+	Report ReportNumber
+}
+
 // Hold puts the unit's boarding entry on hold. It is an operation.
 type Hold struct {
 	Unit UnitRef
@@ -215,29 +241,33 @@ type Release struct {
 	Unit UnitRef
 }
 
-func (Submit) input()           {}
-func (Update) input()           {}
-func (Hold) input()             {}
-func (Release) input()          {}
-func (ReplayConflict) input()   {}
-func (CheckFailed) input()      {}
-func (Alight) input()           {}
-func (FixAnswer) input()        {}
-func (RebuildAnswer) input()    {}
-func (FetchDone) input()        {}
-func (ReplayDone) input()       {}
-func (NoChange) input()         {}
-func (BasicCheckDone) input()   {}
-func (BasicCheckFailed) input() {}
-func (ContainsChecked) input()  {}
-func (StepFailed) input()       {}
-func (RestoreDone) input()      {}
-func (PushDone) input()         {}
-func (CheckStartDone) input()   {}
-func (CheckConcluded) input()   {}
-func (CheckRetried) input()     {}
-func (FastForwardDone) input()  {}
-func (TipReadDone) input()      {}
+func (Submit) input()             {}
+func (Update) input()             {}
+func (Hold) input()               {}
+func (Release) input()            {}
+func (ReplayConflict) input()     {}
+func (CheckFailed) input()        {}
+func (Alight) input()             {}
+func (FixAnswer) input()          {}
+func (RebuildAnswer) input()      {}
+func (RetryAnswer) input()        {}
+func (WaiveAnswer) input()        {}
+func (WaitForAheadAnswer) input() {}
+func (LandAsLandedAnswer) input() {}
+func (FetchDone) input()          {}
+func (ReplayDone) input()         {}
+func (NoChange) input()           {}
+func (BasicCheckDone) input()     {}
+func (BasicCheckFailed) input()   {}
+func (ContainsChecked) input()    {}
+func (StepFailed) input()         {}
+func (RestoreDone) input()        {}
+func (PushDone) input()           {}
+func (CheckStartDone) input()     {}
+func (CheckConcluded) input()     {}
+func (CheckRetried) input()       {}
+func (FastForwardDone) input()    {}
+func (TipReadDone) input()        {}
 
 func (SandboxResumed) input()     {}
 func (CredentialsPresent) input() {}

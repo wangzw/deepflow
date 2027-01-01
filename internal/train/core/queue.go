@@ -111,13 +111,16 @@ func (s *State) dependencyMet(dep Dependency) bool {
 	return dep.Step == DependencyBoarded && s.hasSegmentOnTrain(target.Sequence)
 }
 
+// dependenciesMet tells whether e's dependencies are met; those of an entry with a land-as-landed base are not read.
 func (s *State) dependenciesMet(e *BoardingEntry) bool {
-	return !slices.ContainsFunc(e.Dependencies, func(dep Dependency) bool { return !s.dependencyMet(dep) })
+	return e.LandAsLandedBase != "" ||
+		!slices.ContainsFunc(e.Dependencies, func(dep Dependency) bool { return !s.dependencyMet(dep) })
 }
 
-// awaitingBase tells that e waits for its base to land after an answer to end as landed.
-func awaitingBase(e *BoardingEntry) bool {
-	return e.LandAsLandedBase != ""
+// awaitingBase tells that e waits for its base to land after an answer to end as landed; once the base has
+// landed, a held e no longer waits and counts for the queue head.
+func (s *State) awaitingBase(e *BoardingEntry) bool {
+	return e.LandAsLandedBase != "" && (!e.Held || !s.baseLanded(e.LandAsLandedBase))
 }
 
 // queueHead returns the queued entry whose dependencies are met and that does not wait for its base: priority
@@ -126,7 +129,7 @@ func (s *State) queueHead() *BoardingEntry {
 	var head *BoardingEntry
 	for i := range s.Entries {
 		e := &s.Entries[i]
-		if e.Status != EntryQueued || awaitingBase(e) || !s.dependenciesMet(e) {
+		if e.Status != EntryQueued || s.awaitingBase(e) || !s.dependenciesMet(e) {
 			continue
 		}
 		if head == nil || headRank(e) < headRank(head) || headRank(e) == headRank(head) && e.Sequence < head.Sequence {
