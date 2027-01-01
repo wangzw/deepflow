@@ -511,8 +511,6 @@ func TestPersistRefusesDefects(t *testing.T) {
 		{"a removal without a time", model.Writes{HoldReleases: []model.HoldRelease{{
 			Hold: base.Holds[0].ID, Removal: ledger.Removal{By: ledger.Registrant{Kind: ledger.RegistrantKindEngine}},
 		}}}, ErrInvalid, "Removal.At"},
-		{"a decision before its part is written", model.Writes{Decisions: []ledger.DecisionRecord{{ID: "d"}}}, ErrInvalid, "not written"},
-		{"a pending answer before its part is written", model.Writes{PendingAnswers: []model.PendingAnswerWrite{{}}}, ErrInvalid, "not written"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

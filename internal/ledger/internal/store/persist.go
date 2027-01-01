@@ -16,7 +16,8 @@ import (
 
 // Persist inserts and updates the rows of w in the caller's write transaction
 // tx, as IF-0047-5 states: the new items, events, constraints, holds, plan
-// versions and submissions first, then the updates, deletions and sizes. It
+// versions, submissions, decisions and pending items first, then the updates,
+// deletions and sizes, then the corrections, notes, answers and withdrawals. It
 // applies no ledger rule, ignores w.By and w.Duplicate and stops at the first
 // error, leaving the rollback to the caller. A record the rows cannot hold is
 // refused with ErrInvalid, an update of a row that is not there with
@@ -33,28 +34,17 @@ func (s *Store) Persist(ctx context.Context, tx *gorm.DB, w model.Writes) error 
 	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return fmt.Errorf("ledger store: persist: %w", dbtx.ErrNotTransaction)
 	}
-	if err := refuseUnwritten(w); err != nil {
-		return fmt.Errorf("ledger store: persist: %w", err)
-	}
 	p := &persister{tx: tx.WithContext(ctx), projects: map[ids.ItemID]ids.ProjectID{}}
 	steps := []func(model.Writes) error{
-		p.items, p.events, p.constraints, p.holds, p.planVersions, p.submissions,
+		p.items, p.events, p.constraints, p.holds, p.planVersions, p.submissions, p.decisions, p.pendings,
 		p.itemUpdates, p.deletions, p.sizes, p.constraintReasons, p.constraintRemovals,
 		p.holdUpdates, p.holdReleases, p.repoints,
+		p.corrections, p.pendingNotes, p.pendingAnswers, p.pendingWithdrawals,
 	}
 	for _, step := range steps {
 		if err := step(w); err != nil {
 			return fmt.Errorf("ledger store: persist: %w", err)
 		}
-	}
-	return nil
-}
-
-// refuseUnwritten refuses the groups the store does not write yet.
-func refuseUnwritten(w model.Writes) error {
-	if len(w.Decisions) > 0 || len(w.Corrections) > 0 || len(w.Pendings) > 0 || len(w.PendingNotes) > 0 ||
-		len(w.PendingAnswers) > 0 || len(w.PendingWithdrawals) > 0 {
-		return fmt.Errorf("%w: decisions, corrections and pending items are not written yet", ErrInvalid)
 	}
 	return nil
 }
