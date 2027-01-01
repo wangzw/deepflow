@@ -245,6 +245,7 @@ func (k *streamTask) ready(ctx context.Context) bool {
 			return false
 		}
 		k.w = w
+		k.s.changed.notify()
 	}
 	return k.held == nil || k.save(ctx, k.held, k.heldAt)
 }
@@ -281,6 +282,7 @@ func (k *streamTask) follow(ctx context.Context) (streamEnd, error) {
 	if err != nil {
 		return k.broken(err)
 	}
+	k.t.setReachable(true)
 	closeReader := func() { _ = rd.Close() }
 	stop := context.AfterFunc(ctx, closeReader)
 	stopOver := context.AfterFunc(k.t.over, closeReader)

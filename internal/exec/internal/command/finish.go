@@ -145,6 +145,7 @@ func (s *Service) end(ctx context.Context, t *tracker, v verdict) {
 	case err != nil && !errors.Is(err, ErrStateConflict):
 		s.logFailure(ctx, "recording the end of a command", t.key.id, err)
 	}
+	s.changed.notify()
 	t.setOver()
 	t.tasks.Wait()
 	s.touchLast(ctx, t)

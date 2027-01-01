@@ -755,11 +755,11 @@ sequenceDiagram
 |---|---|---|
 | 沙箱的建立、挂起、恢复和销毁 | 已实现 | `internal/exec/internal/lifecycle`：建立、恢复、挂起、销毁和列举，专用沙箱，沙箱在沙箱模块里对应的标识和以前的标识；列举在后端连不上时报后端不可用，沙箱模块拒绝的挂载写明目录 |
 | 沙箱丢失后按声明重建 | 已实现 | `internal/exec/internal/lifecycle`：恢复时沙箱模块里已经没有的，按声明重建并撤掉原来的投放计划；沙箱模块判定丢失之后，用到这个沙箱时把记录改为挂起 |
-| 启动命令和防止重复 | 未实现 | — |
-| 保存和读取输出 | 部分实现 | `internal/exec/output`：文件格式、追加、重启截断、按偏移读和跟随；读取任务和 `ReadOutput` 在命令的启动、跟踪和输出保存中接上 |
+| 启动命令和防止重复 | 部分实现 | `internal/exec/internal/command`：按幂等键建立记录、以命令标识请求沙箱模块、确定没有启动时放开键、结果未知时跟踪、重发时按键查回；接上 exec 的表和装配在标准输入、取消、启动核对、查询种类和接入 host 中完成 |
+| 保存和读取输出 | 部分实现 | `internal/exec/output`：文件格式、追加、重启截断、按偏移读和跟随；`internal/exec/internal/command`：每条流一个读取任务、缺口、写失败时原地重试、读完再判结束、`ReadOutput`；装配在标准输入、取消、启动核对、查询种类和接入 host 中接上 |
 | 标准输入 | 未实现 | — |
-| 取消和超时 | 未实现 | — |
-| 主克隆的串行 | 未实现 | — |
+| 取消和超时 | 部分实现 | `internal/exec/internal/command`：超时随启动请求交给沙箱模块，不带超时的请求沙箱模块不限时；取消在标准输入、取消、启动核对、查询种类和接入 host 中实现 |
+| 主克隆的串行 | 部分实现 | `internal/exec/internal/command`：按登记的先后逐个启动，结果未知的占着位置，结束或确定没有启动之后启动下一个；服务重启后的重建在标准输入、取消、启动核对、查询种类和接入 host 中接上 |
 | 自带程序和它们所需的环境 | 部分实现 | `internal/exec/internal/tools`、`tools/bundle.sh`、`Makefile` 的 `dist`：声明里的用户条目、符号链接和证书的变量，自带程序的静态构建和发布时的程序目录；建立沙箱时带上它们在沙箱生命周期中接上 |
 | 脚本步骤的程序入口和 git 调用的安全规矩 | 已实现 | `cmd/deepflow-step` 的 `main`；`internal/stepkit` 的 `Main`、`Git` |
 | 投放计划的准备、应用、同步和撤掉 | 已实现 | `internal/exec/internal/cred` |

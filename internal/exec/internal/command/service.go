@@ -50,6 +50,7 @@ type Options struct {
 // concurrent use.
 type Service struct {
 	sandboxes sandbox.Sandboxes
+	reach     *reachability
 	records   Records
 	output    *output.Store
 	delivery  port.Delivery
@@ -69,6 +70,7 @@ type Service struct {
 	queues   queues
 	lookups  lookups
 	trackers trackers
+	changed  changes
 
 	mu     sync.Mutex
 	closed bool
@@ -100,8 +102,10 @@ func New(o Options) (*Service, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("command: missing %s", strings.Join(missing, ", "))
 	}
+	reach := &reachability{Sandboxes: o.Sandboxes}
 	s := &Service{
-		sandboxes: o.Sandboxes,
+		sandboxes: reach,
+		reach:     reach,
 		records:   o.Records,
 		output:    o.Output,
 		delivery:  o.Delivery,
