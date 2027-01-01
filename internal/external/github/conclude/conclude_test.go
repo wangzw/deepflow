@@ -466,11 +466,13 @@ func TestConcludeRuns(t *testing.T) {
 			{ID: 2, Context: "deploy", State: "success", URL: "https://d/2", Created: at(4)},
 			{ID: 3, Context: "review", State: "pending", URL: "https://r/3", Created: at(3)},
 			{ID: 4, Context: "review", State: "pending", URL: "https://r/4", Created: at(2)},
+			{ID: 5, Context: "odd", State: "surprise", URL: "https://o/5", Created: at(5)},
 		},
 	}
 	want := []external.Run{
 		{Name: "build", URL: "https://ci/checks/1", Started: at(1), Ended: at(2)},
 		{Name: "deploy", URL: "https://d/2", Started: at(1), Ended: at(4)},
+		{Name: "odd", URL: "https://o/5", Started: at(5)},
 		{Name: "review", URL: "https://r/3", Started: at(2)},
 		{Name: "test", URL: "https://ci/checks/2", Started: at(2)},
 	}

@@ -151,10 +151,12 @@ func Conclude(in Input) (external.Conclusion, error) {
 	return out, nil
 }
 
+// runOf gives the run of c, ended only when c has passed or failed.
 func runOf(c check, statuses []Status) external.Run {
+	ended := c.verdict() != verdictPending
 	if c.run != nil {
 		r := external.Run{Name: c.run.Name, URL: c.run.URL, Started: c.run.Started}
-		if c.finished() {
+		if ended {
 			r.Ended = c.run.Completed
 		}
 		return r
@@ -165,7 +167,7 @@ func runOf(c check, statuses []Status) external.Run {
 			r.Started = s.Created
 		}
 	}
-	if c.finished() {
+	if ended {
 		r.Ended = c.status.Created
 	}
 	return r
