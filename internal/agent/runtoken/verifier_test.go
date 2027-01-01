@@ -218,6 +218,36 @@ func TestVerifyUnavailable(t *testing.T) {
 	}
 }
 
+// TestVerifyUnavailableHidesLookupText checks that the cause of an Unavailable
+// verdict, which the gateway logs, is a fixed text for each class of lookup
+// failure and never carries the lookup error's text.
+func TestVerifyUnavailableHidesLookupText(t *testing.T) {
+	requireSameVerdictDiscerns(t)
+	const marker = "row 5f2a0c"
+	for name, pair := range map[string][2]error{
+		"store error":          {errors.New("store: reading " + marker + ": connection refused"), errors.New("another failure")},
+		"wrapped cancellation": {fmt.Errorf("store: reading %s: %w", marker, context.Canceled), context.Canceled},
+		"wrapped deadline":     {fmt.Errorf("store: reading %s: %w", marker, context.DeadlineExceeded), context.DeadlineExceeded},
+	} {
+		err, sameClass := pair[0], pair[1]
+		got := newTestVerifier(&fakeLookup{err: err}).Verify(context.Background(), credential(issue(t).Reveal()))
+		cause := lookupError{err: err}
+		if want := authn.Unavailable(cause); !sameVerdict(got, want) {
+			t.Fatalf("%s: Verify = %+v, want %+v", name, got, want)
+		}
+		text := cause.Error()
+		if strings.Contains(text, marker) || strings.Contains(text, err.Error()) {
+			t.Errorf("%s: the cause %q carries the lookup error's text", name, text)
+		}
+		if other := (lookupError{err: sameClass}).Error(); other != text {
+			t.Errorf("%s: the cause %q differs from %q of another error of its class", name, text, other)
+		}
+		if !errors.Is(cause, err) {
+			t.Errorf("%s: the cause does not wrap the lookup error", name)
+		}
+	}
+}
+
 // TestVerifyMalformedSkipsLookup checks that values not shaped as a token are
 // denied without a lookup.
 func TestVerifyMalformedSkipsLookup(t *testing.T) {

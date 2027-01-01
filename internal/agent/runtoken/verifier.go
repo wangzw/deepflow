@@ -32,15 +32,28 @@ var (
 	errEnded     = errors.New("the run of this credential has ended")
 )
 
+// lookupError is the cause of an Unavailable verdict. The gateway logs its
+// text, so the text names only the class of the failure, never the lookup
+// error's own text.
 type lookupError struct{ err error }
 
-func (e lookupError) Error() string { return "looking up the run of a credential: " + e.err.Error() }
+func (e lookupError) Error() string {
+	switch {
+	case errors.Is(e.err, context.Canceled):
+		return "looking up the run of a credential: the request was cancelled"
+	case errors.Is(e.err, context.DeadlineExceeded):
+		return "looking up the run of a credential: the deadline passed"
+	default:
+		return "looking up the run of a credential: the store failed"
+	}
+}
 
 func (e lookupError) Unwrap() error { return e.err }
 
 // Lookup finds the run whose token has the given digest, across tenants; ctx
 // need not carry a tenant. It returns agent.ErrUnknownRun when no run has the
-// digest. agent's store satisfies it.
+// digest. Its errors never include the digest or a token. agent's store
+// satisfies it.
 type Lookup interface {
 	IdentifyToken(ctx context.Context, digest string) (agent.Caller, error)
 }
