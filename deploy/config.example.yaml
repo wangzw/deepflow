@@ -1,0 +1,70 @@
+# Sample configuration of the deepflow service. Copy it to
+# ~/.config/deepflow/config.yaml (the path deploy/deepflow.service passes to
+# `deepflow serve --config`) and edit every path and address below.
+#
+# The meaning, default and owner of each key are in docs/design/modules/design-host.md,
+# section "服务一级的设置". Keys that have a default are left out here unless
+# deployers usually change them. Directories and files are absolute paths.
+# The values below are placeholders: no credential or token belongs in this file.
+
+paths:
+  # Database, snapshots, logs and command output.
+  data-dir: /srv/deepflow/data
+
+  # The program directory of the installed release: dist/<host architecture>
+  # of the release directory (for example amd64 on an x86_64 machine).
+  program-dir: /opt/deepflow/dist/amd64
+
+  # Mount sources: name to directory. Every project to register lives in one.
+  project-roots:
+    work: /srv/projects
+
+  # Start directory of the global assistant session.
+  service-dir: /srv/deepflow/service
+
+  # Parent of the memory directories of the projects and of the service.
+  memory-root: /srv/deepflow/memory
+
+  # Credentials the user prepared by name.
+  credentials-dir: /srv/deepflow/credentials
+
+  # Claude Code configuration directory of the user who runs the service.
+  # Default: <home>/.claude.
+  claude-config-dir: /home/deepflow/.claude
+
+  # Optional: an SSH agent offered to sandboxes for signing. Give name and
+  # socket together; leave both out when SSH is not used.
+  # ssh-agent:
+  #   name: default
+  #   socket: /run/user/1000/ssh-agent.socket
+
+network:
+  # The sessions' listener: the host's gateway address on the sandbox network
+  # and a port. Not a loopback or unspecified address.
+  listen-address: 172.30.0.1:7400
+
+  # The address sandboxes use to reach the service: the same gateway address
+  # and the port of listen-address.
+  sandbox-address: 172.30.0.1:7400
+
+sandbox:
+  # Image for the global assistant and for projects that name none.
+  default-image: deepflow-sandbox:latest
+
+  # Name that lets the sandbox module recognise its own containers.
+  deployment: deepflow
+
+  # Supervisor and credential helper per architecture, taken from the
+  # program directories of the release (dist/<arch>/supervisor and
+  # dist/<arch>/credential-helper). Without these keys only the architecture
+  # of the service itself is served.
+  supervisors:
+    amd64: /opt/deepflow/dist/amd64/supervisor
+    arm64: /opt/deepflow/dist/arm64/supervisor
+  helpers:
+    amd64: /opt/deepflow/dist/amd64/credential-helper
+    arm64: /opt/deepflow/dist/arm64/credential-helper
+
+  # How long the helper retries when it cannot reach the service, from 0 to
+  # 30m. Default 5m.
+  helper-retry: 5m
