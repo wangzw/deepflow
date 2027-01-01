@@ -124,7 +124,7 @@ func fillEvent(ev *queue.Event, attrs attributes, commandLimit int) {
 			CacheRead:  attrs.count("cache_read_tokens"),
 			CacheWrite: attrs.count("cache_creation_tokens"),
 		}
-		if usd, ok := attrs.float("cost_usd"); ok {
+		if usd, ok := attrs.float("cost_usd"); ok && usd >= 0 {
 			if micro, err := money.FromUSD(usd); err == nil {
 				ev.CostMicroUSD = micro
 			}

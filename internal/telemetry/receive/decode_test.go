@@ -364,6 +364,9 @@ func TestCostRounding(t *testing.T) {
 		{"integer", intAttr("cost_usd", 2), 2000000},
 		{"NaN", dblAttr("cost_usd", nan()), 0},
 		{"NaN string", strAttr("cost_usd", "NaN"), 0},
+		{"negative", dblAttr("cost_usd", -0.5), 0},
+		{"negative integer", intAttr("cost_usd", -2), 0},
+		{"negative string", strAttr("cost_usd", "-0.06450083"), 0},
 		{"absent", nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
