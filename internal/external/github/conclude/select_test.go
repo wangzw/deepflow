@@ -112,6 +112,27 @@ func TestSelectNewestPerKey(t *testing.T) {
 	}
 }
 
+// TestSelectNewestRunPerSuite checks that a check run belongs to the workflow run with the highest id in its suite,
+// whatever the input order.
+func TestSelectNewestRunPerSuite(t *testing.T) {
+	older := WorkflowRun{ID: 1, SuiteID: 100, Path: "a.yml", Event: "push", Status: "completed", Conclusion: "success"}
+	newer := WorkflowRun{ID: 2, SuiteID: 100, Path: "b.yml", Event: "pull_request", Status: "completed", Conclusion: "success"}
+	for _, runs := range [][]WorkflowRun{{older, newer}, {newer, older}} {
+		if got := workflowsBySuite(runs)[100]; got == nil || got.ID != 2 {
+			t.Errorf("runs %d, %d: workflow run of suite 100 = %+v, want run 2", runs[0].ID, runs[1].ID, got)
+		}
+		in := Input{
+			Scope:     ScopeTargetBranch,
+			Runs:      runs,
+			CheckRuns: []CheckRun{{ID: 1, Name: "a", SuiteID: 100, Status: "completed", Conclusion: "success"}},
+		}
+		if got := selectCounted(in); len(got.checks) != 0 {
+			t.Errorf("runs %d, %d: selected %v, want none (the check run belongs to the pull_request run)",
+				runs[0].ID, runs[1].ID, runNames(got.checks))
+		}
+	}
+}
+
 func TestSelectPushOnlyOnTargetBranch(t *testing.T) {
 	in := Input{
 		Scope: ScopeTargetBranch,

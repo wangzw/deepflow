@@ -58,7 +58,7 @@ func newest(cs []check) (check, bool) {
 	return best, found
 }
 
-// workflowsBySuite maps a suite id to the first workflow run in it.
+// workflowsBySuite maps a suite id to the workflow run in it with the highest id.
 func workflowsBySuite(runs []WorkflowRun) map[int64]*WorkflowRun {
 	m := make(map[int64]*WorkflowRun)
 	for i := range runs {
@@ -66,7 +66,7 @@ func workflowsBySuite(runs []WorkflowRun) map[int64]*WorkflowRun {
 		if r.SuiteID == 0 {
 			continue
 		}
-		if _, ok := m[r.SuiteID]; !ok {
+		if o, ok := m[r.SuiteID]; !ok || r.ID > o.ID {
 			m[r.SuiteID] = r
 		}
 	}
