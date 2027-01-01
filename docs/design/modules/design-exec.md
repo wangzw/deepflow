@@ -375,7 +375,7 @@ stateDiagram-v2
 
 | 补的内容 | 为什么需要 |
 |---|---|
-| `/usr/local/bin` 下指向自带的 `git`、`ssh` 和平台的命令行工具的符号链接 | 登录 shell 会重置 `PATH`，自带程序的目录不再排在最前面 |
+| `/usr/local/bin` 下指向自带的 `git`、`ssh` 和平台的命令行工具的符号链接 | 登录 shell 会重置 `PATH`，所以自带程序不靠 `PATH` 找，靠 `/usr/local/bin` 下的链接 |
 | 运行命令的用户在 `/etc/passwd` 里的条目，用户名是 `deepflow`，主目录是沙箱的私有目录 `/.speed-scratch` | 没有条目时 `ssh` 直接退出；没有设 `HOME` 的命令以这个主目录为 `HOME` |
 | 指明自带的 CA 证书的变量：`SSL_CERT_FILE`，以及自带的 `git` 认的 `GIT_SSL_CAINFO` | 有的镜像没有证书；自带的 `git` 不读 `SSL_CERT_FILE` |
 
