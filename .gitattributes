@@ -5,3 +5,5 @@
 
 # OpenAPI fragments that modules generate with speed's generator.
 **/openapi/*.json linguist-generated
+
+internal/reconcile/reconciletest/*.go devflow-test
