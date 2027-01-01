@@ -45,6 +45,9 @@ func runHelper(mode string) {
 		os.Stdout.WriteString("not a token " + "!!")
 	case "near-token":
 		os.Stdout.WriteString(testToken + "-x\n")
+	case "long-stderr":
+		os.Stderr.WriteString(longStderrStart + " " + testToken + " and more text\nsecond line\n")
+		os.Exit(1)
 	case "token":
 		os.Stdout.WriteString("  " + testToken + "\n")
 	}
@@ -55,7 +58,10 @@ type runnerForge struct {
 	cmd forge.Command
 }
 
-var tokenRE = regexp.MustCompile(`tok_[0-9a-f]+`)
+var (
+	tokenRE         = regexp.MustCompile(`tok_[0-9a-f]+`)
+	longStderrStart = strings.Repeat("令", 195)
+)
 
 func (f runnerForge) TokenCommand() forge.Command { return f.cmd }
 func (f runnerForge) ValidToken(s string) bool {
@@ -155,6 +161,21 @@ func TestRunnerFailureScrubbed(t *testing.T) {
 	}
 	if !strings.Contains(te.Text, redacted) || strings.Contains(te.Text, "second line") {
 		t.Fatalf("text %q: want redacted first stderr line only", te.Text)
+	}
+}
+
+// TestRunnerStderrLineCapped checks that the stderr line of a failure text is
+// scrubbed, then cut to 200 characters on a character boundary, after the
+// program path and exit status.
+func TestRunnerStderrLineCapped(t *testing.T) {
+	f := helperForge(t, "long-stderr", nil)
+	_, err := runToken(context.Background(), f)
+	te := requireUnobtainable(t, err)
+	if strings.Contains(te.Text, testToken) {
+		t.Fatal("failure text carries the token")
+	}
+	if want := f.cmd.Args[0] + ": exit status 1: " + longStderrStart + " [red"; te.Text != want {
+		t.Fatalf("text %q, want %q", te.Text, want)
 	}
 }
 
