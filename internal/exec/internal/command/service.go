@@ -235,6 +235,14 @@ func (s *Service) logFailure(ctx context.Context, what string, id ids.CommandID,
 		slog.String("class", className(err)))
 }
 
+// logDefect logs a defect at error level with its class and the ids only, as logFailure does.
+func (s *Service) logDefect(ctx context.Context, what string, id ids.CommandID, err error) {
+	tid, _ := tenant.FromContext(ctx)
+	s.log.ErrorContext(ctx, "command: defect: "+what,
+		slog.String("tenant", string(tid)), slog.String("command", string(id)),
+		slog.String("class", className(err)))
+}
+
 var classes = []struct {
 	err  error
 	name string

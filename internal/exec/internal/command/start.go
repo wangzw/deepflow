@@ -111,12 +111,16 @@ func (s *Service) Start(ctx context.Context, r exec.StartRequest) (exec.StartRes
 // Every answer that says the resend did not start, such as a sandbox that is not running, a state
 // conflict without a command id or named credentials that cannot be given, is preceded by a lookup by
 // key in the record's backend sandbox, where the earlier request went: found, the command is tracked
-// as a start whose outcome is not known; not found, it did not start. When the lookup fails because
-// the backend is unreachable, the record stays starting, the call is answered as starting with an
-// outcome that is not known and the lookup's cause, and the lookup is made again in the background
-// every RetryInterval until it answers or fails otherwise; a Start or Relaunch for the record
-// meanwhile gets the same answer. Any other failure of the lookup is final: the record is left as it
-// is, the call fails, and a lookup made again in the background stops.
+// as a start whose outcome is not known; not found, it did not start. When the sandbox module answers
+// that the backend sandbox or the command is not there, the record ends lost and never confirmed
+// started, the call is answered with it finished, and its main clone's queue moves on. When the
+// lookup fails because the backend is unreachable, the record stays starting, the call is answered as
+// starting with an outcome that is not known and the lookup's cause, and the lookup is made again in
+// the background every RetryInterval until it answers or fails otherwise; a Start or Relaunch for the
+// record meanwhile gets the same answer. Any other failure of the lookup, made by the call or in the
+// background, is a defect: it is logged once, the record stays starting in its place in its main
+// clone's queue, the lookup is not made again in this process, and the call and every later Start or
+// Relaunch for the record are answered as starting with an outcome that is not known.
 //
 // When exec's record of the sandbox cannot be read, other than because there is none, the record
 // likewise stays starting and keeps its place in its main clone's queue: the call is answered as
@@ -398,7 +402,7 @@ func environment(layers ...map[string]string) map[string]string {
 }
 
 // lookupKey is a resend whose sandbox record could not be read or whose lookup by key failed, made
-// or looked up again in the background.
+// or looked up again in the background, or held after its lookup failed as a defect.
 type lookupKey struct {
 	tenant tenant.ID
 	id     ids.CommandID
@@ -407,46 +411,87 @@ type lookupKey struct {
 // lookups holds the resends of lookupKey, with the cause callers are given meanwhile.
 type lookups struct {
 	mu sync.Mutex
-	m  map[lookupKey]error
+	m  map[lookupKey]lookup
 }
 
-// set records k's cause and reports whether k was new.
+type lookup struct {
+	why error
+	// defect says the lookup failed as a defect; it is not made again in this process.
+	defect bool
+}
+
+func (l *lookups) entries() map[lookupKey]lookup {
+	if l.m == nil {
+		l.m = map[lookupKey]lookup{}
+	}
+	return l.m
+}
+
+// set records k's cause unless k failed as a defect, and reports whether k was new.
 func (l *lookups) set(k lookupKey, why error) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.m == nil {
-		l.m = map[lookupKey]error{}
+	m := l.entries()
+	old, had := m[k]
+	if !old.defect {
+		m[k] = lookup{why: why}
 	}
-	_, had := l.m[k]
-	l.m[k] = why
 	return !had
 }
 
-// pending returns k's cause while it waits in the background, else nil.
+// hold records that k's lookup failed as a defect, with the cause callers are given from then on,
+// and reports whether it was not recorded so before.
+func (l *lookups) hold(k lookupKey, why error) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	m := l.entries()
+	if m[k].defect {
+		return false
+	}
+	m[k] = lookup{why: why, defect: true}
+	return true
+}
+
+// pending returns k's cause while it waits in the background or is held after a defect, else nil.
 func (l *lookups) pending(k lookupKey) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.m[k]
+	return l.m[k].why
 }
 
+// done forgets k unless it is held after a defect.
 func (l *lookups) done(k lookupKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.m, k)
+	if !l.m[k].defect {
+		delete(l.m, k)
+	}
 }
 
 // lookUp decides a resend that did not start, with why, by looking the command up by key: found, it
-// is tracked as a start whose outcome is not known; not found, it did not start. When the lookup
-// fails because the backend is unreachable, the record stays starting and the lookup is made again in
-// the background; any other failure leaves the record as it is and is returned.
+// is tracked as a start whose outcome is not known; not found, it did not start; the backend sandbox
+// or the command not there, it ends lost. When the lookup fails because the backend is unreachable,
+// the record stays starting and the lookup is made again in the background; any other failure is a
+// defect, settled by holdDefect.
 func (s *Service) lookUp(ctx context.Context, r Record, why error) (exec.StartResult, error) {
 	backendID, err := s.findByKey(ctx, r)
 	switch {
 	case err == nil:
 		return s.settleLookup(ctx, r, backendID, why)
-	case !errors.Is(err, sandbox.ErrRuntimeUnavailable):
-		return exec.StartResult{}, fmt.Errorf("command: looking %s up by key: the sandbox module answered: %s", r.ID, className(err))
+	case errors.Is(err, sandbox.ErrRuntimeUnavailable):
+		return s.lookLater(ctx, r, why, err), nil
+	case ctx.Err() != nil:
+		return exec.StartResult{}, fmt.Errorf("command: looking %s up by key: %w", r.ID, ctx.Err())
+	case notThere(err):
+		return s.lost(ctx, r, "ending a command that is not there as lost")
 	}
+	return s.holdDefect(ctx, r, err), nil
+}
+
+// lookLater answers a resend whose lookup by key found the backend unreachable as a start whose
+// outcome is not known, and makes the lookup again in the background every RetryInterval.
+func (s *Service) lookLater(ctx context.Context, r Record, why, err error) exec.StartResult {
+	s.logFailure(ctx, "looking a command up by key", r.ID, err)
 	c := cause(err)
 	tid, _ := tenant.FromContext(ctx)
 	k := lookupKey{tenant: tid, id: r.ID}
@@ -460,24 +505,38 @@ func (s *Service) lookUp(ctx context.Context, r Record, why error) (exec.StartRe
 			}
 		})
 	}
-	return unknownStart(r.ID, c), nil
+	return unknownStart(r.ID, c)
 }
 
 // findByKey returns the id of the command the sandbox module holds under r's key in r's backend
-// sandbox, where the earlier request went, or "" when it holds none; a backend sandbox that is not
-// there holds none.
+// sandbox, where the earlier request went, or "" when it holds none.
 func (s *Service) findByKey(ctx context.Context, r Record) (string, error) {
 	found, err := s.sandboxes.Commands(ctx, r.BackendSandboxID, sandbox.CommandQuery{IdempotencyKey: string(r.ID)})
 	switch {
-	case errors.Is(err, sandbox.ErrSandboxNotFound):
-		return "", nil
 	case err != nil:
-		s.logFailure(ctx, "looking a command up by key", r.ID, err)
 		return "", err
 	case len(found) == 0:
 		return "", nil
 	}
 	return found[0].ID, nil
+}
+
+// notThere says the sandbox module answered that the sandbox or the command is not there.
+func notThere(err error) bool {
+	return errors.Is(err, sandbox.ErrSandboxNotFound) || errors.Is(err, sandbox.ErrCommandNotFound)
+}
+
+// holdDefect settles a lookup by key that failed as a defect: the defect is logged once, the record
+// stays starting in its place in its main clone's queue, the lookup is not made again in this
+// process, and this and every later Start or Relaunch for the record are answered as starting with an
+// outcome that is not known.
+func (s *Service) holdDefect(ctx context.Context, r Record, err error) exec.StartResult {
+	tid, _ := tenant.FromContext(ctx)
+	c := cause(err)
+	if s.lookups.hold(lookupKey{tenant: tid, id: r.ID}, c) {
+		s.logDefect(ctx, "looking a command up by key", r.ID, err)
+	}
+	return unknownStart(r.ID, c)
 }
 
 func (s *Service) settleLookup(ctx context.Context, r Record, backendID string, why error) (exec.StartResult, error) {
@@ -487,9 +546,9 @@ func (s *Service) settleLookup(ctx context.Context, r Record, backendID string, 
 	return s.unknown(ctx, r, r.BackendSandboxID, backendID, errFoundByKey)
 }
 
-// lookAgain makes a failed lookup again under r's key and reports whether it is over: answered,
-// failed other than because the backend is unreachable, or the record is no longer a starting one
-// without a backend command id.
+// lookAgain makes a failed lookup again under r's key and settles it as lookUp does, and reports
+// whether it is over: answered, failed other than because the backend is unreachable, or the record
+// is no longer a starting one without a backend command id.
 func (s *Service) lookAgain(ctx context.Context, k lookupKey, r Record, why error) bool {
 	unlock, err := s.keys.lock(ctx, lockKey{tenant: k.tenant, key: r.Key})
 	if err != nil {
@@ -508,13 +567,19 @@ func (s *Service) lookAgain(ctx context.Context, k lookupKey, r Record, why erro
 	}
 	backendID, err := s.findByKey(ctx, cur)
 	switch {
+	case err == nil:
+		_, _ = s.settleLookup(ctx, cur, backendID, why)
 	case errors.Is(err, sandbox.ErrRuntimeUnavailable):
+		s.logFailure(ctx, "looking a command up by key", r.ID, err)
 		s.lookups.set(k, cause(err))
 		return false
-	case err != nil:
+	case ctx.Err() != nil:
 		return true
+	case notThere(err):
+		_, _ = s.lost(ctx, cur, "ending a command that is not there as lost")
+	default:
+		s.holdDefect(ctx, cur, err)
 	}
-	_, _ = s.settleLookup(ctx, cur, backendID, why)
 	return true
 }
 
@@ -562,29 +627,43 @@ func (s *Service) settle(ctx context.Context, r Record, u Update, res exec.Start
 // which frees its key, and the caller gets why; a queued one ends lost and never confirmed started.
 // A record someone else has moved on is answered with its state. The main clone queue moves on.
 func (s *Service) notStarted(ctx context.Context, r Record, why error) (exec.StartResult, error) {
+	if r.Queued {
+		return s.lost(ctx, r, "ending a queued command that did not start")
+	}
 	bg, cancel := s.detach(ctx)
 	defer cancel()
-	what, change := "deleting a command that did not start", func(c context.Context) error {
+	err := s.retry(bg, "deleting a command that did not start", r.ID, func(c context.Context) error {
 		return s.records.DeleteCommand(c, r.ID)
-	}
-	if r.Queued {
-		what, change = "ending a queued command that did not start", func(c context.Context) error {
-			_, err := s.records.UpdateCommand(c, r.ID, []exec.CommandState{exec.CommandQueued, exec.CommandStarting}, Update{
-				State:            ptr(exec.CommandFinished),
-				FinishedAt:       ptr(s.now()),
-				Reason:           ptr(exec.EndLost),
-				ConfirmedStarted: ptr(false),
-			})
-			return err
-		}
-	}
-	err := s.retry(bg, what, r.ID, change)
+	})
 	s.nextTurn(bg, r)
 	switch {
-	case err == nil && r.Queued:
-		return exec.StartResult{ID: r.ID, State: exec.CommandFinished}, nil
 	case err == nil:
 		return exec.StartResult{}, why
+	case errors.Is(err, ErrStateConflict):
+		return s.current(bg, r.ID)
+	}
+	return exec.StartResult{}, err
+}
+
+// lost ends a queued or starting record lost and never confirmed started, and answers it finished;
+// what names the change in the log. A record someone else has moved on is answered with its state.
+// The main clone queue moves on.
+func (s *Service) lost(ctx context.Context, r Record, what string) (exec.StartResult, error) {
+	bg, cancel := s.detach(ctx)
+	defer cancel()
+	err := s.retry(bg, what, r.ID, func(c context.Context) error {
+		_, err := s.records.UpdateCommand(c, r.ID, []exec.CommandState{exec.CommandQueued, exec.CommandStarting}, Update{
+			State:            ptr(exec.CommandFinished),
+			FinishedAt:       ptr(s.now()),
+			Reason:           ptr(exec.EndLost),
+			ConfirmedStarted: ptr(false),
+		})
+		return err
+	})
+	s.nextTurn(bg, r)
+	switch {
+	case err == nil:
+		return exec.StartResult{ID: r.ID, State: exec.CommandFinished}, nil
 	case errors.Is(err, ErrStateConflict):
 		return s.current(bg, r.ID)
 	}

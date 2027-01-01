@@ -21,21 +21,22 @@ import (
 
 // recordingSandboxes is the sandbox double with every Run spec kept, Env included, Run held back
 // while a gate is set, a Run interrupted after the command is recorded while cut is set, every
-// Commands call counted and failing with lookupErr while it is set, else as unreachable while
-// lookupDown is set, every Output call kept with its outcome, and the answers of Command changed per
-// command.
+// Commands call counted and failing with lookupErr while it is set (those failures counted too), else
+// as unreachable while lookupDown is set, every Output call kept with its outcome, and the answers of
+// Command changed per command.
 type recordingSandboxes struct {
 	*sandboxfake.Fake
 
-	mu         sync.Mutex
-	specs      []sandbox.CommandSpec
-	gate       chan struct{}
-	cut        error
-	lookups    int
-	lookupDown bool
-	lookupErr  error
-	outputs    []outputCall
-	answers    map[string]func(*sandbox.Command)
+	mu             sync.Mutex
+	specs          []sandbox.CommandSpec
+	gate           chan struct{}
+	cut            error
+	lookups        int
+	lookupFailures int
+	lookupDown     bool
+	lookupErr      error
+	outputs        []outputCall
+	answers        map[string]func(*sandbox.Command)
 }
 
 func (r *recordingSandboxes) Command(ctx context.Context, id string) (sandbox.Command, error) {
@@ -91,6 +92,9 @@ func (r *recordingSandboxes) Commands(ctx context.Context, id string, q sandbox.
 	r.mu.Lock()
 	r.lookups++
 	down, fail := r.lookupDown, r.lookupErr
+	if fail != nil {
+		r.lookupFailures++
+	}
 	r.mu.Unlock()
 	if fail != nil {
 		return nil, fail
@@ -120,6 +124,13 @@ func (r *recordingSandboxes) lookupCalls() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.lookups
+}
+
+// failedLookups returns the number of Commands calls that failed with the error of failLookups.
+func (r *recordingSandboxes) failedLookups() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lookupFailures
 }
 
 func (r *recordingSandboxes) Run(ctx context.Context, id string, spec sandbox.CommandSpec) (sandbox.Command, error) {
