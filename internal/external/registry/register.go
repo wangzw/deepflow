@@ -82,15 +82,8 @@ func readUnder(projectRoot, rel string) (mainClone, error) {
 // in which a token pattern of a forge matches; the refusal does not quote the
 // remote.
 func (r *Registry) refuseCredentials(dir, remote string) error {
-	authority := remote
-	if _, rest, ok := strings.Cut(remote, "://"); ok {
-		authority = rest
-		if end := strings.IndexAny(rest, "/?#"); end >= 0 {
-			authority = rest[:end]
-		}
-	}
 	config := filepath.Join(dir, configFile)
-	if at := strings.LastIndex(authority, "@"); at >= 0 && strings.Contains(authority[:at], ":") {
+	if strings.Contains(userInfo(remote), ":") {
 		return refuse(external.RefusedCredentialsInRemote, nil, "the origin remote in %s carries a password", config)
 	}
 	for _, f := range r.o.Forges {
@@ -101,6 +94,28 @@ func (r *Registry) refuseCredentials(dir, remote string) error {
 		}
 	}
 	return nil
+}
+
+// userInfo returns the user information of remote: in the URL form, the
+// authority up to its last '@'; in the scp-like form [user@]host:path, the
+// text before the first '@' when no '/' precedes it, since an '@' after a '/'
+// or after the host's ':' lies in the path.
+func userInfo(remote string) string {
+	if _, rest, ok := strings.Cut(remote, "://"); ok {
+		authority := rest
+		if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+			authority = rest[:end]
+		}
+		if at := strings.LastIndex(authority, "@"); at >= 0 {
+			return authority[:at]
+		}
+		return ""
+	}
+	user, _, ok := strings.Cut(remote, "@")
+	if !ok || strings.Contains(user, "/") {
+		return ""
+	}
+	return user
 }
 
 func (r *Registry) recognize(remote string) (forge.Forge, forge.Repo, bool) {

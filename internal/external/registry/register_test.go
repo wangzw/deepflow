@@ -360,6 +360,20 @@ type patternForge struct {
 
 func (f patternForge) TokenPatterns() []*regexp.Regexp { return f.patterns }
 
+// oneRemoteForge is a forge double that also recognises remote as repo.
+type oneRemoteForge struct {
+	*forgetest.Forge
+	remote string
+	repo   forge.Repo
+}
+
+func (f oneRemoteForge) Recognize(remote string) (forge.Repo, bool) {
+	if remote == f.remote {
+		return f.repo, true
+	}
+	return f.Forge.Recognize(remote)
+}
+
 // TestRegisterCredentialsInRemote checks that a remote with a password or
 // with text in the form of any forge's token is refused without quoting it,
 // and that user names without a password are accepted.
@@ -374,6 +388,7 @@ func TestRegisterCredentialsInRemote(t *testing.T) {
 		{"token as HTTPS user name", "https://fake-Abc123@forge.test/owner/a.git", "fake-Abc123"},
 		{"token in the path", "https://forge.test/owner/fake-Xyz789.git", "fake-Xyz789"},
 		{"scp-like user with a password", "alice:pw-Secret42@forge.test:owner/a.git", "pw-Secret42"},
+		{"scp-like user with a password and an @ in the path", "alice:pw-Secret42@forge.test:owner/re@po.git", "pw-Secret42"},
 		{"token pattern of another forge", "https://forge.test/owner/other-12345.git", "other-12345"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -405,6 +420,21 @@ func TestRegisterCredentialsInRemote(t *testing.T) {
 			}
 		})
 	}
+	t.Run("accepted scp-like user with an @ in the path", func(t *testing.T) {
+		r := newRig(t)
+		const remote = "git@forge.test:owner/re@po.git"
+		c := r.cloneWith(t, "a", remote, forge.RepoInfo{ID: "id-a", Path: "owner/re@po", DefaultBranch: "main"})
+		o := r.options()
+		o.Forges = []forge.Forge{oneRemoteForge{r.forge, remote, forge.Repo{Path: "owner/re@po"}}}
+		reg, err := registry.New(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pr, err := reg.Register(r.ctx, c.dir)
+		if err != nil || pr.RemoteURL != remote {
+			t.Fatalf("Register = %+v, %v; want remote %s", pr, err, remote)
+		}
+	})
 }
 
 // TestRegisterForgeFailures checks that a token that cannot be obtained, a
