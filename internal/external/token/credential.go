@@ -26,14 +26,20 @@ const (
 // credential module is returned wrapped and matches none of external's
 // sentinels; an unknown forge gives an error wrapping external.ErrUnknownForge.
 // The token state is left unchanged. The credential steps of one forge,
-// ForgeTokenCredential's included, run one at a time; a caller still waiting
-// when ctx ends gets ctx.Err().
+// ForgeTokenCredential's and BeginRound's included, run one at a time; a caller
+// still waiting when ctx ends gets ctx.Err().
 func (k *Keeper) UpdateCredential(ctx context.Context, forgeURL string) error {
 	fs, unlock, err := k.lockCredential(ctx, forgeURL)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	return k.updateCredential(ctx, fs, forgeURL)
+}
+
+// updateCredential is UpdateCredential for a caller holding the forge's
+// credential lock.
+func (k *Keeper) updateCredential(ctx context.Context, fs *forgeSource, forgeURL string) error {
 	token, err := k.Source().Token(ctx, forgeURL)
 	if err != nil {
 		return err
@@ -76,13 +82,9 @@ func (k *Keeper) ForgeTokenCredential(ctx context.Context, forgeURL string) (str
 }
 
 // disableCredential disables the forge's recorded credential; it does nothing
-// when none is recorded or the recorded one no longer exists.
+// when none is recorded or the recorded one no longer exists. The caller holds
+// the forge's credential lock.
 func (k *Keeper) disableCredential(ctx context.Context, forgeURL string) error {
-	_, unlock, err := k.lockCredential(ctx, forgeURL)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	id, err := k.opts.Store.ForgeCredential(ctx, forgeURL)
 	if err != nil {
 		return fmt.Errorf("reading the token credential id of %s: %w", forgeURL, err)

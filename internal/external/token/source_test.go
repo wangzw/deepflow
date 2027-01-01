@@ -19,7 +19,8 @@ import (
 const sourceForge = "https://source.test"
 
 // scriptedRun replaces the keeper's command run: it counts calls and answers
-// from a queue of tokens or errors; a blocked run waits on release.
+// from a queue of tokens, errors or functions called for the answer, repeating
+// the last one; a blocked run waits on release.
 type scriptedRun struct {
 	calls   atomic.Int32
 	mu      sync.Mutex
@@ -39,15 +40,19 @@ func (s *scriptedRun) run(_ context.Context, _ forge.Forge) (string, error) {
 		<-s.release
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	a := s.answers[0]
 	if len(s.answers) > 1 {
 		s.answers = s.answers[1:]
 	}
-	if err, ok := a.(error); ok {
-		return "", err
+	s.mu.Unlock()
+	switch a := a.(type) {
+	case func() (string, error):
+		return a()
+	case error:
+		return "", a
+	default:
+		return a.(string), nil
 	}
-	return a.(string), nil
 }
 
 func newSourceKeeper(t *testing.T, answers ...any) (*Keeper, *scriptedRun) {

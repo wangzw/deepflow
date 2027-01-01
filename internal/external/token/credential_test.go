@@ -349,9 +349,6 @@ func TestDisableRecorded(t *testing.T) {
 	if err := r.k.disableCredential(r.ctx, credForge); err != nil {
 		t.Fatalf("recorded credential gone: %v", err)
 	}
-	if err := r.k.disableCredential(r.ctx, "https://unknown.test"); !errors.Is(err, external.ErrUnknownForge) {
-		t.Fatalf("unknown forge: got %v", err)
-	}
 }
 
 // TestForgeTokenCredential checks the materials query: an existing credential

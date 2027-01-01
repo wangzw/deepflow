@@ -3,7 +3,6 @@ package token
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 
@@ -20,34 +19,45 @@ import (
 // fails is logged and the next round compares again; it does not stop the
 // round while the forge is valid, and while the forge is token-invalid the
 // round gets a *external.TokenError with the gate's failure, whatever an
-// earlier round updated. An unknown forge gives an error wrapping
-// external.ErrUnknownForge, and a caller whose ctx ends gets its error without
-// a change of the token state.
+// earlier round updated. The fetch and what follows it run under the forge's
+// credential lock, one at a time with the other credential steps. An unknown
+// forge gives an error wrapping external.ErrUnknownForge, and a caller whose
+// ctx ends gets its error without a change of the token state.
 func (k *Keeper) BeginRound(ctx context.Context, forgeURL string) error {
-	if k.forgeSource(forgeURL) == nil {
-		return fmt.Errorf("%w: %s", external.ErrUnknownForge, forgeURL)
-	}
-	if _, err := k.Source().Refresh(ctx, forgeURL); err != nil {
-		var te *external.TokenError
-		if !errors.As(err, &te) {
-			return err
-		}
-		if derr := k.disableCredential(ctx, forgeURL); derr != nil {
-			k.logger().WarnContext(ctx, "disabling the forge token credential failed", "forge", forgeURL, "error", derr)
-		}
-		k.gate.markInvalid(forgeURL, te.Failure)
+	fs, unlock, err := k.lockCredential(ctx, forgeURL)
+	if err != nil {
 		return err
 	}
-	if err := k.UpdateCredential(ctx, forgeURL); err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
+	fetched, err := k.roundCredential(ctx, fs, forgeURL)
+	unlock()
+	switch {
+	case !fetched, err != nil && ctx.Err() != nil:
+		return err
+	case err != nil:
 		k.logger().WarnContext(ctx, "updating the forge token credential failed", "forge", forgeURL, "error", err)
 		if invalid, failure, _ := k.gate.tokenState(forgeURL); invalid {
 			return &external.TokenError{Failure: failure, Text: "the token credential was not updated in this round"}
 		}
 	}
 	return k.gate.check(forgeURL)
+}
+
+// roundCredential refreshes the token and brings the credential in line with
+// it; when the token command fails it disables the credential and marks the
+// token invalid instead. fetched reports whether the refresh succeeded. The
+// caller holds the forge's credential lock.
+func (k *Keeper) roundCredential(ctx context.Context, fs *forgeSource, forgeURL string) (fetched bool, err error) {
+	if _, err = k.Source().Refresh(ctx, forgeURL); err != nil {
+		var te *external.TokenError
+		if errors.As(err, &te) {
+			if derr := k.disableCredential(ctx, forgeURL); derr != nil {
+				k.logger().WarnContext(ctx, "disabling the forge token credential failed", "forge", forgeURL, "error", derr)
+			}
+			k.gate.markInvalid(forgeURL, te.Failure)
+		}
+		return false, err
+	}
+	return true, k.updateCredential(ctx, fs, forgeURL)
 }
 
 func (k *Keeper) logger() *slog.Logger {
