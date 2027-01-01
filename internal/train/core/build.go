@@ -98,11 +98,14 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 }
 
 // board puts the pushed segment on the train, or sends the entry back to the queue when what the build relied
-// on has changed.
+// on has changed; while the project is paused it leaves the entry building.
 func (d *decider) board(e *BoardingEntry) {
 	b := e.Build
 	s := &d.state
-	if b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken || s.Paused {
+	if s.Paused {
+		return
+	}
+	if b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken {
 		e.Status, e.Since, e.Build = EntryQueued, d.now, nil
 		d.cleanup("", b.Branch)
 		return

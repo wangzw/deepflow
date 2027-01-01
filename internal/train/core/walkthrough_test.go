@@ -197,8 +197,8 @@ func TestWalkthroughUnknownLanding(t *testing.T) {
 	})
 }
 
-// TestBoardingRechecks covers the decision that boards: a changed base or an unmet dependency deletes the
-// pushed branch and requeues the entry.
+// TestBoardingRechecks covers the decision that boards: a changed base, an unmet dependency or breakage deletes
+// the pushed branch and requeues the entry, and a pause keeps the entry building until the project resumes.
 func TestBoardingRechecks(t *testing.T) {
 	pushed := func(t *testing.T, ins ...Submit) *harness {
 		s := baseState()
@@ -235,15 +235,41 @@ func TestBoardingRechecks(t *testing.T) {
 		h.state.ForeignLanded["F"] = false
 		requeued(t, h)
 	})
-	t.Run("breakage and pause", func(t *testing.T) {
-		for _, set := range []func(*State){
-			func(s *State) { s.Branch.Broken = true },
-			func(s *State) { s.Paused = true },
-		} {
-			h := pushed(t, submit("U"))
-			set(&h.state)
-			requeued(t, h)
+	t.Run("breakage", func(t *testing.T) {
+		h := pushed(t, submit("U"))
+		h.state.Branch.Broken = true
+		requeued(t, h)
+	})
+	t.Run("a paused project keeps the entry building until it resumes", func(t *testing.T) {
+		paused := func(t *testing.T) *harness {
+			t.Helper()
+			h := pushed(t, submit("U"), submit("V"))
+			h.state.Paused = true
+			for range 2 {
+				d := h.round()
+				if len(d.Actions) != 0 || len(d.Events) != 0 || len(h.state.Segments) != 0 {
+					t.Fatalf("decision while paused %+v", d)
+				}
+				if e := h.entry(1); e.Status != EntryBuilding || e.Build == nil || e.Build.Branch != "train/main/1" {
+					t.Fatalf("entry while paused %+v, build %+v", e, e.Build)
+				}
+				wantEntry(t, h.entry(2), EntryQueued, 2)
+			}
+			h.state.Paused = false
+			return h
 		}
+		t.Run("unchanged base boards", func(t *testing.T) {
+			h := paused(t)
+			if d := h.round(); len(d.Events) != 1 {
+				t.Fatalf("decision %+v", d)
+			}
+			wantEntry(t, h.entry(1), EntryOnTrain, 1)
+		})
+		t.Run("changed base builds again", func(t *testing.T) {
+			h := paused(t)
+			h.state.Branch.RecordedTip = "T1"
+			requeued(t, h)
+		})
 	})
 	t.Run("a held entry does not board until it is released", func(t *testing.T) {
 		h := pushed(t, submit("U"))
