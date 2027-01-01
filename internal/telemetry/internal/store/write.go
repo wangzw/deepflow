@@ -50,7 +50,8 @@ func scoped(ctx context.Context, tx *gorm.DB) (*gorm.DB, error) {
 // telemetry.TruncateCommand cuts it, keeping as full length the larger of the
 // given one and the text's. The run's row is created pending when absent and
 // its latest event time moves forward. A cost sum that overflows is an error
-// wrapping money.ErrOverflow; after any error the caller rolls back.
+// wrapping money.ErrOverflow and any other counter sum that overflows one
+// wrapping ErrOverflow; after any error the caller rolls back.
 func ApplyBatch(ctx context.Context, tx *gorm.DB, b queue.Batch, commandLimit int) (Applied, error) {
 	h, err := scoped(ctx, tx)
 	if err != nil {
@@ -232,13 +233,17 @@ func addModelUsage(h *gorm.DB, run ids.RunID, inc map[usageKey]telemetry.ModelUs
 		if err != nil {
 			return fmt.Errorf("telemetry/store: cost of run %s, model %q, executor %q: %w", run, k.Model, k.Executor, err)
 		}
+		var c sums
 		row.CostMicroUSD = cost
-		row.InputTokens += add.Tokens.Input
-		row.OutputTokens += add.Tokens.Output
-		row.CacheReadTokens += add.Tokens.CacheRead
-		row.CacheWriteTokens += add.Tokens.CacheWrite
-		row.Requests += add.Requests
-		row.Errors += add.Errors
+		row.InputTokens = c.add(row.InputTokens, add.Tokens.Input)
+		row.OutputTokens = c.add(row.OutputTokens, add.Tokens.Output)
+		row.CacheReadTokens = c.add(row.CacheReadTokens, add.Tokens.CacheRead)
+		row.CacheWriteTokens = c.add(row.CacheWriteTokens, add.Tokens.CacheWrite)
+		row.Requests = c.add(row.Requests, add.Requests)
+		row.Errors = c.add(row.Errors, add.Errors)
+		if err = c.err(fmt.Sprintf("usage of run %s, model %q, executor %q", run, k.Model, k.Executor)); err != nil {
+			return err
+		}
 		rows = append(rows, row)
 	}
 	if err := upsert(h, &rows); err != nil {
@@ -267,9 +272,13 @@ func addToolUsage(h *gorm.DB, run ids.RunID, inc map[string]telemetry.ToolUsage)
 		if !ok {
 			row = ToolUsageRow{RunID: run, Tool: tool}
 		}
-		row.Calls += add.Calls
-		row.Failures += add.Failures
-		row.TotalDurationMs += add.TotalDurationMs
+		var c sums
+		row.Calls = c.add(row.Calls, add.Calls)
+		row.Failures = c.add(row.Failures, add.Failures)
+		row.TotalDurationMs = c.add(row.TotalDurationMs, add.TotalDurationMs)
+		if err := c.err(fmt.Sprintf("usage of run %s, tool %q", run, tool)); err != nil {
+			return err
+		}
 		rows = append(rows, row)
 	}
 	if err := upsert(h, &rows); err != nil {

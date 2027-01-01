@@ -3,9 +3,11 @@ package store_test
 import (
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -738,5 +740,75 @@ func TestWritesTenantScoped(t *testing.T) {
 
 	if got := read(t, a, h); !reflect.DeepEqual(got, ofA) {
 		t.Errorf("tenant A's rows changed by tenant B:\n got %+v\nwant %+v", got, ofA)
+	}
+}
+
+// applyInTx applies one batch in its own transaction, as the writer does.
+func applyInTx(ctx context.Context, h *gorm.DB, run ids.RunID, events ...queue.Event) error {
+	id, _ := tenant.FromContext(ctx)
+	return db.Transact(ctx, h, func(ctx context.Context, tx *gorm.DB) error {
+		_, err := store.ApplyBatch(ctx, tx, queue.Batch{Tenant: id, Run: run, Events: events}, commandLimit)
+		return err
+	})
+}
+
+// TestApplyBatchCounterOverflowKeepsNothing checks that a token sum that
+// passes the stored total past math.MaxInt64 is an error wrapping
+// store.ErrOverflow that names the run and the model, and that the batch
+// leaves no raw event, command or summary behind.
+func TestApplyBatchCounterOverflowKeepsNothing(t *testing.T) {
+	const run ids.RunID = "run-1"
+	h := openDB(t)
+	ctx := enter(t, tenantA)
+	first := queue.Event{
+		Sequence: 1, Kind: queue.KindAPIRequest, Time: t0, Model: "opus",
+		Tokens: telemetry.Tokens{Input: math.MaxInt64 - 1},
+	}
+	if err := applyInTx(ctx, h, run, first); err != nil {
+		t.Fatalf("first batch: %v", err)
+	}
+	before := read(t, ctx, h)
+
+	second := queue.Event{
+		Sequence: 2, Kind: queue.KindAPIRequest, Time: t0.Add(time.Second), Model: "opus",
+		Tokens: telemetry.Tokens{Input: 2},
+	}
+	cmd := bash(3, t0.Add(2*time.Second), "", "toolu_1", "go test ./...", telemetry.ResultSuccess)
+	err := applyInTx(ctx, h, run, second, cmd)
+	if !errors.Is(err, store.ErrOverflow) {
+		t.Fatalf("second batch: %v, want store.ErrOverflow", err)
+	}
+	for _, want := range []string{string(run), `"opus"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+	if after := read(t, ctx, h); !reflect.DeepEqual(after, before) {
+		t.Errorf("tables after the refused batch:\n got %+v\nwant %+v", after, before)
+	}
+}
+
+// TestApplyBatchToolUsageOverflow checks the same for the duration sum of a
+// tool's usage row.
+func TestApplyBatchToolUsageOverflow(t *testing.T) {
+	const run ids.RunID = "run-1"
+	h := openDB(t)
+	ctx := enter(t, tenantA)
+	if err := applyInTx(ctx, h, run, toolResult(1, t0, "", "Bash", "toolu_1", telemetry.ResultSuccess, math.MaxInt64)); err != nil {
+		t.Fatalf("first batch: %v", err)
+	}
+	before := read(t, ctx, h)
+
+	err := applyInTx(ctx, h, run, toolResult(2, t0.Add(time.Second), "", "Bash", "toolu_2", telemetry.ResultFailure, 1))
+	if !errors.Is(err, store.ErrOverflow) {
+		t.Fatalf("second batch: %v, want store.ErrOverflow", err)
+	}
+	for _, want := range []string{string(run), `"Bash"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+	if after := read(t, ctx, h); !reflect.DeepEqual(after, before) {
+		t.Errorf("tables after the refused batch:\n got %+v\nwant %+v", after, before)
 	}
 }

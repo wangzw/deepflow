@@ -75,3 +75,31 @@ func TestSummarizeEvents(t *testing.T) {
 		t.Errorf("summarize of an overflowing cost: %v, want money.ErrOverflow", err)
 	}
 }
+
+// TestSummarizeCounterOverflow checks that token, request, error, call,
+// failure and duration sums that pass math.MaxInt64 are errors wrapping
+// ErrOverflow rather than wrapped negative counts.
+func TestSummarizeCounterOverflow(t *testing.T) {
+	big := func(tokens telemetry.Tokens) []queue.Event {
+		return []queue.Event{
+			{Sequence: 1, Kind: queue.KindAPIRequest, Model: "opus", Tokens: telemetry.Tokens{Input: math.MaxInt64, Output: math.MaxInt64, CacheRead: math.MaxInt64, CacheWrite: math.MaxInt64}},
+			{Sequence: 2, Kind: queue.KindAPIRequest, Model: "opus", Tokens: tokens},
+		}
+	}
+	for name, events := range map[string][]queue.Event{
+		"input":       big(telemetry.Tokens{Input: 1}),
+		"output":      big(telemetry.Tokens{Output: 1}),
+		"cache read":  big(telemetry.Tokens{CacheRead: 1}),
+		"cache write": big(telemetry.Tokens{CacheWrite: 1}),
+		"duration": {
+			{Sequence: 1, Kind: queue.KindToolResult, Tool: "Bash", ToolUseID: "a", DurationMs: math.MaxInt64},
+			{Sequence: 2, Kind: queue.KindToolResult, Tool: "Bash", ToolUseID: "b", DurationMs: 1},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := summarize(events); !errors.Is(err, ErrOverflow) {
+				t.Errorf("summarize: %v, want ErrOverflow", err)
+			}
+		})
+	}
+}
