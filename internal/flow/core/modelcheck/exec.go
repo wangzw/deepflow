@@ -1,0 +1,208 @@
+package modelcheck
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/flow/core"
+)
+
+// ActionModel is how the model executes the actions of one kind, in place of
+// the kind's handler (core.Handler).
+type ActionModel struct {
+	// Begin applies to w what beginning an execution of r does, such as
+	// starting the run of a session; nil does nothing. r.Begun says an
+	// execution under the same key began before a restart of the service,
+	// so this one is a resend.
+	Begin func(w *World, r ActionRecord) error
+	// Outcomes returns the ways an execution of r may end on w, in a fixed
+	// order; it does not change w. None means the execution never ends.
+	Outcomes func(w *World, r ActionRecord) []Outcome
+}
+
+// Outcome is one way an execution may end.
+type Outcome struct {
+	// Outcome is what the handler returns. Its status is one a handler
+	// returns: not retry-limit or not-executed, which the world records
+	// itself.
+	Outcome core.ActionOutcome
+	// Class is the outcome's budget class, "" for one that is not adverse.
+	Class string
+	// Effect applies to the world what the execution did besides its
+	// outcome; nil does nothing.
+	Effect func(w *World) error
+}
+
+var sessionRoles = map[core.ActionKind]Role{
+	core.ActionStartEngineer:     RoleEngineer,
+	core.ActionStartReview:       RoleReview,
+	core.ActionExportAndCheckFix: RoleReview,
+	core.ActionStartArchitect:    RoleArchitect,
+	core.ActionStartDispatcher:   RoleDispatcher,
+	core.ActionStartTriage:       RoleTriage,
+}
+
+// SessionOf returns the session an action that starts or resumes a session
+// is for: the role its kind starts and the action's object (design-flow
+// "启动、恢复和结束会话"). It returns false for an action of another kind.
+func SessionOf(a core.Action) (Session, bool) {
+	role, ok := sessionRoles[a.Kind]
+	return Session{Role: role, Object: a.Object}, ok
+}
+
+// endRun ends the run whose result in is, when it is its session's run in
+// progress.
+func (w *World) endRun(in core.Input) {
+	p, ok := in.Payload.(core.RunInput)
+	if !ok {
+		return
+	}
+	if s, ok := w.Sessions[p.Session]; ok && w.Runs[s] == p.Run {
+		delete(w.Runs, s)
+	}
+}
+
+// finishResult finishes the action whose result in is when the outcome is
+// done or not-executed and is the latest one recorded (design-flow
+// "核心数据结构", row 动作记录), and adds it to out.
+func (w *World) finishResult(in core.Input, out *Applied) {
+	p, ok := in.Payload.(core.ActionResultInput)
+	if !ok || p.Outcome.Status != core.StatusDone && p.Outcome.Status != core.StatusNotExecuted {
+		return
+	}
+	i := w.action(p.Action.Key)
+	if i < 0 || w.Actions[i].Phase == PhaseFinished || w.Actions[i].Tries != p.Try {
+		return
+	}
+	w.finish(i)
+	out.Actions = append(out.Actions, p.Action)
+}
+
+// endsExecution reports whether an action whose latest outcome has status s
+// is no longer executed automatically.
+func endsExecution(s core.ActionStatus) bool {
+	return s == core.StatusDone || s == core.StatusNotExecuted || s == core.StatusRetryLimit
+}
+
+// executable reports whether the record at i may begin an execution now: it
+// waits in PhaseRecorded, its latest outcome did not end automatic
+// execution, its next try is due or it waits for a sandbox place, and a
+// train operation is the first of its object's train operations whose
+// outcome is neither done nor not-executed (design-flow "并发与事务边界").
+func (w *World) executable(i int) bool {
+	r := w.Actions[i]
+	if r.Phase != PhaseRecorded || endsExecution(r.Status) ||
+		r.Status != core.StatusNoSandboxPlace && r.NextTryAt.After(w.Snapshot.Now) {
+		return false
+	}
+	if !r.Action.Kind.Props().TrainOperation {
+		return true
+	}
+	for _, e := range w.Actions[:i] {
+		if e.Phase != PhaseFinished && e.Action.Kind.Props().TrainOperation && e.Action.Project == r.Action.Project &&
+			e.Action.Object == r.Action.Object && e.Status != core.StatusDone && e.Status != core.StatusNotExecuted {
+			return false
+		}
+	}
+	return true
+}
+
+// begin begins an execution of the record at i as the executor does
+// (design-flow "处理一条输入"): a session start that is not a resend is
+// re-checked first and, no longer due, ends as not executed; otherwise the
+// kind's model applies its begin effects. A resend is an execution begun
+// before a restart or a start whose outcome is unknown. begin returns the
+// session whose start it began while that session had a run.
+func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
+	r := w.Actions[i]
+	resend := r.Begun || r.Status == core.StatusStartUnknown
+	if r.Action.Kind.Props().StartsSession && !resend {
+		if st.Recheck == nil {
+			return nil, fmt.Errorf("no re-check stage for action %s of kind %s", r.Action.Key, r.Action.Kind)
+		}
+		due, err := st.Recheck(w.Snapshot, r.Action)
+		if err != nil {
+			return nil, fmt.Errorf("re-checking action %s: %w", r.Action.Key, err)
+		}
+		if !due {
+			w.complete(i, core.ActionOutcome{Status: core.StatusNotExecuted})
+			return nil, nil
+		}
+	}
+	var running *Session
+	if s, ok := SessionOf(r.Action); ok && !resend {
+		if _, busy := w.Runs[s]; busy {
+			running = &s
+		}
+	}
+	if am.Begin != nil {
+		if err := am.Begin(w, r); err != nil {
+			return nil, fmt.Errorf("beginning action %s: %w", r.Action.Key, err)
+		}
+	}
+	w.Actions[i].Phase, w.Actions[i].Begun = PhaseBegun, true
+	return running, nil
+}
+
+// end ends the execution of the record at i with o: it applies o's effect,
+// then records its outcome.
+func (w *World) end(i int, o Outcome) error {
+	switch s := o.Outcome.Status; s {
+	case core.StatusDone, core.StatusFailed, core.StatusNoSandboxPlace, core.StatusSandboxBackendUnreachable,
+		core.StatusCredentialsMissing, core.StatusStartUnknown:
+		if o.Outcome.Uncounted && s != core.StatusFailed {
+			return fmt.Errorf("uncounted outcome of status %s", s)
+		}
+	default:
+		return fmt.Errorf("outcome of status %q, which no handler returns", s)
+	}
+	if o.Effect != nil {
+		if err := o.Effect(w); err != nil {
+			return err
+		}
+	}
+	w.complete(i, o.Outcome)
+	return nil
+}
+
+// complete records the outcome o of the record at i as the executor does
+// (design-flow "错误与失败语义") and queues its result. A failure adds to
+// Failures and, unless uncounted, to Counted; a counted failure past the
+// project's retry limit is recorded as retry-limit. The next try is o's
+// retry time when it is later than now, otherwise at once. The action stays
+// unfinished until a result that finishes it is read.
+func (w *World) complete(i int, o core.ActionOutcome) {
+	r := &w.Actions[i]
+	r.Tries++
+	if o.Status == core.StatusFailed {
+		r.Failures++
+		if !o.Uncounted {
+			r.Counted++
+			if r.Counted > w.Snapshot.ProjectView.Policy.Loops.ActionRetries {
+				o.Status = core.StatusRetryLimit
+			}
+		}
+	}
+	r.Phase, r.Status, r.Begun, r.NextTryAt = PhaseRecorded, o.Status, false, time.Time{}
+	if !endsExecution(o.Status) && o.RetryAt.After(w.Snapshot.Now) {
+		r.NextTryAt = o.RetryAt
+	}
+	p := core.ActionResultInput{Action: r.Action.Ref(), Outcome: o, Try: r.Tries}
+	w.Pending = append(w.Pending, core.Input{
+		Kind: core.InputActionResult, Identity: p.Identity(), Project: r.Action.Project, At: w.Snapshot.Now, Payload: p,
+	})
+}
+
+// restart is a restart of the service: every begun execution goes back to
+// PhaseRecorded and keeps Begun, so it is sent again under the same key
+// without the re-check, and the whole project is decided again before the
+// next input (design-flow "处理一条输入").
+func (w *World) restart(st *Stages) (*Step, error) {
+	for i := range w.Actions {
+		if w.Actions[i].Phase == PhaseBegun {
+			w.Actions[i].Phase = PhaseRecorded
+		}
+	}
+	step := &Step{Objects: w.openObjects()}
+	return step, w.nextStage(st, step)
+}

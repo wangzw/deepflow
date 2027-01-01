@@ -1,0 +1,219 @@
+package modelcheck
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+)
+
+// Stages are the engine's pure stages the model runs each input through
+// (design-flow "处理一条输入"). Routes, Register and Next are required.
+// Decided nil re-decides every open object. Recheck is required once an
+// action that starts a session is executed.
+type Stages struct {
+	// Routes maps an input to its registrations, normally core.RouteInput
+	// with a resolver over the snapshot.
+	Routes func(s *core.Snapshot, in core.Input) ([]core.Route, error)
+	// Register returns the plan of one route, normally
+	// (*core.Rules).Register; an error matching core.ErrNoRule is a cell
+	// with no rule.
+	Register func(s *core.Snapshot, in core.Input, r core.Route) (core.Plan, error)
+	// Next returns the next step of one object, normally
+	// (*core.Rules).NextStep.
+	Next func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error)
+	// Decided returns what an input re-decides, normally core.DecidedSet.
+	// The model passes the snapshot read before registration and the
+	// relations core.RelationsOf derives from the snapshot after it, which
+	// are complete: a Decided whose Need is not empty is an error.
+	Decided func(s *core.Snapshot, in core.Input, objects []core.ObjectRef, reg core.Registered, rel core.Relations) core.Decided
+	// Recheck reports whether an action that starts a session is still due,
+	// normally the kind's core.Handler.Recheck.
+	Recheck func(s *core.Snapshot, a core.Action) (bool, error)
+}
+
+// Step is what processing one input did, or, without an input, the pass over
+// the whole project after a restart of the service.
+type Step struct {
+	Input core.Input
+	// Before is the snapshot as it was before registration, nil for a
+	// restart.
+	Before *core.Snapshot
+	// Routes are the input's routes and Plans the plans registered, one per
+	// route at its index: the zero Plan for a trigger route and for a cell
+	// with no rule.
+	Routes []core.Route
+	Plans  []core.Plan
+	// Registered is what registration applied; its Actions include the
+	// action the input's result finished.
+	Registered core.Registered
+	// Stalls are the routes whose cell cannot occur and Unregistered the
+	// stage's errors for the cells with no rule; each breaks property 1.
+	Stalls       []core.Route
+	Unregistered []error
+	// Objects are the objects the next stage decided, in order, and Next the
+	// steps it applied.
+	Objects []core.ObjectRef
+	Next    []core.Next
+}
+
+// process handles in on w as the processing line does (design-flow
+// "处理一条输入"): it keeps the snapshot from before registration, ends the
+// run a run's result reports and finishes the action a result finishes,
+// registers the input route by route, each plan applied before the next
+// route, works out what the input re-decides and applies the next steps of
+// those objects.
+func (w *World) process(st *Stages, in core.Input) (*Step, error) {
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+	step := &Step{Input: in, Before: cloneOf(w.Snapshot)}
+	var out Applied
+	w.endRun(in)
+	w.finishResult(in, &out)
+	routes, err := st.Routes(w.Snapshot, in)
+	if err != nil {
+		return nil, fmt.Errorf("routing input %s: %w", in.Kind, err)
+	}
+	step.Routes, step.Plans = routes, make([]core.Plan, len(routes))
+	var objects []core.ObjectRef
+	for i, r := range routes {
+		if err = r.Validate(); err != nil {
+			return nil, fmt.Errorf("route %d of input %s: %w", i, in.Kind, err)
+		}
+		if !slices.Contains(objects, r.Object) {
+			objects = append(objects, r.Object)
+		}
+		if r.Table == core.TableTrigger {
+			continue
+		}
+		var p core.Plan
+		p, err = st.Register(w.Snapshot, in, r)
+		switch {
+		case errors.Is(err, core.ErrNoRule):
+			step.Unregistered = append(step.Unregistered, err)
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("registering route %d of input %s: %w", i, in.Kind, err)
+		case p.Verdict == core.VerdictStall:
+			step.Stalls = append(step.Stalls, r)
+		}
+		if err = w.ApplyPlan(p, r.Object, &out); err != nil {
+			return nil, fmt.Errorf("applying the plan of row %s: %w", p.Row, err)
+		}
+		step.Plans[i] = p
+	}
+	step.Registered = core.Registered{Flow: out.Flow, Actions: out.Actions, Changed: out.Changed}
+	if st.Decided == nil {
+		step.Objects = w.openObjects()
+	} else {
+		d := st.Decided(step.Before, in, objects, step.Registered, core.RelationsOf(w.Snapshot))
+		if step.Objects, err = w.decidedObjects(d); err != nil {
+			return nil, err
+		}
+	}
+	return step, w.nextStage(st, step)
+}
+
+// nextStage works out the next step of each of step's objects on one
+// snapshot, the one registration left, and applies the steps in order, as
+// the processing line does.
+func (w *World) nextStage(st *Stages, step *Step) error {
+	s := cloneOf(w.Snapshot)
+	for _, o := range step.Objects {
+		n, ok, err := st.Next(s, o)
+		if err != nil {
+			return fmt.Errorf("next step of %s %s: %w", o.Kind, o.ID, err)
+		}
+		if !ok {
+			continue
+		}
+		var out Applied
+		if err := w.ApplyNext(n, &out); err != nil {
+			return fmt.Errorf("applying the next step of row %s: %w", n.Row, err)
+		}
+		step.Next = append(step.Next, n)
+	}
+	return nil
+}
+
+// openObjects returns the open objects of the world's project: its units and
+// then its tasks that have not ended, its reports whose progress is not
+// final (declined, withdrawn or completed), each kind in id order, the
+// project, and its target branches in fault in name order.
+func (w *World) openObjects() []core.ObjectRef {
+	s := w.Snapshot
+	var units, tasks []ids.ItemID
+	for id, u := range s.Units {
+		if u.Ledger.Project == s.Project && !u.Ledger.Status.Ended() {
+			units = append(units, id)
+		}
+	}
+	for id, t := range s.Tasks {
+		if t.Ledger.Project == s.Project && !t.Ledger.Status.Ended() {
+			tasks = append(tasks, id)
+		}
+	}
+	var reports []ids.ReportID
+	for id, r := range s.Reports {
+		switch r.Progress {
+		case flow.ReportDeclined, flow.ReportWithdrawn, flow.ReportCompleted:
+		default:
+			reports = append(reports, id)
+		}
+	}
+	objs := refs(units, tasks, reports)
+	objs = append(objs, core.ObjectRef{Kind: core.ObjectProject, ID: string(s.Project)})
+	for _, b := range slices.Sorted(maps.Keys(s.ProjectView.Faults)) {
+		if s.ProjectView.Faults[b].Step != core.FaultNone {
+			objs = append(objs, core.ObjectRef{Kind: core.ObjectTargetBranch, ID: b})
+		}
+	}
+	return objs
+}
+
+// decidedObjects returns the objects of d: every open object for a whole
+// project; otherwise its units, tasks and reports, and the project for the
+// dispatcher queue.
+func (w *World) decidedObjects(d core.Decided) ([]core.ObjectRef, error) {
+	if !d.Need.Empty() {
+		return nil, fmt.Errorf("the decided set lacks relations the snapshot gives: %+v", d.Need)
+	}
+	if d.Whole {
+		return w.openObjects(), nil
+	}
+	var units, tasks []ids.ItemID
+	for _, id := range d.Items {
+		switch {
+		case w.Snapshot.Units[id] != nil:
+			units = append(units, id)
+		case w.Snapshot.Tasks[id] != nil:
+			tasks = append(tasks, id)
+		default:
+			return nil, fmt.Errorf("decided item %s is not in the snapshot", id)
+		}
+	}
+	objs := refs(units, tasks, d.Reports)
+	if d.Dispatcher {
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectProject, ID: string(w.Snapshot.Project)})
+	}
+	return objs, nil
+}
+
+func refs(units, tasks []ids.ItemID, reports []ids.ReportID) []core.ObjectRef {
+	var objs []core.ObjectRef
+	for _, id := range slices.Sorted(slices.Values(units)) {
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectUnit, ID: string(id)})
+	}
+	for _, id := range slices.Sorted(slices.Values(tasks)) {
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectTask, ID: string(id)})
+	}
+	for _, id := range slices.Sorted(slices.Values(reports)) {
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectReport, ID: string(id)})
+	}
+	return objs
+}

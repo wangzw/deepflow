@@ -1,0 +1,289 @@
+package modelcheck_test
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+var (
+	taskRef    = core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}
+	reportRef  = core.ObjectRef{Kind: core.ObjectReport, ID: string(report)}
+	projectRef = core.ObjectRef{Kind: core.ObjectProject, ID: string(project)}
+	revisit    = coretest.Timer(core.InputTimerRevisit, project, t0, "revisit-1", unitRef)
+)
+
+// quiet returns a model whose stages route no input and give no next step.
+func quiet() *modelcheck.Model {
+	return &modelcheck.Model{Stages: modelcheck.Stages{
+		Routes: func(*core.Snapshot, core.Input) ([]core.Route, error) { return nil, nil },
+		Register: func(*core.Snapshot, core.Input, core.Route) (core.Plan, error) {
+			return core.Plan{}, errors.New("no route was given")
+		},
+		Next: func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error) { return core.Next{}, false, nil },
+	}}
+}
+
+func moves(t *testing.T, m *modelcheck.Model, w *modelcheck.World) []modelcheck.Move {
+	t.Helper()
+	var out []modelcheck.Move
+	if err := m.Moves(w, func(mv modelcheck.Move) { out = append(out, mv) }); err != nil {
+		t.Fatalf("moves: %v", err)
+	}
+	return out
+}
+
+func labels(ms []modelcheck.Move) []string {
+	out := make([]string, len(ms))
+	for i, m := range ms {
+		out[i] = m.Label
+	}
+	return out
+}
+
+// take returns the move labelled label.
+func take(t *testing.T, ms []modelcheck.Move, label string) modelcheck.Move {
+	t.Helper()
+	for _, m := range ms {
+		if m.Label == label {
+			return m
+		}
+	}
+	t.Fatalf("no move %q among %q", label, labels(ms))
+	return modelcheck.Move{}
+}
+
+func delivery(in core.Input) string { return string(in.Kind) + " " + in.Identity }
+
+// TestStepRegistersThenDecides checks decision 1442's order: each route is
+// registered on the world its earlier routes left, the decided set gets the
+// snapshot from before registration and the items changed, and the next
+// stage reads the registration's writes; without a decided-set stage every
+// open object of the project is decided again.
+func TestStepRegistersThenDecides(t *testing.T) {
+	w := newWorld(t)
+	w.Pending = []core.Input{revisit}
+	versions := func(s *core.Snapshot) int { return len(s.Units[unit].Ledger.Versions) }
+	before := versions(w.Snapshot)
+	routes := []core.Route{
+		{Table: core.TableUnits, Input: "fixture-a", Object: unitRef},
+		{Table: core.TableUnits, Input: "fixture-b", Object: unitRef},
+		{Table: core.TableTrigger, Object: taskRef},
+	}
+	var (
+		sawB, sawDecided, sawNext int
+		objects, decided          []core.ObjectRef
+		changed                   []ids.ItemID
+	)
+	m := &modelcheck.Model{Stages: modelcheck.Stages{
+		Routes: func(*core.Snapshot, core.Input) ([]core.Route, error) { return routes, nil },
+		Register: func(s *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
+			if r.Input == "fixture-a" {
+				return core.Plan{Row: row, Verdict: core.VerdictApply, Ledger: []port.LedgerWrite{port.RegisterPlanVersion{Item: unit, Digest: "d"}}}, nil
+			}
+			sawB = versions(s)
+			return core.Plan{Row: row, Verdict: core.VerdictDiscard}, nil
+		},
+		Decided: func(s *core.Snapshot, _ core.Input, objs []core.ObjectRef, reg core.Registered, rel core.Relations) core.Decided {
+			sawDecided, objects, changed = versions(s), objs, reg.Changed
+			if len(rel.Info[unit].Project) == 0 {
+				t.Error("the relations lack the unit")
+			}
+			return core.Decided{Items: []ids.ItemID{task}}
+		},
+		Next: func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error) {
+			sawNext, decided = versions(s), append(decided, o)
+			return core.Next{Object: o, Row: row, Flow: []core.FlowWrite{core.TaskRecordWrite{Task: task, ArchitectReturned: true}}}, true, nil
+		},
+	}}
+	mv := take(t, moves(t, m, w), delivery(revisit))
+	equal(t, "plan versions the second route saw", sawB, before+1)
+	equal(t, "plan versions the decided set saw", sawDecided, before)
+	equal(t, "plan versions the next stage saw", sawNext, before+1)
+	equal(t, "objects given to the decided set", objects, []core.ObjectRef{unitRef, taskRef})
+	equal(t, "items changed", changed, []ids.ItemID{unit})
+	equal(t, "objects decided", decided, []core.ObjectRef{taskRef})
+	equal(t, "step's objects", mv.Step.Objects, decided)
+	equal(t, "next step applied", mv.To.Snapshot.Tasks[task].ArchitectReturned, true)
+	equal(t, "pending after, before", []int{len(mv.To.Pending), len(w.Pending)}, []int{0, 1})
+
+	t.Run("every open object", func(t *testing.T) {
+		const counterpart = ids.ItemID("0190a0b2-0000-7000-8000-0000000000c1")
+		done := ids.ReportID("0190a0b2-0000-7000-8000-0000000000c2")
+		s := coretest.NewSnapshot(project, t0,
+			coretest.WithTask(task, flow.TaskAwaitingUnits),
+			coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task)),
+			coretest.WithUnit(coretest.OtherUnit, flow.UnitEnded, coretest.OfTask(task)),
+			coretest.WithUnit(counterpart, flow.UnitImplementing, coretest.OfProject(coretest.Originator)),
+			coretest.WithReport(report, flow.ReportTriaging),
+			coretest.WithReport(done, flow.ReportCompleted),
+			coretest.WithFault("main", core.FaultInvestigating),
+			coretest.WithFault("next", core.FaultNone),
+		)
+		w, err := modelcheck.NewWorld(s, &fixtureLedger{})
+		if err != nil {
+			t.Fatalf("new world: %v", err)
+		}
+		w.Pending, m.Stages.Decided, decided = []core.Input{revisit}, nil, nil
+		mv := take(t, moves(t, m, w), delivery(revisit))
+		main := core.ObjectRef{Kind: core.ObjectTargetBranch, ID: "main"}
+		equal(t, "objects decided", decided, []core.ObjectRef{unitRef, taskRef, reportRef, projectRef, main})
+		equal(t, "step's objects", mv.Step.Objects, decided)
+	})
+}
+
+// TestStepReportsStallAndUnregistered checks that a cell that cannot occur
+// and a cell with no rule are recorded on the step, the first with its stall
+// record, and that any other error of the stage fails the move.
+func TestStepReportsStallAndUnregistered(t *testing.T) {
+	w := newWorld(t)
+	w.Pending = []core.Input{revisit}
+	stall := core.Route{Table: core.TableUnits, Input: "fixture-stall", Object: unitRef}
+	none := core.Route{Table: core.TableTasks, Input: "fixture-none", Object: taskRef}
+	m := quiet()
+	m.Stages.Routes = func(*core.Snapshot, core.Input) ([]core.Route, error) { return []core.Route{stall, none}, nil }
+	m.Stages.Register = func(_ *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
+		if r == stall {
+			return core.Plan{Row: row, Verdict: core.VerdictStall, Stall: &core.StallNote{Detail: "cannot occur"}}, nil
+		}
+		return core.Plan{}, fmt.Errorf("%w: cell fixture-none/awaiting-units", core.ErrNoRule)
+	}
+	mv := take(t, moves(t, m, w), delivery(revisit))
+	equal(t, "stalls", mv.Step.Stalls, []core.Route{stall})
+	if len(mv.Step.Unregistered) != 1 || !errors.Is(mv.Step.Unregistered[0], core.ErrNoRule) {
+		t.Errorf("unregistered %v, want the cell without a rule", mv.Step.Unregistered)
+	}
+	var records []core.StallWrite
+	for _, r := range mv.To.Records.Stalls {
+		records = append(records, r)
+	}
+	equal(t, "stall records", records, []core.StallWrite{{Kind: flow.StallImpossible, Object: unitRef, Detail: "cannot occur"}})
+
+	m.Stages.Register = func(*core.Snapshot, core.Input, core.Route) (core.Plan, error) {
+		return core.Plan{}, errors.New("broken rule")
+	}
+	if err := m.Moves(w, func(modelcheck.Move) {}); err == nil {
+		t.Error("a failing registration stage gave no error")
+	}
+}
+
+// TestStreamsDeliverInOrder checks that the ledger, train and external
+// streams are delivered in order, skipping what belongs to another project,
+// and that a tool's ledger write joins the end of the ledger stream.
+func TestStreamsDeliverInOrder(t *testing.T) {
+	w := newWorld(t)
+	change := func(n int64, p ids.ProjectID) port.LedgerChange {
+		return port.LedgerChange{Number: n, Project: p, Item: unit, Kind: port.LedgerChangeEvent, At: t0}
+	}
+	event := func(seq int64) port.TrainEvent {
+		return port.TrainEvent{Project: project, Seq: seq, Kind: port.TrainEventSandboxUnusable, At: t0, Payload: port.SandboxUnusablePayload{}}
+	}
+	external := func(n int64) port.ExternalChange {
+		return port.ExternalChange{Number: n, Project: project, Kind: port.ExternalChangeKindTokenRestored, At: t0}
+	}
+	w.Changes = []port.LedgerChange{change(1, project), change(2, coretest.Originator), change(3, project)}
+	w.TrainEvents = []port.TrainEvent{event(1), event(2)}
+	w.External = []port.ExternalChange{external(1), external(2)}
+	m := quiet()
+	m.Sources = []modelcheck.Source{{Name: "tool", Events: func(*modelcheck.World) []modelcheck.Event {
+		return []modelcheck.Event{{Label: "plan", Apply: func(w *modelcheck.World) ([]core.Input, error) {
+			_, err := w.WriteLedger(port.RegisterPlanVersion{Item: unit, Digest: "d"})
+			return nil, err
+		}}}
+	}}}
+	ledger := func(c port.LedgerChange) string { return delivery(coretest.Ledger(project, t0, c)) }
+	train := func(e port.TrainEvent) string { return delivery(coretest.Train(project, t0, e)) }
+	ext := func(c port.ExternalChange) string { return delivery(coretest.External(project, t0, c)) }
+
+	equal(t, "moves", labels(moves(t, m, w)), []string{ledger(change(1, project)), train(event(1)), ext(external(1)), "tool: plan"})
+	first := take(t, moves(t, m, w), ledger(change(1, project)))
+	if in, ok := first.Step.Input.Payload.(core.LedgerInput); !ok || first.Step.Input.Project != project || in.Change.Number != 1 {
+		t.Errorf("input processed %+v, want change 1 for the project", first.Step.Input)
+	}
+	third := take(t, moves(t, m, first.To), ledger(change(3, project)))
+	equal(t, "ledger stream after change 3", len(third.To.Changes), 0)
+	take(t, moves(t, m, take(t, moves(t, m, w), train(event(1))).To), train(event(2)))
+	take(t, moves(t, m, take(t, moves(t, m, w), ext(external(1))).To), ext(external(2)))
+
+	wrote := take(t, moves(t, m, w), "tool: plan").To
+	if n := len(wrote.Changes); n != 4 || wrote.Changes[3].Detail.EventKind != port.EventPlanRegistered {
+		t.Errorf("ledger stream %+v, want the plan registered last", wrote.Changes)
+	}
+	equal(t, "plan versions", len(wrote.Snapshot.Units[unit].Ledger.Versions), len(w.Snapshot.Units[unit].Ledger.Versions)+1)
+}
+
+// TestBudgetsLimitAdverseEvents checks that an event, outcome, time move or
+// restart of a budget class is offered only while the class has budget left,
+// and that taking it spends one.
+func TestBudgetsLimitAdverseEvents(t *testing.T) {
+	w := newWorld(t)
+	apply(t, w, core.TimerWrite{Key: "revisit-1", Kind: core.InputTimerRevisit, Object: unitRef, At: t1})
+	check := action(core.ActionCheckSubmission, "check-1")
+	w.Actions = append(w.Actions, modelcheck.ActionRecord{Action: check, Phase: modelcheck.PhaseBegun, Begun: true})
+	w.Budgets = map[string]int{"return": 1, "failure": 0, modelcheck.ClassTime: 0, modelcheck.ClassRestart: 1}
+	m := quiet()
+	none := func(*modelcheck.World) ([]core.Input, error) { return nil, nil }
+	m.Sources = []modelcheck.Source{{Name: "user", Events: func(*modelcheck.World) []modelcheck.Event {
+		return []modelcheck.Event{{Label: "go", Apply: none}, {Label: "return", Class: "return", Apply: none}}
+	}}}
+	m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionCheckSubmission: {
+		Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+			return []modelcheck.Outcome{
+				{Outcome: core.ActionOutcome{Status: core.StatusDone}},
+				{Outcome: core.ActionOutcome{Status: core.StatusFailed}, Class: "failure"},
+			}
+		},
+	}}
+	equal(t, "moves", labels(moves(t, m, w)), []string{"end check-submission check-1 done", "user: go", "user: return", "restart"})
+	returned := take(t, moves(t, m, w), "user: return").To
+	equal(t, "budgets after a return", returned.Budgets["return"], 0)
+	equal(t, "moves after a return", labels(moves(t, m, returned)), []string{"end check-submission check-1 done", "user: go", "restart"})
+	restarted := take(t, moves(t, m, w), "restart").To
+	equal(t, "moves after a restart", labels(moves(t, m, restarted)), []string{"begin check-submission check-1", "user: go", "user: return"})
+}
+
+// TestTimePassesToDueTimes checks that time moves to the earliest due time the
+// world holds, a next try included, and that the timers due then become
+// pending inputs, until nothing is due.
+func TestTimePassesToDueTimes(t *testing.T) {
+	w := newWorld(t)
+	w.Budgets = map[string]int{modelcheck.ClassTime: 4}
+	branch := core.ObjectRef{Kind: core.ObjectTargetBranch, ID: "main"}
+	apply(t, w,
+		core.TimerWrite{Key: "revisit-1", Kind: core.InputTimerRevisit, Object: unitRef, At: t2},
+		core.TimerWrite{Key: "fetch-1", Kind: core.InputTimerFetchTargetBranch, Object: branch, At: t1},
+	)
+	half := t0.Add(30 * time.Minute)
+	w.Actions = append(w.Actions, modelcheck.ActionRecord{
+		Action: action(core.ActionCheckSubmission, "check-1"), Phase: modelcheck.PhaseRecorded,
+		Status: core.StatusFailed, Tries: 1, Failures: 1, NextTryAt: half,
+	})
+	m := quiet()
+	m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionCheckSubmission: {}}
+	at := func(t time.Time) string { return "time " + t.Format(time.RFC3339Nano) }
+
+	retry := take(t, moves(t, m, w), at(half)).To
+	equal(t, "now, pending, timers at the next try", []any{retry.Snapshot.Now, len(retry.Pending), len(retry.Timers)}, []any{half, 0, 2})
+	fetch := take(t, moves(t, m, retry), at(t1)).To
+	equal(t, "pending at t1", fetch.Pending, []core.Input{coretest.Timer(core.InputTimerFetchTargetBranch, project, t1, "fetch-1", branch)})
+	equal(t, "budget at t1", fetch.Budgets[modelcheck.ClassTime], 2)
+	if fetch.Snapshot.Units[unit].Flow.NextLook == nil {
+		t.Error("the revisit timer lost its next look before it fell due")
+	}
+	look := take(t, moves(t, m, fetch), at(t2)).To
+	equal(t, "pending at t2", look.Pending[1:], []core.Input{coretest.Timer(core.InputTimerRevisit, project, t2, "revisit-1", unitRef)})
+	equal(t, "timers, next look at t2", []any{len(look.Timers), look.Snapshot.Units[unit].Flow.NextLook}, []any{0, (*time.Time)(nil)})
+	for _, mv := range moves(t, m, look) {
+		if mv.Class == modelcheck.ClassTime {
+			t.Errorf("time moved to %s with nothing due", mv.Label)
+		}
+	}
+}
