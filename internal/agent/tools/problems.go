@@ -8,10 +8,10 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
+	"github.com/wangzw/deepflow/internal/agent/runtoken"
 )
 
 const (
-	problemNoCaller         = "agent.no-caller"
 	problemKindNotAllowed   = "agent.kind-not-allowed"
 	problemNotOwnDecision   = "agent.not-own-decision"
 	problemNotFound         = "agent.not-found"
@@ -27,7 +27,7 @@ var (
 // commonProblems returns the problems every tool declares: 401, 403 and 422.
 func commonProblems() []speedhttp.Response {
 	return []speedhttp.Response{
-		speedhttp.ProblemResponseOf(http.StatusUnauthorized, "The request carries no recognised run.", problemNoCaller),
+		speedhttp.ProblemResponseOf(http.StatusUnauthorized, "The request carries no recognised run.", runtoken.ProblemNoCaller),
 		speedhttp.ProblemResponseOf(http.StatusForbidden, "The caller's session kind may not call this tool.", problemKindNotAllowed),
 		speedhttp.ProblemResponseOf(http.StatusUnprocessableEntity, "The request is invalid; the detail names every problem.", problemInvalidRequest),
 	}
@@ -51,7 +51,7 @@ func failure(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, agent.ErrNoCaller):
-		status, typ = http.StatusUnauthorized, problemNoCaller
+		status, typ = http.StatusUnauthorized, runtoken.ProblemNoCaller
 	case errors.Is(err, agent.ErrKindNotAllowed):
 		status, typ = http.StatusForbidden, problemKindNotAllowed
 	case errors.Is(err, errNotOwnDecision):

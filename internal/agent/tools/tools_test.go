@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/agent/runtoken"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -182,8 +183,8 @@ func TestToolsWithoutCaller(t *testing.T) {
 	r.callers.err = fmt.Errorf("%w: no run-tenant layer", agent.ErrNoCaller)
 	for id, tl := range r.tools {
 		rec := post(t, tl, validBody(t, w, id))
-		if typ, _ := problemOf(t, rec); rec.Code != http.StatusUnauthorized || typ != problemNoCaller {
-			t.Errorf("%s: status %d type %q, want 401 %s", id, rec.Code, typ, problemNoCaller)
+		if typ, _ := problemOf(t, rec); rec.Code != http.StatusUnauthorized || typ != runtoken.ProblemNoCaller {
+			t.Errorf("%s: status %d type %q, want 401 %s", id, rec.Code, typ, runtoken.ProblemNoCaller)
 		}
 	}
 	if calls := r.portCalls(); len(calls) != 0 {

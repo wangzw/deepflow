@@ -19,9 +19,12 @@ import (
 // LayerName is the name of the layer Layer returns.
 const LayerName = "agent.run-tenant"
 
-// The problem types the layer answers with.
+// ProblemNoCaller is the problem type of the 401 answered to a request that
+// carries no recognised run.
+const ProblemNoCaller = "agent.no-caller"
+
+// The other problem types the layer answers with.
 const (
-	problemNoCaller          = "agent.no-caller"
 	problemTenantNotFound    = "agent.tenant-not-found"
 	problemTenantUnavailable = "agent.tenant-unavailable"
 )
@@ -55,7 +58,7 @@ func enter(c *gin.Context, e Enterer) {
 	if !ok {
 		speedhttp.Fail(c, speedhttp.Problem{
 			Status: http.StatusUnauthorized,
-			Type:   problemNoCaller,
+			Type:   ProblemNoCaller,
 			Detail: "the request carries no verified run token",
 		})
 		return
