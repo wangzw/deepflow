@@ -123,6 +123,13 @@ func (s *State) awaitingBase(e *BoardingEntry) bool {
 	return e.LandAsLandedBase != "" && (!e.Held || !s.baseLanded(e.LandAsLandedBase))
 }
 
+// dependenciesLanded tells whether every dependency target of e has landed, whatever step the dependency waits for.
+func (s *State) dependenciesLanded(e *BoardingEntry) bool {
+	return !slices.ContainsFunc(e.Dependencies, func(dep Dependency) bool {
+		return !s.dependencyMet(Dependency{Unit: dep.Unit, Step: DependencyLanded})
+	})
+}
+
 // queueHead returns the queued entry whose dependencies are met and that does not wait for its base: priority
 // before regular and, among priority entries, those not held first, then the lowest sequence number.
 func (s *State) queueHead() *BoardingEntry {
@@ -159,6 +166,11 @@ func (s *State) buildMayStart() bool {
 	count, failed := s.segmentCount()
 	tipMismatch := s.Branch.FetchedTip != "" && s.Branch.FetchedAgainst == s.Branch.RecordedTip
 	return count < s.Params.MaxSegments && !failed && (count > 0 || !tipMismatch)
+}
+
+// urgentMayStart reports the conditions for starting an urgent build that do not depend on the entry.
+func (s *State) urgentMayStart() bool {
+	return s.Branch.Broken && !s.Branch.Missing && !s.Paused
 }
 
 func (d *decider) reject(err error) {

@@ -42,6 +42,14 @@ func (d *decider) voidFrom(g *Segment, reason VoidReason, next VoidNext) {
 	}
 }
 
+// voidTrain voids every segment on the train with the same reason in one decision; their entries requeue, or keep
+// waiting when they wait for an answer.
+func (d *decider) voidTrain(reason VoidReason) {
+	for _, i := range d.state.trainOrder() {
+		d.voidOne(&d.state.Segments[i], reason, NextRequeue)
+	}
+}
+
 func (d *decider) voidOne(v *Segment, reason VoidReason, next VoidNext) {
 	if v.Status == SegmentChecking && v.CheckRequest != "" {
 		d.actions = append(d.actions, CancelCheck{

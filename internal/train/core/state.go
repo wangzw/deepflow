@@ -378,6 +378,9 @@ type Build struct {
 	CredentialsKey ActionKey
 	// Branch is the branch the build pushed to; empty before the push.
 	Branch BranchRef
+	// Urgent tells that the build was started as urgent during a breakage: its base is the recorded tip, and it
+	// boards as an urgent segment.
+	Urgent bool
 }
 
 // BaseCheck is the result of the basic check on a base.

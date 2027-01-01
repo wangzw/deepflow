@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -462,10 +463,10 @@ func checkLandsAfterDependencies(_ *scenario, from *world, t *transition[world, 
 
 // checkHeldNotAdvanced checks property 4 for hold: while an entry is held, a transition other than its release or
 // alight starts no script step on its location other than a restore, starts or retries no check and starts no
-// landing for its segments, and voids its segments only as a cascade, to let a priority entry go first, on an
-// update of it that leaves its dependencies unmet, because their check request was closed outside the train, or
-// because of another change others made on the platform: the void on an update comes from the update, not from the
-// hold.
+// landing for its segments, and voids its segments only as a cascade, to let a priority entry go first, when an
+// urgent segment boards, on an update of it that leaves its dependencies unmet, because their check request was
+// closed outside the train, or because of another change others made on the platform: the void on an update comes
+// from the update, not from the hold.
 func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) error {
 	s := &from.State
 	for i := range s.Entries {
@@ -533,7 +534,7 @@ func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step
 // heldVoids are the reasons a held entry's segment may be voided for.
 var heldVoids = []VoidReason{
 	VoidCascaded, VoidYieldedToPriority, VoidCheckRequestClosed, VoidExternalChange, VoidBranchChanged,
-	VoidTargetMissing,
+	VoidTargetMissing, VoidDisplacedByUrgent,
 }
 
 func liftsHold(in Input, u UnitRef) bool {
@@ -1499,11 +1500,16 @@ func landHeld(s State, now time.Time) Decision {
 
 // voidWithoutCascade leaves the segments behind a voided one on the train.
 func voidWithoutCascade(s State, in Input, now time.Time) Decision {
-	d := Apply(s, in, now)
+	return unvoid(s, Apply(s, in, now), VoidCascaded, func(*Segment) bool { return true })
+}
+
+// unvoid puts back on the train the segments of s that decision d voided for reason and keep selects, with their
+// entries' statuses, and drops their Voided events and cleanups.
+func unvoid(s State, d Decision, reason VoidReason, keep func(*Segment) bool) Decision {
 	for i := range d.State.Segments {
 		g := &d.State.Segments[i]
 		old := segmentByID(&s, g.ID)
-		if g.Status != SegmentVoided || g.VoidReason != VoidCascaded || old == nil || !onTrain(old.Status) {
+		if g.Status != SegmentVoided || g.VoidReason != reason || old == nil || !onTrain(old.Status) || !keep(old) {
 			continue
 		}
 		*g = old.clone()
@@ -1516,6 +1522,37 @@ func voidWithoutCascade(s State, in Input, now time.Time) Decision {
 			c, ok := a.(Cleanup)
 			return ok && c.Branch == g.Branch
 		})
+	}
+	return d
+}
+
+// urgentBesideRegular leaves on the train the regular segments an urgent segment's boarding voids.
+func urgentBesideRegular(s State, now time.Time) Decision {
+	return unvoid(s, Round(s, now), VoidDisplacedByUrgent, func(g *Segment) bool { return !g.Urgent })
+}
+
+// urgentAnywhere turns the regular segment of an urgent entry on the train into an urgent segment in place during a
+// breakage wherever it is, not only at the head: the round runs with such an entry behind the head not urgent, and
+// its segment is marked urgent after it.
+func urgentAnywhere(s State, now time.Time) Decision {
+	if !s.Branch.Broken || s.Paused {
+		return Round(s, now)
+	}
+	t := s.Clone()
+	var behind []SegmentID
+	for n, i := range t.trainOrder() {
+		g := &t.Segments[i]
+		if e := t.entryBySequence(g.Entry); n > 0 && !g.Urgent && e != nil && e.Urgent && !e.Held &&
+			e.Status != EntryAwaitingAnswer && g.Landing == "" {
+			e.Urgent = false
+			behind = append(behind, g.ID)
+		}
+	}
+	d := Round(t, now)
+	for _, id := range behind {
+		g := segmentByID(&d.State, id)
+		d.State.entryBySequence(g.Entry).Urgent = true
+		g.Urgent = onTrain(g.Status)
 	}
 	return d
 }
@@ -1724,7 +1761,8 @@ type seededFault struct {
 }
 
 // findSeededFaults checks that the explorer finds each fault, with a trace, as a violation of the property it
-// breaks, and finds nothing in the same scenario without the fault.
+// breaks, and finds nothing in the same scenario without the fault. A scenario of the quick tier is explored without
+// the fault by TestExploreQuick.
 func findSeededFaults(t *testing.T, faults []seededFault) {
 	for _, f := range faults {
 		t.Run(f.name, func(t *testing.T) {
@@ -1732,8 +1770,13 @@ func findSeededFaults(t *testing.T, faults []seededFault) {
 			f.sc.params, f.sc.ceiling = quickParams(), 100_000
 			clean := f.sc
 			clean.apply, clean.round = nil, nil
-			if _, err := clean.check(nil); err != nil {
-				t.Fatalf("without the fault: %v", err)
+			quick := slices.ContainsFunc(quickScenarios(), func(q namedScenario) bool {
+				return q.budget == clean.budget && reflect.DeepEqual(q.units, clean.units)
+			})
+			if !quick {
+				if _, err := clean.check(nil); err != nil {
+					t.Fatalf("without the fault: %v", err)
+				}
 			}
 			_, err := f.sc.check(nil)
 			var v *violation
@@ -1790,5 +1833,12 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 			round: reportAgain,
 		}},
 		{"a retry loop past the limit", 12, scenario{units: []scenarioUnit{a}, budget: budget{budgetInfrastructure: 1}, apply: retryAgain}},
+		{"an urgent boarding that leaves a regular segment on the train", 1, scenario{
+			units: []scenarioUnit{a, urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1}, round: urgentBesideRegular,
+		}},
+		{"two urgent segments on the train", 6, scenario{
+			units:  []scenarioUnit{urgentUnit("a", PriorityRegular), urgentUnit("b", PriorityRegular)},
+			budget: budget{budgetBreakage: 1}, round: urgentAnywhere,
+		}},
 	})
 }

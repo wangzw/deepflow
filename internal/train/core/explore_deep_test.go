@@ -21,6 +21,10 @@ func deepScenarios() []namedScenario {
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),
 		}, budget: budget{budgetHold: 1}, ceiling: 17_607}},
+		{"urgent-hold", scenario{
+			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
+			budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 21_177,
+		}},
 		{"three-priority-hold", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b"), priorityUnit("c")},
 			budget: budget{budgetHold: 1}, ceiling: 32_256,

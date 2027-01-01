@@ -33,7 +33,7 @@ func (d *decider) stepFailed(in StepFailed) {
 			e.StepFailures++
 		}
 		if e.StepFailures < d.state.Params.MaxStepFailures {
-			d.newBuild(e)
+			d.newBuild(e, e.Build.Urgent)
 		}
 	}
 	d.restore(e)

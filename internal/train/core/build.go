@@ -20,10 +20,15 @@ func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 	})
 }
 
-// advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build. While
-// the target branch is broken, the build in progress, held or not, queues again once its step has ended.
+// advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build. While the
+// target branch is broken, the urgent entries on the train are dealt with first, a build that is not urgent queues
+// again once its step has ended, and a held urgent build does so once another urgent entry can start.
 func (d *decider) advanceBuilding() {
 	d.forgetRemovedCredentials()
+	broken := d.state.Branch.Broken
+	if broken {
+		d.urgeOnTrain()
+	}
 	for i := range d.state.Entries {
 		e := &d.state.Entries[i]
 		if e.Build == nil {
@@ -34,13 +39,17 @@ func (d *decider) advanceBuilding() {
 			return
 		}
 		switch {
-		case d.state.Branch.Broken:
+		case broken && !e.Build.Urgent:
 			if e.Build.StepKey != "" {
 				return
 			}
 		case !e.Held:
 			d.advanceBuild(e)
 			return
+		case broken:
+			if e.Build.StepKey != "" || d.state.urgentNext() == nil {
+				return
+			}
 		case !d.yieldsSlot(e):
 			return
 		}
@@ -53,21 +62,34 @@ func (d *decider) advanceBuilding() {
 	d.startBuild()
 }
 
+// startBuild starts the next build: while the target branch is broken the urgent one, on the recorded tip;
+// otherwise the queue head's, on the next base.
 func (d *decider) startBuild() {
-	if !d.state.buildMayStart() {
-		return
+	s := &d.state
+	var e *BoardingEntry
+	urgent := s.Branch.Broken
+	switch {
+	case urgent:
+		e = s.urgentNext()
+	case s.buildMayStart():
+		e = s.queueHead()
 	}
-	e := d.state.queueHead()
 	if e == nil || e.Held {
 		return
 	}
 	e.Status, e.Since, e.StepFailures = EntryBuilding, d.now, 0
-	d.newBuild(e)
+	d.newBuild(e, urgent)
 	d.advanceBuild(e)
 }
 
-func (d *decider) newBuild(e *BoardingEntry) {
-	e.Build = &Build{Segment: d.state.NextSegment, Base: d.state.nextBase(), CompareFetchedTip: d.state.headSegment() == nil}
+// newBuild gives e a new build and allocates its segment identifier: an urgent build on the recorded tip, otherwise
+// a build on the next base.
+func (d *decider) newBuild(e *BoardingEntry, urgent bool) {
+	base := d.state.nextBase()
+	if urgent {
+		base = d.state.Branch.RecordedTip
+	}
+	e.Build = &Build{Segment: d.state.NextSegment, Base: base, Urgent: urgent, CompareFetchedTip: d.state.headSegment() == nil}
 	d.state.NextSegment++
 }
 
@@ -148,17 +170,25 @@ func (d *decider) emitStep(e *BoardingEntry) {
 }
 
 // board puts the pushed segment on the train, or sends the entry back to the queue when what the build relied
-// on has changed; while the project is paused it leaves the entry building.
+// on has changed; while the project is paused it leaves the entry building. An urgent segment waits while a segment
+// on the train has a landing intent, and voids every segment on the train as it boards.
 func (d *decider) board(e *BoardingEntry) {
 	b := e.Build
 	s := &d.state
 	if s.Paused {
 		return
 	}
-	if b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken {
+	switch {
+	case b.Urgent && (b.Base != s.Branch.RecordedTip || !s.dependenciesLanded(e) || !s.Branch.Broken),
+		!b.Urgent && (b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken):
 		e.Status, e.Since, e.Build = EntryQueued, d.now, nil
 		d.cleanup("", b.Branch)
 		return
+	case b.Urgent:
+		if slices.ContainsFunc(s.Segments, func(g Segment) bool { return onTrain(g.Status) && g.Landing != "" }) {
+			return
+		}
+		d.voidTrain(VoidDisplacedByUrgent)
 	}
 	s.Segments = append(s.Segments, Segment{
 		ID:           b.Segment,
@@ -168,7 +198,7 @@ func (d *decider) board(e *BoardingEntry) {
 		Tip:          b.Tip,
 		Branch:       b.Branch,
 		ChangedFiles: b.ChangedFiles,
-		Urgent:       e.Urgent,
+		Urgent:       b.Urgent,
 	})
 	d.setSegmentStatus(&s.Segments[len(s.Segments)-1], SegmentAwaitingCheck)
 	e.Status, e.Since, e.Build, e.StepFailures = EntryOnTrain, d.now, nil, 0

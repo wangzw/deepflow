@@ -30,6 +30,11 @@ func priorityUnit(u UnitRef, deps ...Dependency) scenarioUnit {
 	return scenarioUnit{unit: u, priority: PriorityHigh, deps: deps}
 }
 
+// urgentUnit is unit u marked urgent, with priority p.
+func urgentUnit(u UnitRef, p Priority, deps ...Dependency) scenarioUnit {
+	return scenarioUnit{unit: u, priority: p, urgent: true, deps: deps}
+}
+
 // quickParamsWith returns quickParams with change applied.
 func quickParamsWith(change func(*TrainParams)) TrainParams {
 	p := quickParams()
@@ -102,6 +107,13 @@ func quickScenarios() []namedScenario {
 			budget: budget{budgetRollback: 1, budgetTargetDeleted: 1, budgetTipPush: 1}, ceiling: 2264,
 		}},
 		{"breakage", scenario{units: two, budget: budget{budgetBreakage: 2, budgetTipInfra: 1}, ceiling: 4286}},
+		{"urgent", scenario{
+			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh)},
+			budget: budget{budgetBreakage: 1}, ceiling: 3207,
+		}},
+		{"urgent-one-unit", scenario{
+			units: []scenarioUnit{urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 290,
+		}},
 	}
 }
 
@@ -151,6 +163,8 @@ const (
 	coverVoidDeadline
 	coverVoidAlight
 	coverVoidYielded
+	coverVoidDisplaced
+	coverVoidRebuildAsUrgent
 	coverVoidExternalChange
 	coverVoidBranchChanged
 	coverVoidTargetMissing
@@ -238,7 +252,8 @@ var coverageNames = [coverVariants]string{
 	coverReportRequestClosed: "report check_request_closed", coverVoidRequestClosed: "Voided check_request_closed",
 	coverLandedWaived: "Landed waived", coverRejectedForReason: "rejected not_accepted_for_reason",
 	coverRejectedNotRetryable: "rejected not_retryable", coverRejectedWaiveIncomplete: "rejected waive_incomplete",
-	coverAsRebuild:          "reply as rebuild",
+	coverAsRebuild:     "reply as rebuild",
+	coverVoidDisplaced: "Voided displaced_by_urgent", coverVoidRebuildAsUrgent: "Voided rebuild_as_urgent",
 	coverVoidExternalChange: "Voided external_change", coverVoidBranchChanged: "Voided branch_changed",
 	coverVoidTargetMissing: "Voided target_missing",
 }
@@ -247,8 +262,9 @@ var voidCoverage = map[VoidReason]int{
 	VoidCascaded: coverVoidCascaded, VoidAnswer: coverVoidAnswer, VoidDeadline: coverVoidDeadline,
 	VoidAlight: coverVoidAlight, VoidYieldedToPriority: coverVoidYielded, VoidDependencyUnmet: coverVoidDependency,
 	VoidCheckRequestClosed: coverVoidRequestClosed, VoidExternalChange: coverVoidExternalChange,
-	VoidBranchChanged: coverVoidBranchChanged,
-	VoidTargetMissing: coverVoidTargetMissing,
+	VoidBranchChanged:     coverVoidBranchChanged,
+	VoidTargetMissing:     coverVoidTargetMissing,
+	VoidDisplacedByUrgent: coverVoidDisplaced, VoidRebuildAsUrgent: coverVoidRebuildAsUrgent,
 }
 
 var reportCoverage = map[ReportReason]int{

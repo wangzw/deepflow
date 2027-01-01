@@ -126,6 +126,7 @@ type platformCapacity struct {
 type scenarioUnit struct {
 	unit     UnitRef
 	priority Priority
+	urgent   bool
 	deps     []Dependency
 }
 
@@ -468,7 +469,7 @@ func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) 
 	u := sc.units[i]
 	latest := w.State.latestEntry(u.unit)
 	submit := Submit{
-		Unit: u.unit, Approval: ApprovalRef("ap-" + u.unit), Priority: u.priority,
+		Unit: u.unit, Approval: ApprovalRef("ap-" + u.unit), Urgent: u.urgent, Priority: u.priority,
 		Commits: CommitRange{From: "T0", To: CommitRef(u.unit)}, Dependencies: u.deps, Location: location(u.unit),
 	}
 	kind := kindSubmit
@@ -1353,6 +1354,7 @@ func (k *keyWriter) entry(e *BoardingEntry) {
 		k.actionKey(b.CredentialsKey)
 		k.name(string(b.Branch))
 		k.bool(b.Redo)
+		k.bool(b.Urgent)
 	}
 	k.int(int64(e.StepFailures))
 	k.bool(e.RestorePending)
