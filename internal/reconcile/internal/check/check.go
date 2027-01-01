@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/vislake/speed/pkg/log"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/reconcile"
@@ -26,32 +29,55 @@ type Config struct {
 	Collector *reconcile.Collector
 	// Store gives the previous check's anomalies and time and keeps the result.
 	Store Store
+	// Sink takes the stalled runs to propose and to clear after a save.
+	Sink reconcile.StallSink
+	// Sandboxes destroys the leftover sandboxes after a save.
+	Sandboxes reconcile.SandboxSource
+	// Grace is passed to reconcile.LeftoverSandboxes; it must be positive.
+	Grace time.Duration
 }
 
 // Checker runs checks. It holds no state between checks and is safe for
-// concurrent use when its collector and store are.
+// concurrent use when its collector, store, sink and sandbox source are.
 type Checker struct {
 	cfg Config
 }
 
-// New returns a Checker over c, or an error naming every missing field.
+// New returns a Checker over c, or an error naming every missing field and a
+// Grace that is not positive.
 func New(c Config) (*Checker, error) {
 	var missing []string
-	if c.Collector == nil {
-		missing = append(missing, "Collector")
+	for _, f := range []struct {
+		name  string
+		unset bool
+	}{
+		{"Collector", c.Collector == nil},
+		{"Store", c.Store == nil},
+		{"Sink", c.Sink == nil},
+		{"Sandboxes", c.Sandboxes == nil},
+	} {
+		if f.unset {
+			missing = append(missing, f.name)
+		}
 	}
-	if c.Store == nil {
-		missing = append(missing, "Store")
-	}
+	var problems []string
 	if len(missing) > 0 {
-		return nil, errors.New("reconcile check: missing " + strings.Join(missing, ", "))
+		problems = append(problems, "missing "+strings.Join(missing, ", "))
+	}
+	if c.Grace <= 0 {
+		problems = append(problems, fmt.Sprintf("Grace %v is not positive", c.Grace))
+	}
+	if len(problems) > 0 {
+		return nil, errors.New("reconcile check: " + strings.Join(problems, "; "))
 	}
 	return &Checker{cfg: c}, nil
 }
 
-// Check runs one check of the tenant in ctx, up to and including saving its
-// result. An error names the step that failed and wraps its cause; nothing
-// was saved then. Check opens no transaction of its own.
+// Check runs one check of the tenant in ctx. An error names the step that
+// failed and wraps its cause; nothing was saved, proposed or destroyed then.
+// After a successful save Check proposes and clears the stalled runs and
+// destroys the leftover sandboxes; a failed call there is logged, does not
+// stop the others and is not returned. Check opens no transaction of its own.
 func (c *Checker) Check(ctx context.Context) error {
 	previous, err := c.cfg.Store.Current(ctx, nil)
 	if err != nil {
@@ -95,11 +121,42 @@ func (c *Checker) Check(ctx context.Context) error {
 	if err != nil {
 		return stepErr("saving the result", err)
 	}
+	c.afterSave(ctx, s, timed)
 	return nil
 }
 
 func stepErr(step string, err error) error {
 	return fmt.Errorf("reconcile check: %s: %w", step, err)
+}
+
+func (c *Checker) afterSave(ctx context.Context, s reconcile.Snapshot, timed reconcile.TimedResult) {
+	for _, r := range timed.Propose {
+		if err := c.cfg.Sink.ProposeStall(ctx, r.Run, r.Situation); err != nil {
+			logFailure(ctx, "proposing a stalled run", err, runAttrs(r)...)
+		}
+	}
+	for _, r := range timed.Clear {
+		if err := c.cfg.Sink.ClearStall(ctx, r.Run, r.Situation); err != nil {
+			logFailure(ctx, "clearing a stalled run", err, runAttrs(r)...)
+		}
+	}
+	for _, id := range reconcile.LeftoverSandboxes(s, c.cfg.Grace) {
+		if err := c.cfg.Sandboxes.Destroy(ctx, id); err != nil {
+			logFailure(ctx, "destroying a leftover sandbox", err, slog.String("sandbox", string(id)))
+		}
+	}
+}
+
+func runAttrs(r reconcile.RunStall) []slog.Attr {
+	return []slog.Attr{slog.String("run", string(r.Run)), slog.String("situation", r.Situation.String())}
+}
+
+// logFailure keeps err out of the message: a lower module's error text may
+// carry a path, and only the error attribute holds it.
+func logFailure(ctx context.Context, step string, err error, attrs ...slog.Attr) {
+	attrs = append([]slog.Attr{slog.String("step", step)}, attrs...)
+	attrs = append(attrs, slog.Any("error", err))
+	log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "reconcile check: a call after saving failed", attrs...)
 }
 
 func withTracked(periods, opened, closed []reconcile.Period) []reconcile.Period {
