@@ -81,8 +81,17 @@ type Queries interface {
 // when the caller gives one, else in a read-only transaction of its own that
 // commits when fn returns nil. An error of fn is returned unchanged.
 func (r *Reader) read(ctx context.Context, tx *gorm.DB, fn func(tx *gorm.DB) error) error {
+	if err := requireTenant(ctx); err != nil {
+		return err
+	}
+	return dbtx.ReadOnly(ctx, r.db, tx, fn)
+}
+
+// requireTenant fails with an error wrapping tenant.ErrNoTenantInContext when
+// ctx carries no tenant. A query that returns before it reads still checks.
+func requireTenant(ctx context.Context) error {
 	if _, ok := tenant.FromContext(ctx); !ok {
 		return fmt.Errorf("reads: %w", tenant.ErrNoTenantInContext)
 	}
-	return dbtx.ReadOnly(ctx, r.db, tx, fn)
+	return nil
 }
