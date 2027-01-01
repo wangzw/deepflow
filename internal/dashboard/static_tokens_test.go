@@ -221,6 +221,48 @@ func sheetProblems(name, css string, vars, classes, attrs map[string]bool) []str
 			continue
 		}
 		problems = append(problems, selectorProblems(name, prelude, classes, attrs)...)
+		problems = append(problems, scopeProblems(name, prelude)...)
+	}
+	return problems
+}
+
+// sheetScopes maps a sheet that styles one part of the skeleton to the
+// prefix every one of its selectors starts with.
+var sheetScopes = map[string]string{"header.css": "body > header"}
+
+// complexSelectors splits a selector list at its top-level commas and
+// collapses the white space of each part.
+func complexSelectors(list string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i, r := range list {
+		switch r {
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.Join(strings.Fields(list[start:i]), " "))
+				start = i + 1
+			}
+		}
+	}
+	return append(out, strings.Join(strings.Fields(list[start:]), " "))
+}
+
+// scopeProblems reports selectors that reach the views' content: a role
+// selector that is neither on a child of body nor inside the header, and in
+// a sheet of sheetScopes a selector without the sheet's prefix.
+func scopeProblems(name, selector string) []string {
+	var problems []string
+	for _, sel := range complexSelectors(selector) {
+		if strings.Contains(sel, "[role") && !strings.HasPrefix(sel, "body > [role") && !strings.HasPrefix(sel, "body > header") {
+			problems = append(problems, fmt.Sprintf("%s: %q matches a role inside the views", name, sel))
+		}
+		if prefix, ok := sheetScopes[name]; ok && !strings.HasPrefix(sel, prefix) {
+			problems = append(problems, fmt.Sprintf("%s: %q does not start with %s", name, sel, prefix))
+		}
 	}
 	return problems
 }
@@ -287,7 +329,8 @@ func sheetVars(sheets map[string]string) map[string]bool {
 
 // TestTokensMatchDesign checks tokens.css against the colour table of design
 // "视觉规范" and the contrast rule, and the other style sheets against the
-// rule that they hold no colour literal and style only the contract's names.
+// rule that they hold no colour literal, style only the contract's names and
+// style the skeleton's own parts without reaching the views' content.
 func TestTokensMatchDesign(t *testing.T) {
 	assets := Assets()
 	sheets := map[string]string{}
@@ -341,11 +384,14 @@ func TestTokensMatchDesign(t *testing.T) {
 // has it.
 func TestTokenChecksCatch(t *testing.T) {
 	classes := map[string]bool{"panel": true}
-	attrs := map[string]bool{"data-key": true}
+	attrs := map[string]bool{"data-key": true, "role": true}
 	vars := map[string]bool{"--ink": true}
 	cases := []struct {
 		name, css, want string
 	}{
+		{"role anywhere", `[role="status"] { color: var(--ink); }`, "matches a role inside the views"},
+		{"role in a slot", `.panel, body > main [role="group"] a { color: var(--ink); }`, "matches a role inside the views"},
+		{"role in a list", `:is([role="navigation"] a, body > header > button) { color: var(--ink); }`, "matches a role inside the views"},
 		{"literal", ".panel { color: #fff; }", `colour literal "#fff"`},
 		{"function", ".panel { color: rgb(0 0 0); }", "colour literal"},
 		{"named", ".panel { color: white; }", "colour literal"},
@@ -367,6 +413,13 @@ func TestTokenChecksCatch(t *testing.T) {
 	ok := ".panel > span:first-child, [data-key] a:hover, button[aria-pressed=\"true\"]::before { color: var(--ink); white-space: nowrap; }"
 	if got := sheetProblems("x.css", ok, vars, classes, attrs); len(got) != 0 {
 		t.Errorf("clean sheet reports %q", got)
+	}
+	header := `body > header [role="group"] a, body > header > button > span:not(.panel, :empty), a { color: var(--ink); }`
+	if got := sheetProblems("header.css", header, vars, classes, attrs); !slices.Equal(got, []string{`header.css: "a" does not start with body > header`}) {
+		t.Errorf("header sheet reports %q, want only the selector outside the header", got)
+	}
+	if got := sheetProblems("x.css", `body > [role="status"] { color: var(--ink); }`, vars, classes, attrs); len(got) != 0 {
+		t.Errorf("a role on a child of body reports %q", got)
 	}
 
 	tokens := ":root { color-scheme: light dark; --ink: light-dark(#000000, #ffffff); --surface: light-dark(#1c2736, #e6e8e3); }"

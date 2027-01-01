@@ -1,7 +1,8 @@
 /* The page header: one sticky row. Its parts are told apart by element and
    ARIA role: the name is a strong, the project switch a group holding links
    and a select, the view tabs a navigation, the language switch a segmented
-   group, the conversation button the one button with aria-expanded. */
+   group, the conversation button the one button with aria-expanded. Every
+   selector starts with `body > header`, so no rule reaches a view. */
 
 body > header {
   position: sticky;
@@ -29,33 +30,33 @@ body > header a {
   text-decoration: none;
 }
 
-[role="group"] ul {
+body > header [role="group"] ul {
   display: flex;
   gap: var(--space-1);
 }
 
-[role="group"] a {
+body > header [role="group"] a {
   display: block;
   padding: var(--space-1) var(--space-3);
   border-radius: 999px;
 }
 
-[role="group"] a[aria-current="true"] {
+body > header [role="group"] a[aria-current="true"] {
   background: var(--accent-wash);
   color: var(--accent);
   font-weight: 600;
 }
 
-[role="group"] ul + select {
+body > header [role="group"] ul + select {
   display: none;
 }
 
 @container header (max-width: 1100px) {
-  [role="group"] ul {
+  body > header [role="group"] ul {
     display: none;
   }
 
-  [role="group"] ul + select {
+  body > header [role="group"] ul + select {
     display: inline-block;
   }
 }
@@ -67,14 +68,14 @@ body > header select {
   background: var(--surface);
 }
 
-[role="navigation"] {
+body > header [role="navigation"] {
   display: flex;
   align-self: stretch;
   gap: var(--space-4);
   margin-inline-end: auto;
 }
 
-[role="navigation"] a {
+body > header [role="navigation"] a {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -83,19 +84,21 @@ body > header select {
   font-size: var(--text-14);
 }
 
-[role="navigation"] a[aria-current="page"] {
+body > header [role="navigation"] a[aria-current="page"] {
   border-block-end-color: var(--ink);
   color: var(--ink);
   font-weight: 600;
 }
 
-:is([role="navigation"] a, body > header > button) > span:not(.pill, :empty) {
+body > header [role="navigation"] a > span:not(.pill, :empty),
+body > header > button > span:not(.pill, :empty) {
   color: var(--ink-2);
   font-size: var(--text-12);
   font-weight: 600;
 }
 
-:is([role="navigation"] a, body > header > button) > span:empty {
+body > header [role="navigation"] a > span:empty,
+body > header > button > span:empty {
   inline-size: 8px;
   block-size: 8px;
   border-radius: 50%;
@@ -118,11 +121,12 @@ body > header > button[aria-expanded="true"] {
 }
 
 @media (forced-colors: active) {
-  [role="navigation"] a[aria-current="page"] {
+  body > header [role="navigation"] a[aria-current="page"] {
     border-block-end-color: CanvasText;
   }
 
-  :is([role="navigation"] a, body > header > button) > span:empty {
+  body > header [role="navigation"] a > span:empty,
+  body > header > button > span:empty {
     background: CanvasText;
   }
 }
