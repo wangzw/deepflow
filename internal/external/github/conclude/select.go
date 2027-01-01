@@ -116,7 +116,8 @@ func (c counted) empty() bool {
 	return len(c.checks) == 0 && len(c.startupFailures) == 0
 }
 
-// selectCounted picks the counted workflow runs, the deciding check per key and the startup failures.
+// selectCounted picks the counted workflow runs, the deciding check per key and the startup failures that no counted
+// run of the same workflow file with a higher id replaces.
 func selectCounted(in Input) counted {
 	var out counted
 	byWorkflow := workflowsBySuite(in.Runs)
@@ -130,13 +131,16 @@ func selectCounted(in Input) counted {
 			suitesWithChecks[s] = true
 		}
 	}
+	newestOfPath := make(map[string]int64)
 	for _, r := range in.Runs {
-		if !counts(&r) {
-			continue
+		if counts(&r) {
+			out.runs = append(out.runs, r)
+			newestOfPath[r.Path] = max(newestOfPath[r.Path], r.ID)
 		}
-		out.runs = append(out.runs, r)
+	}
+	for _, r := range out.runs {
 		if r.Status == statusCompleted && (r.Conclusion == conclusionFail || r.Conclusion == conclusionStartF) &&
-			(r.SuiteID == 0 || !suitesWithChecks[r.SuiteID]) {
+			(r.SuiteID == 0 || !suitesWithChecks[r.SuiteID]) && r.ID == newestOfPath[r.Path] {
 			out.startupFailures = append(out.startupFailures, r)
 		}
 	}

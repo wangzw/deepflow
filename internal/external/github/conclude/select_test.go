@@ -187,11 +187,11 @@ func TestSelectStartupFailure(t *testing.T) {
 	in := Input{
 		Scope: ScopeSegment,
 		Runs: []WorkflowRun{
-			{ID: 1, SuiteID: 100, Status: "completed", Conclusion: "failure"},
-			{ID: 2, SuiteID: 200, Status: "completed", Conclusion: "failure"},
-			{ID: 3, SuiteID: 300, Status: "completed", Conclusion: "skipped"},
-			{ID: 4, SuiteID: 400, Status: "completed", Conclusion: "startup_failure"},
-			{ID: 5, SuiteID: 500, Status: "in_progress"},
+			{ID: 1, SuiteID: 100, Path: "a", Status: "completed", Conclusion: "failure"},
+			{ID: 2, SuiteID: 200, Path: "b", Status: "completed", Conclusion: "failure"},
+			{ID: 3, SuiteID: 300, Path: "c", Status: "completed", Conclusion: "skipped"},
+			{ID: 4, SuiteID: 400, Path: "d", Status: "completed", Conclusion: "startup_failure"},
+			{ID: 5, SuiteID: 500, Path: "e", Status: "in_progress"},
 		},
 		CheckRuns: []CheckRun{{ID: 1, Name: "a", SuiteID: 200, Conclusion: "failure"}},
 	}

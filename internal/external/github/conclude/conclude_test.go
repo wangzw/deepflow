@@ -308,9 +308,11 @@ func TestConcludeNoneDeclaredTargetBranch(t *testing.T) {
 // TestConcludeStartupFailure checks that a counted workflow run that failed to start fails the conclusion with
 // not-started evidence when no required check is declared, and leaves a missing required check in progress.
 func TestConcludeStartupFailure(t *testing.T) {
+	push := wf(2, 200, "push", "completed", "success")
+	push.Path = ".github/workflows/push.yml"
 	in := Input{
 		Scope:     ScopeSegment,
-		Runs:      []WorkflowRun{wf(1, 100, "pull_request", "completed", "failure"), wf(2, 200, "push", "completed", "success")},
+		Runs:      []WorkflowRun{wf(1, 100, "pull_request", "completed", "failure"), push},
 		CheckRuns: []CheckRun{done(1, "a", 200, "success")},
 	}
 	got := mustConclude(t, in)
@@ -335,6 +337,80 @@ func TestConcludeStartupFailure(t *testing.T) {
 	}
 	if got := mustConclude(t, in); got.State != external.ConclusionPassed {
 		t.Errorf("pull_request startup failure on target branch: state = %s, want passed", got.State)
+	}
+}
+
+// TestConcludeStartupFailureSuperseded checks that a workflow run that failed to start gives way to a counted run of
+// the same workflow file with a higher id, whatever the input order, and to no other run.
+func TestConcludeStartupFailureSuperseded(t *testing.T) {
+	failedStart := WorkflowRun{
+		ID: 1, SuiteID: 100, Name: "ci", Path: ".github/workflows/a.yml", Event: "pull_request",
+		Status: "completed", Conclusion: "startup_failure", URL: "https://ci/runs/1",
+	}
+	later := failedStart
+	later.ID, later.SuiteID, later.Conclusion, later.URL = 2, 200, "success", "https://ci/runs/2"
+	laterFailedStart := later
+	laterFailedStart.Conclusion = "startup_failure"
+	otherFile := later
+	otherFile.Path = ".github/workflows/b.yml"
+	earlierPassed := failedStart
+	earlierPassed.Conclusion = "success"
+	pushFailedStart := failedStart
+	pushFailedStart.Event = "push"
+
+	cases := []struct {
+		name      string
+		scope     Scope
+		runs      []WorkflowRun
+		checkRuns []CheckRun
+		want      external.ConclusionState
+		runURLs   []string
+		evURLs    []string
+	}{
+		{
+			"later run passes", ScopeSegment, []WorkflowRun{failedStart, later},
+			[]CheckRun{done(1, "test", 200, "success")},
+			external.ConclusionPassed, []string{"https://ci/checks/1"}, nil,
+		},
+		{
+			"later run fails to start too", ScopeSegment, []WorkflowRun{failedStart, laterFailedStart}, nil,
+			external.ConclusionFailed, []string{"https://ci/runs/2"}, []string{"https://ci/runs/2"},
+		},
+		{
+			"run of another workflow file", ScopeSegment, []WorkflowRun{failedStart, otherFile},
+			[]CheckRun{done(1, "test", 200, "success")},
+			external.ConclusionFailed, []string{"https://ci/runs/1", "https://ci/checks/1"}, []string{"https://ci/runs/1"},
+		},
+		{
+			"earlier run passed", ScopeSegment, []WorkflowRun{earlierPassed, laterFailedStart},
+			[]CheckRun{done(1, "test", 100, "success")},
+			external.ConclusionFailed, []string{"https://ci/runs/2", "https://ci/checks/1"}, []string{"https://ci/runs/2"},
+		},
+		{
+			"later run not counted", ScopeTargetBranch, []WorkflowRun{pushFailedStart, later},
+			[]CheckRun{done(1, "test", 200, "success")},
+			external.ConclusionFailed, []string{"https://ci/runs/1"}, []string{"https://ci/runs/1"},
+		},
+	}
+	for _, tc := range cases {
+		for _, reversed := range []bool{false, true} {
+			runs := slices.Clone(tc.runs)
+			if reversed {
+				slices.Reverse(runs)
+			}
+			got := mustConclude(t, Input{Scope: tc.scope, Runs: runs, CheckRuns: tc.checkRuns})
+			var runURLs, evURLs []string
+			for _, r := range got.Runs {
+				runURLs = append(runURLs, r.URL)
+			}
+			for _, e := range got.Evidence {
+				evURLs = append(evURLs, e.LogURL)
+			}
+			if got.State != tc.want || !slices.Equal(runURLs, tc.runURLs) || !slices.Equal(evURLs, tc.evURLs) {
+				t.Errorf("%s, reversed %v: state %s, runs %v, evidence %v; want %s, runs %v, evidence %v",
+					tc.name, reversed, got.State, runURLs, evURLs, tc.want, tc.runURLs, tc.evURLs)
+			}
+		}
 	}
 }
 
