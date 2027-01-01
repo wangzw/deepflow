@@ -1,0 +1,44 @@
+# Sample systemd user unit for the deepflow service. This is a sample: read it through and
+# edit the paths before use. It was checked with systemd-analyze but never started under a
+# real systemd.
+#
+# Install as the user who runs the service:
+#   mkdir -p ~/.config/systemd/user ~/.local/state/deepflow
+#   cp deepflow.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now deepflow.service
+#
+# The service must run as the user who is logged in to Claude Code and to the code hosting
+# platform on this host. That user must not be root, and must be able to reach Docker.
+# A user unit starts at login; to start it at boot run `loginctl enable-linger <user>` once.
+#
+# Paths to edit:
+#   - ExecStart: the program directory of the installed release (dist/<arch>/, the one that
+#     matches the host architecture) and the configuration file (see config.example.yaml).
+#   - PATH in Environment: the directory of the platform CLI (gh) goes first, before any
+#     directory that holds another version; the system directories follow.
+#   - StandardError: the directory of the file must exist (created above).
+#
+# A user unit cannot be ordered after the system unit docker.service, so ExecStartPre waits
+# for the Docker daemon for a bounded time. When Docker stays down, the start fails and
+# Restart= tries again.
+
+[Unit]
+Description=deepflow service
+# Never give up restarting, however long Docker stays down.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/bin/sh -c 'n=0; until docker info >/dev/null 2>&1; do n=$$((n + 1)); [ "$$n" -lt 30 ] || exit 1; sleep 2; done'
+ExecStart=%h/deepflow/dist/amd64/deepflow serve --config %h/.config/deepflow/config.yaml
+# Standard error goes to a file: an invalid configuration is reported there before the log
+# is open.
+StandardError=append:%h/.local/state/deepflow/stderr.log
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target
