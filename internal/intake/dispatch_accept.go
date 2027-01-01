@@ -31,11 +31,22 @@ const (
 	noteAfterLoginOrQuota noteKind = "after-login-or-quota"
 	// noteAfterLimit: runs without a valid result reached the limit.
 	noteAfterLimit noteKind = "after-limit"
+	// noteAfterNoResult: the last run handed back no result.
+	noteAfterNoResult noteKind = "after-no-result"
+	// noteAfterInvalidResult: the result of the last run was not valid.
+	noteAfterInvalidResult noteKind = "after-invalid-result"
+	// noteAfterLost: the last run was lost midway; the session checks which
+	// controls took effect before going on.
+	noteAfterLost noteKind = "after-lost"
+	// noteAfterServerError: the last run ended on a server error.
+	noteAfterServerError noteKind = "after-server-error"
 )
 
 // runNote is why a run starts, stored as JSON in intake_runs.note.
 type runNote struct {
 	Kind noteKind `json:"kind"`
+	// Problems says what was wrong with the last run's result.
+	Problems []string `json:"problems,omitempty"`
 }
 
 // assistantDispatcher implements dispatcher.
@@ -164,8 +175,8 @@ func loadRuns(ctx context.Context, tx *gorm.DB, conv ids.ConversationID) (runHis
 }
 
 // planRun writes row n of conv: every unanswered user entry in order, the
-// digest tail read in tx, note and the planning time at. It writes through tx
-// only.
+// digest tail read in tx, note, and in planned_at the time at, before which
+// the row is not dispatched. It writes through tx only.
 func (d *assistantDispatcher) planRun(ctx context.Context, tx *gorm.DB, conv ids.ConversationID, n int, note runNote, at time.Time) (runRow, error) {
 	key, err := runKey(conv, n)
 	if err != nil {

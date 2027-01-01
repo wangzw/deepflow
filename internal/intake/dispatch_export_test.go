@@ -25,26 +25,33 @@ type (
 	Acceptance     = acceptance
 	RunNote        = runNote
 	NoteKind       = noteKind
+	Applied        = applied
 )
 
 var (
-	RunKey         = runKey
-	ParseRunKey    = parseRunKey
-	MessageID      = messageID
-	ParseMessageID = parseMessageID
+	RunKey          = runKey
+	ParseRunKey     = parseRunKey
+	MessageID       = messageID
+	ParseMessageID  = parseMessageID
+	UnansweredWords = unansweredWords
+	ErrRunUnknown   = errRunUnknown
 )
 
 // DefaultRetryAfter is the dispatcher's retry interval when none is set.
 const DefaultRetryAfter = defaultRetryAfter
 
 const (
-	AcceptDeliver         = acceptDeliver
-	AcceptResume          = acceptResume
-	NoteFirstStart        = noteFirstStart
-	NoteNewWords          = noteNewWords
-	NoteAfterStop         = noteAfterStop
-	NoteAfterLoginOrQuota = noteAfterLoginOrQuota
-	NoteAfterLimit        = noteAfterLimit
+	AcceptDeliver          = acceptDeliver
+	AcceptResume           = acceptResume
+	NoteFirstStart         = noteFirstStart
+	NoteNewWords           = noteNewWords
+	NoteAfterStop          = noteAfterStop
+	NoteAfterLoginOrQuota  = noteAfterLoginOrQuota
+	NoteAfterLimit         = noteAfterLimit
+	NoteAfterNoResult      = noteAfterNoResult
+	NoteAfterInvalidResult = noteAfterInvalidResult
+	NoteAfterLost          = noteAfterLost
+	NoteAfterServerError   = noteAfterServerError
 )
 
 // BareDispatcher returns a dispatcher over c without newDispatcher's checks
@@ -55,6 +62,23 @@ func BareDispatcher(c DispatchConfig) *Dispatcher { return &assistantDispatcher{
 // DispatchAccept calls d's accept.
 func DispatchAccept(ctx context.Context, d *Dispatcher, tx *gorm.DB, conv ids.ConversationID, no EntryNo) (Acceptance, error) {
 	return d.accept(ctx, tx, conv, no)
+}
+
+// DispatchApply calls d's applyChange.
+func DispatchApply(ctx context.Context, d *Dispatcher, tx *gorm.DB, ch AssistantChange) (Applied, error) {
+	return d.applyChange(ctx, tx, ch)
+}
+
+// DispatchNotStarted calls d's applyNotStarted.
+func DispatchNotStarted(ctx context.Context, d *Dispatcher, tx *gorm.DB, key ids.IdempotencyKey, e *AgentNotStartedError) (Applied, error) {
+	return d.applyNotStarted(ctx, tx, key, e)
+}
+
+// SetDigesterTail changes the tail position the digester double answers.
+func SetDigesterTail(d *fakeDigester, tail string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.tailValue = digestPosition(tail)
 }
 
 // DispatchTenantsOf returns, sorted, the tenants d knows conv in.
