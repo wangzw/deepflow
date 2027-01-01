@@ -15,16 +15,16 @@ GO_ENV := GOMAXPROCS=$(GATE_JOBS)
 GO_BUILD_FLAGS := -p=$(GATE_JOBS)
 GO_TEST_FLAGS := -p=$(GATE_JOBS) -parallel=$(GATE_JOBS)
 
-.PHONY: help fmt fmt-check lint vet build build-step dist dist-check tidy-check deps-check actionlint \
-        shellcheck test ci-unit-tests ci-scheduled tools-test
+.PHONY: help fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check \
+        actionlint shellcheck test ci-unit-tests ci-scheduled tools-test
 
 help: ## List the entry points
 	@awk 'BEGIN{FS=":.*## "} /^[a-z0-9][a-z0-9-]*:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 # Every recipe line of these targets runs through tools/with-tmpdir.sh, so Go commands write
 # temporary files under .workflow/tmp/ of the checkout and not under TMPDIR.
-GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step dist dist-check tidy-check deps-check test ci-unit-tests \
-                    ci-scheduled
+GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check \
+                    test ci-unit-tests ci-scheduled
 $(GO_SHELL_TARGETS): SHELL := tools/with-tmpdir.sh
 
 fmt: ## Rewrite Go files in place with the configured formatters
@@ -88,6 +88,12 @@ dist: ## Build the program directories and copy deploy/: [DIST_DIR=dist] [DIST_A
 dist-check: ## Check the program directories and samples: [DIST_DIR=dist] [DIST_ARCHS='amd64 arm64']
 	@tools/dist-verify.sh --programs '$(DIST_PROGRAMS)' --bundled '$(DIST_BUNDLED)' --samples '$(DIST_SAMPLES)' \
 	  '$(DIST_DIR)' $(DIST_ARCHS)
+
+# build-check-result builds the result-check program statically for linux (GOARCH as for build-step).
+CHECK_OUT ?= dist/$(GOARCH)/deepflow-check-result
+
+build-check-result: ## Build the static result-check program: [GOARCH=<arch>] [CHECK_OUT=<file>]
+	@CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) $(GO_ENV) go build $(GO_BUILD_FLAGS) -trimpath -o $(CHECK_OUT) ./cmd/deepflow-check-result
 
 tidy-check: ## Fail when go mod tidy would change go.mod or go.sum
 	@go mod tidy -diff
