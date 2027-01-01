@@ -87,6 +87,10 @@ var limits = reconcile.Limits{
 // grace is the sandbox grace of every rig.
 const grace = 10 * time.Minute
 
+// hostPath stands for a host path in the text of a lower module's error; no
+// log record may carry it.
+const hostPath = "/srv/deepflow/tenants/tenant-a/state"
+
 // effects traces, in order, the saves, stall calls and destroys of a rig's
 // checks; a call named in fail returns that error after it is traced.
 type effects struct {
@@ -581,18 +585,42 @@ func TestCheckOrderAndFailure(t *testing.T) {
 		want := []map[string]any{
 			{
 				"level": "WARN", "msg": msg, "step": "proposing a stalled run",
-				"run": "r1", "situation": "no-output", "error": "proposal refused",
+				"run": "r1", "situation": "no-output", "error": "failed",
 			},
 			{
 				"level": "WARN", "msg": msg, "step": "clearing a stalled run",
-				"run": "r3", "situation": "no-output", "error": "clearing refused",
+				"run": "r3", "situation": "no-output", "error": "failed",
 			},
-			{"level": "WARN", "msg": msg, "step": "destroying a leftover sandbox", "sandbox": "sb1", "error": "destroy refused"},
+			{"level": "WARN", "msg": msg, "step": "destroying a leftover sandbox", "sandbox": "sb1", "error": "failed"},
 		}
 		if got := r.records(t); !reflect.DeepEqual(got, want) {
 			t.Errorf("log records:\n got %v\nwant %v", got, want)
 		}
 	})
+}
+
+// TestCheckLogsNoErrorText checks that a failed call after saving is logged
+// with the class of its error, never with the error's text.
+func TestCheckLogsNoErrorText(t *testing.T) {
+	r := afterSaveRig(t)
+	r.effects.fail = map[string]error{
+		"propose r1 no-output": fmt.Errorf("open %s/r1: permission denied", hostPath),
+		"destroy sb1": fmt.Errorf("%w: dial unix %s/backend.sock: connection refused",
+			reconcile.ErrSandboxBackendUnreachable, hostPath),
+	}
+	if err := r.checker.Check(r.ctx); err != nil {
+		t.Fatalf("Check: %v, want nil", err)
+	}
+	if strings.Contains(r.logs.String(), hostPath) {
+		t.Errorf("the log carries the error text %q:\n%s", hostPath, r.logs)
+	}
+	var classes []any
+	for _, rec := range r.records(t) {
+		classes = append(classes, rec["error"])
+	}
+	if want := []any{"failed", "sandbox backend unreachable"}; !reflect.DeepEqual(classes, want) {
+		t.Errorf("error attributes %v, want %v", classes, want)
+	}
 }
 
 // TestReportStalledRuns checks which runs a check proposes to flow as stalled

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/log"
+	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/reconcile"
@@ -151,12 +152,30 @@ func runAttrs(r reconcile.RunStall) []slog.Attr {
 	return []slog.Attr{slog.String("run", string(r.Run)), slog.String("situation", r.Situation.String())}
 }
 
-// logFailure keeps err out of the message: a lower module's error text may
-// carry a path, and only the error attribute holds it.
 func logFailure(ctx context.Context, step string, err error, attrs ...slog.Attr) {
 	attrs = append([]slog.Attr{slog.String("step", step)}, attrs...)
-	attrs = append(attrs, slog.Any("error", err))
+	attrs = append(attrs, slog.String("error", errorClass(err)))
 	log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "reconcile check: a call after saving failed", attrs...)
+}
+
+// errorClass names the class of err for a log record or a returned error;
+// the text of err may carry a host path or a lower module's raw text.
+func errorClass(err error) string {
+	for _, c := range []struct {
+		err  error
+		name string
+	}{
+		{context.Canceled, "canceled"},
+		{context.DeadlineExceeded, "deadline exceeded"},
+		{reconcile.ErrSandboxBackendUnreachable, "sandbox backend unreachable"},
+		{store.ErrInvalidCheck, "invalid check"},
+		{tenant.ErrInvalidTenant, "invalid tenant"},
+	} {
+		if errors.Is(err, c.err) {
+			return c.name
+		}
+	}
+	return "failed"
 }
 
 func withTracked(periods, opened, closed []reconcile.Period) []reconcile.Period {

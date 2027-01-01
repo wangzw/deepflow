@@ -85,6 +85,13 @@ func (l *syncLog) Write(p []byte) (int, error) {
 	return l.buf.Write(p)
 }
 
+// has reports whether any record holds text.
+func (l *syncLog) has(text string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Contains(l.buf.String(), text)
+}
+
 // records returns the records reduced to logKeys, sorted by their text.
 func (l *syncLog) records(t *testing.T) []string {
 	t.Helper()
@@ -164,12 +171,13 @@ func (r *roster) EnterRegistered(ctx context.Context, id tenant.ID) (context.Con
 
 // aliveLog is the fake Alive: it keeps each tenant's last alive instant and
 // reports every record on events; the first record of a tenant in refuse is
-// refused and keeps nothing.
+// refused with refusal and keeps nothing.
 type aliveLog struct {
-	events chan<- event
-	mu     sync.Mutex
-	last   map[tenant.ID]time.Time
-	refuse map[tenant.ID]bool
+	events  chan<- event
+	mu      sync.Mutex
+	last    map[tenant.ID]time.Time
+	refuse  map[tenant.ID]bool
+	refusal error
 }
 
 func (a *aliveLog) LastAlive(ctx context.Context, _ *gorm.DB) (time.Time, error) {
@@ -190,7 +198,7 @@ func (a *aliveLog) RecordAlive(ctx context.Context, at time.Time, gap *reconcile
 	a.mu.Unlock()
 	if refuse {
 		a.events <- event{call: "refused alive", tenant: id, at: at, gap: gap}
-		return errRefused
+		return a.refusal
 	}
 	a.events <- event{call: "alive", tenant: id, at: at, gap: gap}
 	return nil
@@ -205,17 +213,20 @@ type loopRig struct {
 	events chan event
 	roster *roster
 	alive  *aliveLog
-	// failCheck is the tenant whose checks fail.
+	// failCheck is the tenant whose checks fail with refusal.
 	failCheck tenant.ID
+	refusal   error
 	runner    *check.Runner
 }
 
 func newLoopRig(t *testing.T, clk *clocktest.Manual, tenants ...tenant.Tenant) *loopRig {
 	events := make(chan event)
 	return &loopRig{
-		t: t, clock: clk, logs: &syncLog{}, events: events,
+		t: t, clock: clk, logs: &syncLog{}, events: events, refusal: errRefused,
 		roster: &roster{t: t, events: events, tenants: tenants},
-		alive:  &aliveLog{events: events, last: map[tenant.ID]time.Time{}, refuse: map[tenant.ID]bool{}},
+		alive: &aliveLog{
+			events: events, last: map[tenant.ID]time.Time{}, refuse: map[tenant.ID]bool{}, refusal: errRefused,
+		},
 	}
 }
 
@@ -224,7 +235,7 @@ func (r *loopRig) check(ctx context.Context) error {
 	id, _ := tenant.FromContext(ctx)
 	r.events <- event{call: "check", tenant: id, at: r.clock.Now()}
 	if id == r.failCheck {
-		return errRefused
+		return r.refusal
 	}
 	return nil
 }
@@ -364,7 +375,7 @@ func TestAliveLoopRecordsGap(t *testing.T) {
 	}
 	equal(t, "log", r.logs.records(t), []string{rec(
 		"level", "WARN", "msg", "reconcile runner: recording the service alive failed",
-		"tenant_id", "tenant-b", "error", "recording the alive instant: refused by the test",
+		"tenant_id", "tenant-b", "error", "failed",
 	)})
 }
 
@@ -410,7 +421,7 @@ func TestCheckLoopSchedule(t *testing.T) {
 		t.Errorf("calls while stopping: %v", late)
 	}
 	checkFailed := rec("level", "WARN", "msg", "reconcile runner: checking a tenant failed",
-		"tenant_id", "tenant-c", "error", "refused by the test")
+		"tenant_id", "tenant-c", "error", "failed")
 	runFailed := func(loop, err string) string {
 		return rec("level", "WARN", "msg", "loop: a run failed", "loop", loop, "error", err)
 	}
@@ -420,6 +431,36 @@ func TestCheckLoopSchedule(t *testing.T) {
 		runFailed("reconcile-check", "reconcile runner: listing the tenants: refused by the test"),
 		runFailed("reconcile-alive", "reconcile runner: entering tenant tenant-c: refused by the test"),
 		runFailed("reconcile-check", "reconcile runner: entering tenant tenant-c: refused by the test"),
+	}
+	slices.Sort(want)
+	equal(t, "log", r.logs.records(t), want)
+}
+
+// TestRunnerLogsNoErrorText checks that a failed check or alive record of a
+// tenant is logged with the class of its error, never with the error's text.
+func TestRunnerLogsNoErrorText(t *testing.T) {
+	r := newLoopRig(t, clocktest.New(t0),
+		tenant.Tenant{ID: "tenant-a", Status: tenant.StatusActive},
+		tenant.Tenant{ID: "tenant-b", Status: tenant.StatusActive},
+	)
+	r.failCheck = "tenant-a"
+	r.refusal = fmt.Errorf("reconcile check: collecting the snapshot: open %s/db: disk I/O error", hostPath)
+	r.alive.refuse["tenant-a"] = true
+	r.alive.refusal = fmt.Errorf("%w: the alive instant of %s is zero", store.ErrInvalidCheck, hostPath)
+	r.start(nil)
+
+	r.next(2)
+	r.tick(interval, 4)
+	if late := r.stop(); len(late) > 0 {
+		t.Errorf("calls while stopping: %v", late)
+	}
+	if r.logs.has(hostPath) {
+		t.Errorf("the log carries the error text %q", hostPath)
+	}
+	want := []string{
+		rec("level", "WARN", "msg", "reconcile runner: checking a tenant failed", "tenant_id", "tenant-a", "error", "failed"),
+		rec("level", "WARN", "msg", "reconcile runner: recording the service alive failed",
+			"tenant_id", "tenant-a", "error", "invalid check"),
 	}
 	slices.Sort(want)
 	equal(t, "log", r.logs.records(t), want)
