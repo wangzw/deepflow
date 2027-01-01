@@ -190,19 +190,21 @@ func (c RevokeGrant) Validate() error {
 
 func (RevokeGrant) control() {}
 
-// AddInstruction stores Text, the user's words, as an instruction of a
-// project (design-flow "项目的指示").
+// AddInstruction stores Words as an instruction of a project, kept in the
+// user's own words (design-flow "项目的指示"). intake fills Words with the
+// user's words it takes from the conversation, never with the assistant
+// session's rewording (design-intake "调用控制和发话").
 type AddInstruction struct {
 	Project ids.ProjectID `json:"project"`
-	Text    string        `json:"text"`
+	Words   string        `json:"words"`
 }
 
 // Kind returns ControlAddInstruction.
 func (AddInstruction) Kind() ControlKind { return ControlAddInstruction }
 
-// Validate requires Project and Text.
+// Validate requires Project and Words.
 func (c AddInstruction) Validate() error {
-	return firstError(validID("project", c.Project), required("text", c.Text))
+	return firstError(validID("project", c.Project), required("words", c.Words))
 }
 
 func (AddInstruction) control() {}
