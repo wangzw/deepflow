@@ -129,7 +129,11 @@ type End struct {
 	Kind  EndKind
 	// Object is zero when the kind has none.
 	Object Object
-	Since  time.Time
+	// Pending is the pending item of EndUserAnswer, zero for other kinds.
+	Pending ids.PendingID
+	// Until is the instant of EndTimedResume, zero for other kinds.
+	Until time.Time
+	Since time.Time
 }
 
 // WaitingUnit is one unit and what it waits for.

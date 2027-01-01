@@ -63,6 +63,7 @@ type ProcessingPositions struct {
 // FlowFacts are the facts read from flow.
 type FlowFacts struct {
 	Items         []FlowItem
+	SessionWaits  []SessionWaitFact
 	Actions       []FlowAction
 	QueueEntries  []QueueEntryFact
 	Stalls        []StallFact
@@ -73,16 +74,51 @@ type FlowFacts struct {
 	Limits map[ids.ProjectID]Limits
 }
 
+// ItemKind is the kind of an item. The zero value is ItemKindUnknown, which
+// nothing produces.
+type ItemKind int
+
+// The kinds of item.
+const (
+	ItemKindUnknown ItemKind = iota
+	ItemTask
+	ItemUnit
+	ItemWorkItem
+)
+
+var itemKindNames = [...]string{
+	ItemKindUnknown: "unknown",
+	ItemTask:        "task",
+	ItemUnit:        "unit",
+	ItemWorkItem:    "work-item",
+}
+
+// String returns the stable text of the kind.
+func (k ItemKind) String() string { return enumName(itemKindNames[:], int(k)) }
+
+// Valid reports whether k is a kind other than the zero value.
+func (k ItemKind) Valid() bool { return k > ItemKindUnknown && int(k) < len(itemKindNames) }
+
 // FlowItem is an item as flow sees it.
 type FlowItem struct {
 	Object Object
+	Kind   ItemKind
 	// State is the text of the state, for display.
 	State string
 	Since time.Time
-	// Waits is provisional until the table of what an entry waits for is final.
+	// Waits are the waits that flow records for the item. DirectWaits derives
+	// the direct waits of the item from them and from other facts.
 	Waits []WaitFact
 	// HoldOrPause reports whether a hold or a pause applies to the item.
 	HoldOrPause bool
+}
+
+// SessionWaitFact is the waits that flow records for a session. DirectWaits
+// derives the direct waits of the session from them and from other facts.
+type SessionWaitFact struct {
+	// Object is an object of kind ObjectSession.
+	Object Object
+	Waits  []WaitFact
 }
 
 // FlowAction is an engine action.
@@ -273,7 +309,8 @@ type TrainEntryFact struct {
 	Behind ids.ItemID
 	Held   bool
 	HeldAt *time.Time
-	// Waits is provisional until the table of what an entry waits for is final.
+	// Waits are the waits that train records for the entry. DirectWaits derives
+	// the direct waits of the entry from them and from other facts.
 	Waits []WaitFact
 }
 
@@ -281,6 +318,9 @@ type TrainEntryFact struct {
 type SegmentFact struct {
 	Object Object
 	State  string
+	// Waits are the waits that train records for the segment. DirectWaits
+	// derives the direct waits of the segment from them and from other facts.
+	Waits []WaitFact
 	// CheckStartedAt is nil until the check starts.
 	CheckStartedAt *time.Time
 	// BuildDurations are the durations of the project's past segment builds,

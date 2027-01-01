@@ -61,6 +61,16 @@ func WithTrainEntry(e reconcile.TrainEntryFact) SnapshotOption {
 	return func(s *reconcile.Snapshot) { s.Train.Entries = append(s.Train.Entries, e) }
 }
 
+// WithSegment adds a merge segment.
+func WithSegment(f reconcile.SegmentFact) SnapshotOption {
+	return func(s *reconcile.Snapshot) { s.Train.Segments = append(s.Train.Segments, f) }
+}
+
+// WithSessionWaits adds what a session waits for.
+func WithSessionWaits(w reconcile.SessionWaitFact) SnapshotOption {
+	return func(s *reconcile.Snapshot) { s.Flow.SessionWaits = append(s.Flow.SessionWaits, w) }
+}
+
 // WithStall adds a stall record of the engine.
 func WithStall(f reconcile.StallFact) SnapshotOption {
 	return func(s *reconcile.Snapshot) { s.Flow.Stalls = append(s.Flow.Stalls, f) }

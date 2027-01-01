@@ -306,24 +306,38 @@ func TestSnapshotBuilderRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	seg := reconcile.Object{Project: "p", Kind: reconcile.ObjectMergeSegment, ID: "g1"}
+	session := reconcile.Object{Project: "p", Kind: reconcile.ObjectSession, ID: "s1"}
+	segWait := reconcile.WaitFact{Target: reconcile.WaitTarget{Kind: reconcile.WaitCheckCapacity}, Since: t0}
+	sessionWait := reconcile.WaitFact{Target: reconcile.WaitTarget{Kind: reconcile.WaitUserAnswer, Pending: "q1"}, Since: t0}
 	s := NewSnapshot(t0,
 		WithInterval(time.Minute),
-		WithItem(reconcile.FlowItem{Object: obj, State: "open"}),
+		WithItem(reconcile.FlowItem{Object: obj, Kind: reconcile.ItemUnit, State: "open"}),
 		WithRun(reconcile.RunFact{ID: "r1", Project: "p"}),
 		WithAction(reconcile.FlowAction{ID: "a1", Item: obj}),
 		WithDependency(reconcile.DependencyFact{Project: "p", From: "i1", To: "i2", Value: reconcile.NotMet}),
 		WithHold(reconcile.HoldFact{Project: "p", Item: ids.ItemID("i1")}),
 		WithTrainEntry(reconcile.TrainEntryFact{Object: reconcile.Object{Project: "p", Kind: reconcile.ObjectTrainEntry, ID: "e1"}}),
+		WithSegment(reconcile.SegmentFact{Object: seg, Waits: []reconcile.WaitFact{segWait}}),
+		WithSessionWaits(reconcile.SessionWaitFact{Object: session, Waits: []reconcile.WaitFact{sessionWait}}),
 		WithStall(reconcile.StallFact{Key: key, Object: obj}),
 		WithPeriod(reconcile.Period{Kind: reconcile.PeriodHold, Scope: obj, Start: t0}),
 	)
 	if s.Interval != time.Minute || len(s.Flow.Items) != 1 || len(s.Agent.Runs) != 1 ||
 		len(s.Flow.Actions) != 1 || len(s.Ledger.Dependencies) != 1 || len(s.Ledger.Holds) != 1 ||
-		len(s.Train.Entries) != 1 || len(s.Flow.Stalls) != 1 || len(s.Periods) != 1 {
+		len(s.Train.Entries) != 1 || len(s.Train.Segments) != 1 || len(s.Flow.SessionWaits) != 1 ||
+		len(s.Flow.Stalls) != 1 || len(s.Periods) != 1 {
 		t.Fatalf("options did not add their facts: %+v", s)
 	}
-	if s.Flow.Items[0].Object != obj || s.Flow.Stalls[0].Key != key || s.Ledger.Dependencies[0].Value != reconcile.NotMet {
+	if s.Flow.Items[0].Object != obj || s.Flow.Items[0].Kind != reconcile.ItemUnit ||
+		s.Flow.Stalls[0].Key != key || s.Ledger.Dependencies[0].Value != reconcile.NotMet {
 		t.Errorf("facts changed on the way in: %+v", s)
+	}
+	if g := s.Train.Segments[0]; g.Object != seg || len(g.Waits) != 1 || g.Waits[0] != segWait {
+		t.Errorf("segment changed on the way in: %+v", g)
+	}
+	if w := s.Flow.SessionWaits[0]; w.Object != session || len(w.Waits) != 1 || w.Waits[0] != sessionWait {
+		t.Errorf("session waits changed on the way in: %+v", w)
 	}
 	if len(empty.Flow.Items) != 0 {
 		t.Error("an option leaked into an earlier snapshot")

@@ -52,14 +52,11 @@ type Object struct {
 }
 
 // WaitTargetKind names what a WaitFact waits for. The zero value is
-// WaitTargetUnknown, which nothing produces.
-//
-// The shape of WaitTarget and of this set is provisional until the table of
-// what an entry waits for in design-reconcile is final.
+// WaitTargetUnknown, which nothing produces. Every other kind is either an
+// edge, which a chain of waits follows (IsEdge), or an end (End).
 type WaitTargetKind int
 
-// The kinds of wait target. The first four point to another item or
-// session and are the edges that a wait chain follows; the rest end it.
+// The kinds of wait target.
 const (
 	WaitTargetUnknown WaitTargetKind = iota
 	// WaitDependency is an unmet dependency or wait; Object is the item waited for.
@@ -88,8 +85,24 @@ const (
 	WaitRun
 	// WaitAction is an engine action in progress; Object is the action.
 	WaitAction
-	// WaitMergeSegment is a merge segment being built or checked; Object is the segment.
+	// WaitMergeSegment is a merge segment being checked; Object is the segment.
 	WaitMergeSegment
+	// WaitChildItem is a task waiting for a unit under it; Object is the unit.
+	WaitChildItem
+	// WaitOwnEntry is a unit waiting for its own train entry; Object is the entry.
+	WaitOwnEntry
+	// WaitOwnerUnit is a train entry or merge segment pointing back to the
+	// unit it belongs to; Object is the unit.
+	WaitOwnerUnit
+	// WaitTrainSegment is a train entry waiting for a merge segment on the
+	// train, or a merge segment waiting for the one ahead; Object is the segment.
+	WaitTrainSegment
+	// WaitSegmentBuild is a train entry being built; Object is the entry.
+	WaitSegmentBuild
+	// WaitCheckCapacity is the check capacity of the platform being used up.
+	WaitCheckCapacity
+	// WaitStallRecord is a stall record of the engine, already an anomaly.
+	WaitStallRecord
 )
 
 var waitTargetKindNames = [...]string{
@@ -108,6 +121,13 @@ var waitTargetKindNames = [...]string{
 	WaitRun:               "run",
 	WaitAction:            "action",
 	WaitMergeSegment:      "merge-segment",
+	WaitChildItem:         "child-item",
+	WaitOwnEntry:          "own-entry",
+	WaitOwnerUnit:         "owner-unit",
+	WaitTrainSegment:      "train-segment",
+	WaitSegmentBuild:      "segment-build",
+	WaitCheckCapacity:     "check-capacity",
+	WaitStallRecord:       "stall-record",
 }
 
 // String returns the stable text of the kind.
@@ -118,9 +138,41 @@ func (k WaitTargetKind) Valid() bool {
 	return k > WaitTargetUnknown && int(k) < len(waitTargetKindNames)
 }
 
-// IsEdge reports whether the kind points to another item or session, so that
-// a chain of waits continues through it.
-func (k WaitTargetKind) IsEdge() bool { return k >= WaitDependency && k <= WaitSessionQueue }
+// IsEdge reports whether the kind points to another item, a session or an
+// object of the merge train, so that a chain of waits continues through it.
+func (k WaitTargetKind) IsEdge() bool {
+	switch k {
+	case WaitDependency, WaitHoldCounterpart, WaitTrainOrder, WaitSessionQueue,
+		WaitChildItem, WaitOwnEntry, WaitOwnerUnit, WaitTrainSegment:
+		return true
+	}
+	return false
+}
+
+var waitTargetEnds = [...]EndKind{
+	WaitUserAnswer:        EndUserAnswer,
+	WaitHoldOpen:          EndHoldOpen,
+	WaitUserPause:         EndUserPause,
+	WaitDispatchStopped:   EndDispatchStopped,
+	WaitTimedResume:       EndTimedResume,
+	WaitEngineerQuota:     EndEngineerQuota,
+	WaitTargetBranchFault: EndTargetBranchFault,
+	WaitRun:               EndRun,
+	WaitAction:            EndAction,
+	WaitMergeSegment:      EndSegmentCheck,
+	WaitSegmentBuild:      EndSegmentBuild,
+	WaitCheckCapacity:     EndCheckCapacity,
+	WaitStallRecord:       EndStallRecord,
+}
+
+// End returns the kind of end that a wait of this kind is, EndKindUnknown
+// for an edge or an invalid kind.
+func (k WaitTargetKind) End() EndKind {
+	if k < 0 || int(k) >= len(waitTargetEnds) {
+		return EndKindUnknown
+	}
+	return waitTargetEnds[k]
+}
 
 // WaitTarget is what a WaitFact waits for. Which of the fields is set
 // follows Kind, as its constants state.
@@ -131,8 +183,12 @@ type WaitTarget struct {
 	Until   time.Time
 }
 
-// WaitFact is one thing that an item, train entry or queue entry directly
-// waits for.
+// WaitFact is one thing that an item, session, train entry or merge segment
+// directly waits for. FlowItem.Waits, SessionWaitFact.Waits,
+// TrainEntryFact.Waits and SegmentFact.Waits carry the waits that flow and
+// train record. The direct waits of an item are derived from these and from
+// other facts by DirectWaits and passed to Chase as direct; Chase reads no
+// field itself.
 type WaitFact struct {
 	Target WaitTarget
 	Since  time.Time
@@ -151,12 +207,15 @@ const (
 	Indefinite
 	// Progressing ends are work in progress.
 	Progressing
+	// AlreadyAnomaly ends are already anomalies and are listed as they are.
+	AlreadyAnomaly
 )
 
 var endClassNames = [...]string{
 	EndClassUnknown: "unknown",
 	Indefinite:      "indefinite",
 	Progressing:     "progressing",
+	AlreadyAnomaly:  "anomaly",
 }
 
 // String returns the stable text of the class.
@@ -167,26 +226,31 @@ func (c EndClass) Valid() bool { return c > EndClassUnknown && int(c) < len(endC
 
 // EndKind is the kind of the end of a chain of waits. The zero value is
 // EndKindUnknown, which nothing produces.
-//
-// The set is provisional until the table of what an entry waits for in
-// design-reconcile is final.
 type EndKind int
 
 // The kinds of the end of a chain of waits.
 const (
 	EndKindUnknown EndKind = iota
-	// EndUserAnswer waits for the user's answer to a pending item; End.Object is empty.
+	// EndUserAnswer waits for the user's answer to a pending item;
+	// End.Pending is set and End.Object is empty.
 	EndUserAnswer
 	EndHoldOpen
 	EndUserPause
 	EndDispatchStopped
+	// EndTimedResume waits for a timed resume; End.Until is the instant.
 	EndTimedResume
 	EndEngineerQuota
 	EndTargetBranchFault
 	EndRun
 	EndAction
+	// EndSegmentBuild is a train entry being built; End.Object is the entry.
 	EndSegmentBuild
+	// EndSegmentCheck is a merge segment being checked; End.Object is the segment.
 	EndSegmentCheck
+	// EndCheckCapacity waits for check capacity of the platform.
+	EndCheckCapacity
+	// EndStallRecord is a stall record of the engine.
+	EndStallRecord
 )
 
 var endKindNames = [...]string{
@@ -202,6 +266,8 @@ var endKindNames = [...]string{
 	EndAction:            "action",
 	EndSegmentBuild:      "segment-build",
 	EndSegmentCheck:      "segment-check",
+	EndCheckCapacity:     "check-capacity",
+	EndStallRecord:       "stall-record",
 }
 
 // String returns the stable text of the kind.
@@ -213,11 +279,14 @@ func (k EndKind) Valid() bool { return k > EndKindUnknown && int(k) < len(endKin
 // Class returns the class the kind belongs to, EndClassUnknown for an
 // invalid kind.
 func (k EndKind) Class() EndClass {
-	switch {
-	case k >= EndUserAnswer && k <= EndTargetBranchFault:
+	switch k {
+	case EndUserAnswer, EndHoldOpen, EndUserPause, EndDispatchStopped,
+		EndTimedResume, EndEngineerQuota, EndCheckCapacity, EndTargetBranchFault:
 		return Indefinite
-	case k >= EndRun && k <= EndSegmentCheck:
+	case EndRun, EndAction, EndSegmentBuild, EndSegmentCheck:
 		return Progressing
+	case EndStallRecord:
+		return AlreadyAnomaly
 	}
 	return EndClassUnknown
 }
