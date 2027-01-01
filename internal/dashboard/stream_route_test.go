@@ -33,8 +33,9 @@ const (
 
 // mountStream serves s.route() on a bare gin engine at the API root. Every
 // request carries a logger writing JSON records from Debug up to the
-// returned buffer, and runs in the tenant "t_acme" when withTenant is set.
-func mountStream(t *testing.T, s *stream, withTenant bool) (*httptest.Server, *syncBuffer) {
+// returned buffer, runs in the tenant "t_acme" when withTenant is set, and
+// passes through use before the route's handler.
+func mountStream(t *testing.T, s *stream, withTenant bool, use ...gin.HandlerFunc) (*httptest.Server, *syncBuffer) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -50,6 +51,7 @@ func mountStream(t *testing.T, s *stream, withTenant bool) (*httptest.Server, *s
 			c.Next()
 		})
 	}
+	engine.Use(use...)
 	engine.GET("/"+APIPrefix+"/"+APIVersion+PathStream, s.route().Handler)
 	srv := httptest.NewServer(engine)
 	t.Cleanup(srv.Close)
@@ -289,6 +291,37 @@ func TestStreamRefusesWithoutTenant(t *testing.T) {
 	if len(errs) != 1 || errs[0]["operation"] != "dashboard_stream" || errs[0]["status"] != float64(nethttp.StatusInternalServerError) ||
 		!strings.Contains(fmt.Sprint(errs[0]["error"]), tenant.ErrNoTenantInContext.Error()) {
 		t.Errorf("error records %v, want one of dashboard_stream with status 500 naming the missing tenant", errs)
+	}
+}
+
+// noDeadlineWriter offers only the methods of gin.ResponseWriter, without
+// Unwrap, so no write deadline can be set through it.
+type noDeadlineWriter struct{ gin.ResponseWriter }
+
+// TestStreamWriteDeadlineUnsupported checks that a response writer on which
+// no write deadline can be set ends the stream with an error that speed
+// records once at Error, not as a failed write of a client that left.
+func TestStreamWriteDeadlineUnsupported(t *testing.T) {
+	_, s := newRigStream(t)
+	srv, logs := mountStream(t, s, true, func(c *gin.Context) {
+		c.Writer = noDeadlineWriter{ResponseWriter: c.Writer}
+		c.Next()
+	})
+	resp, err := srv.Client().Get(srv.URL + "/api/v1" + PathStream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != nethttp.StatusOK || strings.Contains(string(body), "event:") {
+		t.Errorf("status %d, body %s; want 200 and no event", resp.StatusCode, body)
+	}
+	errs := recordsAt(t, logs, "ERROR")
+	if len(errs) != 1 || !strings.Contains(fmt.Sprint(errs[0]["error"]), nethttp.ErrNotSupported.Error()) {
+		t.Errorf("error records %v, want one naming %q", errs, nethttp.ErrNotSupported)
+	}
+	if infos := recordsAt(t, logs, "INFO"); len(infos) != 0 {
+		t.Errorf("info records %v, want none", infos)
 	}
 }
 

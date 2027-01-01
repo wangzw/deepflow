@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	nethttp "net/http"
 	"sync"
 	"time"
 
@@ -41,9 +42,10 @@ func (f writeFailure) Unwrap() error { return f.err }
 // setting a write deadline WriteTimeout from the wall clock. The hub and its
 // other connections go on while a write is blocked. It returns nil when ctx
 // ends and when a write fails, logging the failure at Info (at Debug once ctx
-// has ended); otherwise it returns the error that ended the hub, or Open's or
-// Next's error. When it returns, the connection has left the hub and no wait
-// of its own is in progress.
+// has ended); otherwise it returns the error that ended the hub, Open's or
+// Next's error, or the error of a sink that supports no write deadline. When
+// it returns, the connection has left the hub and no wait of its own is in
+// progress.
 func serveConn(ctx context.Context, hubs *hubRegistry, sink eventSink, project ids.ProjectID, conv ids.ConversationID) error {
 	err := runConn(ctx, hubs, sink, project, conv)
 	var failed writeFailure
@@ -204,13 +206,17 @@ func (c *streamConn) pull(ctx context.Context) error {
 }
 
 // send encodes e and writes it after setting the write deadline, then rearms
-// the ping timer. A failed write returns a writeFailure.
+// the ping timer. A failed write returns a writeFailure; a sink that supports
+// no write deadline returns an error matching net/http.ErrNotSupported.
 func (c *streamConn) send(e Event) error {
 	name, data, err := Encode(e)
 	if err != nil {
 		return err
 	}
 	if err = c.sink.SetWriteDeadline(time.Now().Add(c.cfg.WriteTimeout)); err != nil {
+		if errors.Is(err, nethttp.ErrNotSupported) {
+			return fmt.Errorf("dashboard: set the write deadline of an event: %w", err)
+		}
 		return writeFailure{err: err}
 	}
 	if err = c.sink.Send(name, data); err != nil {
