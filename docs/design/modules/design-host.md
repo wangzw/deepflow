@@ -465,7 +465,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
 | 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `intake`、`stats`、`telemetry`、`agent`、`exec` 和 `external`，其余业务模块还没有接入 |
-| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；`intake` 的工具挂在会话的监听上的工具端点；`internal/host/wire_agent.go`：`agent` 的工具，以及工具所在的端点和遥测的接收地址上进入租户的一层；其余业务模块的处理函数还没有挂上 |
+| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；`internal/host/wire_telemetry.go`：`telemetry` 接收遥测的处理函数挂在会话的监听上的遥测端点；`internal/host/wire_agent.go`、`internal/host/wire_intake.go`：`agent` 和 `intake` 的工具挂在会话的监听上的工具端点，`agent` 进入租户的那一层装在工具端点和遥测端点上；其余业务模块没有挂处理函数 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
 | 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
 | 启停记录 | 部分实现 | `internal/host/lifecycle.go` `RecordLifecycle`；`internal/host/migrations/sqlite/0001_host_lifecycle_records.sql`；`internal/host/lifecyclekind.go` 查询种类 `host.lifecycle` |
