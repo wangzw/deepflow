@@ -41,9 +41,10 @@ type logTextException struct {
 var logTextExceptions = []logTextException{
 	{site: "internal/exec/internal/lifecycle/create.go:(*Service).forget", unit: "#40"},
 	{site: "internal/exec/internal/lifecycle/signer.go:(*Service).startSigner", unit: "#40"},
-	{site: "internal/telemetry/writer/writer.go:(*Writer).listTenants", unit: "#85"},
-	{site: "internal/telemetry/writer/writer.go:(*Writer).writeTenant", unit: "#85"},
-	{site: "internal/telemetry/writer/writer.go:(*Writer).cleanup", unit: "#85"},
+	{site: "internal/external/internal/observe/observer.go:(*Observer).discover", unit: "#30"},
+	{site: "internal/intake/dispatch_line.go:(*assistantDispatcher).restart", unit: "#295"},
+	{site: "internal/intake/dispatch_line.go:logLine", unit: "#295"},
+	{site: "internal/intake/dispatch_reader.go:(*assistantDispatcher).readBatch", unit: "#295"},
 }
 
 // logTextCall is a log call that passes an error or its text.
