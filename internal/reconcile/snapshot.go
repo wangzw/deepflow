@@ -110,8 +110,12 @@ func (k ItemKind) Valid() bool { return k > ItemKindUnknown && int(k) < len(item
 type FlowItem struct {
 	Object Object
 	Kind   ItemKind
+	// OnTrain reports whether the item is a unit in 在合并列车上 or 处理上车问题
+	// (design-flow "现状的构成").
+	OnTrain bool
 	// State is the text of the state, for display.
 	State string
+	// Since is the time the item entered its current state.
 	Since time.Time
 	// Waits are the waits that flow records for the item. DirectWaits derives
 	// the direct waits of the item from them and from other facts.
@@ -132,9 +136,16 @@ type SessionWaitFact struct {
 
 // FlowAction is an engine action.
 type FlowAction struct {
-	ID        string
-	Item      Object
-	CreatedAt time.Time
+	ID string
+	// HandsToTrain reports whether the action is in the group 交给 `train` of
+	// design-reconcile "运行和动作": 交来单元, 答复报告, 为返工下车 or 为等待下车.
+	HandsToTrain bool
+	// AtRetryLimit reports whether the action was retried up to its limit and
+	// flow recorded a stall record for it (design-reconcile "停滞的清单", row
+	// 引擎的动作没有做).
+	AtRetryLimit bool
+	Item         Object
+	CreatedAt    time.Time
 	// StartsSession reports whether the action starts or resumes a session.
 	StartsSession bool
 	NeedsPlatform bool
@@ -324,7 +335,16 @@ type TrainFacts struct {
 // TrainEntryFact is an entry of the merge train.
 type TrainEntryFact struct {
 	Object Object
-	State  string
+	// Unit is the unit the entry was handed in for (design-train "给 `flow`
+	// 的操作", 交来单元).
+	Unit ids.ItemID
+	// Branch is the opaque name of the target branch handed in with the unit
+	// (design-train "给 `flow` 的操作"), named as in BranchFaultFact.Branch and
+	// in the ID of a branch-scoped Period.
+	Branch string
+	// State is the entry's state (design-train "状态一览").
+	State EntryState
+	// Since is the time the entry entered its current state.
 	Since  time.Time
 	Urgent bool
 	// Behind is the unit the entry is queued behind, the zero value when none.
@@ -341,7 +361,11 @@ type TrainEntryFact struct {
 // SegmentFact is a merge segment.
 type SegmentFact struct {
 	Object Object
-	State  string
+	// Entry is the train entry the segment belongs to (design-train "只读的状态":
+	// an entry lists all its segments).
+	Entry Object
+	// State is the segment's state (design-train "状态一览").
+	State SegmentState
 	// Waits are the waits that train records for the segment. DirectWaits
 	// derives the direct waits of the segment from them and from other facts.
 	Waits []WaitFact
@@ -359,13 +383,23 @@ type SegmentFact struct {
 
 // BlockedActionFact is an action of the train that is blocked.
 type BlockedActionFact struct {
-	Entry          Object
+	Entry Object
+	// ID is the opaque reference of the action, the argument of its
+	// action-blocked key (design-reconcile "停滞的清单", row 动作受阻).
+	ID string
+	// NeedsPlatform reports whether the action reaches the platform
+	// (design-reconcile "停滞的清单", row 动作受阻).
+	NeedsPlatform bool
+	// NeedsSandbox reports whether the action uses a sandbox (design-reconcile
+	// "停滞的清单", row 动作受阻).
+	NeedsSandbox bool
+	// Step is the step of train's work the action belongs to (design-reconcile
+	// "停滞的清单", row 动作受阻: the build and the landing of a segment).
+	Step           BlockedStep
 	FirstFailureAt time.Time
 	LastError      string
 	// Cause is the cause key the action is blocked by, nil when none.
 	Cause *CauseKey
-	// SegmentBuild is true for an ordinary segment build and false for landing.
-	SegmentBuild bool
 }
 
 // BranchFaultFact is a period in which a target branch was unavailable.
