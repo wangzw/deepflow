@@ -97,6 +97,29 @@ func TestFakeConversationsFollowsPort(t *testing.T) {
 		t.Errorf("unknown conversation: %v, want ErrConversationNotFound", err)
 	}
 
+	// A range in more than one form, with a limit outside 1 to 200, with more
+	// than 200 numbers to reread or with a negative bound is refused.
+	if _, err := f.ReadEntries(ctx, nil, a, EntryRange{Tail: true, Limit: 200, Reread: make([]EntryNo, 200)}); err != nil {
+		t.Errorf("limit 200 with 200 rereads: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		r    EntryRange
+	}{
+		{"tail and before", EntryRange{Tail: true, Before: 3, Limit: 2}},
+		{"tail and after", EntryRange{Tail: true, After: 1, Limit: 2}},
+		{"before and after", EntryRange{Before: 3, After: 1, Limit: 2}},
+		{"limit 0", EntryRange{Tail: true}},
+		{"limit 201", EntryRange{Tail: true, Limit: 201}},
+		{"201 rereads", EntryRange{Tail: true, Limit: 1, Reread: make([]EntryNo, 201)}},
+		{"negative before", EntryRange{Before: -1, Limit: 1}},
+		{"negative after", EntryRange{After: -1, Limit: 1}},
+	} {
+		if page, err := f.ReadEntries(ctx, nil, a, c.r); !errors.Is(err, ErrInvalidRequest) {
+			t.Errorf("%s: entries %v, %v; want ErrInvalidRequest", c.name, entryNos(page), err)
+		}
+	}
+
 	// List with a project gives that project's and the global ones.
 	g := mustCreate(t, ctx, f, "create-g", "")
 	b := mustCreate(t, ctx, f, "create-b", "p2")

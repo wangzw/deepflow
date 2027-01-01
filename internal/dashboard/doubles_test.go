@@ -426,8 +426,8 @@ func (f *fakeConversations) ReadEntries(ctx context.Context, tx *gorm.DB, conv i
 	if err := f.begin(ctx, "ReadEntries", tx, true); err != nil {
 		return EntryPage{}, err
 	}
-	if r.Limit < 1 {
-		return EntryPage{}, fmt.Errorf("%w: limit %d", ErrInvalidRequest, r.Limit)
+	if err := checkRange(r); err != nil {
+		return EntryPage{}, err
 	}
 	c, ok := f.convs[conv]
 	if !ok {
@@ -462,6 +462,35 @@ func (f *fakeConversations) ReadEntries(ctx context.Context, tx *gorm.DB, conv i
 	}
 	sort.Slice(page.Entries, func(i, j int) bool { return page.Entries[i].No < page.Entries[j].No })
 	return page, nil
+}
+
+// fakeMaxEntries is the bound intake.MaxEntries sets on Limit and on the
+// length of Reread.
+const fakeMaxEntries = 200
+
+// checkRange refuses, with ErrInvalidRequest, a range with a negative bound,
+// in more than one form, with a limit outside 1 to fakeMaxEntries, or with
+// more than fakeMaxEntries numbers to reread.
+func checkRange(r EntryRange) error {
+	if r.Before < 0 || r.After < 0 {
+		return fmt.Errorf("%w: before %d, after %d: negative", ErrInvalidRequest, r.Before, r.After)
+	}
+	forms := 0
+	for _, set := range []bool{r.Tail, r.Before > 0, r.After > 0} {
+		if set {
+			forms++
+		}
+	}
+	if forms > 1 {
+		return fmt.Errorf("%w: tail, before and after: give one form only", ErrInvalidRequest)
+	}
+	if r.Limit < 1 || r.Limit > fakeMaxEntries {
+		return fmt.Errorf("%w: limit %d, want 1 to %d", ErrInvalidRequest, r.Limit, fakeMaxEntries)
+	}
+	if len(r.Reread) > fakeMaxEntries {
+		return fmt.Errorf("%w: reread: %d numbers, at most %d", ErrInvalidRequest, len(r.Reread), fakeMaxEntries)
+	}
+	return nil
 }
 
 func (f *fakeConversations) ReadLive(ctx context.Context, conv ids.ConversationID, from LivePosition) (LiveReply, error) {
