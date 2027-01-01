@@ -12,8 +12,8 @@ func (e *adapterError) Error() string { return e.text }
 func (e *adapterError) Unwrap() []error { return e.errs }
 
 // failure is the error of a lower module's operation that no intake error
-// stands for. Keep the cause's text out of it: the guard writes the text into
-// the service log, which sessions read.
+// stands for. Keep the cause's text out of it: speed's HTTP entry records the
+// error a tool returns with its text in the service log, which sessions read.
 func failure(module, op string, cause error) error {
 	return &adapterError{text: "intake: " + module + ": " + op, errs: []error{cause}}
 }
