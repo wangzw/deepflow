@@ -245,9 +245,9 @@ func loadedBatch(b store.PlanBatch) (core.Batch, error) {
 	return v, nil
 }
 
-// held fills the held deliveries of the project, each with the object its
-// session belongs to: the unit or task the delivery is stored under, the
-// project for one stored under no item.
+// held fills the held deliveries of the project, each with the unit or task
+// it is stored under; a held delivery stored under no item is a defect, as no
+// session asks a question without a unit or task.
 func (r *reading) held() error {
 	stored, err := r.repo.Deliveries(r.ctx, r.tx, store.DeliveryFilter{Projects: []ids.ProjectID{r.s.Project}})
 	if err != nil {
@@ -259,6 +259,9 @@ func (r *reading) held() error {
 	}
 	var items []ids.ItemID
 	for _, d := range stored {
+		if d.Item == "" {
+			return fmt.Errorf("%w: held delivery %s %s is stored under no item", core.ErrInvalid, d.Kind, d.Ref)
+		}
 		items = append(items, d.Item)
 	}
 	infos, err := r.ledger.Items(r.ctx, r.tx, missing(items, map[ids.ItemID]bool{}))
@@ -274,14 +277,11 @@ func (r *reading) held() error {
 		}
 	}
 	for _, d := range stored {
-		owner := core.ObjectRef{Kind: core.ObjectProject}
-		if d.Item != "" {
-			kind, ok := kindOf[d.Item]
-			if !ok {
-				return fmt.Errorf("%w: held delivery %s %s is for an item the ledger does not know", store.ErrNotFound, d.Kind, d.Ref)
-			}
-			owner = core.ObjectRef{Kind: kind, ID: string(d.Item)}
+		kind, ok := kindOf[d.Item]
+		if !ok {
+			return fmt.Errorf("%w: held delivery %s %s is for an item the ledger does not know", store.ErrNotFound, d.Kind, d.Ref)
 		}
+		owner := core.ObjectRef{Kind: kind, ID: string(d.Item)}
 		v, err := deliveryView(d)
 		if err != nil {
 			return err

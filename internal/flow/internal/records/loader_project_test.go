@@ -2,17 +2,21 @@ package records_test
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/clock/clocktest"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/internal/records"
 	"github.com/wangzw/deepflow/internal/flow/port"
 	"github.com/wangzw/deepflow/internal/flow/port/porttest"
 )
@@ -265,11 +269,10 @@ func TestLoadHeldDeliveries(t *testing.T) {
 	held := func(ref, text string, session ids.SessionID) core.Delivery {
 		return core.Delivery{Kind: core.DeliveryAnswer, Ref: ref, Session: session, Held: true, HeldFor: text}
 	}
-	unitHeld, taskHeld, projectHeld := held("q-u", "unit change", "session-u"), held("q-t", "task change", "session-t"), held("q-p", "project change", "session-p")
+	unitHeld, taskHeld := held("q-u", "unit change", "session-u"), held("q-t", "task change", "session-t")
 	released := core.Delivery{Kind: core.DeliveryAnswer, Ref: "q-r", Session: "session-u"}
 	r.apply(at(1), core.DeliveryWrite{State: unitHeld, Item: "unit-a"})
 	r.apply(at(2), core.DeliveryWrite{State: taskHeld, Item: "task-a"})
-	r.apply(at(3), core.DeliveryWrite{State: projectHeld})
 	r.apply(at(4), core.DeliveryWrite{State: released, Item: "unit-a"})
 	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
 		return r.w.Write(ctx, tx, otherProject, core.DeliveryWrite{State: held("q-o", "other change", "session-o"), Item: "unit-o"}, at(1))
@@ -285,7 +288,6 @@ func TestLoadHeldDeliveries(t *testing.T) {
 	want := []core.HeldDelivery{
 		{Owner: unitRef("unit-a"), Delivery: unitHeld},
 		{Owner: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Delivery: taskHeld},
-		{Owner: core.ObjectRef{Kind: core.ObjectProject}, Delivery: projectHeld},
 	}
 	for _, scope := range []core.Scope{{}, {Units: []ids.ItemID{"unit-a"}}, {Whole: true}} {
 		s := r.load(l, agentRuns(), scope)
@@ -293,4 +295,22 @@ func TestLoadHeldDeliveries(t *testing.T) {
 	}
 	s := r.load(l, agentRuns(), core.Scope{Units: []ids.ItemID{"unit-a"}})
 	sameJSON(t, "deliveries of unit-a", s.Units["unit-a"].Flow.Deliveries, []core.Delivery{unitHeld, released})
+}
+
+// TestLoadHeldDeliveryWithoutItem checks that a held delivery stored under no
+// item is refused as a defect that names the delivery, in every scope: no
+// session asks a question without a unit or task, so it is not the project's.
+func TestLoadHeldDeliveryWithoutItem(t *testing.T) {
+	r := open(t)
+	r.apply(at(1), core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryAnswer, Ref: "q-none", Session: "session-p", Held: true, HeldFor: "project change"}})
+	loader := records.NewLoader(r.s, ledgerItems{}.port(), agentRuns(), branches(), clocktest.New(at(0)))
+	for _, scope := range []core.Scope{{}, {Whole: true}} {
+		err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+			_, err := loader.Load(ctx, tx, project, scope, at(50))
+			return err
+		})
+		if !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "q-none") {
+			t.Errorf("Load %+v: %v, want an invalid-class error naming the delivery q-none", scope, err)
+		}
+	}
 }
