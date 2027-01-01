@@ -47,7 +47,8 @@ type flowRead struct {
 
 // Facts reads flow's current state and the items it names in tx. A failing
 // query's error is returned unchanged; a record that cannot be converted
-// fails the read with an error naming it.
+// fails the read with an error naming it, and a page of actions whose cursor
+// does not advance fails it with fixed text.
 func (s *flowSource) Facts(ctx context.Context, tx *gorm.DB) (reconcile.FlowFacts, error) {
 	rd, err := s.read(ctx, tx)
 	if err != nil {
@@ -95,6 +96,9 @@ func (s *flowSource) openActions(ctx context.Context, tx *gorm.DB) ([]flow.Actio
 		out = append(out, page.Actions...)
 		if page.Next == "" {
 			return out, nil
+		}
+		if page.Next == q.Cursor {
+			return nil, refused("a page of the open actions did not advance the cursor")
 		}
 		q.Cursor = page.Next
 	}

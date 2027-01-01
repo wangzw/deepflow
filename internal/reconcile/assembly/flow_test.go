@@ -255,6 +255,47 @@ func TestFlowActionsAllPages(t *testing.T) {
 	}
 }
 
+// stuckCursor is a flowtest.Fake whose Actions gives every page the Next "1",
+// so each page after the first returns the cursor it was asked with; the
+// page numbered stuckPages ends the read, so a reader that follows the cursor
+// stops.
+type stuckCursor struct {
+	*flowtest.Fake
+	pages int
+}
+
+const stuckPages = 10
+
+func (f *stuckCursor) Actions(ctx context.Context, tx *gorm.DB, q flow.ActionQuery) (flow.ActionPage, error) {
+	f.pages++
+	page, err := f.Fake.Actions(ctx, tx, flow.ActionQuery{Open: q.Open, Limit: q.Limit})
+	if err != nil || f.pages >= stuckPages {
+		return flow.ActionPage{}, err
+	}
+	page.Next = "1"
+	return page, nil
+}
+
+// TestFlowActionsCursorNotAdvancing checks that a page of the open action
+// records whose cursor does not advance ends the read with an error of fixed
+// text.
+func TestFlowActionsCursorNotAdvancing(t *testing.T) {
+	r := newRig(t)
+	stuck := &stuckCursor{Fake: r.flow}
+	r.src = newFlowSource(stuck, r.ledger)
+	r.flow.SetActions([]flow.ActionRecord{
+		{Key: "k1", Project: projA, Object: ref(flow.ObjectUnit, projA, string(unit1)), RecordedAt: at(1)},
+	})
+	_, err := r.src.Facts(r.ctx, r.tx)
+	const want = "reconcile flow adapter: a page of the open actions did not advance the cursor"
+	if err == nil || err.Error() != want {
+		t.Errorf("Facts: %v, want %q", err, want)
+	}
+	if stuck.pages != 2 {
+		t.Errorf("read %d pages, want 2", stuck.pages)
+	}
+}
+
 // TestFlowQueueEntries checks that each architect queue entry becomes one fact
 // per unit it names, or one without a unit, with its origin and dependency.
 func TestFlowQueueEntries(t *testing.T) {
