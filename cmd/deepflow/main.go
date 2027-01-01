@@ -2,11 +2,12 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+
+	"github.com/wangzw/deepflow/internal/host"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "deepflow: not implemented")
-	os.Exit(1)
+	os.Exit(host.Main(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
