@@ -1485,15 +1485,21 @@
         },
         {
           "no": 4,
-          "kind": "reply",
+          "kind": "tell",
           "time": "2027-01-01T10:02:00Z",
           "settled": true,
-          "text": "",
-          "html": "<p>I asked. <strong>Waiting</strong> for the answer.</p>",
+          "text": "Which export format should the button use?",
+          "html": "",
           "user": null,
-          "reply": {"run": "run-102"},
+          "reply": null,
           "control": null,
-          "tell": null,
+          "tell": {
+            "key": "t-0001",
+            "session": "sess-7",
+            "session_label": {"id": "sess-7", "kind": "architect", "item": {"id": "10", "kind": "task", "project": "project-a", "issue": {"text": "#10", "url": "https://github.com/example/project-a/issues/10"}, "title": "Export the audit log"}},
+            "outcome": "delivered",
+            "reason": ""
+          },
           "answer": null
         },
         {
@@ -1532,7 +1538,13 @@
           "user": null,
           "reply": null,
           "control": null,
-          "tell": {"key": "t-0001", "session": "sess-44", "outcome": "ended", "reason": "the session ended before the message arrived"},
+          "tell": {
+            "key": "t-0002",
+            "session": "sess-44",
+            "session_label": {"id": "sess-44", "kind": "engineer", "item": {"id": "13", "kind": "unit", "project": "project-a", "issue": {"text": "#13", "url": "https://github.com/example/project-a/issues/13"}, "title": "Add the export button"}},
+            "outcome": "ended",
+            "reason": "the session ended before the message arrived"
+          },
           "answer": null
         },
         {
@@ -1546,7 +1558,13 @@
           "reply": null,
           "control": null,
           "tell": null,
-          "answer": {"session": "sess-7", "item": "13", "answers": 4, "question": "Which export format should the button use?"}
+          "answer": {
+            "session": "sess-7",
+            "session_label": {"id": "sess-7", "kind": "architect", "item": {"id": "10", "kind": "task", "project": "project-a", "issue": {"text": "#10", "url": "https://github.com/example/project-a/issues/10"}, "title": "Export the audit log"}},
+            "item": "10",
+            "answers": 4,
+            "question": "Which export format should the button use?"
+          }
         }
       ],
       "earlier": false,

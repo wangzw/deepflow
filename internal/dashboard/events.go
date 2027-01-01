@@ -109,17 +109,41 @@ type OpenConversation struct {
 // user, control and tell entries, HTML the rendered text of reply and answer
 // entries; the other one is empty.
 type ConversationEntry struct {
-	No      EntryNo    `json:"no"`
-	Kind    EntryKind  `json:"kind"`
-	Time    time.Time  `json:"time"`
-	Settled bool       `json:"settled"`
-	Text    string     `json:"text"`
-	HTML    HTML       `json:"html"`
-	User    *UserWords `json:"user"`
-	Reply   *ReplyRun  `json:"reply"`
-	Control *Control   `json:"control"`
-	Tell    *Tell      `json:"tell"`
-	Answer  *Answer    `json:"answer"`
+	No      EntryNo             `json:"no"`
+	Kind    EntryKind           `json:"kind"`
+	Time    time.Time           `json:"time"`
+	Settled bool                `json:"settled"`
+	Text    string              `json:"text"`
+	HTML    HTML                `json:"html"`
+	User    *UserWords          `json:"user"`
+	Reply   *ReplyRun           `json:"reply"`
+	Control *Control            `json:"control"`
+	Tell    *ConversationTell   `json:"tell"`
+	Answer  *ConversationAnswer `json:"answer"`
+}
+
+// ConversationTell is a tell entry as the page receives it: the fields of
+// Tell, and SessionLabel naming Session, the session the words went to, with
+// its kind and its task or unit. SessionLabel is nil only when the session
+// cannot be resolved.
+type ConversationTell struct {
+	Key          string        `json:"key"`
+	Session      ids.SessionID `json:"session"`
+	SessionLabel *SessionLabel `json:"session_label"`
+	Outcome      TellOutcome   `json:"outcome"`
+	Reason       string        `json:"reason"`
+}
+
+// ConversationAnswer is an answer entry as the page receives it: the fields
+// of Answer, and SessionLabel naming Session, the session the answer came
+// from, with its kind and its task or unit. SessionLabel is nil only when the
+// session cannot be resolved.
+type ConversationAnswer struct {
+	Session      ids.SessionID `json:"session"`
+	SessionLabel *SessionLabel `json:"session_label"`
+	Item         ids.ItemID    `json:"item"`
+	Answers      EntryNo       `json:"answers"`
+	Question     string        `json:"question"`
 }
 
 // Encode returns the SSE event name and data of e. The data is one JSON

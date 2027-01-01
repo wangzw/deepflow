@@ -39,7 +39,8 @@ type ItemLabel struct {
 	Title   string        `json:"title"`
 }
 
-// SessionKind is the kind of a session, with agent's values.
+// SessionKind is the kind of a session, with agent's values; SessionOther is
+// the escape value for a kind without a constant here.
 type SessionKind string
 
 const (
@@ -49,6 +50,7 @@ const (
 	SessionTriager    SessionKind = "triager"
 	SessionDispatcher SessionKind = "dispatcher"
 	SessionAssistant  SessionKind = "assistant"
+	SessionOther      SessionKind = "other"
 )
 
 // SessionLabel names a session and, when it works for one, its task or unit.

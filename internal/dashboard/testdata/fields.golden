@@ -12,10 +12,6 @@ Anomaly.since time.Time
 Anomaly.dispatch_stop *dashboard.DispatchStopReason
 Anomaly.affected []dashboard.AffectedObject
 Anomaly.known *dashboard.KnownMark
-Answer.session ids.SessionID
-Answer.item ids.ItemID
-Answer.answers dashboard.EntryNo
-Answer.question string
 AverageUsage.tokens float64
 AverageUsage.cost_micro_usd money.MicroUSD
 CategoryUsage.category dashboard.UsageCategory
@@ -27,6 +23,11 @@ Control.target string
 Control.words string
 Control.outcome dashboard.ControlOutcome
 Control.reason string
+ConversationAnswer.session ids.SessionID
+ConversationAnswer.session_label *dashboard.SessionLabel
+ConversationAnswer.item ids.ItemID
+ConversationAnswer.answers dashboard.EntryNo
+ConversationAnswer.question string
 ConversationEntry.no dashboard.EntryNo
 ConversationEntry.kind dashboard.EntryKind
 ConversationEntry.time time.Time
@@ -36,8 +37,8 @@ ConversationEntry.html dashboard.HTML
 ConversationEntry.user *dashboard.UserWords
 ConversationEntry.reply *dashboard.ReplyRun
 ConversationEntry.control *dashboard.Control
-ConversationEntry.tell *dashboard.Tell
-ConversationEntry.answer *dashboard.Answer
+ConversationEntry.tell *dashboard.ConversationTell
+ConversationEntry.answer *dashboard.ConversationAnswer
 ConversationSummary.id ids.ConversationID
 ConversationSummary.project ids.ProjectID
 ConversationSummary.title string
@@ -46,6 +47,11 @@ ConversationSummary.starting bool
 ConversationSummary.stop *dashboard.StopReason
 ConversationSummary.created_at time.Time
 ConversationSummary.active_at time.Time
+ConversationTell.key string
+ConversationTell.session ids.SessionID
+ConversationTell.session_label *dashboard.SessionLabel
+ConversationTell.outcome dashboard.TellOutcome
+ConversationTell.reason string
 ConversationsBlock.conversations []dashboard.ConversationSummary
 CreateConversationBody.key ids.IdempotencyKey
 CreateConversationBody.project ids.ProjectID
@@ -191,10 +197,6 @@ TaskUsage.total dashboard.Usage
 TaskUsage.units_total int
 TaskUsage.units_ended int
 TaskUsage.units []dashboard.UnitUsage
-Tell.key string
-Tell.session ids.SessionID
-Tell.outcome dashboard.TellOutcome
-Tell.reason string
 TokenCounts.input int64
 TokenCounts.output int64
 TokenCounts.cache_read int64
