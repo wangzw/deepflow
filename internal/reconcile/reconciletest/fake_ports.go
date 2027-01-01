@@ -98,12 +98,23 @@ type FakeAgent struct {
 
 	mu        sync.Mutex
 	positions []reconcile.Positions
+	sandboxes [][]ids.SandboxID
 }
 
-// Facts returns Result and Err.
-func (f *FakeAgent) Facts(_ context.Context, tx *gorm.DB) (reconcile.AgentFacts, error) {
+// Facts records the sandbox ids and returns Result and Err.
+func (f *FakeAgent) Facts(_ context.Context, tx *gorm.DB, sandboxes []ids.SandboxID) (reconcile.AgentFacts, error) {
 	f.record(tx)
+	f.mu.Lock()
+	f.sandboxes = append(f.sandboxes, sandboxes)
+	f.mu.Unlock()
 	return f.Result, f.Err
+}
+
+// Sandboxes returns the sandbox ids of every Facts call so far.
+func (f *FakeAgent) Sandboxes() [][]ids.SandboxID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]ids.SandboxID(nil), f.sandboxes...)
 }
 
 // Unprocessed records the positions and returns UnprocessedItems and UnprocessedErr.
@@ -161,12 +172,25 @@ type FakeExternal struct {
 	txLog
 	Result reconcile.ExternalFacts
 	Err    error
+
+	mu        sync.Mutex
+	positions []reconcile.Positions
 }
 
-// Facts returns Result and Err.
-func (f *FakeExternal) Facts(_ context.Context, tx *gorm.DB) (reconcile.ExternalFacts, error) {
+// Facts records the positions and returns Result and Err.
+func (f *FakeExternal) Facts(_ context.Context, tx *gorm.DB, changesAfter reconcile.Positions) (reconcile.ExternalFacts, error) {
 	f.record(tx)
+	f.mu.Lock()
+	f.positions = append(f.positions, changesAfter)
+	f.mu.Unlock()
 	return f.Result, f.Err
+}
+
+// Positions returns the positions of every Facts call so far.
+func (f *FakeExternal) Positions() []reconcile.Positions {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]reconcile.Positions(nil), f.positions...)
 }
 
 // FakeStallSource implements reconcile.StallSource.

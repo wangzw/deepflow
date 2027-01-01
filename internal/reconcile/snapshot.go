@@ -8,9 +8,12 @@ import (
 
 // Snapshot is everything the judging core reads: a plain value taken for one
 // tenant in one read-only transaction. Judges treat it as read-only. Every
-// fact carries its project; nothing carries a tenant.
+// fact carries its project; nothing carries a tenant. A time held by value is
+// never the zero time unless its field says when it may be; a time that may
+// be absent is a pointer.
 type Snapshot struct {
-	// Now is the instant the collector took the snapshot at.
+	// Now is the instant of the check, strictly after the previous successful
+	// check's instant.
 	Now time.Time
 	// Interval is the check interval, used by the rule for a service that was not running.
 	Interval time.Duration
@@ -25,8 +28,6 @@ type Snapshot struct {
 	// Periods are the excluded periods the collector read or recorded; the
 	// implementation of Elapsed is built from them.
 	Periods []Period
-	// LastAlive is the latest alive instant in reconcile's store; zero when none.
-	LastAlive time.Time
 	// Limits are the time limits per project and the service default.
 	Limits LimitSet
 	// Unprocessed lists, per project, the items and the train entries whose
@@ -55,11 +56,13 @@ func (s LimitSet) For(project ids.ProjectID) Limits {
 // processed the changes of one source.
 type Positions map[ids.ProjectID]uint64
 
-// ProcessingPositions are the engine's read positions per change source.
+// ProcessingPositions are the engine's read positions per change source. A
+// project absent from a map has position 0.
 type ProcessingPositions struct {
-	Ledger Positions
-	Agent  Positions
-	Train  Positions
+	Ledger   Positions
+	Agent    Positions
+	Train    Positions
+	External Positions
 }
 
 // FlowFacts are the facts read from flow. Actions holds the actions flow
@@ -204,6 +207,7 @@ type DispatchStopFact struct {
 
 // PauseFact is a pause of a project by the user.
 type PauseFact struct {
+	// Project is never empty.
 	Project ids.ProjectID
 	Since   time.Time
 	// End is nil while the pause lasts.
@@ -269,6 +273,7 @@ type DependencyFact struct {
 
 // HoldFact is a hold on an item.
 type HoldFact struct {
+	// Project is the project of the item, never empty.
 	Project ids.ProjectID
 	Item    ids.ItemID
 	// Counterpart is the item the hold names, nil when it names none.

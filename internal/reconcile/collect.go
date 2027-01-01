@@ -75,18 +75,25 @@ func NewCollector(c CollectorConfig) (*Collector, error) {
 
 // Collect returns the Snapshot of the tenant in ctx. It lists the sandboxes
 // first, outside any transaction, then takes Now, then reads every source and
-// reconcile's stored state in one read-only transaction of its own. An
-// unreachable sandbox backend gives a Snapshot whose Sandboxes report it and
-// is not an error. Any other failure returns the zero Snapshot and an error
-// that names the step and wraps the cause; a source's refusal of the tenant in
-// ctx is such a failure.
-func (c *Collector) Collect(ctx context.Context) (Snapshot, error) {
+// reconcile's stored state in one read-only transaction of its own. after is
+// the previous successful check's instant, zero before the first check; Now is
+// the later of the clock's reading and after plus one nanosecond, in UTC. The
+// agent source receives the ids of the listed sandboxes, and the external
+// source flow's positions of external changes. An unreachable sandbox backend
+// gives a Snapshot whose Sandboxes report it and is not an error. Any other
+// failure returns the zero Snapshot and an error that names the step and wraps
+// the cause; a source's refusal of the tenant in ctx is such a failure.
+func (c *Collector) Collect(ctx context.Context, after time.Time) (Snapshot, error) {
 	sandboxes, err := collectSandboxes(ctx, c.cfg.Sandboxes)
 	if err != nil {
 		return Snapshot{}, err
 	}
+	now := clock.NowUTC(c.cfg.Clock)
+	if floor := after.Add(time.Nanosecond); now.Before(floor) {
+		now = floor.UTC()
+	}
 	s := Snapshot{
-		Now:       clock.NowUTC(c.cfg.Clock),
+		Now:       now,
 		Interval:  c.cfg.Interval,
 		Sandboxes: sandboxes,
 	}
@@ -113,13 +120,17 @@ func (c *Collector) read(ctx context.Context, tx *gorm.DB, s *Snapshot) error {
 	if s.Ledger, err = c.cfg.Ledger.Facts(ctx, tx); err != nil {
 		return fmt.Errorf("reconcile: ledger facts: %w", err)
 	}
-	if s.Agent, err = c.cfg.Agent.Facts(ctx, tx); err != nil {
+	var listed []ids.SandboxID
+	for _, sb := range s.Sandboxes.Sandboxes {
+		listed = append(listed, sb.ID)
+	}
+	if s.Agent, err = c.cfg.Agent.Facts(ctx, tx, listed); err != nil {
 		return fmt.Errorf("reconcile: agent facts: %w", err)
 	}
 	if s.Train, err = c.cfg.Train.Facts(ctx, tx); err != nil {
 		return fmt.Errorf("reconcile: train facts: %w", err)
 	}
-	if s.External, err = c.cfg.External.Facts(ctx, tx); err != nil {
+	if s.External, err = c.cfg.External.Facts(ctx, tx, s.Flow.Positions.External); err != nil {
 		return fmt.Errorf("reconcile: external facts: %w", err)
 	}
 	s.Unprocessed, err = collectUnprocessed(ctx, tx, s.Flow.Positions, c.cfg.Ledger, c.cfg.Agent, c.cfg.Train)
@@ -129,9 +140,6 @@ func (c *Collector) read(ctx context.Context, tx *gorm.DB, s *Snapshot) error {
 	bound := periodBound(s.Now, s.Flow, s.Agent, s.Train, s.External)
 	if s.Periods, err = c.cfg.Periods.Periods(ctx, tx, bound); err != nil {
 		return fmt.Errorf("reconcile: stored periods: %w", err)
-	}
-	if s.LastAlive, err = c.cfg.Periods.LastAlive(ctx, tx); err != nil {
-		return fmt.Errorf("reconcile: last alive: %w", err)
 	}
 	projects := make(map[ids.ProjectID]Limits, len(s.Flow.Limits))
 	maps.Copy(projects, s.Flow.Limits)

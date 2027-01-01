@@ -30,16 +30,20 @@ type LedgerSource interface {
 	// Facts returns the ledger facts, or the source's error unchanged.
 	Facts(ctx context.Context, tx *gorm.DB) (LedgerFacts, error)
 	// Unprocessed returns the items whose ledger changes lie after
-	// positions, or the source's error unchanged.
+	// positions, all changes of a project absent from positions included,
+	// or the source's error unchanged.
 	Unprocessed(ctx context.Context, tx *gorm.DB, positions Positions) ([]Object, error)
 }
 
 // AgentSource reads the facts of agent.
 type AgentSource interface {
-	// Facts returns the agent facts, or the source's error unchanged.
-	Facts(ctx context.Context, tx *gorm.DB) (AgentFacts, error)
+	// Facts returns the sessions that have not ended, the ended sessions
+	// whose sandbox is one of sandboxes, and the runs in progress, or the
+	// source's error unchanged.
+	Facts(ctx context.Context, tx *gorm.DB, sandboxes []ids.SandboxID) (AgentFacts, error)
 	// Unprocessed returns the items whose agent changes lie after
-	// positions, or the source's error unchanged.
+	// positions, all changes of a project absent from positions included,
+	// or the source's error unchanged.
 	Unprocessed(ctx context.Context, tx *gorm.DB, positions Positions) ([]Object, error)
 }
 
@@ -48,14 +52,18 @@ type TrainSource interface {
 	// Facts returns the train facts, or the source's error unchanged.
 	Facts(ctx context.Context, tx *gorm.DB) (TrainFacts, error)
 	// Unprocessed returns the items whose train changes lie after
-	// positions, or the source's error unchanged.
+	// positions, all changes of a project absent from positions included,
+	// or the source's error unchanged.
 	Unprocessed(ctx context.Context, tx *gorm.DB, positions Positions) ([]Object, error)
 }
 
 // ExternalSource reads the facts of external.
 type ExternalSource interface {
 	// Facts returns the external facts, or the source's error unchanged.
-	Facts(ctx context.Context, tx *gorm.DB) (ExternalFacts, error)
+	// ChangesPending is true for a project whose external changes lie after
+	// its position in changesAfter; a project absent from changesAfter has
+	// position 0.
+	Facts(ctx context.Context, tx *gorm.DB, changesAfter Positions) (ExternalFacts, error)
 }
 
 // StallSource reads the stall records of the engine; Service.Current uses it.

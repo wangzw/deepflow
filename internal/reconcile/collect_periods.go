@@ -14,9 +14,6 @@ type StoredPeriods interface {
 	// Periods returns reconcile's stored periods that are open or ended
 	// after endedAfter, or the store's error unchanged.
 	Periods(ctx context.Context, tx *gorm.DB, endedAfter time.Time) ([]Period, error)
-	// LastAlive returns the latest alive instant stored, the zero time when
-	// none is, or the store's error unchanged.
-	LastAlive(ctx context.Context, tx *gorm.DB) (time.Time, error)
 }
 
 // periodBound returns the endedAfter passed to StoredPeriods.Periods: the

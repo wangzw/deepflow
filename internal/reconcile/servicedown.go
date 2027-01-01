@@ -26,9 +26,3 @@ func ServiceDownPeriod(last, now time.Time, interval time.Duration, startup bool
 	}
 	return Period{Kind: PeriodServiceNotRunning, Start: last, End: &now}, true
 }
-
-// ServiceDownPeriodOf is ServiceDownPeriod over the snapshot's LastAlive, Now
-// and Interval.
-func ServiceDownPeriodOf(s Snapshot, startup bool) (Period, bool) {
-	return ServiceDownPeriod(s.LastAlive, s.Now, s.Interval, startup)
-}

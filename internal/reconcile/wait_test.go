@@ -120,6 +120,38 @@ func TestEndKindClass(t *testing.T) {
 	}
 }
 
+// TestObjectKindTexts checks that the object kinds of flow's stall records
+// follow the earlier kinds with their texts, leaving the earlier texts where
+// they were.
+func TestObjectKindTexts(t *testing.T) {
+	texts := []string{
+		"unknown", "item", "run", "session", "action", "train-entry", "merge-segment",
+		"sandbox", "project", "queue-entry", "report", "requirement", "target-branch", "service",
+	}
+	for i, want := range texts {
+		k := ObjectKind(i)
+		if k.String() != want {
+			t.Errorf("ObjectKind(%d) = %q, want %q", i, k.String(), want)
+		}
+		if k.Valid() != (i > 0) {
+			t.Errorf("ObjectKind(%d).Valid() = %v", i, k.Valid())
+		}
+	}
+	for k, want := range map[ObjectKind]string{
+		ObjectQueueEntry: "queue-entry", ObjectReport: "report", ObjectRequirement: "requirement",
+		ObjectTargetBranch: "target-branch", ObjectService: "service",
+	} {
+		if k.String() != want {
+			t.Errorf("object kind %d = %q, want %q", int(k), k.String(), want)
+		}
+	}
+	for _, k := range []ObjectKind{ObjectKind(-1), ObjectKind(len(texts))} {
+		if k.Valid() || k.String() != "unknown" {
+			t.Errorf("invalid object kind %d: Valid %v, String %q", int(k), k.Valid(), k.String())
+		}
+	}
+}
+
 func TestItemKindStrings(t *testing.T) {
 	texts := []string{"unknown", "task", "unit", "work-item"}
 	for i, want := range texts {

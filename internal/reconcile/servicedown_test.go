@@ -77,29 +77,3 @@ func TestServiceDownStripsMonotonic(t *testing.T) {
 		t.Errorf("monotonic reading kept: %v to %v", p.Start, p.End)
 	}
 }
-
-func TestServiceDownPeriodOfSnapshot(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		last    time.Time
-		gap     time.Duration
-		startup bool
-	}{
-		{"short gap while running", periodsT0, 2 * downInterval, false},
-		{"long gap while running", periodsT0, 5 * downInterval, false},
-		{"gap at startup", periodsT0, time.Second, true},
-		{"no alive instant while running", time.Time{}, 5 * downInterval, false},
-		{"no alive instant at startup", time.Time{}, 5 * downInterval, true},
-	} {
-		s := reconcile.Snapshot{LastAlive: tc.last, Now: periodsT0.Add(tc.gap), Interval: downInterval}
-		got, gotOK := reconcile.ServiceDownPeriodOf(s, tc.startup)
-		want, wantOK := reconcile.ServiceDownPeriod(tc.last, s.Now, downInterval, tc.startup)
-		if gotOK != wantOK {
-			t.Fatalf("%s: ok = %v, want %v", tc.name, gotOK, wantOK)
-		}
-		if got.Kind != want.Kind || !got.Start.Equal(want.Start) || (got.End == nil) != (want.End == nil) ||
-			(got.End != nil && !got.End.Equal(*want.End)) {
-			t.Errorf("%s: period = %+v, want %+v", tc.name, got, want)
-		}
-	}
-}

@@ -22,6 +22,10 @@ const (
 	ObjectSandbox
 	ObjectProject
 	ObjectQueueEntry
+	ObjectReport
+	ObjectRequirement
+	ObjectTargetBranch
+	ObjectService
 )
 
 var objectKindNames = [...]string{
@@ -35,6 +39,10 @@ var objectKindNames = [...]string{
 	ObjectSandbox:      "sandbox",
 	ObjectProject:      "project",
 	ObjectQueueEntry:   "queue-entry",
+	ObjectReport:       "report",
+	ObjectRequirement:  "requirement",
+	ObjectTargetBranch: "target-branch",
+	ObjectService:      "service",
 }
 
 // String returns the stable text of the kind.

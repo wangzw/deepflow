@@ -3,6 +3,7 @@ package reconciletest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -140,13 +141,13 @@ func TestFakePortsRecordTransaction(t *testing.T) {
 	_, _ = flow.Facts(ctx, tx)
 	_, _ = ledger.Facts(ctx, tx)
 	objs, _ := ledger.Unprocessed(ctx, tx, reconcile.Positions{"p": 3})
-	_, _ = agent.Facts(ctx, tx)
+	_, _ = agent.Facts(ctx, tx, []ids.SandboxID{"sb1", "sb2"})
 	_, _ = agent.Unprocessed(ctx, tx, nil)
 	if _, err := train.Facts(ctx, tx); !errors.Is(err, boom) {
 		t.Fatalf("train error = %v, want boom unchanged", err)
 	}
 	_, _ = train.Unprocessed(ctx, tx, nil)
-	_, _ = external.Facts(ctx, tx)
+	_, _ = external.Facts(ctx, tx, reconcile.Positions{"p": 5})
 	got, _ := stalls.Stalls(ctx, nil)
 
 	if len(objs) != 1 || len(got) != 1 {
@@ -170,6 +171,12 @@ func TestFakePortsRecordTransaction(t *testing.T) {
 	}
 	if p := ledger.Positions(); len(p) != 1 || p[0]["p"] != 3 {
 		t.Errorf("ledger positions = %v", p)
+	}
+	if s := agent.Sandboxes(); len(s) != 1 || !slices.Equal(s[0], []ids.SandboxID{"sb1", "sb2"}) {
+		t.Errorf("agent sandboxes = %v", s)
+	}
+	if p := external.Positions(); len(p) != 1 || len(p[0]) != 1 || p[0]["p"] != 5 {
+		t.Errorf("external positions = %v", p)
 	}
 
 	sink := &FakeStallSink{}
@@ -347,6 +354,10 @@ func TestSnapshotBuilderRoundTrip(t *testing.T) {
 		reconcile.ObjectTrainEntry.String():                "train-entry",
 		reconcile.ObjectMergeSegment.String():              "merge-segment",
 		reconcile.ObjectQueueEntry.String():                "queue-entry",
+		reconcile.ObjectReport.String():                    "report",
+		reconcile.ObjectRequirement.String():               "requirement",
+		reconcile.ObjectTargetBranch.String():              "target-branch",
+		reconcile.ObjectService.String():                   "service",
 		reconcile.ObjectKindUnknown.String():               "unknown",
 		reconcile.WaitHoldCounterpart.String():             "hold-counterpart",
 		reconcile.Indefinite.String():                      "indefinite",
@@ -368,5 +379,12 @@ func TestSnapshotBuilderRoundTrip(t *testing.T) {
 	}
 	if reconcile.ObjectKindUnknown.Valid() || reconcile.EndKindUnknown.Valid() || reconcile.PeriodKindUnknown.Valid() {
 		t.Error("a zero enum value is valid")
+	}
+	for _, k := range []reconcile.ObjectKind{
+		reconcile.ObjectReport, reconcile.ObjectRequirement, reconcile.ObjectTargetBranch, reconcile.ObjectService,
+	} {
+		if !k.Valid() || k.String() == "unknown" {
+			t.Errorf("object kind %d: Valid %v, String %q", int(k), k.Valid(), k.String())
+		}
 	}
 }

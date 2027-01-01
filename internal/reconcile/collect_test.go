@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,6 @@ const (
 	callAgentUnprocessed  = "agent unprocessed"
 	callTrainUnprocessed  = "train unprocessed"
 	callStoredPeriods     = "stored periods"
-	callLastAlive         = "last alive"
 )
 
 // rig holds the sources of one collector. Every call of a source is recorded
@@ -44,6 +44,8 @@ type rig struct {
 	sandboxes reconciletest.FakeSandboxes
 	store     storeDouble
 	clock     *clocktest.Manual
+	// after is passed to Collect as the previous check's instant.
+	after time.Time
 
 	calls []string
 	txs   map[string]*gorm.DB
@@ -86,7 +88,7 @@ func (r *rig) collect(t *testing.T, ctx context.Context, db *gorm.DB) (reconcile
 	if err != nil {
 		t.Fatalf("NewCollector: %v", err)
 	}
-	return c.Collect(ctx)
+	return c.Collect(ctx, r.after)
 }
 
 type flowProbe struct {
@@ -119,9 +121,9 @@ type agentProbe struct {
 	r *rig
 }
 
-func (p agentProbe) Facts(ctx context.Context, tx *gorm.DB) (reconcile.AgentFacts, error) {
+func (p agentProbe) Facts(ctx context.Context, tx *gorm.DB, sandboxes []ids.SandboxID) (reconcile.AgentFacts, error) {
 	p.r.called(callAgentFacts, tx)
-	return p.FakeAgent.Facts(ctx, tx)
+	return p.FakeAgent.Facts(ctx, tx, sandboxes)
 }
 
 func (p agentProbe) Unprocessed(ctx context.Context, tx *gorm.DB, pos reconcile.Positions) ([]reconcile.Object, error) {
@@ -149,9 +151,9 @@ type externalProbe struct {
 	r *rig
 }
 
-func (p externalProbe) Facts(ctx context.Context, tx *gorm.DB) (reconcile.ExternalFacts, error) {
+func (p externalProbe) Facts(ctx context.Context, tx *gorm.DB, changesAfter reconcile.Positions) (reconcile.ExternalFacts, error) {
 	p.r.called(callExternalFacts, tx)
-	return p.FakeExternal.Facts(ctx, tx)
+	return p.FakeExternal.Facts(ctx, tx, changesAfter)
 }
 
 type sandboxProbe struct {
@@ -166,11 +168,9 @@ func (p sandboxProbe) List(ctx context.Context) ([]reconcile.SandboxFact, error)
 
 // storeDouble stands in for reconcile's store of its own periods.
 type storeDouble struct {
-	periods      []reconcile.Period
-	periodsErr   error
-	lastAlive    time.Time
-	lastAliveErr error
-	endedAfter   []time.Time
+	periods    []reconcile.Period
+	periodsErr error
+	endedAfter []time.Time
 }
 
 type storeProbe struct {
@@ -182,11 +182,6 @@ func (p storeProbe) Periods(_ context.Context, tx *gorm.DB, endedAfter time.Time
 	p.r.called(callStoredPeriods, tx)
 	p.endedAfter = append(p.endedAfter, endedAfter)
 	return p.periods, p.periodsErr
-}
-
-func (p storeProbe) LastAlive(_ context.Context, tx *gorm.DB) (time.Time, error) {
-	p.r.called(callLastAlive, tx)
-	return p.lastAlive, p.lastAliveErr
 }
 
 func openDB(t *testing.T) *gorm.DB {
@@ -220,7 +215,7 @@ func TestCollectSingleReadOnlyTx(t *testing.T) {
 		callSandboxes,
 		callFlowFacts, callLedgerFacts, callAgentFacts, callTrainFacts, callExternalFacts,
 		callLedgerUnprocessed, callAgentUnprocessed, callTrainUnprocessed,
-		callStoredPeriods, callLastAlive,
+		callStoredPeriods,
 	}
 	if !reflect.DeepEqual(r.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", r.calls, wantCalls)
@@ -294,6 +289,103 @@ func TestCollectNowBeforeTransaction(t *testing.T) {
 	}
 }
 
+// TestCollectNowAfterPrevious checks that Now is the later of the clock's
+// reading and the previous check's instant plus one nanosecond, in UTC.
+func TestCollectNowAfterPrevious(t *testing.T) {
+	db := openDB(t)
+	clockAt := newRig().clock.Now()
+	east := time.FixedZone("east", 3600)
+	for _, tc := range []struct {
+		name  string
+		after time.Time
+		want  time.Time
+	}{
+		{"clock behind", clockAt.Add(time.Minute).In(east), clockAt.Add(time.Minute + time.Nanosecond)},
+		{"clock equal", clockAt, clockAt.Add(time.Nanosecond)},
+		{"clock ahead", clockAt.Add(-time.Nanosecond), clockAt},
+		{"no previous check", time.Time{}, clockAt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig()
+			r.after = tc.after
+			s, err := r.collect(t, context.Background(), db)
+			if err != nil {
+				t.Fatalf("Collect: %v", err)
+			}
+			if !s.Now.Equal(tc.want) {
+				t.Errorf("Now = %v, want %v", s.Now, tc.want)
+			}
+			if s.Now.Location() != time.UTC {
+				t.Errorf("Now is in %v, want UTC", s.Now.Location())
+			}
+		})
+	}
+}
+
+// TestCollectPassesListedSandboxes checks that the agent source receives the
+// ids of the listed sandboxes in id order, and none when the backend cannot be
+// reached.
+func TestCollectPassesListedSandboxes(t *testing.T) {
+	db := openDB(t)
+	listed := []reconcile.SandboxFact{
+		{ID: "sb-c"},
+		{ID: "sb-a", State: reconcile.SandboxRecordValid},
+		{ID: "sb-b", State: reconcile.SandboxRecordDestroyed, DestroyedAt: ptr(time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC))},
+	}
+
+	r := newRig()
+	r.sandboxes.Sandboxes = listed
+	if _, err := r.collect(t, context.Background(), db); err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if got, want := r.agent.Sandboxes(), [][]ids.SandboxID{{"sb-a", "sb-b", "sb-c"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("agent got sandboxes %v, want %v", got, want)
+	}
+
+	r = newRig()
+	r.sandboxes.Sandboxes = listed
+	r.sandboxes.Unreachable = true
+	if _, err := r.collect(t, context.Background(), db); err != nil {
+		t.Fatalf("Collect with the backend unreachable: %v", err)
+	}
+	if got := r.agent.Sandboxes(); len(got) != 1 || len(got[0]) != 0 {
+		t.Errorf("agent got sandboxes %v with the backend unreachable, want one call with none", got)
+	}
+}
+
+// TestCollectPassesExternalPositions checks that the external source receives
+// flow's processing positions of external changes, read earlier in the same
+// transaction of the same collection.
+func TestCollectPassesExternalPositions(t *testing.T) {
+	r := newRig()
+	c, err := reconcile.NewCollector(r.config(openDB(t)))
+	if err != nil {
+		t.Fatalf("NewCollector: %v", err)
+	}
+	var want []reconcile.Positions
+	for _, external := range []reconcile.Positions{{"p1": 21, "p2": 22}, {"p1": 23}} {
+		r.calls, r.txs = nil, make(map[string]*gorm.DB)
+		r.flow.Result = reconcile.FlowFacts{Positions: reconcile.ProcessingPositions{
+			Ledger:   reconcile.Positions{"p1": 1},
+			External: external,
+		}}
+		want = append(want, external)
+		if _, err := c.Collect(context.Background(), time.Time{}); err != nil {
+			t.Fatalf("Collect: %v", err)
+		}
+		flowAt, externalAt := slices.Index(r.calls, callFlowFacts), slices.Index(r.calls, callExternalFacts)
+		if flowAt < 0 || externalAt < flowAt {
+			t.Errorf("calls = %v, want flow facts before external facts", r.calls)
+		}
+		if tx := r.txs[callFlowFacts]; tx == nil || r.txs[callExternalFacts] != tx {
+			t.Error("external facts were not read in flow facts' transaction")
+		}
+	}
+	if got := r.external.Positions(); !reflect.DeepEqual(got, want) {
+		t.Errorf("external got positions %v, want %v", got, want)
+	}
+}
+
 // TestCollectPlacesFacts checks that the facts of every source, the listed
 // sandboxes, the unprocessed items, the interval and the limits reach the
 // Snapshot unchanged.
@@ -336,7 +428,7 @@ func TestCollectPlacesFacts(t *testing.T) {
 		t.Fatalf("NewCollector: %v", err)
 	}
 
-	s, err := c.Collect(context.Background())
+	s, err := c.Collect(context.Background(), time.Time{})
 	if err != nil {
 		t.Fatalf("Collect: %v", err)
 	}
@@ -393,7 +485,7 @@ func TestCollectPlacesFacts(t *testing.T) {
 	}
 
 	r.flow.Result = reconcile.FlowFacts{}
-	empty, err := c.Collect(context.Background())
+	empty, err := c.Collect(context.Background(), time.Time{})
 	if err != nil {
 		t.Fatalf("Collect without flow limits: %v", err)
 	}
@@ -430,31 +522,6 @@ func TestCollectReadsStoredPeriods(t *testing.T) {
 	}
 }
 
-// TestCollectReadsLastAlive checks that the latest alive instant of the store
-// reaches the Snapshot, and that none stored leaves it zero.
-func TestCollectReadsLastAlive(t *testing.T) {
-	db := openDB(t)
-	r := newRig()
-	r.store.lastAlive = time.Date(2027, 1, 1, 11, 58, 0, 0, time.UTC)
-
-	s, err := r.collect(t, context.Background(), db)
-	if err != nil {
-		t.Fatalf("Collect: %v", err)
-	}
-	if !s.LastAlive.Equal(r.store.lastAlive) {
-		t.Errorf("LastAlive = %v, want %v", s.LastAlive, r.store.lastAlive)
-	}
-
-	r.store.lastAlive = time.Time{}
-	s, err = r.collect(t, context.Background(), db)
-	if err != nil {
-		t.Fatalf("Collect: %v", err)
-	}
-	if !s.LastAlive.IsZero() {
-		t.Errorf("LastAlive with none stored = %v, want zero", s.LastAlive)
-	}
-}
-
 // TestCollectFailsAsWhole checks that a failure of any step gives the zero
 // Snapshot and an error naming the step and reaching the cause, and that an
 // unreachable sandbox backend is not a failure.
@@ -483,7 +550,6 @@ func TestCollectFailsAsWhole(t *testing.T) {
 		{"agent unprocessed", func(r *rig, _ context.CancelFunc) { r.agent.UnprocessedErr = boom }, boom},
 		{"train unprocessed", func(r *rig, _ context.CancelFunc) { r.train.UnprocessedErr = boom }, boom},
 		{"stored periods", func(r *rig, _ context.CancelFunc) { r.store.periodsErr = boom }, boom},
-		{"last alive", func(r *rig, _ context.CancelFunc) { r.store.lastAliveErr = boom }, boom},
 	}
 	for _, c := range cases {
 		t.Run(c.step, func(t *testing.T) {
@@ -535,7 +601,6 @@ func filledRig() *rig {
 	r.external.Result = reconcile.ExternalFacts{Projects: []reconcile.ExternalProjectFact{{Project: "p1"}}}
 	r.sandboxes.Sandboxes = []reconcile.SandboxFact{{ID: "sb-a"}}
 	r.store.periods = []reconcile.Period{{Kind: reconcile.PeriodServiceNotRunning, Start: at}}
-	r.store.lastAlive = at
 	return r
 }
 
