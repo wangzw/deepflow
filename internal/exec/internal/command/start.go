@@ -482,6 +482,7 @@ func (s *Service) lookAgain(ctx context.Context, k lookupKey, r Record, why erro
 // accepted records a command the sandbox module started.
 func (s *Service) accepted(ctx context.Context, r Record, backend string, cmd sandbox.Command) (exec.StartResult, error) {
 	r.BackendSandboxID, r.BackendCommandID = backend, cmd.ID
+	r.ConfirmedStarted = true
 	s.track(ctx, r)
 	return s.settle(ctx, r, Update{
 		State:            ptr(exec.CommandRunning),

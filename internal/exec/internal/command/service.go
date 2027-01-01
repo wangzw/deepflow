@@ -60,11 +60,15 @@ type Service struct {
 	retryWait time.Duration
 	touchWait time.Duration
 
-	life    context.Context
-	stop    context.CancelFunc
-	keys    keyLocks
-	queues  queues
-	lookups lookups
+	// openWriter opens a stream's writer; tests replace it to make writes fail.
+	openWriter func(output.Key) (streamWriter, error)
+
+	life     context.Context
+	stop     context.CancelFunc
+	keys     keyLocks
+	queues   queues
+	lookups  lookups
+	trackers trackers
 
 	mu     sync.Mutex
 	closed bool
@@ -107,6 +111,8 @@ func New(o Options) (*Service, error) {
 		log:       o.Logger,
 		retryWait: o.RetryInterval,
 		touchWait: o.TouchInterval,
+
+		openWriter: storeWriter(o.Output),
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -228,6 +234,8 @@ var classes = []struct {
 	{sandbox.ErrSandboxBusy, "sandbox busy"},
 	{sandbox.ErrSupervisorUnavailable, "supervisor unavailable"},
 	{ErrStateConflict, "record state conflict"},
+	{output.ErrCorrupt, "corrupt output file"},
+	{output.ErrWriterBroken, "broken output writer"},
 	{context.DeadlineExceeded, "deadline exceeded"},
 	{context.Canceled, "cancelled"},
 }
@@ -303,9 +311,4 @@ func (l *keyLocks) release(k lockKey, kl *keyLock) {
 	if kl.refs == 0 {
 		delete(l.m, k)
 	}
-}
-
-// track starts following a command the sandbox module holds, with the backend ids in r.
-func (s *Service) track(context.Context, Record) {
-	// TODO(#39): start the reading tasks of the command's streams.
 }

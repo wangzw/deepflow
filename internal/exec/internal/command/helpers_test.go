@@ -20,8 +20,9 @@ import (
 )
 
 // recordingSandboxes is the sandbox double with every Run spec kept, Env included, Run held back
-// while a gate is set, a Run interrupted after the command is recorded while cut is set, and every
-// Commands call counted and failing as unreachable while lookupDown is set.
+// while a gate is set, a Run interrupted after the command is recorded while cut is set, every
+// Commands call counted and failing as unreachable while lookupDown is set, and every Output call
+// kept with its outcome.
 type recordingSandboxes struct {
 	*sandboxfake.Fake
 
@@ -31,6 +32,35 @@ type recordingSandboxes struct {
 	cut        error
 	lookups    int
 	lookupDown bool
+	outputs    []outputCall
+}
+
+// outputCall is one Output call and whether it opened a reader.
+type outputCall struct {
+	command string
+	query   sandbox.OutputQuery
+	opened  bool
+}
+
+func (r *recordingSandboxes) Output(ctx context.Context, id string, q sandbox.OutputQuery) (sandbox.OutputReader, error) {
+	rd, err := r.Fake.Output(ctx, id, q)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.outputs = append(r.outputs, outputCall{command: id, query: q, opened: err == nil})
+	return rd, err
+}
+
+// outputCalls returns the Output calls made for the backend command.
+func (r *recordingSandboxes) outputCalls(command string) []outputCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []outputCall
+	for _, c := range r.outputs {
+		if c.command == command {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (r *recordingSandboxes) Commands(ctx context.Context, id string, q sandbox.CommandQuery) ([]sandbox.Command, error) {
@@ -223,9 +253,12 @@ type rig struct {
 	signer   *stubSigner
 	sandbox  ids.SandboxID
 	backend  string
+	// outDir is the root of the output store.
+	outDir string
 }
 
-func newRig(t *testing.T) *rig {
+// newRig returns a rig; opts change the service's options before it is made.
+func newRig(t *testing.T, opts ...func(*Options)) *rig {
 	t.Helper()
 	ctx := tenantCtx(t, "tenant-a")
 	fake := sandboxfake.New()
@@ -233,7 +266,8 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := output.NewStore(t.TempDir())
+	outDir := t.TempDir()
+	store, err := output.NewStore(outDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,11 +282,12 @@ func newRig(t *testing.T) *rig {
 		signer:   &stubSigner{},
 		sandbox:  ids.New[ids.SandboxID](),
 		backend:  backend.ID,
+		outDir:   outDir,
 	}
 	r.records.SeedSandbox(ctx, Sandbox{
 		ID: r.sandbox, Project: ids.New[ids.ProjectID](), Kind: exec.KindSession, State: SandboxRunning, BackendID: backend.ID,
 	})
-	r.svc, err = New(Options{
+	o := Options{
 		Sandboxes:     r.sb,
 		Records:       r.records,
 		Output:        store,
@@ -260,7 +295,11 @@ func newRig(t *testing.T) *rig {
 		Tools:         r.tools,
 		Signer:        r.signer,
 		RetryInterval: time.Millisecond,
-	})
+	}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	r.svc, err = New(o)
 	if err != nil {
 		t.Fatal(err)
 	}

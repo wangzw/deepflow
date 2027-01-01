@@ -715,3 +715,101 @@ func TestFakeReadBreaksWhileUnreachable(t *testing.T) {
 		t.Fatalf("read after recovery: %q %v", buf[:n], err)
 	}
 }
+
+// TestFakeReadStartsAtOffsetMinusN checks speed's contract for an output
+// reader: Offset changes only in Read, the n bytes a Read returns start at
+// Offset() - n and never span a gap, and after io.EOF an Offset past the last
+// byte returned shows that the end of the stream was deleted.
+func TestFakeReadStartsAtOffsetMinusN(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	buf := make([]byte, 64)
+	open := func(t *testing.T, c sandbox.Command) sandbox.OutputReader {
+		t.Helper()
+		r, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Follow: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		return r
+	}
+	// read returns the bytes of one Read, where they start by Offset() - n,
+	// and the Offset taken before the Read.
+	read := func(r sandbox.OutputReader) (data string, start, before int64, err error) {
+		before = r.Offset()
+		n, err := r.Read(buf)
+		return string(buf[:n]), r.Offset() - int64(n), before, err
+	}
+
+	t.Run("deleted output after a read, the next bytes already held", func(t *testing.T) {
+		c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+		if err := f.AppendOutput(c.ID, sandbox.Stdout, []byte("AAAA")); err != nil {
+			t.Fatal(err)
+		}
+		r := open(t, c)
+		n, err := r.Read(buf)
+		if err != nil || string(buf[:n]) != "AAAA" {
+			t.Fatalf("first read: %q %v", buf[:n], err)
+		}
+		// Before Offset is taken, the next output is written and deleted, and
+		// the output after it is held.
+		_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("BBBB"))
+		if err = f.DeleteOutput(c.ID, sandbox.Stdout, 8); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("CCCC"))
+		if start := r.Offset() - int64(n); start != 0 {
+			t.Fatalf("the first read's bytes start at %d by Offset() - n, want 0", start)
+		}
+		data, start, before, err := read(r)
+		if err != nil || data != "CCCC" || start != 8 || before != 4 {
+			t.Fatalf("read after the gap: %q at %d after Offset %d, %v; want \"CCCC\" at 8 after 4", data, start, before, err)
+		}
+		_ = f.Exit(c.ID, 0)
+		if data, _, _, err := read(r); data != "" || !errors.Is(err, io.EOF) || r.Offset() != 12 {
+			t.Fatalf("end: %q %v, Offset %d; want io.EOF at 12", data, err, r.Offset())
+		}
+	})
+
+	t.Run("new output dropped between held bytes", func(t *testing.T) {
+		c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+		_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("AAAA"))
+		if err := f.DropOutput(c.ID, sandbox.Stdout, 4); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("CCCC"))
+		if held, first, _ := f.Retained(c.ID, sandbox.Stdout); string(held) != "AAAACCCC" || first != 0 {
+			t.Fatalf("held %q from %d", held, first)
+		}
+		r := open(t, c)
+		for _, want := range []struct {
+			data          string
+			start, before int64
+		}{{"AAAA", 0, 0}, {"CCCC", 8, 4}} {
+			data, start, before, err := read(r)
+			if err != nil || data != want.data || start != want.start || before != want.before {
+				t.Fatalf("read: %q at %d after Offset %d, %v; want %q at %d after %d",
+					data, start, before, err, want.data, want.start, want.before)
+			}
+		}
+	})
+
+	t.Run("the end of the stream dropped", func(t *testing.T) {
+		c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+		_ = f.AppendOutput(c.ID, sandbox.Stdout, []byte("AAAA"))
+		_ = f.DropOutput(c.ID, sandbox.Stdout, 6)
+		_ = f.Exit(c.ID, 0)
+		_ = f.DropOutput(c.ID, sandbox.Stdout, 100)
+		r := open(t, c)
+		if data, start, _, err := read(r); err != nil || data != "AAAA" || start != 0 {
+			t.Fatalf("read: %q at %d, %v", data, start, err)
+		}
+		if r.Offset() != 4 {
+			t.Fatalf("Offset after the last bytes %d, want 4", r.Offset())
+		}
+		if data, _, _, err := read(r); data != "" || !errors.Is(err, io.EOF) || r.Offset() != 10 {
+			t.Fatalf("end: %q %v, Offset %d; want io.EOF at 10", data, err, r.Offset())
+		}
+	})
+}

@@ -4,23 +4,31 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/vislake/speed/pkg/sandbox"
 )
 
-// stream holds the retained bytes of one output stream. data holds the bytes
-// at offsets [start, start+len(data)); everything else up to total has been
-// delivered or deleted. floor is the offset below which bytes are dropped as
-// they arrive.
+// stream holds the retained bytes of one output stream as spans in offset
+// order with gaps between them; everything else up to total has been
+// delivered, deleted or dropped. floor is the offset below which bytes are
+// dropped as they arrive.
 type stream struct {
-	data    []byte
-	start   int64
+	spans   []span
 	total   int64
 	floor   int64
 	discard bool
 	reading bool
 }
+
+// span is held bytes that are contiguous in the stream, starting at at.
+type span struct {
+	at   int64
+	data []byte
+}
+
+func (sp span) end() int64 { return sp.at + int64(len(sp.data)) }
 
 func (s *stream) append(p []byte) {
 	off := s.total
@@ -29,35 +37,28 @@ func (s *stream) append(p []byte) {
 		s.floor = s.total
 		return
 	}
-	if off+int64(len(p)) <= s.floor {
+	skip := max(s.floor-off, 0)
+	if skip >= int64(len(p)) {
 		return
 	}
-	if len(s.data) == 0 {
-		skip := max(s.floor-off, 0)
-		s.start = off + skip
-		s.data = append(s.data[:0], p[skip:]...)
+	off, p = off+skip, p[skip:]
+	if n := len(s.spans); n > 0 && s.spans[n-1].end() == off {
+		s.spans[n-1].data = append(s.spans[n-1].data, p...)
 		return
 	}
-	s.data = append(s.data, p...)
+	s.spans = append(s.spans, span{at: off, data: slices.Clone(p)})
 }
 
 // trim deletes the bytes below upTo and drops later arrivals below it.
 func (s *stream) trim(upTo int64) {
 	s.floor = max(s.floor, upTo)
-	if len(s.data) == 0 {
-		return
+	for len(s.spans) > 0 && s.spans[0].end() <= s.floor {
+		s.spans = s.spans[1:]
 	}
-	n := min(max(s.floor-s.start, 0), int64(len(s.data)))
-	s.data = s.data[n:]
-	s.start += n
-}
-
-// first is the offset of the first byte still held.
-func (s *stream) first() int64 {
-	if len(s.data) == 0 {
-		return s.total
+	if len(s.spans) > 0 && s.spans[0].at < s.floor {
+		s.spans[0].data = s.spans[0].data[s.floor-s.spans[0].at:]
+		s.spans[0].at = s.floor
 	}
-	return s.start
 }
 
 // AppendOutput adds bytes to one of the command's output streams. A command
@@ -88,7 +89,9 @@ func (f *Fake) AppendOutput(commandID string, st sandbox.Stream, p []byte) error
 // Output opens a reader on one stream of the command, from the offset. The
 // bytes below the offset are deleted, and what the reader delivers is deleted
 // after it. Only one reader is open on a stream: a second Output waits until
-// the first is closed or ctx ends.
+// the first is closed or ctx ends. The reader keeps speed's offset contract:
+// its Offset changes only in Read, and the n bytes a Read returns start at
+// Offset() - n.
 func (f *Fake) Output(ctx context.Context, commandID string, q sandbox.OutputQuery) (sandbox.OutputReader, error) {
 	if q.Stream == "" {
 		q.Stream = sandbox.Stdout
@@ -158,8 +161,48 @@ func (f *Fake) DiscardOutput(_ context.Context, commandID string) error {
 	return nil
 }
 
-// Retained returns the bytes of the stream that are still held, and the
-// offset of the first of them.
+// DeleteOutput deletes the held bytes of the stream below upTo, as the
+// backend deletes the earliest output over its limit.
+func (f *Fake) DeleteOutput(commandID string, st sandbox.Stream, upTo int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.visible(commandID)
+	if c == nil {
+		return sandbox.ErrCommandNotFound
+	}
+	s, ok := c.streams[st]
+	if !ok {
+		return sandbox.ErrInvalidRequest
+	}
+	s.trim(upTo)
+	f.broadcast()
+	return nil
+}
+
+// DropOutput makes the command write n bytes to the stream that the backend
+// has no room for: their offsets are taken and nothing is held, so the next
+// bytes held follow a gap, and a command that ends meanwhile ends with its
+// tail deleted. A command that is finished writes nothing more.
+func (f *Fake) DropOutput(commandID string, st sandbox.Stream, n int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.visible(commandID)
+	if c == nil {
+		return sandbox.ErrCommandNotFound
+	}
+	s, ok := c.streams[st]
+	if !ok || n < 0 {
+		return sandbox.ErrInvalidRequest
+	}
+	if c.cmd.State != sandbox.CommandFinished {
+		s.total += n
+	}
+	return nil
+}
+
+// Retained returns the bytes of the stream that are still held, gaps between
+// them closed up, and the offset of the first of them; with none held, the
+// offset is the end of the stream.
 func (f *Fake) Retained(commandID string, st sandbox.Stream) ([]byte, int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -171,7 +214,15 @@ func (f *Fake) Retained(commandID string, st sandbox.Stream) ([]byte, int64, err
 	if !ok {
 		return nil, 0, sandbox.ErrInvalidRequest
 	}
-	return append([]byte(nil), s.data...), s.first(), nil
+	var held []byte
+	for _, sp := range s.spans {
+		held = append(held, sp.data...)
+	}
+	first := s.total
+	if len(s.spans) > 0 {
+		first = s.spans[0].at
+	}
+	return held, first, nil
 }
 
 type reader struct {
@@ -184,19 +235,23 @@ type reader struct {
 	closed chan struct{}
 }
 
-// Offset is the offset of the first byte the next Read returns.
+// Offset is the position reading has reached: the requested offset at first,
+// then just past the last byte a Read returned or past deleted output a Read
+// skipped. It changes only in Read and never looks at what is held.
 func (r *reader) Offset() int64 {
 	r.f.mu.Lock()
 	defer r.f.mu.Unlock()
-	return max(r.pos, r.s.first())
+	return r.pos
 }
 
-// Read returns the bytes held at the position, jumping ahead over bytes that
-// were deleted. Without Follow it ends with io.EOF at the end of what is
-// saved; with Follow it waits for new output until the command has finished.
-// While the backend is unreachable a Read, blocked ones included, fails with
-// an error wrapping ErrRuntimeUnavailable, which tells a broken read from a
-// normal end. It also returns when the reader is closed.
+// Read returns the bytes of the first span held at or after the position,
+// skipping deleted bytes before it; the bytes of one Read never span a gap.
+// Without Follow it ends with io.EOF at the end of what is held; with Follow
+// it waits for new output until the command has finished. At io.EOF the
+// position moves past a deleted end of the stream. While the backend is
+// unreachable a Read, blocked ones included, fails with an error wrapping
+// ErrRuntimeUnavailable, which tells a broken read from a normal end. It also
+// returns when the reader is closed.
 func (r *reader) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -214,17 +269,17 @@ func (r *reader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		s := r.s
-		if first := s.first(); r.pos < first {
-			r.pos = first
-		}
-		if r.pos < s.total && len(s.data) > 0 {
-			n := copy(p, s.data[r.pos-s.start:])
+		if i := slices.IndexFunc(s.spans, func(sp span) bool { return sp.end() > r.pos }); i >= 0 {
+			sp := s.spans[i]
+			r.pos = max(r.pos, sp.at)
+			n := copy(p, sp.data[r.pos-sp.at:])
 			r.pos += int64(n)
 			s.trim(r.pos)
 			r.f.mu.Unlock()
 			return n, nil
 		}
 		if !r.follow || r.c.cmd.State == sandbox.CommandFinished || r.c.sandbox.destroyed {
+			r.pos = max(r.pos, s.total)
 			r.f.mu.Unlock()
 			return 0, io.EOF
 		}
