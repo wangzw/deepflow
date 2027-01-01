@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/vislake/speed/pkg/clock"
@@ -50,6 +51,9 @@ func (s *controlSkeleton) run(ctx context.Context, c Caller, call controlCall) (
 	}
 	reply, err := call.Invoke(ctx, controlOrigin{Key: key, Conversation: c.Conversation, Words: e.Control.Words})
 	if err != nil {
+		return controlRecord{}, err
+	}
+	if err = controlReplyValid(call.Control, reply); err != nil {
 		return controlRecord{}, err
 	}
 	if e, err = s.finish(ctx, c.Conversation, e.No, reply); err != nil {
@@ -107,6 +111,27 @@ func (s *controlSkeleton) register(ctx context.Context, c Caller, call controlCa
 		s.seq.Bump()
 	}
 	return e, nil
+}
+
+// controlReplyValid refuses a reply to control that the provider's contract
+// does not allow: an outcome other than ControlApplied, ControlNotApplied and
+// ControlPending, ControlNotApplied without a reason, and ControlPending from
+// register-project, which returns its final outcome.
+func controlReplyValid(control string, reply controlReply) error {
+	switch reply.Outcome {
+	case ControlApplied:
+	case ControlNotApplied:
+		if strings.TrimSpace(reply.Reason) == "" {
+			return fmt.Errorf("intake: invalid reply to %s: not applied without a reason", control)
+		}
+	case ControlPending:
+		if control == controlIDRegisterProject {
+			return fmt.Errorf("intake: invalid reply to %s: pending, but the control returns its final outcome", control)
+		}
+	default:
+		return fmt.Errorf("intake: invalid reply to %s: unknown outcome %q", control, reply.Outcome)
+	}
+	return nil
 }
 
 // finish writes a final reply onto entry no if it is still pending and

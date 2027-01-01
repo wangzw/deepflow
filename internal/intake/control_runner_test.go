@@ -248,11 +248,11 @@ func TestControlSkeletonAttachesVerbatimWords(t *testing.T) {
 		c := controlCaller(tenantA, conv)
 		rig.words.answer("first words", "later words")
 		v := &controlInvokes{reply: intake.ControlReply{Outcome: intake.ControlPending}}
-		first, err := rig.run(ctx, c, controlCallOf("k1", controlRegister, "/srv/p", true, v))
+		first, err := rig.run(ctx, c, controlCallOf("k1", controlWithdraw, "r-1", true, v))
 		if err != nil {
 			t.Fatalf("first run: %v", err)
 		}
-		again, err := rig.run(ctx, c, controlCallOf("k1", controlRegister, "/srv/p", true, v))
+		again, err := rig.run(ctx, c, controlCallOf("k1", controlWithdraw, "r-1", true, v))
 		if err != nil {
 			t.Fatalf("repeated run: %v", err)
 		}
@@ -275,14 +275,15 @@ func TestControlSkeletonAttachesVerbatimWords(t *testing.T) {
 // change.
 func TestControlSkeletonRegistersBeforeInvoking(t *testing.T) {
 	cases := []struct {
-		name   string
-		reply  intake.ControlReply
-		bumps  int
-		reason string
+		name    string
+		control string
+		reply   intake.ControlReply
+		bumps   int
+		reason  string
 	}{
-		{name: "applied", reply: intake.ControlReply{Outcome: intake.ControlApplied}, bumps: 2},
-		{name: "not applied", reply: intake.ControlReply{Outcome: intake.ControlNotApplied, Reason: "no such directory"}, bumps: 2, reason: "no such directory"},
-		{name: "pending", reply: intake.ControlReply{Outcome: intake.ControlPending, Reason: "ignored"}, bumps: 1},
+		{name: "applied", control: controlRegister, reply: intake.ControlReply{Outcome: intake.ControlApplied}, bumps: 2},
+		{name: "not applied", control: controlRegister, reply: intake.ControlReply{Outcome: intake.ControlNotApplied, Reason: "no such directory"}, bumps: 2, reason: "no such directory"},
+		{name: "pending", control: controlWithdraw, reply: intake.ControlReply{Outcome: intake.ControlPending, Reason: "ignored"}, bumps: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -299,7 +300,7 @@ func TestControlSkeletonRegistersBeforeInvoking(t *testing.T) {
 					t.Errorf("read while invoked: %v", err)
 				}
 			}}
-			rec, err := rig.run(ctx, c, controlCallOf("k1", controlRegister, "/srv/p", true, v))
+			rec, err := rig.run(ctx, c, controlCallOf("k1", tc.control, "/srv/p", true, v))
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
@@ -429,7 +430,7 @@ func TestControlSkeletonKeepsFinalOutcome(t *testing.T) {
 					return err
 				})
 			}}
-			rec, err := rig.run(ctx, c, controlCallOf("k1", controlRegister, "/srv/p", true, v))
+			rec, err := rig.run(ctx, c, controlCallOf("k1", controlWithdraw, "r-1", true, v))
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
@@ -442,6 +443,46 @@ func TestControlSkeletonKeepsFinalOutcome(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestControlSkeletonRefusesInvalidReply checks that a reply flow's contract
+// does not allow is a failure of run that leaves the entry pending for a
+// retry with the same key.
+func TestControlSkeletonRefusesInvalidReply(t *testing.T) {
+	refused := func(t *testing.T, control string, reply intake.ControlReply) {
+		t.Helper()
+		rig := newControlRig(t)
+		ctx := inTenant(t, tenantA)
+		conv := controlConversation(t, ctx, rig.h, nil, nil)
+		c := controlCaller(tenantA, conv)
+		v := &controlInvokes{reply: reply}
+		rec, err := rig.run(ctx, c, controlCallOf("k1", control, "/srv/p", true, v))
+		if err == nil || errors.Is(err, intake.ErrInvalidRequest) {
+			t.Fatalf("run with reply %+v = %+v, %v; want a failure that does not blame the request", reply, rec, err)
+		}
+		controlWantSettled(t, controlOnlyRow(t, ctx, rig.h, conv), intake.ControlPending, "")
+		if got := intake.ControlBumps(rig.seq); got != 1 {
+			t.Fatalf("bumps = %d, want 1 (only the registration)", got)
+		}
+		v.reply = intake.ControlReply{Outcome: intake.ControlApplied}
+		if rec, err = rig.run(ctx, c, controlCallOf("k1", control, "/srv/p", true, v)); err != nil || rec.Outcome != intake.ControlApplied {
+			t.Fatalf("retry = %+v, %v; want applied", rec, err)
+		}
+	}
+
+	t.Run("an outcome other than applied, not applied or pending", func(t *testing.T) {
+		for _, outcome := range []intake.ControlOutcome{"", "done"} {
+			refused(t, controlWithdraw, intake.ControlReply{Outcome: outcome, Reason: "why"})
+		}
+	})
+	t.Run("not applied without a reason", func(t *testing.T) {
+		for _, reason := range []string{"", " \n\t"} {
+			refused(t, controlWithdraw, intake.ControlReply{Outcome: intake.ControlNotApplied, Reason: reason})
+		}
+	})
+	t.Run("pending reply to register a project", func(t *testing.T) {
+		refused(t, controlRegister, intake.ControlReply{Outcome: intake.ControlPending})
+	})
 }
 
 // TestControlSkeletonRefusesDiscardedConversation checks that a conversation
