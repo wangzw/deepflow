@@ -51,10 +51,28 @@ type BranchView struct {
 	Entries     []EntryView
 	Blockers    []Blocker
 	UrgentWaits []UrgentWait
+	// LastLanded is the entry that landed last on the target, nil when none
+	// has.
+	LastLanded *Landing
 }
+
+// Landing is how a boarding entry landed. Segment is empty when AsLanded
+// is set: the entry ended as landed without a segment.
+type Landing struct {
+	Unit     ids.ItemID
+	Approval ids.ApprovalID
+	Segment  SegmentID
+	At       time.Time
+	AsLanded bool
+}
+
+// EntryID identifies a boarding entry. Train generates it, unique within the
+// project; callers treat it as opaque and use it together with the project.
+type EntryID string
 
 // EntryView is the state of one boarding entry.
 type EntryView struct {
+	ID       EntryID
 	Unit     ids.ItemID
 	Approval ids.ApprovalID
 	Target   string
@@ -70,6 +88,11 @@ type EntryView struct {
 	// QueuePosition counts from 1 among queued entries and is 0 otherwise.
 	QueuePosition int
 	Waiting       *Waiting
+	// Waits holds each thing the entry directly waits for. It is filled for
+	// an unfinished entry, and for an ended one only while a script step of
+	// the train still runs on its build location; it is empty when the entry
+	// waits for nothing.
+	Waits         []Wait
 	Held          bool
 	HeldSince     time.Time
 	BlockingSince time.Time
@@ -116,11 +139,80 @@ const (
 	WaitingProjectSandbox WaitingKind = "project-sandbox"
 )
 
-// Waiting is the reason an entry waits and since when.
+// Waiting is the reason an entry waits and since when, summarised from the
+// entry's Waits for display. Kind follows the first of these that applies,
+// and Since is the Since of the wait it names:
+//
+//   - own-unit while the entry is held: WaitingHeld;
+//   - paused: WaitingPaused;
+//   - own-unit while the entry awaits an answer: WaitingTargetMissing when
+//     the open report's reason is ReasonTargetMissing, else WaitingAnswer;
+//   - segment or held-in-base while BaseWait is set: WaitingBaseLanding;
+//   - dependency: WaitingDependency;
+//   - unit-ahead: WaitingHead, with Behind set to the wait's Unit;
+//   - target-broken: WaitingTargetBroken;
+//   - segment of a queued entry: WaitingFailedSegment when that segment has
+//     failed, else WaitingTrainFull;
+//   - project-sandbox: WaitingProjectSandbox.
+//
+// An entry none of these applies to, such as one building or on the train
+// without a hold or pause, has no Waiting.
 type Waiting struct {
 	Kind   WaitingKind
 	Behind ids.ItemID
 	Since  time.Time
+}
+
+// WaitOn names what a boarding entry or an unfinished segment directly waits
+// for. The set is open: a consumer treats an unknown value as opaque text.
+type WaitOn string
+
+// The things waited for. Each names the Wait fields it sets besides On and
+// Since.
+const (
+	// WaitOnUnitAhead sets Unit, the unit of the entry taken just before in
+	// the queue; the building entry counts, and an urgent entry waits for the
+	// previous urgent one.
+	WaitOnUnitAhead WaitOn = "unit-ahead"
+	// WaitOnDependency sets Unit and Until of a boarding dependency not yet
+	// satisfied.
+	WaitOnDependency WaitOn = "dependency"
+	// WaitOnHeldInBase sets Unit, a held unit whose segment is in the base a
+	// land-as-landed answer waits for.
+	WaitOnHeldInBase WaitOn = "held-in-base"
+	// WaitOnOwnUnit sets Unit, the entry's or segment's own unit, while the
+	// entry is held or awaits an answer.
+	WaitOnOwnUnit WaitOn = "own-unit"
+	// WaitOnSegment sets Segment, a segment on the train.
+	WaitOnSegment WaitOn = "segment"
+	// WaitOnAction sets Action and ActionKind of an action recorded and not
+	// done, retried ones included.
+	WaitOnAction WaitOn = "action"
+	// WaitOnBuild is the entry's own build.
+	WaitOnBuild WaitOn = "build"
+	// WaitOnCheck is the segment's own check.
+	WaitOnCheck WaitOn = "check"
+	// WaitOnCheckCapacity is the platform's check capacity.
+	WaitOnCheckCapacity WaitOn = "check-capacity"
+	// WaitOnTargetBroken is the target branch's breakage.
+	WaitOnTargetBroken WaitOn = "target-broken"
+	// WaitOnPaused is the project's pause.
+	WaitOnPaused WaitOn = "paused"
+	// WaitOnProjectSandbox is the project sandbox that cannot be used.
+	WaitOnProjectSandbox WaitOn = "project-sandbox"
+)
+
+// Wait is one thing a boarding entry or an unfinished segment directly waits
+// for. Which fields are set follows On. Action equals BlockedAction.ID of the
+// same action. Since is when the wait began, zero when unknown.
+type Wait struct {
+	On         WaitOn
+	Unit       ids.ItemID
+	Until      Step
+	Segment    SegmentID
+	Action     string
+	ActionKind ActionKind
+	Since      time.Time
 }
 
 // Blocker is a boarding entry that holds up the train.
@@ -151,7 +243,9 @@ type UrgentWait struct {
 
 // SegmentView is the state of one segment.
 type SegmentView struct {
-	ID       SegmentID
+	ID SegmentID
+	// Entry is the boarding entry the segment belongs to.
+	Entry    EntryID
 	Unit     ids.ItemID
 	Approval ids.ApprovalID
 	Target   string
@@ -171,6 +265,12 @@ type SegmentView struct {
 	VoidReason      VoidReason
 	States          []StateTime
 	BuildStartedAt  time.Time
+	// Waits holds each thing an unfinished segment directly waits for; it is
+	// empty for an ended one.
+	Waits []Wait
+	// CheckQueuePosition counts from 1 among the project's segments that may
+	// start or retry a check and wait for check capacity, and is 0 otherwise.
+	CheckQueuePosition int
 }
 
 // StateTime is when a segment entered a state.
@@ -261,6 +361,75 @@ const (
 	ActionDeleteBranch      ActionKind = "delete-branch"
 )
 
+// ActionStage says which part of the train's work an action kind belongs to.
+type ActionStage string
+
+// The action stages.
+const (
+	StageBuild ActionStage = "build"
+	StageLand  ActionStage = "land"
+	StageOther ActionStage = "other"
+)
+
+type actionClass struct {
+	kind     ActionKind
+	stage    ActionStage
+	platform bool
+	sandbox  bool
+}
+
+var actionClasses = []actionClass{
+	{ActionFetch, StageBuild, true, true},
+	{ActionReplay, StageBuild, false, true},
+	{ActionBasicCheck, StageBuild, false, true},
+	{ActionPush, StageBuild, true, true},
+	{ActionRestore, StageBuild, false, true},
+	{ActionResumeSandbox, StageBuild, false, true},
+	{ActionCheckCredentials, StageBuild, false, false},
+	{ActionStartCheck, StageOther, true, false},
+	{ActionReadConclusion, StageOther, true, false},
+	{ActionRetryCheck, StageOther, true, false},
+	{ActionCancelCheck, StageOther, true, false},
+	{ActionCloseCheckRequest, StageOther, true, false},
+	{ActionReadTip, StageOther, true, false},
+	{ActionReadTipConclusion, StageOther, true, false},
+	{ActionCheckContains, StageOther, true, false},
+	{ActionReadCapacity, StageOther, true, false},
+	{ActionFastForward, StageLand, true, false},
+	{ActionDeleteBranch, StageOther, true, false},
+}
+
+// ActionKinds returns every declared action kind in declaration order, in a
+// new slice on each call.
+func ActionKinds() []ActionKind {
+	kinds := make([]ActionKind, len(actionClasses))
+	for i, c := range actionClasses {
+		kinds[i] = c.kind
+	}
+	return kinds
+}
+
+func (k ActionKind) class() actionClass {
+	for _, c := range actionClasses {
+		if c.kind == k {
+			return c
+		}
+	}
+	return actionClass{kind: k, stage: StageOther}
+}
+
+// Stage returns the stage the kind belongs to, StageOther for an unknown
+// kind.
+func (k ActionKind) Stage() ActionStage { return k.class().stage }
+
+// UsesPlatform reports whether an action of the kind calls the code hosting
+// platform; false for an unknown kind.
+func (k ActionKind) UsesPlatform() bool { return k.class().platform }
+
+// UsesSandbox reports whether an action of the kind runs in a sandbox; false
+// for an unknown kind.
+func (k ActionKind) UsesSandbox() bool { return k.class().sandbox }
+
 // BlockedClass classifies why an action keeps failing. The values are the
 // markers reconcile shares.
 type BlockedClass string
@@ -281,18 +450,26 @@ const (
 
 // BlockedAction is an action that fails consecutively and is still retried.
 type BlockedAction struct {
-	// ID is opaque and stays the same while the action is retried.
-	ID      string
+	// ID is opaque and stays the same while the action is retried; a Wait on
+	// the same action carries it as Action.
+	ID string
+	// Kind is the failing action's kind; for an observation of a tip
+	// (ActionReadTip), the kind of the call within it that fails when known.
 	Kind    ActionKind
 	Project ids.ProjectID
 	Target  string
-	// Unit is the affected entry's unit, empty when none.
+	// Unit is the affected entry's unit and Entry the entry, both empty when
+	// none.
 	Unit          ids.ItemID
+	Entry         EntryID
 	Segment       SegmentID
 	FirstFailedAt time.Time
 	Attempts      int
 	Class         BlockedClass
 	Directory     string
 	Credentials   []string
-	LastError     string
+	// LastError is a classified one-line text of the latest failure. It holds
+	// no host path, no raw error text of speed or a database driver and no
+	// credential value.
+	LastError string
 }

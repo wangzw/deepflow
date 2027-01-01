@@ -45,6 +45,7 @@ type Event struct {
 
 // EntryRef identifies the boarding entry an event concerns.
 type EntryRef struct {
+	ID       EntryID
 	Unit     ids.ItemID
 	Approval ids.ApprovalID
 	Target   string

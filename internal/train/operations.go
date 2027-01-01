@@ -42,10 +42,12 @@ type SubmitRequest struct {
 	BuildLocation string
 }
 
-// SubmitResult is the result of a Submit that was not rejected. Seq is the
-// boarding entry's sequence number, zero for OutcomeLanded.
+// SubmitResult is the result of a Submit that was not rejected. Entry is the
+// boarding entry's identifier and Seq its sequence number; both are zero for
+// OutcomeLanded.
 type SubmitResult struct {
 	Outcome Outcome
+	Entry   EntryID
 	Seq     int64
 }
 

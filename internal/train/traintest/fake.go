@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -49,6 +50,9 @@ type Fake struct {
 	CheckDurationsFunc     func(ctx context.Context, tx *gorm.DB, f train.Filter) ([]train.CheckDuration, error)
 	UnavailablePeriodsFunc func(ctx context.Context, tx *gorm.DB, f train.Filter) ([]train.UnavailablePeriod, error)
 	BlockedActionsFunc     func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]train.BlockedAction, error)
+	RecentEntriesFunc      func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, endedSince time.Time) ([]train.EntryView, error)
+	EntriesByIDFunc        func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, entries []train.EntryID) ([]train.EntryView, error)
+	SegmentsFunc           func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, segments []train.SegmentID) ([]train.SegmentView, error)
 
 	ChangeSeqFunc  func() uint64
 	WaitChangeFunc func(ctx context.Context, seen uint64) (uint64, error)
@@ -239,6 +243,33 @@ func (f *Fake) BlockedActions(ctx context.Context, tx *gorm.DB, project ids.Proj
 		return nil, notScripted("BlockedActions")
 	}
 	return f.BlockedActionsFunc(ctx, tx, project)
+}
+
+// RecentEntries implements train.Reader.
+func (f *Fake) RecentEntries(ctx context.Context, tx *gorm.DB, project ids.ProjectID, endedSince time.Time) ([]train.EntryView, error) {
+	f.record("RecentEntries", project, endedSince)
+	if f.RecentEntriesFunc == nil {
+		return nil, notScripted("RecentEntries")
+	}
+	return f.RecentEntriesFunc(ctx, tx, project, endedSince)
+}
+
+// EntriesByID implements train.Reader.
+func (f *Fake) EntriesByID(ctx context.Context, tx *gorm.DB, project ids.ProjectID, entries []train.EntryID) ([]train.EntryView, error) {
+	f.record("EntriesByID", project, entries)
+	if f.EntriesByIDFunc == nil {
+		return nil, notScripted("EntriesByID")
+	}
+	return f.EntriesByIDFunc(ctx, tx, project, entries)
+}
+
+// Segments implements train.Reader.
+func (f *Fake) Segments(ctx context.Context, tx *gorm.DB, project ids.ProjectID, segments []train.SegmentID) ([]train.SegmentView, error) {
+	f.record("Segments", project, segments)
+	if f.SegmentsFunc == nil {
+		return nil, notScripted("Segments")
+	}
+	return f.SegmentsFunc(ctx, tx, project, segments)
 }
 
 // ChangeSeq implements changeseq.Waiter; unscripted it returns 0.

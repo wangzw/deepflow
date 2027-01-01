@@ -2,6 +2,7 @@ package train
 
 import (
 	"context"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -58,6 +59,23 @@ type Reader interface {
 	// BlockedActions returns the actions that fail consecutively and are
 	// still retried, the oldest first failure first.
 	BlockedActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]BlockedAction, error)
+
+	// RecentEntries returns every unfinished boarding entry of the project,
+	// every ended one whose build location still runs a script step of the
+	// train, and each unit's most recently ended entry when it ended at or
+	// after endedSince (a zero endedSince selects every unit's). Each entry
+	// appears once, in Seq order.
+	RecentEntries(ctx context.Context, tx *gorm.DB, project ids.ProjectID, endedSince time.Time) ([]EntryView, error)
+
+	// EntriesByID returns the boarding entries with the given identifiers in
+	// Seq order, omitting unknown ones. More than 1000 identifiers, or one
+	// that is not a boarding entry's identifier, is ErrInvalidRequest.
+	EntriesByID(ctx context.Context, tx *gorm.DB, project ids.ProjectID, entries []EntryID) ([]EntryView, error)
+
+	// Segments returns the segments with the given identifiers, oldest first,
+	// omitting unknown ones. More than 1000 identifiers, or one that is not a
+	// segment's identifier, is ErrInvalidRequest.
+	Segments(ctx context.Context, tx *gorm.DB, project ids.ProjectID, segments []SegmentID) ([]SegmentView, error)
 }
 
 var _ changeseq.Waiter = Reader(nil)
