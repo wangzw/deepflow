@@ -336,6 +336,82 @@ func TestFollowerWaitsForBackgroundTasks(t *testing.T) {
 	}
 }
 
+// TestFollowerInitAndResultAfterResult checks that the init and result events
+// Claude Code emits after a turn's result when a background subagent returns
+// are accepted, and that the last result gives the end value and the outcome.
+// usage-background-subagent has one such turn; the constructed stream has the
+// shape of a run that gave three results for one message: the subagent's
+// hand-back turn, echoed as a synthetic message, then a further init and a
+// result with no turns and no terminal_reason.
+func TestFollowerInitAndResultAfterResult(t *testing.T) {
+	const file = "usage-background-subagent.jsonl"
+	r := replaySample(t, file)
+	for _, c := range []struct {
+		line, inits, results int
+		ended                bool
+	}{{13, 1, 1, true}, {22, 2, 1, false}, {24, 2, 2, true}} {
+		if st, s := r.steps[c.line], r.sums[c.line]; st.TurnEnded != c.ended || s.Inits != c.inits || s.Results != c.results {
+			t.Errorf("%s line %d: turn ended %v, inits %d, results %d; want %v %d %d",
+				file, c.line, st.TurnEnded, s.Inits, s.Results, c.ended, c.inits, c.results)
+		}
+	}
+	checkLastResultDecides(t, file, r.f.Summary(), string(sampleLines(t, file)[24]))
+
+	const (
+		lineSubagent     = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"sub-done"}]},"parent_tool_use_id":"toolu_1"}`
+		lineBackground0  = `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`
+		lineHandBackEcho = `{"type":"user","message":{"role":"user","content":"Another Claude session sent a message"},"parent_tool_use_id":null,` +
+			`"uuid":"68f91b2c-7345-43b2-9412-6f9e2a29c298","isReplay":true,"isSynthetic":true,"origin":{"kind":"peer","from":"a5dc6073b2d8e819f"}}`
+		usage            = `"modelUsage":{"claude-haiku-5-5":{"inputTokens":9,"outputTokens":40,"cacheReadInputTokens":70,"cacheCreationInputTokens":11}},"total_cost_usd":0.0074`
+		lineHandBackDone = `{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":1,` + usage + `}`
+		lineNoTurnResult = `{"type":"result","subtype":"success","is_error":false,"num_turns":0,` + usage + `}`
+	)
+	first := pendingMsg("first", agent.PurposeFirstInput, false)
+	f := NewFollower()
+	f.Wrote(first)
+	feed(t, f, initLine(serverConnected), echoLine(first.UUID), lineAssistant, lineBackground1, lineResult)
+	if f.ShouldClose() {
+		t.Error("ShouldClose true at the first result while a background task runs")
+	}
+	feed(t, f, lineSubagent, lineBackground0, initLine(serverConnected))
+	if st := feed(t, f, lineHandBackEcho); len(st.Confirmed) != 0 {
+		t.Errorf("the hand-back echo confirmed %q with nothing pending", st.Confirmed)
+	}
+	if st := feed(t, f, lineAssistant, lineHandBackDone); !st.TurnEnded || !f.ShouldClose() {
+		t.Errorf("hand-back result: turn ended %v, ShouldClose %v; want true true", st.TurnEnded, f.ShouldClose())
+	}
+	feed(t, f, initLine(serverConnected))
+	if f.ShouldClose() {
+		t.Error("ShouldClose true after the third init")
+	}
+	if st := feed(t, f, lineNoTurnResult); !st.TurnEnded || !f.ShouldClose() {
+		t.Errorf("third result: turn ended %v, ShouldClose %v; want true true", st.TurnEnded, f.ShouldClose())
+	}
+	if s := f.Summary(); s.Inits != 3 || s.Results != 3 || s.BackgroundTasks != 0 || len(s.Pending) != 0 || s.APIError != "" || s.LastTurnInGap {
+		t.Errorf("constructed: summary %+v", s)
+	}
+	checkLastResultDecides(t, "constructed", f.Summary(), lineNoTurnResult)
+}
+
+// checkLastResultDecides checks that the end value is the usage of last, the
+// run's last result event, and that the run is judged by its result file.
+func checkLastResultDecides(t *testing.T, name string, s Summary, last string) {
+	t.Helper()
+	var r resultFacts
+	if err := json.Unmarshal([]byte(last), &r); err != nil {
+		t.Fatal(err)
+	}
+	want, err := ParseModelUsage(r.ModelUsage, r.CostUSD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := EndValue(s); got == nil || !reflect.DeepEqual(*got, want) {
+		t.Errorf("%s: end value %+v, want %+v", name, got, want)
+	}
+	o := Judge(Facts{ExitCode: exitCode(0), Stream: s, TranscriptExists: true, ResultFile: validFile})
+	checkOutcome(t, name, o, agent.Outcome{Kind: agent.OutcomeValidResult, Result: validFile.Result})
+}
+
 // TestFollowerBackgroundDisabled checks that a run with background tasks
 // disabled should close at its single result.
 func TestFollowerBackgroundDisabled(t *testing.T) {
