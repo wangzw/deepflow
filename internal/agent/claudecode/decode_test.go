@@ -23,6 +23,8 @@ var kindNames = map[eventKind]string{
 	eventStream:           "stream_event",
 }
 
+const lineInitNoServers = `{"type":"system","subtype":"init","model":"claude-haiku-5-5"}`
+
 func mustDecode(t *testing.T, line string) event {
 	t.Helper()
 	ev, err := decodeEvent([]byte(line))
@@ -254,7 +256,7 @@ func TestDecodeInitMCPServers(t *testing.T) {
 			initLine(serverFailed, `{"name":"other","status":"pending","extra":[1]}`),
 			[]MCPServer{{Name: "deepflow", Status: "failed"}, {Name: "other", Status: "pending"}},
 		},
-		{lineInit, nil},
+		{lineInitNoServers, nil},
 	} {
 		if ev := mustDecode(t, tc.line); ev.Kind != eventInit || !slices.Equal(ev.MCPServers, tc.want) {
 			t.Errorf("decodeEvent(%s) MCP servers %+v, want %+v", tc.line, ev.MCPServers, tc.want)
@@ -268,6 +270,52 @@ func TestDecodeInitMCPServers(t *testing.T) {
 		if ev, err := decodeEvent([]byte(line)); err == nil {
 			t.Errorf("decodeEvent(%s) = %+v, want an error", line, ev)
 		}
+	}
+}
+
+// TestDecodeSyntheticEcho checks that an echo with isSynthetic true or origin
+// kind peer is marked synthetic, that no sample's echo is, and that the two
+// members are read only on echoes.
+func TestDecodeSyntheticEcho(t *testing.T) {
+	const echo = `{"type":"user","isReplay":true,"uuid":"` + testUUID + `"`
+	for _, tc := range []struct {
+		line      string
+		synthetic bool
+	}{
+		{lineHandBackEcho, true},
+		{echo + `,"isSynthetic":true}`, true},
+		{echo + `,"origin":{"kind":"peer"}}`, true},
+		{echo + `,"isSynthetic":false,"origin":{"kind":"task-notification"}}`, false},
+		{echo + `,"origin":null}`, false},
+		{echoLine(testUUID), false},
+	} {
+		if ev := mustDecode(t, tc.line); ev.Kind != eventEcho || ev.UUID == "" || ev.Synthetic != tc.synthetic {
+			t.Errorf("decodeEvent(%s) = kind %s, uuid %q, synthetic %v; want an echo with synthetic %v",
+				tc.line, kindNames[ev.Kind], ev.UUID, ev.Synthetic, tc.synthetic)
+		}
+	}
+	if ev := mustDecode(t, `{"type":"user","isSynthetic":"yes","origin":"cli"}`); ev.Kind != eventOther || ev.Synthetic {
+		t.Errorf("a user event that is no echo = %+v", ev)
+	}
+	for _, line := range []string{echo + `,"isSynthetic":"yes"}`, echo + `,"origin":{"kind":7}}`} {
+		if ev, err := decodeEvent([]byte(line)); err == nil {
+			t.Errorf("decodeEvent(%s) = %+v, want an error", line, ev)
+		}
+	}
+
+	echoes := 0
+	for _, f := range sampleFiles(t) {
+		for i, line := range sampleLines(t, f) {
+			if ev := mustDecode(t, string(line)); ev.Kind == eventEcho {
+				echoes++
+				if ev.Synthetic {
+					t.Errorf("%s line %d: echo decoded as synthetic", f, i)
+				}
+			}
+		}
+	}
+	if echoes != 74 {
+		t.Errorf("%d echoes in the samples, want 74", echoes)
 	}
 }
 

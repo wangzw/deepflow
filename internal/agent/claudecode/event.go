@@ -38,6 +38,9 @@ type event struct {
 	TaskID          string
 	Backgrounded    bool
 	UUID            string
+	// Synthetic marks an echo of a message Claude Code generated itself:
+	// isSynthetic is true or origin.kind is peer.
+	Synthetic bool
 
 	// APIError is the error code an assistant event carries; Claude Code's
 	// synthetic API error message also has APIErrorMessage.
@@ -99,6 +102,8 @@ type streamFacts struct {
 	DeltaType string
 	Text      string
 }
+
+const originPeer = "peer"
 
 var errNoType = errors.New("not a JSON object with a string type")
 
@@ -192,9 +197,20 @@ func (ev *event) decodeUser(line []byte) error {
 	if err := json.Unmarshal(line, &w); err != nil {
 		return err
 	}
-	if w.IsReplay {
-		ev.Kind, ev.UUID = eventEcho, w.UUID
+	if !w.IsReplay {
+		return nil
 	}
+	var e struct {
+		IsSynthetic bool `json:"isSynthetic"`
+		Origin      struct {
+			Kind string `json:"kind"`
+		} `json:"origin"`
+	}
+	if err := json.Unmarshal(line, &e); err != nil {
+		return err
+	}
+	ev.Kind, ev.UUID = eventEcho, w.UUID
+	ev.Synthetic = e.IsSynthetic || e.Origin.Kind == originPeer
 	return nil
 }
 

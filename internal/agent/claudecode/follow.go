@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"time"
 
@@ -48,10 +49,12 @@ type MCPServer struct {
 // Summary is what a Follower has learned from a run's output.
 type Summary struct {
 	// Inits counts the system init events; Model and MCPServers are those of
-	// the last one, MCPServers in the order it lists them.
-	Inits      int
-	Model      string
-	MCPServers []MCPServer
+	// the last one and FirstMCPServers those of the first, each in the order
+	// its event lists them.
+	Inits           int
+	Model           string
+	MCPServers      []MCPServer
+	FirstMCPServers []MCPServer
 	// Results counts the result events; LastResult is the last one, nil when
 	// there is none.
 	Results    int
@@ -92,9 +95,10 @@ func NewFollower() *Follower { return &Follower{} }
 // that was not written is not registered.
 func (f *Follower) Wrote(p Pending) { f.s.Pending = append(f.s.Pending, p) }
 
-// Line applies one stdout line. An echo confirms the pending message carrying
-// its uuid, else the oldest pending message; a result event ends the turn. A
-// line that does not decode returns an error and changes nothing.
+// Line applies one stdout line. An echo of a message Claude Code generated
+// itself confirms nothing; any other echo confirms the pending message
+// carrying its uuid, else the oldest pending message. A result event ends the
+// turn. A line that does not decode returns an error and changes nothing.
 func (f *Follower) Line(line []byte) (Step, error) {
 	ev, err := decodeEvent(line)
 	if err != nil {
@@ -104,10 +108,16 @@ func (f *Follower) Line(line []byte) (Step, error) {
 	switch ev.Kind {
 	case eventInit:
 		f.startTurn()
+		if f.s.Inits == 0 {
+			f.s.FirstMCPServers = ev.MCPServers
+		}
 		f.s.Inits++
 		f.s.Model, f.s.MCPServers = ev.Model, ev.MCPServers
 	case eventEcho:
 		f.startTurn()
+		if ev.Synthetic {
+			break
+		}
 		if id, ok := f.confirmEcho(ev.UUID); ok {
 			step.Confirmed = []agent.MessageID{id}
 		}
@@ -180,6 +190,7 @@ func (f *Follower) ShouldClose() bool {
 func (f *Follower) Summary() Summary {
 	s := f.s
 	s.MCPServers = slices.Clone(s.MCPServers)
+	s.FirstMCPServers = slices.Clone(s.FirstMCPServers)
 	s.Pending = slices.Clone(s.Pending)
 	if r := s.LastResult; r != nil {
 		c := *r
@@ -192,6 +203,27 @@ func (f *Follower) Summary() Summary {
 		s.LastResult = &c
 	}
 	return s
+}
+
+const mcpConnected = "connected"
+
+// MCPStartFailure returns an English problem line, naming the status or the
+// absence, when the run's first init event does not list deepflow's MCP
+// server or lists it with a status other than connected. It returns "" when
+// there is no init event yet or the server connected; later init events do
+// not count.
+func MCPStartFailure(s Summary) string {
+	if s.Inits == 0 {
+		return ""
+	}
+	i := slices.IndexFunc(s.FirstMCPServers, func(m MCPServer) bool { return m.Name == agent.MCPServerName })
+	if i < 0 {
+		return fmt.Sprintf("the run's first init event lists no %q MCP server", agent.MCPServerName)
+	}
+	if st := s.FirstMCPServers[i].Status; st != mcpConnected {
+		return fmt.Sprintf("the run's first init event lists the %q MCP server with status %q, not connected", agent.MCPServerName, st)
+	}
+	return ""
 }
 
 func (f *Follower) startTurn() {

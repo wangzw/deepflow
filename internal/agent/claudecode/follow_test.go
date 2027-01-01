@@ -15,18 +15,22 @@ import (
 
 const followRun ids.RunID = "0190f3c4-5a6b-7c8d-9e0f-a1b2c3d4e5f7"
 
-const (
-	lineInit        = `{"type":"system","subtype":"init","model":"claude-haiku-5-5"}`
-	lineAssistant   = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]},"parent_tool_use_id":null}`
-	lineResult      = `{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","modelUsage":{"claude-haiku-5-5":{"inputTokens":3,"outputTokens":5,"cacheReadInputTokens":7,"cacheCreationInputTokens":11}},"total_cost_usd":0.001}`
-	lineBackground1 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"t1"}]}`
-)
-
 // mcp_servers entries as init events list the deepflow server when it was
 // refused at connect and when it connected.
 const (
 	serverFailed    = `{"name":"deepflow","source":"dynamic","status":"failed"}`
 	serverConnected = `{"name":"deepflow","status":"connected","source":"dynamic"}`
+)
+
+const (
+	lineInit        = `{"type":"system","subtype":"init","model":"claude-haiku-5-5","mcp_servers":[` + serverConnected + `]}`
+	lineAssistant   = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]},"parent_tool_use_id":null}`
+	lineResult      = `{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","modelUsage":{"claude-haiku-5-5":{"inputTokens":3,"outputTokens":5,"cacheReadInputTokens":7,"cacheCreationInputTokens":11}},"total_cost_usd":0.001}`
+	lineBackground1 = `{"type":"system","subtype":"background_tasks_changed","tasks":[{"id":"t1"}]}`
+	// lineHandBackEcho is the echo Claude Code writes when a background
+	// subagent hands its conclusion back to the main session.
+	lineHandBackEcho = `{"type":"user","message":{"role":"user","content":"Another Claude session sent a message"},"parent_tool_use_id":null,` +
+		`"uuid":"00000000-0000-4000-8000-000000000001","isReplay":true,"isSynthetic":true,"origin":{"kind":"peer","from":"a0123456789abcdef"}}`
 )
 
 func initLine(servers ...string) string {
@@ -360,8 +364,6 @@ func TestFollowerInitAndResultAfterResult(t *testing.T) {
 	const (
 		lineSubagent     = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"sub-done"}]},"parent_tool_use_id":"toolu_1"}`
 		lineBackground0  = `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`
-		lineHandBackEcho = `{"type":"user","message":{"role":"user","content":"Another Claude session sent a message"},"parent_tool_use_id":null,` +
-			`"uuid":"00000000-0000-4000-8000-000000000001","isReplay":true,"isSynthetic":true,"origin":{"kind":"peer","from":"a0123456789abcdef"}}`
 		usage            = `"modelUsage":{"claude-haiku-5-5":{"inputTokens":9,"outputTokens":40,"cacheReadInputTokens":70,"cacheCreationInputTokens":11}},"total_cost_usd":0.0074`
 		lineHandBackDone = `{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":1,` + usage + `}`
 		lineNoTurnResult = `{"type":"result","subtype":"success","is_error":false,"num_turns":0,` + usage + `}`
@@ -408,7 +410,7 @@ func checkLastResultDecides(t *testing.T, name string, s Summary, last string) {
 	if got := EndValue(s); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Errorf("%s: end value %+v, want %+v", name, got, want)
 	}
-	o := Judge(Facts{ExitCode: exitCode(0), Stream: s, TranscriptExists: true, ResultFile: validFile})
+	o := Judge(Facts{ExitCode: exitCode(0), Stream: withDeepflowConnected(s), TranscriptExists: true, ResultFile: validFile})
 	checkOutcome(t, name, o, agent.Outcome{Kind: agent.OutcomeValidResult, Result: validFile.Result})
 }
 
@@ -599,6 +601,90 @@ func TestFollowerMCPServers(t *testing.T) {
 
 	if s := replaySample(t, "usage-background-subagent.jsonl").f.Summary(); s.Inits != 2 || len(s.MCPServers) != 0 {
 		t.Errorf("usage-background-subagent: inits %d, MCP servers %+v; want 2 and none", s.Inits, s.MCPServers)
+	}
+}
+
+// TestFollowerSyntheticEchoConfirmsNothing checks that an echo of a message
+// Claude Code generated itself confirms no pending message but starts a turn,
+// and that a later ordinary echo confirms it.
+func TestFollowerSyntheticEchoConfirmsNothing(t *testing.T) {
+	first := pendingMsg("first", agent.PurposeFirstInput, false)
+	u1 := pendingMsg("u1", agent.PurposeUser, false)
+	f := NewFollower()
+	f.Wrote(first)
+	feed(t, f, lineInit, echoLine(first.UUID), lineAssistant, lineResult)
+	f.Wrote(u1)
+	for _, tc := range []struct{ name, line string }{
+		{"synthetic", `{"type":"user","message":{"role":"user","content":"hi"},"isReplay":true,"isSynthetic":true,"uuid":"` + otherEchoUUID + `"}`},
+		{"peer", `{"type":"user","message":{"role":"user","content":"hi"},"isReplay":true,"uuid":"` + u1.UUID + `","origin":{"kind":"peer"}}`},
+		{"hand-back", lineHandBackEcho},
+	} {
+		if st := feed(t, f, tc.line); len(st.Confirmed) != 0 {
+			t.Errorf("%s echo confirmed %q", tc.name, st.Confirmed)
+		}
+		if s := f.Summary(); !slices.Equal(s.Pending, []Pending{u1}) || !s.turnRunning {
+			t.Errorf("after the %s echo: pending %+v, turn running %v; want [u1] true", tc.name, s.Pending, s.turnRunning)
+		}
+		feed(t, f, lineResult)
+	}
+	if st := feed(t, f, echoLine(otherEchoUUID)); !slices.Equal(st.Confirmed, []agent.MessageID{"u1"}) {
+		t.Errorf("ordinary echo confirmed %q, want u1", st.Confirmed)
+	}
+}
+
+// TestFollowerFirstMCPServers checks that the summary keeps the MCP servers of
+// the first init event apart from those of the last.
+func TestFollowerFirstMCPServers(t *testing.T) {
+	connected := []MCPServer{{Name: "deepflow", Status: "connected"}}
+	failed := []MCPServer{{Name: "deepflow", Status: "failed"}}
+	for _, tc := range []struct {
+		name                string
+		first, last         string
+		wantFirst, wantLast []MCPServer
+	}{
+		{"connected then failed", serverConnected, serverFailed, connected, failed},
+		{"failed then connected", serverFailed, serverConnected, failed, connected},
+	} {
+		f := NewFollower()
+		if s := f.Summary(); s.FirstMCPServers != nil {
+			t.Errorf("%s: before any init: first MCP servers %+v", tc.name, s.FirstMCPServers)
+		}
+		feed(t, f, initLine(tc.first), lineAssistant, lineResult, initLine(tc.last), lineAssistant, lineResult, initLine(tc.last))
+		s := f.Summary()
+		if !slices.Equal(s.FirstMCPServers, tc.wantFirst) || !slices.Equal(s.MCPServers, tc.wantLast) {
+			t.Errorf("%s: first MCP servers %+v, last %+v", tc.name, s.FirstMCPServers, s.MCPServers)
+		}
+		s.FirstMCPServers[0].Status = "changed"
+		if got := f.Summary().FirstMCPServers[0].Status; got != tc.wantFirst[0].Status {
+			t.Errorf("%s: a change to a summary's first MCP servers reached the follower: status %q", tc.name, got)
+		}
+	}
+}
+
+// TestMCPStartFailure checks which first init events show deepflow's MCP
+// server not connected and that the problem names the status or the absence.
+func TestMCPStartFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"no init", []string{lineEcho, lineAssistant}, ""},
+		{"connected", []string{initLine(serverConnected)}, ""},
+		{"connected among others", []string{initLine(`{"name":"other","status":"failed"}`, serverConnected)}, ""},
+		{"failed", []string{initLine(serverFailed)}, `"deepflow" MCP server with status "failed"`},
+		{"pending", []string{initLine(`{"name":"deepflow","status":"pending"}`)}, `"deepflow" MCP server with status "pending"`},
+		{"needs-auth", []string{initLine(`{"name":"deepflow","status":"needs-auth"}`)}, `"deepflow" MCP server with status "needs-auth"`},
+		{"another server only", []string{initLine(`{"name":"other","status":"connected"}`)}, `lists no "deepflow" MCP server`},
+		{"empty list", []string{initLine()}, `lists no "deepflow" MCP server`},
+		{"no list", []string{lineInitNoServers}, `lists no "deepflow" MCP server`},
+		{"later failed", []string{initLine(serverConnected), lineAssistant, lineResult, initLine(serverFailed)}, ""},
+		{"later connected", []string{initLine(serverFailed), lineAssistant, lineResult, initLine(serverConnected)}, `status "failed"`},
+	} {
+		got := MCPStartFailure(summaryOf(t, tc.lines...))
+		if tc.want == "" && got != "" || tc.want != "" && (!strings.Contains(got, tc.want) || strings.Contains(got, "\n")) {
+			t.Errorf("%s: problem %q, want one line containing %q", tc.name, got, tc.want)
+		}
 	}
 }
 

@@ -103,6 +103,9 @@ func judgeKind(f Facts) agent.Outcome {
 	if f.Lost {
 		return agent.Outcome{Kind: agent.OutcomeLost, NeverConfirmedStarted: f.NeverConfirmedStarted}
 	}
+	if p := MCPStartFailure(f.Stream); p != "" {
+		return noResult([]string{p})
+	}
 	code := lastTurnCode(f)
 	switch code {
 	case codeAuthenticationFailed:

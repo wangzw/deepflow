@@ -52,6 +52,14 @@ var (
 
 func exitCode(n int) *int { return &n }
 
+// withDeepflowConnected returns s with deepflow's MCP server connected in its
+// first init event. The samples were recorded without a deepflow MCP server
+// configured, so their init events list no MCP server.
+func withDeepflowConnected(s Summary) Summary {
+	s.FirstMCPServers = []MCPServer{{Name: agent.MCPServerName, Status: "connected"}}
+	return s
+}
+
 // summaryOf feeds lines to a new Follower, with gapMark as a gap, and returns
 // its summary.
 func summaryOf(t *testing.T, lines ...string) Summary {
@@ -216,9 +224,85 @@ func TestJudgeOutcomeTable(t *testing.T) {
 	}
 }
 
+// TestJudgeMCPNotConnected checks that a first init event without a connected
+// deepflow MCP server gives no result with that one problem, after the stopped
+// and lost rows and ahead of the API error rows and the result file.
+func TestJudgeMCPNotConnected(t *testing.T) {
+	const failed, absent = `lists the "deepflow" MCP server with status "failed"`, `lists no "deepflow" MCP server`
+	failedTurn := []string{initLine(serverFailed), lineEcho, lineAssistant, lineResult}
+	authTurn := []string{initLine(serverFailed), lineEcho, apiErrorLine("authentication_failed", "null"), apiErrorResult(401)}
+	for _, tc := range []struct {
+		name     string
+		facts    Facts
+		want     agent.Outcome
+		problems []string
+	}{
+		{
+			name:     "not connected",
+			facts:    Facts{ExitCode: exitCode(0), Stream: summaryOf(t, failedTurn...), TranscriptExists: true},
+			want:     agent.Outcome{Kind: agent.OutcomeNoResult},
+			problems: []string{failed},
+		},
+		{
+			name:     "over a valid result file",
+			facts:    Facts{ExitCode: exitCode(0), Stream: summaryOf(t, failedTurn...), TranscriptExists: true, ResultFile: validFile},
+			want:     agent.Outcome{Kind: agent.OutcomeNoResult},
+			problems: []string{failed},
+		},
+		{
+			name:     "absent, over a valid result file",
+			facts:    Facts{ExitCode: exitCode(0), Stream: summaryOf(t, initLine(), lineEcho, lineAssistant, lineResult), TranscriptExists: true, ResultFile: validFile},
+			want:     agent.Outcome{Kind: agent.OutcomeNoResult},
+			problems: []string{absent},
+		},
+		{
+			name:     "over an authentication failure",
+			facts:    Facts{ExitCode: exitCode(1), Stream: summaryOf(t, authTurn...), TranscriptExists: true, ResultFile: validFile},
+			want:     agent.Outcome{Kind: agent.OutcomeNoResult},
+			problems: []string{failed},
+		},
+		{
+			name:  "stopped first",
+			facts: Facts{StopRequested: true, ExitCode: exitCode(0), Stream: summaryOf(t, failedTurn...), TranscriptExists: true, ResultFile: validFile},
+			want:  agent.Outcome{Kind: agent.OutcomeStopped, Result: validFile.Result},
+		},
+		{
+			name:  "lost first",
+			facts: Facts{Lost: true, Stream: summaryOf(t, initLine(serverFailed), lineEcho), TranscriptExists: true},
+			want:  agent.Outcome{Kind: agent.OutcomeLost},
+		},
+		{
+			name: "a later init not connected",
+			facts: Facts{
+				ExitCode: exitCode(0), Stream: summaryOf(t, concat(successTurn, failedTurn)...), TranscriptExists: true,
+				ResultFile: validFile,
+			},
+			want: agent.Outcome{Kind: agent.OutcomeValidResult, Result: validFile.Result},
+		},
+	} {
+		checkOutcome(t, tc.name, Judge(tc.facts), tc.want, tc.problems...)
+	}
+}
+
+// TestJudgeRunEndsInLateTurn checks that a run ending after a later turn's
+// init and before its result has no result even with a valid result file,
+// while its end value is that of its last result event.
+func TestJudgeRunEndsInLateTurn(t *testing.T) {
+	s := summaryOf(t, concat(successTurn, []string{lineInit})...)
+	o := Judge(Facts{ExitCode: exitCode(0), Stream: s, TranscriptExists: true, ResultFile: validFile})
+	checkOutcome(t, "init after the last result", o, agent.Outcome{Kind: agent.OutcomeNoResult},
+		"the last turn has no result event; the command exited with code 0")
+	if got, want := EndValue(s), haikuUsage(3, 5, 7, 11, 1000); !reflect.DeepEqual(got, want) {
+		t.Errorf("end value %+v, want %+v", got, want)
+	}
+}
+
 // TestJudgeSamples checks the outcome of every sample with its exit code, a
 // stop requested for the stop, interrupt and signalled-by-request samples,
-// and a valid result file for runs whose last result is a success.
+// and a valid result file for runs whose last result is a success, judged
+// with deepflow's MCP server connected; as recorded, every sample that has an
+// init event and no requested stop has no result because the server is
+// missing.
 func TestJudgeSamples(t *testing.T) {
 	stopped := map[string]bool{
 		"stop-message-during-bash.jsonl": true, "stop-message-during-subagent.jsonl": true,
@@ -242,6 +326,7 @@ func TestJudgeSamples(t *testing.T) {
 	for file := range stopped {
 		want[file] = agent.OutcomeStopped
 	}
+	missingMCP := 0
 	for _, s := range loadManifest(t) {
 		sum := replaySample(t, s.File).f.Summary()
 		f := Facts{StopRequested: stopped[s.File], ExitCode: s.Exit.Code, Stream: sum, TranscriptExists: true}
@@ -249,6 +334,11 @@ func TestJudgeSamples(t *testing.T) {
 		if success {
 			f.ResultFile = validFile
 		}
+		if sum.Inits > 0 && !stopped[s.File] {
+			missingMCP++
+			checkOutcome(t, s.File+" as recorded", Judge(f), agent.Outcome{Kind: agent.OutcomeNoResult}, `lists no "deepflow" MCP server`)
+		}
+		f.Stream = withDeepflowConnected(sum)
 		o := Judge(f)
 		w, ok := want[s.File]
 		if !ok {
@@ -263,6 +353,9 @@ func TestJudgeSamples(t *testing.T) {
 		if !o.ResetAt.IsZero() {
 			t.Errorf("%s: reset time %v from a sample with no exhausted window", s.File, o.ResetAt)
 		}
+	}
+	if missingMCP == 0 {
+		t.Error("no sample judged as recorded")
 	}
 }
 
@@ -435,7 +528,7 @@ func TestJudgeSuccessThenNonZeroExit(t *testing.T) {
 	if s.Exit.Code == nil || *s.Exit.Code != 1 {
 		t.Fatalf("%s exit %v, want 1", file, s.Exit.Code)
 	}
-	sum := replaySample(t, file).f.Summary()
+	sum := withDeepflowConnected(replaySample(t, file).f.Summary())
 	for _, tc := range []struct {
 		file     ResultFile
 		want     agent.Outcome
