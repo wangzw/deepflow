@@ -1,0 +1,537 @@
+package line_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vislake/speed/pkg/clock/clocktest"
+	"github.com/vislake/speed/pkg/db"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/internal/line"
+	"github.com/wangzw/deepflow/internal/flow/internal/line/linetest"
+	"github.com/wangzw/deepflow/internal/flow/internal/store"
+	"github.com/wangzw/deepflow/internal/flow/internal/store/storefake"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const testInput = core.TableInput("测试输入")
+
+var (
+	unit2Ref    = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit2)}
+	taskRef     = core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}
+	errInjected = errors.New("injected failure")
+)
+
+// stepRig is a rig with a line's seams: the linetest doubles, the rules a
+// test adds, a manual clock and the store behind storefake.Failing. The
+// router gives the routes newStepRig was given; the loader holds unit and
+// unit2 implementing and task awaiting its units; own input 1 is stored.
+type stepRig struct {
+	*rig
+	rules   core.Rules
+	router  linetest.Router
+	loader  linetest.Loader
+	writes  linetest.LedgerWriter
+	records linetest.RecordWriter
+	actions linetest.ActionRecorder
+	waker   linetest.ActionWaker
+	prep    *linetest.Preparer
+	decide  line.DecideFunc
+	failing *storefake.Failing
+	proc    *line.Processor
+}
+
+func newStepRig(t *testing.T, routes ...core.Route) *stepRig {
+	t.Helper()
+	s := &stepRig{rig: newRig(t)}
+	s.failing = storefake.NewFailing(s.store)
+	s.ledger.WriteFunc = s.writes.Write
+	s.router.Func = func(context.Context, *gorm.DB, core.Input) ([]core.Route, error) { return routes, nil }
+	s.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+		return snapshot(p, now, flow.UnitImplementing), nil
+	}
+	if err := s.rules.SetPrecondition(func(*core.Snapshot, core.ObjectRef, core.ActionKind) bool { return true }); err != nil {
+		t.Fatalf("SetPrecondition: %v", err)
+	}
+	s.addInputs(t, pauseControl(1))
+	return s
+}
+
+func snapshot(p ids.ProjectID, now time.Time, units flow.UnitState) *core.Snapshot {
+	return coretest.NewSnapshot(p, now, coretest.WithUnit(unit, units), coretest.WithUnit(unit2, units),
+		coretest.WithTask(task, flow.TaskAwaitingUnits))
+}
+
+func (s *stepRig) parts() line.Parts {
+	p := line.Parts{
+		Store: s.failing, Ledger: s.ledger, External: s.external, Train: s.train, Agent: s.agent,
+		Rules: &s.rules, Router: &s.router, Loader: &s.loader, Records: &s.records, Actions: &s.actions,
+		Decide: s.decide, Waker: &s.waker, Clock: clocktest.New(stepAt),
+	}
+	if s.prep != nil {
+		p.Preparer = s.prep
+	}
+	return p
+}
+
+// step handles the project line's next input with one processor for the
+// rig's life and returns its entry.
+func (s *stepRig) step(t *testing.T) (line.Entry, error) {
+	t.Helper()
+	if s.proc == nil {
+		s.proc = line.NewProjectLine(s.parts(), project)
+	}
+	e, ok, err := s.proc.Step(s.ctx)
+	if !ok && err == nil {
+		t.Fatal("Step found no input")
+	}
+	return e, err
+}
+
+func (s *stepRig) mustStep(t *testing.T) line.Entry {
+	t.Helper()
+	e, err := s.step(t)
+	if err != nil {
+		t.Fatalf("Step: %v", err)
+	}
+	return e
+}
+
+func (s *stepRig) onUnits(t *testing.T, rule core.RegisterRule) {
+	t.Helper()
+	if err := s.rules.Units.Add(testInput, flow.UnitImplementing, core.WhereOwn, row, rule); err != nil {
+		t.Fatalf("Units.Add: %v", err)
+	}
+}
+
+func planRule(p core.Plan) core.RegisterRule {
+	return func(*core.Snapshot, core.Input, core.ObjectRef) core.Plan { return p }
+}
+
+func unitRoute(o core.ObjectRef, item int) core.Route {
+	return core.Route{Table: core.TableUnits, Input: testInput, Object: o, Item: item}
+}
+
+func timerWrite(key string) core.TimerWrite {
+	return core.TimerWrite{Key: key, Kind: core.InputTimerRevisit, Object: unitRef, At: at(500)}
+}
+
+// seen is one call of a next-step rule.
+type seen struct {
+	Object   core.ObjectRef
+	Snapshot *core.Snapshot
+}
+
+// nextRows adds a first next-step row for units in state and for tasks
+// awaiting their units; its step writes the object's record. It returns the
+// calls of the row.
+func (s *stepRig) nextRows(t *testing.T, state flow.UnitState) *[]seen {
+	t.Helper()
+	got := new([]seen)
+	rule := func(snap *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+		*got = append(*got, seen{Object: o, Snapshot: snap})
+		return core.Next{Object: o, Row: row, Flow: []core.FlowWrite{stepWrite(o)}}, true
+	}
+	if err := errors.Join(s.rules.UnitNext.Add(state, 1, row, rule), s.rules.TaskNext.Add(flow.TaskAwaitingUnits, 1, row, rule)); err != nil {
+		t.Fatalf("adding next-step rows: %v", err)
+	}
+	return got
+}
+
+func stepWrite(o core.ObjectRef) core.FlowWrite {
+	if o.Kind == core.ObjectTask {
+		return core.TaskRecordWrite{Task: ids.ItemID(o.ID)}
+	}
+	return core.EngineRecordWrite{Unit: ids.ItemID(o.ID)}
+}
+
+func stepOf(o core.ObjectRef) linetest.Write {
+	return linetest.Write{Project: project, Write: stepWrite(o)}
+}
+
+// registerAll adds a rule that writes to the ledger, puts a timer and
+// records an action, and next-step rows, and returns what one step of own
+// input 1 commits.
+func (s *stepRig) registerAll(t *testing.T) state {
+	t.Helper()
+	hold := port.PlaceHold{Item: unit, Reason: "step test"}
+	check := core.Action{Kind: core.ActionCheckWorkBranch, Project: project, Object: unitRef, Key: "step-test:check"}
+	s.onUnits(t, planRule(core.Plan{
+		Row: row, Verdict: core.VerdictApply, Ledger: []port.LedgerWrite{hold},
+		Flow: []core.FlowWrite{timerWrite("registered")}, Actions: []core.Action{check},
+	}))
+	s.nextRows(t, flow.UnitImplementing)
+	return state{
+		Ledger: []port.LedgerWrite{hold}, Records: []linetest.Write{stepOf(unitRef), stepOf(unit2Ref), stepOf(taskRef)},
+		Actions: []core.Action{check}, Timers: []string{"registered"},
+		Positions: map[flow.InputSource]int64{flow.SourceOwn: 1}, Wakes: 1,
+	}
+}
+
+// state is what the line committed: the doubles' writes and actions, the
+// project's timer and present stall keys, its positions and the wakes.
+type state struct {
+	Ledger    []port.LedgerWrite
+	Records   []linetest.Write
+	Actions   []core.Action
+	Timers    []string
+	Stalls    []string
+	Positions map[flow.InputSource]int64
+	Wakes     int
+}
+
+func (s *stepRig) check(t *testing.T, want state) {
+	t.Helper()
+	timers, err := s.store.Timers(s.ctx, nil, store.TimerFilter{Projects: []ids.ProjectID{project}})
+	if err != nil {
+		t.Fatalf("Timers: %v", err)
+	}
+	got := state{
+		Ledger: s.writes.Writes(), Records: s.records.Writes(), Actions: s.actions.Actions(),
+		Positions: s.positions(t, project), Wakes: s.waker.Wakes(),
+	}
+	for _, x := range timers {
+		got.Timers = append(got.Timers, x.Key)
+	}
+	for _, x := range s.stalls(t, true) {
+		got.Stalls = append(got.Stalls, x.Key)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("committed:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func (s *stepRig) positions(t *testing.T, p ids.ProjectID) map[flow.InputSource]int64 {
+	t.Helper()
+	got, err := line.ReadPositions(s.ctx, nil, s.store, p)
+	if err != nil {
+		t.Fatalf("ReadPositions: %v", err)
+	}
+	return got
+}
+
+func scopes(loads []linetest.Load) []core.Scope {
+	var out []core.Scope
+	for _, l := range loads {
+		out = append(out, l.Scope)
+	}
+	return out
+}
+
+// TestStepCommitsWithPosition checks that a step commits its input's
+// registration, the next steps and the position together, and that an entry
+// that is no input only moves its source's position.
+func TestStepCommitsWithPosition(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	want := s.registerAll(t)
+	s.agent.RunChangesFunc = runChanges(map[port.ChangeStream][]port.RunChange{
+		port.ProjectStream(project): {{Seq: 4, Kind: port.RunChangeMessageConfirmed, At: at(4), Run: run, Session: session}},
+	})
+	if e := s.mustStep(t); e.Source != flow.SourceOwn || e.Position != 1 {
+		t.Fatalf("first entry %+v, want own input 1", e)
+	}
+	s.check(t, want)
+	if e := s.mustStep(t); e.Source != flow.SourceAgent || e.Position != 4 || e.Input != nil {
+		t.Fatalf("second entry %+v, want agent change 4 without input", e)
+	}
+	want.Positions[flow.SourceAgent] = 4
+	s.check(t, want)
+	if n := len(s.loader.Loads()); n != 2 {
+		t.Errorf("%d loads, want the 2 of the input only", n)
+	}
+}
+
+// TestStepFailureCommitsNothing checks that a failure at the position rolls
+// back the whole step, and that the next step handles the input again once.
+func TestStepFailureCommitsNothing(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	want := s.registerAll(t)
+	s.failing.Fail("SetPosition", errInjected, 1)
+	if _, err := s.step(t); !errors.Is(err, errInjected) {
+		t.Fatalf("Step = %v, want the injected failure", err)
+	}
+	s.check(t, state{Positions: map[flow.InputSource]int64{}})
+	if e := s.mustStep(t); e.Source != flow.SourceOwn || e.Position != 1 {
+		t.Fatalf("entry after the failure %+v, want own input 1 again", e)
+	}
+	s.check(t, want)
+}
+
+// TestStepRegistrationThenNextStep checks that the next-step stage loads the
+// scope DecideFunc returns from the snapshot read before registration and
+// the registration, sees the registration's writes, and decides the units
+// and then the tasks in id order on that one snapshot.
+func TestStepRegistrationThenNextStep(t *testing.T) {
+	route := unitRoute(unitRef, 0)
+	s := newStepRig(t, route)
+	plan := core.Plan{Row: row, Verdict: core.VerdictApply, Flow: []core.FlowWrite{timerWrite("registered")}}
+	s.onUnits(t, planRule(plan))
+	s.loader.Func = func(ctx context.Context, tx *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+		timers, err := s.store.Timers(ctx, tx, store.TimerFilter{Projects: []ids.ProjectID{p}})
+		if len(timers) > 0 {
+			return snapshot(p, now, flow.UnitInReview), err
+		}
+		return snapshot(p, now, flow.UnitImplementing), err
+	}
+	decided := core.Scope{Units: []ids.ItemID{unit2, unit}, Tasks: []ids.ItemID{task}}
+	var pre *core.Snapshot
+	var reg core.Registration
+	s.decide = func(_ context.Context, _ *gorm.DB, p *core.Snapshot, r core.Registration) (core.Scope, error) {
+		pre, reg = p, r
+		return decided, nil
+	}
+	got := s.nextRows(t, flow.UnitInReview)
+	s.mustStep(t)
+	loads := s.loader.Loads()
+	if len(loads) != 2 || pre != loads[0].Snapshot || !reflect.DeepEqual(loads[1].Scope, decided) {
+		t.Fatalf("loads %+v, decided on %p; want the registration's then the decided scope", loads, pre)
+	}
+	if reg.Input.Identity != pauseControl(1).Identity || !reflect.DeepEqual(reg.Routes, []core.Route{route}) ||
+		!reflect.DeepEqual(reg.Plans, []core.Plan{plan}) || !reflect.DeepEqual(reg.Flow, plan.Flow) {
+		t.Errorf("registration %+v", reg)
+	}
+	var objects []core.ObjectRef
+	for _, x := range *got {
+		objects = append(objects, x.Object)
+		if x.Snapshot != loads[1].Snapshot {
+			t.Errorf("next step of %v read another snapshot", x.Object)
+		}
+	}
+	if want := []core.ObjectRef{unitRef, unit2Ref, taskRef}; !slices.Equal(objects, want) {
+		t.Errorf("decided %v, want %v", objects, want)
+	}
+}
+
+// TestStepImpossibleCellStalls checks that an input at a cell designated
+// impossible leaves a stall record about the route's object and moves on.
+func TestStepImpossibleCellStalls(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	if err := s.rules.Units.Add(testInput, flow.UnitImplementing, core.WhereImpossible, row, nil); err != nil {
+		t.Fatalf("Units.Add: %v", err)
+	}
+	s.mustStep(t)
+	s.check(t, state{Stalls: []string{"impossible/unit/" + string(unit)}, Positions: map[flow.InputSource]int64{flow.SourceOwn: 1}})
+	if st := s.stalls(t, true); len(st) != 1 || st[0].Kind != string(flow.StallImpossible) ||
+		!strings.Contains(st[0].Detail, string(flow.UnitImplementing)) {
+		t.Errorf("stalls %+v, want one impossible record naming the state", st)
+	}
+}
+
+// TestStepNoRuleFails checks that a cell without a rule fails the input.
+func TestStepNoRuleFails(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	s.nextRows(t, flow.UnitImplementing)
+	if _, err := s.step(t); !errors.Is(err, core.ErrNoRule) {
+		t.Fatalf("Step = %v, want core.ErrNoRule", err)
+	}
+	s.check(t, state{Positions: map[flow.InputSource]int64{}})
+}
+
+// TestStepMultiItemReload checks that the routes after one that wrote are
+// registered on a new load of their objects, and the routes after one that
+// wrote nothing on the same snapshot.
+func TestStepMultiItemReload(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0), unitRoute(unit2Ref, 1), core.Route{Table: core.TableTasks, Input: testInput, Object: taskRef, Item: 2})
+	var saw []*core.Snapshot
+	rule := func(snap *core.Snapshot, _ core.Input, o core.ObjectRef) core.Plan {
+		saw = append(saw, snap)
+		if o == unitRef {
+			return core.Plan{Row: row, Verdict: core.VerdictApply, Flow: []core.FlowWrite{timerWrite("first")}}
+		}
+		return core.Plan{Row: row, Verdict: core.VerdictApply}
+	}
+	s.onUnits(t, rule)
+	if err := s.rules.Tasks.Add(testInput, flow.TaskAwaitingUnits, core.WhereOwn, row, rule); err != nil {
+		t.Fatalf("Tasks.Add: %v", err)
+	}
+	s.mustStep(t)
+	loads := s.loader.Loads()
+	want := []core.Scope{
+		{Units: []ids.ItemID{unit, unit2}, Tasks: []ids.ItemID{task}},
+		{Units: []ids.ItemID{unit2}, Tasks: []ids.ItemID{task}},
+		{Whole: true},
+	}
+	if got := scopes(loads); !reflect.DeepEqual(got, want) {
+		t.Fatalf("loaded scopes %+v, want %+v", got, want)
+	}
+	if len(saw) != 3 || saw[0] != loads[0].Snapshot || saw[1] != loads[1].Snapshot || saw[2] != loads[1].Snapshot {
+		t.Errorf("routes registered on %v; want the first load, then the second twice", saw)
+	}
+}
+
+// TestStepTriggerOnly checks that a trigger route calls no rule, reaches
+// DecideFunc with the zero plan and its object gets its next step.
+func TestStepTriggerOnly(t *testing.T) {
+	trigger := core.Route{Table: core.TableTrigger, Object: unitRef}
+	s := newStepRig(t, trigger)
+	var reg core.Registration
+	s.decide = func(_ context.Context, _ *gorm.DB, _ *core.Snapshot, r core.Registration) (core.Scope, error) {
+		reg = r
+		return core.Scope{Units: []ids.ItemID{unit}}, nil
+	}
+	s.nextRows(t, flow.UnitImplementing)
+	s.mustStep(t)
+	if !reflect.DeepEqual(reg.Routes, []core.Route{trigger}) || !reflect.DeepEqual(reg.Plans, []core.Plan{{}}) {
+		t.Errorf("registration %+v, want the trigger route with the zero plan", reg)
+	}
+	s.check(t, state{Records: []linetest.Write{stepOf(unitRef)}, Positions: map[flow.InputSource]int64{flow.SourceOwn: 1}})
+}
+
+// TestStepPrepareOutsideTransaction checks that the input is prepared before
+// the transaction and handled as prepared, and that a preparation that fails
+// or changes what identifies the input leaves the input unhandled.
+func TestStepPrepareOutsideTransaction(t *testing.T) {
+	s := newStepRig(t)
+	outside := false
+	s.prep = &linetest.Preparer{Func: func(ctx context.Context, in core.Input) (core.Input, error) {
+		outside = errors.Is(db.AfterCommit(ctx, func(context.Context) {}), db.ErrNoAfterCommit)
+		in.At = at(77)
+		return in, nil
+	}}
+	var routed core.Input
+	s.router.Func = func(_ context.Context, _ *gorm.DB, in core.Input) ([]core.Route, error) {
+		routed = in
+		return nil, nil
+	}
+	s.mustStep(t)
+	if !outside || !routed.At.Equal(at(77)) || len(s.prep.Inputs()) != 1 {
+		t.Errorf("prepared outside a transaction: %v; routed %+v; want the prepared input", outside, routed)
+	}
+	for _, c := range []struct {
+		name    string
+		prepare func(context.Context, core.Input) (core.Input, error)
+		want    error
+	}{
+		{"failed", func(context.Context, core.Input) (core.Input, error) { return core.Input{}, errInjected }, errInjected},
+		{"identity changed", func(_ context.Context, in core.Input) (core.Input, error) {
+			in.Identity += "-changed"
+			return in, nil
+		}, core.ErrInvalid},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStepRig(t)
+			s.prep = &linetest.Preparer{Func: c.prepare}
+			if _, err := s.step(t); !errors.Is(err, c.want) {
+				t.Fatalf("Step = %v, want %v", err, c.want)
+			}
+			if n := len(s.loader.Loads()); n > 0 {
+				t.Errorf("%d loads after a failed preparation", n)
+			}
+			s.check(t, state{Positions: map[flow.InputSource]int64{}})
+		})
+	}
+}
+
+// TestStepWakesExecutorAfterCommit checks that the executor is woken after a
+// commit that recorded an action or changed a timer, and not before it,
+// after a rollback or for other writes.
+func TestStepWakesExecutorAfterCommit(t *testing.T) {
+	act := core.Plan{Row: row, Verdict: core.VerdictApply, Actions: []core.Action{
+		{Kind: core.ActionCheckWorkBranch, Project: project, Object: unitRef, Key: "step-test:check"},
+	}}
+	for _, c := range []struct {
+		name string
+		plan core.Plan
+		fail bool
+		want int
+	}{
+		{"action", act, false, 1},
+		{"timer", core.Plan{Row: row, Verdict: core.VerdictApply, Flow: []core.FlowWrite{timerWrite("t")}}, false, 1},
+		{"record", core.Plan{Row: row, Verdict: core.VerdictApply, Flow: []core.FlowWrite{stepWrite(unitRef)}}, false, 0},
+		{"rolled back", act, true, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStepRig(t, unitRoute(unitRef, 0))
+			s.onUnits(t, planRule(c.plan))
+			during, load := -1, s.loader.Func
+			s.loader.Func = func(ctx context.Context, tx *gorm.DB, p ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
+				if scope.Whole {
+					during = s.waker.Wakes()
+				}
+				return load(ctx, tx, p, scope, now)
+			}
+			if c.fail {
+				s.failing.Fail("SetPosition", errInjected, 1)
+			}
+			if _, err := s.step(t); (err != nil) != c.fail {
+				t.Fatalf("Step = %v, want failure %v", err, c.fail)
+			}
+			if during != 0 || s.waker.Wakes() != c.want {
+				t.Errorf("wakes %d in the transaction, %d after it; want 0 and %d", during, s.waker.Wakes(), c.want)
+			}
+		})
+	}
+}
+
+// TestStepDiscardMovesPosition checks that a discarded input writes nothing
+// and moves the position.
+func TestStepDiscardMovesPosition(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	s.onUnits(t, planRule(core.Plan{Row: row, Verdict: core.VerdictDiscard}))
+	s.mustStep(t)
+	s.check(t, state{Positions: map[flow.InputSource]int64{flow.SourceOwn: 1}})
+}
+
+// TestSettleWholeProject checks that the start-up pass decides every unit
+// and then every task of the project on one whole-project load, leaves the
+// counterparts of other projects alone and moves no position.
+func TestSettleWholeProject(t *testing.T) {
+	s := newStepRig(t)
+	s.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+		snap := snapshot(p, now, flow.UnitImplementing)
+		coretest.WithUnit(coretest.OtherUnit, flow.UnitImplementing, coretest.OfProject(coretest.Originator))(snap)
+		return snap, nil
+	}
+	got := s.nextRows(t, flow.UnitImplementing)
+	if err := line.NewProjectLine(s.parts(), project).Settle(s.ctx); err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+	if loads := s.loader.Loads(); !reflect.DeepEqual(scopes(loads), []core.Scope{{Whole: true}}) {
+		t.Errorf("loaded scopes %+v, want the whole project once", scopes(loads))
+	}
+	if len(*got) != 3 {
+		t.Errorf("next steps of %+v, want unit, unit2 and task", *got)
+	}
+	s.check(t, state{Records: []linetest.Write{stepOf(unitRef), stepOf(unit2Ref), stepOf(taskRef)}, Positions: map[flow.InputSource]int64{}})
+}
+
+// TestServiceLineStep checks that the service line registers its input on a
+// load of the empty project and commits its position, without a decided set
+// or next steps.
+func TestServiceLineStep(t *testing.T) {
+	const name = core.TableInput("服务一级的输入")
+	s := newStepRig(t, core.Route{Table: core.TableOther, Input: name, Object: core.ObjectRef{Kind: core.ObjectService}})
+	s.addInputs(t, coretest.Situation(core.InputSituationNoOutput, "", at(2), run, session))
+	write := core.ControlResultWrite{Control: "conversation:service"}
+	if err := s.rules.Other.Add(name, row, planRule(core.Plan{Row: row, Verdict: core.VerdictApply, Flow: []core.FlowWrite{write}})); err != nil {
+		t.Fatalf("Other.Add: %v", err)
+	}
+	s.decide = func(context.Context, *gorm.DB, *core.Snapshot, core.Registration) (core.Scope, error) {
+		t.Error("the service line decided a scope")
+		return core.Scope{}, nil
+	}
+	got := s.nextRows(t, flow.UnitImplementing)
+	e, ok, err := line.NewServiceLine(s.parts()).Step(s.ctx)
+	if err != nil || !ok || e.Source != flow.SourceOwn || e.Position != 1 {
+		t.Fatalf("Step = %+v, %v, %v; want the service's own input 1", e, ok, err)
+	}
+	if loads := s.loader.Loads(); len(loads) != 1 || loads[0].Project != "" || len(*got) > 0 {
+		t.Errorf("loads %+v and next steps %+v; want one load of the empty project and no step", loads, *got)
+	}
+	if w := s.records.Writes(); !reflect.DeepEqual(w, []linetest.Write{{Write: write}}) {
+		t.Errorf("records %+v, want the service's write", w)
+	}
+	if p := s.positions(t, ""); !reflect.DeepEqual(p, map[flow.InputSource]int64{flow.SourceOwn: 1}) {
+		t.Errorf("service positions %v, want own 1", p)
+	}
+}
