@@ -64,7 +64,7 @@ func TestStopClosesCommandsThenOutput(t *testing.T) {
 	probe := &outputProbe{ctx: tenanttest.Enter(t, t.Context(), "tenant-a"), store: store, commands: commands}
 	m := &module{commands: commands, output: probe}
 
-	if err := m.stop(); err != nil {
+	if err := m.stop(probe.ctx); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 	if probe.closes != 1 || !probe.commandsClosedBefore {

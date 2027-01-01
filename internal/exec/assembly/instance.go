@@ -234,7 +234,7 @@ func (m *module) enterTenants(ctx context.Context) ([]entered, error) {
 
 // stop ends the reading of output, then releases the output store; the
 // commands keep running.
-func (m *module) stop() error {
+func (m *module) stop(_ context.Context) error {
 	if err := m.commands.Close(); err != nil {
 		return fmt.Errorf("exec: closing the command service: %w", err)
 	}
