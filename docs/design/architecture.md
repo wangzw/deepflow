@@ -810,7 +810,7 @@ flowchart LR
 
 | 模块 | 状态 |
 |---|---|
-| [host](modules/design-host.md) | 未实现 |
+| [host](modules/design-host.md) | 部分实现 |
 | [dashboard](modules/design-dashboard.md) | 未实现 |
 | [intake](modules/design-intake.md) | 未实现 |
 | [stats](modules/design-stats.md) | 未实现 |
