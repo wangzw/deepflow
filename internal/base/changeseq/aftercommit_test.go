@@ -235,6 +235,8 @@ func TestBumpAfterCommitWithoutCarrier(t *testing.T) {
 		requireState(t, handle, s, 0, 0)
 	})
 
+	// Pins speed's contract: a transaction opened on a PrepareStmt session
+	// cannot register after-commit work and returns ErrNoAfterCommit.
 	t.Run("Transact on a PrepareStmt session", func(t *testing.T) {
 		handle, s := openItems(t), changeseq.New()
 		err := db.Transact(t.Context(), handle, func(ctx context.Context, tx *gorm.DB) error {
