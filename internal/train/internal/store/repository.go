@@ -11,9 +11,11 @@ import (
 	"github.com/wangzw/deepflow/internal/train"
 )
 
-// ReadRepository is every read of the store. tx is the caller's transaction,
-// or nil for a read-only one the store opens.
+// ReadRepository is every read of the store, and ReadOnly to run several
+// reads in one transaction. A read's tx is the caller's transaction, or nil
+// for a read-only one the store opens.
 type ReadRepository interface {
+	ReadOnly(ctx context.Context, fn func(tx *gorm.DB) error) error
 	Project(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (ProjectRecord, error)
 	Projects(ctx context.Context, tx *gorm.DB) ([]ProjectRecord, error)
 	Targets(ctx context.Context, tx *gorm.DB, f TargetFilter) ([]TargetRecord, error)

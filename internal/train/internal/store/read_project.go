@@ -118,6 +118,15 @@ func defaultProject(project ids.ProjectID) ProjectRecord {
 	}
 }
 
+// ReadOnly runs fn in a read-only transaction the store opens with
+// dbtx.ReadOnly, so the reads fn makes with its tx see one snapshot. The
+// transaction commits when fn returns nil and rolls back otherwise; fn's error
+// is returned unchanged, a failure to begin or commit as the driver reports
+// it.
+func (s *Store) ReadOnly(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return dbtx.ReadOnly(ctx, s.db, nil, fn)
+}
+
 func (s *Store) read(ctx context.Context, tx *gorm.DB, what string, fn func(tx *gorm.DB) error) error {
 	if err := dbtx.ReadOnly(ctx, s.db, tx, fn); err != nil {
 		return fmt.Errorf("train store: read %s: %w", what, err)

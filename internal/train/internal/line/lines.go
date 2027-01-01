@@ -38,6 +38,7 @@ const (
 // concurrent use.
 type Lines struct {
 	opts options
+	proc *processor
 
 	mu      sync.Mutex
 	lines   map[lineKey]*projectLine

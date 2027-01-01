@@ -110,6 +110,14 @@ func (f *FailingRepository) Transact(ctx context.Context, fn func(ctx context.Co
 	return f.inner.Transact(ctx, fn)
 }
 
+// ReadOnly counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) ReadOnly(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	if err := f.enter("ReadOnly"); err != nil {
+		return err
+	}
+	return f.inner.ReadOnly(ctx, fn)
+}
+
 // Project counts the call and fails or delegates as FailNext says.
 func (f *FailingRepository) Project(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (store.ProjectRecord, error) {
 	return call(f, "Project", func() (store.ProjectRecord, error) { return f.inner.Project(ctx, tx, project) })

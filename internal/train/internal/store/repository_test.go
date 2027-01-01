@@ -73,7 +73,7 @@ var writeCalls = map[string]func(ctx context.Context, r WriteRepository) error{
 var (
 	readNames = []string{
 		"Project", "Projects", "Targets", "Entries", "Segments", "Reports", "Events", "Actions", "Periods",
-		"BaseCheck",
+		"BaseCheck", "ReadOnly",
 	}
 	otherNames = []string{"Transact", "ChangeSeq", "WaitChange"}
 )

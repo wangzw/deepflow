@@ -1,0 +1,821 @@
+package line
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vislake/speed/pkg/clock/clocktest"
+	"github.com/vislake/speed/pkg/tenant"
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtx"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/train"
+	"github.com/wangzw/deepflow/internal/train/core"
+	"github.com/wangzw/deepflow/internal/train/internal/store"
+	"github.com/wangzw/deepflow/internal/train/internal/store/storefake"
+	"github.com/wangzw/deepflow/internal/train/internal/store/storetest"
+	"github.com/wangzw/deepflow/internal/train/port"
+	"github.com/wangzw/deepflow/internal/train/port/porttest"
+)
+
+const (
+	benchProject   ids.ProjectID = "proj-x"
+	unknownProject ids.ProjectID = "proj-unknown"
+	tenantOne      tenant.ID     = "tenant-one"
+)
+
+var (
+	errWrite  = errors.New("write failed")
+	errRecord = errors.New("record failed")
+)
+
+// call is one call of recorder.Record.
+type call struct {
+	tenant  tenant.ID
+	project ids.ProjectID
+	target  string
+	before  *core.State
+	after   core.State
+	actions []core.Action
+}
+
+// recorder is the ActionRecorder of the tests. It calls hook first when set,
+// fails with fail when set, and otherwise keeps the call and sends it on seen
+// when set.
+type recorder struct {
+	mu    sync.Mutex
+	calls []call
+	hook  func(ctx context.Context, tx *gorm.DB, c call)
+	fail  error
+	seen  chan call
+}
+
+func (r *recorder) Record(ctx context.Context, tx *gorm.DB, project ids.ProjectID, target string,
+	before, after *core.State, actions []core.Action, _ time.Time,
+) error {
+	id, _ := tenant.FromContext(ctx)
+	c := call{tenant: id, project: project, target: target, before: before, after: *after, actions: actions}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hook != nil {
+		r.hook(ctx, tx, c)
+	}
+	if r.fail != nil {
+		return r.fail
+	}
+	r.calls = append(r.calls, c)
+	if r.seen != nil {
+		r.seen <- c
+	}
+	return nil
+}
+
+func (r *recorder) mark() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.calls)
+}
+
+func (r *recorder) since(mark int) []call {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls[mark:])
+}
+
+// pending is a recorded action the bench has not answered.
+type pending struct {
+	target string
+	action core.Action
+}
+
+// bench is Lines on a fresh database in one tenant, with a recorder and a
+// project lookup that finds every project. It keeps the actions that
+// committed processings recorded, to answer them as a test drives it.
+type bench struct {
+	t       *testing.T
+	ctx     context.Context
+	db      *gorm.DB
+	store   *store.Store
+	repo    *storefake.FailingRepository
+	rec     *recorder
+	roster  *roster
+	lines   *Lines
+	pending []pending
+	read    int
+}
+
+func newBench(t *testing.T) *bench {
+	t.Helper()
+	db := storetest.Open(t)
+	st, err := store.New(store.Config{DB: db, Seq: changeseq.New()})
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	b := &bench{
+		t: t, ctx: tenanttest.Enter(t, t.Context(), tenantOne), db: db, store: st, repo: storefake.Failing(st),
+		rec:    &recorder{},
+		roster: &roster{t: t, tenants: []tenant.Tenant{{ID: tenantOne, Status: tenant.StatusActive}}},
+	}
+	b.lines = b.newLines(b.rec)
+	return b
+}
+
+func (b *bench) newLines(rec *recorder) *Lines {
+	b.t.Helper()
+	found := func(_ context.Context, _ *gorm.DB, project ids.ProjectID) (port.ProjectInfo, error) {
+		if project == unknownProject {
+			return port.ProjectInfo{}, port.ErrNotFound
+		}
+		return port.ProjectInfo{MainClone: "/srv/clone", Remote: "https://git.example/x.git"}, nil
+	}
+	l, err := New(Config{
+		Store: b.repo, Projects: &porttest.External{ProjectFunc: found}, Roster: b.roster,
+		Clock: clocktest.New(epoch), Actions: rec,
+	})
+	if err != nil {
+		b.t.Fatalf("New: %v", err)
+	}
+	b.t.Cleanup(func() {
+		if stopErr := l.Stop(context.Background()); stopErr != nil {
+			b.t.Errorf("Stop: %v", stopErr)
+		}
+	})
+	return l
+}
+
+// settle keeps the actions of the calls since the last settle when the
+// processing committed, and drops them with its transaction otherwise.
+func (b *bench) settle(err error) {
+	calls := b.rec.since(b.read)
+	b.read += len(calls)
+	if err != nil {
+		return
+	}
+	for _, c := range calls {
+		for _, a := range c.actions {
+			b.pending = append(b.pending, pending{target: c.target, action: a})
+		}
+	}
+}
+
+func (b *bench) handle(units []ids.ItemID, op Op) error {
+	err := b.lines.Handle(b.ctx, benchProject, units, op)
+	b.settle(err)
+	return err
+}
+
+func (b *bench) submit(target, unit string, deps ...string) error {
+	in := core.Submit{
+		Unit: core.UnitRef(unit), Approval: core.ApprovalRef(unit + "-approval"), Priority: core.PriorityRegular,
+		Commits:  core.CommitRange{From: core.CommitRef("from-" + unit), To: core.CommitRef("to-" + unit)},
+		Location: core.BuildLocationRef("loc-" + unit),
+	}
+	units := []ids.ItemID{ids.ItemID(unit)}
+	for _, d := range deps {
+		in.Dependencies = append(in.Dependencies, core.Dependency{Unit: core.UnitRef(d), Step: core.DependencyLanded})
+		units = append(units, ids.ItemID(d))
+	}
+	return b.handle(units, func(ctx context.Context, _ *gorm.DB, p *Processing) error {
+		_, d, err := p.Apply(ctx, target, in)
+		if err == nil && d.Reply != nil {
+			err = d.Reply.Err
+		}
+		return err
+	})
+}
+
+func (b *bench) mustSubmit(target, unit string, deps ...string) {
+	b.t.Helper()
+	if err := b.submit(target, unit, deps...); err != nil {
+		b.t.Fatalf("submit %s to %s: %v", unit, target, err)
+	}
+}
+
+func (b *bench) deliver(target string, in core.Input) error {
+	err := b.lines.Deliver(b.ctx, benchProject, target, in, nil)
+	b.settle(err)
+	return err
+}
+
+// process runs a processing without an input.
+func (b *bench) process() {
+	b.t.Helper()
+	if err := b.handle(nil, nil); err != nil {
+		b.t.Fatalf("processing: %v", err)
+	}
+}
+
+func (b *bench) mustSetParams(change func(*train.Params)) {
+	b.t.Helper()
+	err := b.handle(nil, func(_ context.Context, _ *gorm.DB, p *Processing) error {
+		params := p.Params()
+		change(&params)
+		return p.SetParams(params)
+	})
+	if err != nil {
+		b.t.Fatalf("set params: %v", err)
+	}
+}
+
+// changeTarget stores the row of target, a new one when it has none, as
+// change leaves it.
+func (b *bench) changeTarget(target string, change func(*store.TargetRecord)) {
+	b.t.Helper()
+	err := b.store.Transact(b.ctx, func(ctx context.Context, tx *gorm.DB) error {
+		f := store.TargetFilter{Projects: []ids.ProjectID{benchProject}, Targets: []string{target}}
+		rows, err := b.store.Targets(ctx, tx, f)
+		if err != nil {
+			return err
+		}
+		row := store.TargetRecord{Project: benchProject, Target: target, TargetExists: true}
+		if len(rows) == 1 {
+			row = rows[0]
+		}
+		change(&row)
+		return b.store.PutTarget(ctx, tx, row)
+	})
+	if err != nil {
+		b.t.Fatalf("change target %s: %v", target, err)
+	}
+}
+
+func (b *bench) setBroken(target string, broken bool) {
+	b.changeTarget(target, func(r *store.TargetRecord) { r.Broken = broken })
+}
+
+// seedTip records a tip for target, which the first segment on it takes as
+// its base.
+func (b *bench) seedTip(target string) {
+	b.changeTarget(target, func(r *store.TargetRecord) { r.Tip = train.Commit("tip-" + target) })
+}
+
+// driveTo answers the pending actions with successes, in order, and runs a
+// processing without an input when none is pending, until an action matches
+// want, which it takes and returns.
+func (b *bench) driveTo(want func(core.Action) bool) pending {
+	b.t.Helper()
+	for idle := false; len(b.pending) > 0 || !idle; {
+		if len(b.pending) == 0 {
+			b.process()
+			idle = true
+			continue
+		}
+		idle = false
+		next := b.pending[0]
+		b.pending = b.pending[1:]
+		if want(next.action) {
+			return next
+		}
+		if in := success(next.action); in != nil {
+			if err := b.deliver(next.target, in); err != nil {
+				b.t.Fatalf("deliver %T: %v", in, err)
+			}
+		}
+	}
+	b.t.Fatal("no pending action matches")
+	return pending{}
+}
+
+func is[A core.Action](a core.Action) bool {
+	_, ok := a.(A)
+	return ok
+}
+
+// success returns the result of a that succeeded, or nil when a has no
+// result to deliver.
+func success(a core.Action) core.Input {
+	switch a := a.(type) {
+	case core.Fetch:
+		return core.FetchDone{Key: a.Key()}
+	case core.Replay:
+		return core.ReplayDone{Key: a.Key(), Tip: core.CommitRef("tip-" + string(a.Key()))}
+	case core.RunBasicCheck:
+		return core.BasicCheckDone{Key: a.Key()}
+	case core.Push:
+		return core.PushDone{Key: a.Key(), Branch: a.Branch}
+	case core.StartCheck:
+		return core.CheckStartDone{Key: a.Key(), Request: core.CheckRequestRef("req-" + string(a.Branch)), Link: "https://checks.example/1"}
+	case core.ReadConclusion:
+		return core.CheckConcluded{Key: a.Key(), Conclusion: core.ConclusionPassed}
+	case core.FastForward:
+		return core.FastForwardDone{Key: a.Key(), Outcome: core.FastForwardSucceeded}
+	}
+	return nil
+}
+
+func conflict(a core.Action) core.Input {
+	return core.ReplayConflict{Key: a.Key(), Commits: []core.CommitRef{"c1"}, Files: []string{"a.go"}}
+}
+
+func (b *bench) branches() []core.State {
+	b.t.Helper()
+	l, err := NewLoader(b.store)
+	if err != nil {
+		b.t.Fatalf("NewLoader: %v", err)
+	}
+	states, err := l.Branches(b.ctx, nil, benchProject)
+	if err != nil {
+		b.t.Fatalf("Branches: %v", err)
+	}
+	return states
+}
+
+func (b *bench) branch(target string) core.State {
+	b.t.Helper()
+	for _, s := range b.branches() {
+		if string(s.Branch.Name) == target {
+			return s
+		}
+	}
+	b.t.Fatalf("no target branch %s", target)
+	return core.State{}
+}
+
+func entryOf(t *testing.T, s core.State, unit string) core.BoardingEntry {
+	t.Helper()
+	for _, e := range slices.Backward(s.Entries) {
+		if string(e.Unit) == unit {
+			return e
+		}
+	}
+	t.Fatalf("no entry of %s on %s", unit, s.Branch.Name)
+	return core.BoardingEntry{}
+}
+
+// dump is what a processing can change that the store shows.
+type dump struct {
+	States  []core.State
+	Project store.ProjectRecord
+	Events  []train.Event
+	Periods []store.PeriodRecord
+}
+
+func (b *bench) dump() dump {
+	b.t.Helper()
+	d := dump{States: b.branches()}
+	var err1, err2, err3 error
+	d.Project, err1 = b.store.Project(b.ctx, nil, benchProject)
+	d.Events, err2 = b.store.Events(b.ctx, nil, benchProject, 0, 1000)
+	d.Periods, err3 = b.store.Periods(b.ctx, nil, store.PeriodFilter{Projects: []ids.ProjectID{benchProject}})
+	if err := errors.Join(err1, err2, err3); err != nil {
+		b.t.Fatalf("dump: %v", err)
+	}
+	return d
+}
+
+// wantOneCommit checks that the change sequence grew by one since seq, and
+// that an action want matches was recorded for target since mark.
+func (b *bench) wantOneCommit(mark int, seq uint64, target string, want func(core.Action) bool) {
+	b.t.Helper()
+	if got := b.store.ChangeSeq(); got != seq+1 {
+		b.t.Errorf("change sequence = %d, want %d after one commit", got, seq+1)
+	}
+	for _, c := range b.rec.since(mark) {
+		if c.target == target && slices.ContainsFunc(c.actions, want) {
+			return
+		}
+	}
+	b.t.Errorf("the processing recorded no such action for %s", target)
+}
+
+func (b *bench) wantPeriods(want ...string) {
+	b.t.Helper()
+	d := b.dump()
+	var got []string
+	for _, p := range d.Periods {
+		end := "open"
+		if !p.EndedAt.IsZero() {
+			end = "ended"
+		}
+		got = append(got, fmt.Sprintf("%s %s %s", p.Target, p.Reason, end))
+	}
+	if !slices.Equal(got, want) {
+		b.t.Errorf("periods = %q, want %q", got, want)
+	}
+}
+
+// TestRoundCommitsDecisionAtomically checks that a processing whose write
+// fails leaves nothing visible and does not move the change sequence, and
+// succeeds when given again.
+func TestRoundCommitsDecisionAtomically(t *testing.T) {
+	submit := func(b *bench) func() error { return func() error { return b.submit("main", "x") } }
+	answer := func(want func(core.Action) bool, result func(core.Action) core.Input) func(*bench) func() error {
+		return func(b *bench) func() error {
+			b.seedTip("main")
+			b.mustSubmit("main", "x")
+			p := b.driveTo(want)
+			return func() error { return b.deliver(p.target, result(p.action)) }
+		}
+	}
+	for _, tc := range []struct {
+		method string
+		step   func(*bench) func() error
+	}{
+		{"PutTarget", submit},
+		{"PutEntry", submit},
+		{"AdvanceCounters", submit},
+		{"PutSegment", answer(is[core.Push], success)},
+		{"AppendEvents", answer(is[core.Push], success)},
+		{"OpenPeriod", answer(is[core.Push], success)},
+		{"PutReport", answer(is[core.Replay], conflict)},
+		{"ClosePeriod", answer(is[core.FastForward], success)},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			b := newBench(t)
+			b.mustSetParams(func(p *train.Params) { p.MaxSegments = 1 })
+			step := tc.step(b)
+			before, seq := b.dump(), b.store.ChangeSeq()
+			b.repo.FailNext(tc.method, errWrite, 1)
+			if err := step(); !errors.Is(err, errWrite) {
+				t.Fatalf("processing with %s failing = %v, want %v", tc.method, err, errWrite)
+			}
+			if got := b.dump(); !reflect.DeepEqual(got, before) {
+				t.Errorf("a failed processing left changes:\n got %+v\nwant %+v", got, before)
+			}
+			if got := b.store.ChangeSeq(); got != seq {
+				t.Errorf("change sequence = %d after a failed processing, want %d", got, seq)
+			}
+			if err := step(); err != nil {
+				t.Fatalf("processing given again: %v", err)
+			}
+			if got := b.dump(); reflect.DeepEqual(got, before) {
+				t.Error("the processing given again changed nothing")
+			}
+		})
+	}
+}
+
+// TestRoundInSameTransaction checks that the rounds an input triggers commit
+// with it: a submit to an idle branch with the build started, a passed
+// conclusion with the landing intent, and a dependency landing on one target
+// branch with its dependant's build started on another.
+func TestRoundInSameTransaction(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	mark, seq := b.rec.mark(), b.store.ChangeSeq()
+	b.mustSubmit("main", "x")
+	if got := entryOf(t, b.branch("main"), "x").Status; got != core.EntryBuilding {
+		t.Errorf("x after the submit is %s, want building", got)
+	}
+	b.wantOneCommit(mark, seq, "main", is[core.Fetch])
+
+	p := b.driveTo(is[core.ReadConclusion])
+	mark, seq = b.rec.mark(), b.store.ChangeSeq()
+	if err := b.deliver(p.target, success(p.action)); err != nil {
+		t.Fatalf("deliver the passed conclusion: %v", err)
+	}
+	if got := b.branch("main").Segments; len(got) != 1 || got[0].Landing == "" {
+		t.Errorf("segments after the passed conclusion = %+v, want the head with a landing intent", got)
+	}
+	b.wantOneCommit(mark, seq, "main", is[core.FastForward])
+
+	b.mustSubmit("release", "y", "x")
+	p = b.driveTo(is[core.FastForward])
+	mark, seq = b.rec.mark(), b.store.ChangeSeq()
+	if err := b.deliver(p.target, success(p.action)); err != nil {
+		t.Fatalf("deliver the landing: %v", err)
+	}
+	if got := entryOf(t, b.branch("main"), "x").Status; got != core.EntryLanded {
+		t.Errorf("x is %s, want landed", got)
+	}
+	if got := entryOf(t, b.branch("release"), "y").Status; got != core.EntryBuilding {
+		t.Errorf("y after x landed is %s, want building", got)
+	}
+	b.wantOneCommit(mark, seq, "release", is[core.Fetch])
+	rounds := 0
+	for _, c := range b.rec.since(mark) {
+		if c.target == "release" {
+			rounds++
+		}
+	}
+	if rounds != 2 {
+		t.Errorf("release had %d decisions, want its round and one more after x landed", rounds)
+	}
+}
+
+// TestNoChangeWritesNothing checks that a processing that changes nothing,
+// and an operation on a project that is not registered, write nothing and
+// leave the change sequence where it was.
+func TestNoChangeWritesNothing(t *testing.T) {
+	b := newBench(t)
+	b.process()
+	err := b.lines.Handle(b.ctx, unknownProject, nil, func(_ context.Context, _ *gorm.DB, p *Processing) error {
+		params := p.Params()
+		params.MaxSegments = 1
+		return p.SetParams(params)
+	})
+	if !errors.Is(err, train.ErrProjectUnknown) {
+		t.Errorf("operation on an unregistered project = %v, want %v", err, train.ErrProjectUnknown)
+	}
+	if got := b.store.ChangeSeq(); got != 0 {
+		t.Errorf("change sequence after processing a project without rows = %d, want 0", got)
+	}
+	b.mustSubmit("main", "x")
+	b.mustSubmit("release", "y")
+	before, seq, mark := b.dump(), b.store.ChangeSeq(), b.rec.mark()
+	b.process()
+	if got := b.store.ChangeSeq(); got != seq {
+		t.Errorf("change sequence = %d, want %d", got, seq)
+	}
+	if got := b.dump(); !reflect.DeepEqual(got, before) {
+		t.Errorf("records changed:\n got %+v\nwant %+v", got, before)
+	}
+	if got := len(b.rec.since(mark)); got != 2 {
+		t.Errorf("%d decisions recorded, want a round of each target branch", got)
+	}
+}
+
+// TestNumbersUniqueAcrossBranches checks that builds starting on two target
+// branches in one processing get different segment numbers, and entries of
+// two branches different sequence numbers.
+func TestNumbersUniqueAcrossBranches(t *testing.T) {
+	b := newBench(t)
+	b.setBroken("main", true)
+	b.setBroken("release", true)
+	b.mustSubmit("main", "x")
+	b.mustSubmit("release", "y")
+	b.setBroken("main", false)
+	b.setBroken("release", false)
+	b.process()
+	x, y := entryOf(t, b.branch("main"), "x"), entryOf(t, b.branch("release"), "y")
+	if x.Sequence == y.Sequence {
+		t.Errorf("x and y both have sequence number %d", x.Sequence)
+	}
+	if x.Build == nil || y.Build == nil {
+		t.Fatalf("builds = %+v and %+v, want both started", x.Build, y.Build)
+	}
+	if x.Build.Segment == y.Build.Segment {
+		t.Errorf("both builds have segment %d", x.Build.Segment)
+	}
+	want := store.Counters{NextEntrySeq: 3, NextReportNumber: 1, NextSegmentNumber: 3, NextEventSeq: 1}
+	if got := b.dump().Project.Counters; got != want {
+		t.Errorf("counters = %+v, want %+v", got, want)
+	}
+}
+
+// TestCountersAfterAppendEvents checks that a processing that appends events
+// and advances the counters commits, with the event counter past the events.
+func TestCountersAfterAppendEvents(t *testing.T) {
+	b := newBench(t)
+	b.mustSubmit("main", "x")
+	p := b.driveTo(is[core.Replay])
+	if err := b.deliver(p.target, conflict(p.action)); err != nil {
+		t.Fatalf("deliver the conflict: %v", err)
+	}
+	d := b.dump()
+	if len(d.Events) != 1 || d.Events[0].Kind != train.EventNeedsAuthor {
+		t.Errorf("events = %+v, want one that needs the author", d.Events)
+	}
+	want := store.Counters{NextEntrySeq: 2, NextReportNumber: 2, NextSegmentNumber: 2, NextEventSeq: 2}
+	if d.Project.Counters != want {
+		t.Errorf("counters = %+v, want %+v", d.Project.Counters, want)
+	}
+}
+
+// TestPeriodsFollowState checks that the full and broken periods of a target
+// branch open and close with its state.
+func TestPeriodsFollowState(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	b.mustSubmit("main", "x")
+	b.mustSetParams(func(p *train.Params) { p.MaxSegments = 1 })
+	b.wantPeriods()
+	p := b.driveTo(is[core.FastForward])
+	b.wantPeriods("main full open")
+	if err := b.deliver(p.target, success(p.action)); err != nil {
+		t.Fatalf("deliver the landing: %v", err)
+	}
+	b.wantPeriods("main full ended")
+	b.setBroken("main", true)
+	b.process()
+	b.wantPeriods("main full ended", "main broken open")
+	b.setBroken("main", false)
+	b.process()
+	b.wantPeriods("main full ended", "main broken ended")
+}
+
+// TestRecordCalledPerDecision checks that Record is called for each decision
+// of a processing in order, after the decision's rows are written, with the
+// state before it, and that its error rolls the processing back.
+func TestRecordCalledPerDecision(t *testing.T) {
+	b := newBench(t)
+	b.mustSubmit("release", "y")
+	var seen []string
+	b.rec.hook = func(ctx context.Context, tx *gorm.DB, c call) {
+		f := store.EntryFilter{Projects: []ids.ProjectID{benchProject}, Units: []ids.ItemID{"x"}}
+		state := "none"
+		if entries, err := b.store.Entries(ctx, tx, f); err == nil && len(entries) == 1 {
+			state = string(entries[0].State)
+		}
+		seen = append(seen, c.target+" "+state)
+	}
+	mark := b.rec.mark()
+	b.mustSubmit("main", "x")
+	b.rec.hook = nil
+	if want := []string{"main queued", "main building", "release building"}; !slices.Equal(seen, want) {
+		t.Fatalf("decisions with the stored state of x = %q, want %q", seen, want)
+	}
+	calls := b.rec.since(mark)
+	if calls[0].before != nil {
+		t.Errorf("before of the new branch's first decision = %+v, want nil", calls[0].before)
+	}
+	if calls[1].before == nil || !reflect.DeepEqual(*calls[1].before, calls[0].after) {
+		t.Errorf("before of main's round = %+v, want the state after the submit", calls[1].before)
+	}
+	if !slices.ContainsFunc(calls[1].actions, is[core.Fetch]) {
+		t.Errorf("actions of main's round = %+v, want the fetch", calls[1].actions)
+	}
+	if calls[2].before == nil || entryOf(t, *calls[2].before, "y").Status != core.EntryBuilding {
+		t.Errorf("before of release's round = %+v, want y building", calls[2].before)
+	}
+
+	b.rec.fail = errRecord
+	seq := b.store.ChangeSeq()
+	if err := b.submit("hotfix", "z"); !errors.Is(err, errRecord) {
+		t.Fatalf("submit with Record failing = %v, want %v", err, errRecord)
+	}
+	b.rec.fail = nil
+	if got := b.store.ChangeSeq(); got != seq {
+		t.Errorf("change sequence = %d after Record failed, want %d", got, seq)
+	}
+	if got := len(b.branches()); got != 2 {
+		t.Errorf("%d target branches after Record failed, want 2", got)
+	}
+}
+
+// inSnapshot passes reads to a repository and notes each one that has no tx,
+// or runs while its ReadOnly runs with a tx other than the one ReadOnly gave.
+type inSnapshot struct {
+	store.ReadRepository
+	current *gorm.DB
+	reads   int
+	outside []string
+}
+
+func (r *inSnapshot) ReadOnly(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	return r.ReadRepository.ReadOnly(ctx, func(tx *gorm.DB) error {
+		r.current = tx
+		defer func() { r.current = nil }()
+		return fn(tx)
+	})
+}
+
+func (r *inSnapshot) note(method string, tx *gorm.DB) {
+	r.reads++
+	if tx == nil || (r.current != nil && tx != r.current) {
+		r.outside = append(r.outside, method)
+	}
+}
+
+func (r *inSnapshot) Project(ctx context.Context, tx *gorm.DB, p ids.ProjectID) (store.ProjectRecord, error) {
+	r.note("Project", tx)
+	return r.ReadRepository.Project(ctx, tx, p)
+}
+
+func (r *inSnapshot) Targets(ctx context.Context, tx *gorm.DB, f store.TargetFilter) ([]store.TargetRecord, error) {
+	r.note("Targets", tx)
+	return r.ReadRepository.Targets(ctx, tx, f)
+}
+
+func (r *inSnapshot) Entries(ctx context.Context, tx *gorm.DB, f store.EntryFilter) ([]store.EntryRecord, error) {
+	r.note("Entries", tx)
+	return r.ReadRepository.Entries(ctx, tx, f)
+}
+
+func (r *inSnapshot) Segments(ctx context.Context, tx *gorm.DB, f store.SegmentFilter) ([]store.SegmentRecord, error) {
+	r.note("Segments", tx)
+	return r.ReadRepository.Segments(ctx, tx, f)
+}
+
+func (r *inSnapshot) Reports(ctx context.Context, tx *gorm.DB, f store.ReportFilter) ([]store.ReportRecord, error) {
+	r.note("Reports", tx)
+	return r.ReadRepository.Reports(ctx, tx, f)
+}
+
+// readCalls returns how many times the reads of r were called, ReadOnly not
+// counted.
+func readCalls(r *storefake.FailingRepository) int {
+	n := 0
+	rt := reflect.TypeFor[store.ReadRepository]()
+	for i := range rt.NumMethod() {
+		if name := rt.Method(i).Name; name != "ReadOnly" {
+			n += r.Calls(name)
+		}
+	}
+	return n
+}
+
+// TestLoaderReadOnly checks that Branches gives the same states in a
+// caller's read-only transaction, in a write transaction and without one,
+// runs all its reads in one read-only transaction of the store without one,
+// writes nothing, and gives what the next processing loads.
+func TestLoaderReadOnly(t *testing.T) {
+	if _, err := NewLoader(nil); err == nil {
+		t.Error("NewLoader(nil) gave no error")
+	}
+	b := newBench(t)
+	b.mustSubmit("main", "x")
+	b.mustSubmit("release", "y", "x")
+	check := &inSnapshot{ReadRepository: b.repo}
+	loader, err := NewLoader(check)
+	if err != nil {
+		t.Fatalf("NewLoader: %v", err)
+	}
+	seq := b.store.ChangeSeq()
+	opened, reads := b.repo.Calls("ReadOnly"), readCalls(b.repo)
+	own, err := loader.Branches(b.ctx, nil, benchProject)
+	if err != nil {
+		t.Fatalf("Branches without a transaction: %v", err)
+	}
+	if got := b.repo.Calls("ReadOnly") - opened; got != 1 {
+		t.Errorf("Branches without a transaction opened %d read-only transactions, want 1", got)
+	}
+	if got := readCalls(b.repo) - reads; len(check.outside) > 0 || got != check.reads {
+		t.Errorf("Branches without a transaction: %d reads, %d checked, outside its transaction: %v",
+			got, check.reads, check.outside)
+	}
+	errRead := errors.New("read failed")
+	b.repo.FailNext("ReadOnly", errRead, 1)
+	if _, err = loader.Branches(b.ctx, nil, benchProject); !errors.Is(err, errRead) {
+		t.Errorf("Branches with ReadOnly failing = %v, want %v", err, errRead)
+	}
+	opened, check.outside = b.repo.Calls("ReadOnly"), nil
+	var readOnly, write []core.State
+	err = dbtx.ReadOnly(b.ctx, b.db, nil, func(tx *gorm.DB) error {
+		var readErr error
+		readOnly, readErr = loader.Branches(b.ctx, tx, benchProject)
+		return readErr
+	})
+	if err != nil {
+		t.Fatalf("Branches in a read-only transaction: %v", err)
+	}
+	err = b.store.Transact(b.ctx, func(ctx context.Context, tx *gorm.DB) error {
+		var readErr error
+		write, readErr = loader.Branches(ctx, tx, benchProject)
+		return readErr
+	})
+	if err != nil {
+		t.Fatalf("Branches in a write transaction: %v", err)
+	}
+	if got := b.repo.Calls("ReadOnly") - opened; got != 0 {
+		t.Errorf("Branches in a caller's transaction opened %d read-only transactions, want 0", got)
+	}
+	if len(check.outside) > 0 {
+		t.Errorf("Branches read without the caller's transaction: %v", check.outside)
+	}
+	if len(own) != 2 || own[0].Branch.Name != "main" || own[1].Branch.Name != "release" {
+		t.Fatalf("Branches = %+v, want main and release", own)
+	}
+	if !reflect.DeepEqual(readOnly, own) || !reflect.DeepEqual(write, own) {
+		t.Errorf("Branches differ by transaction:\n read-only %+v\n write %+v\n none %+v", readOnly, write, own)
+	}
+	if got := b.store.ChangeSeq(); got != seq {
+		t.Errorf("change sequence = %d after loading, want %d", got, seq)
+	}
+	mark := b.rec.mark()
+	b.process()
+	for i, c := range b.rec.since(mark) {
+		if c.before == nil || !reflect.DeepEqual(*c.before, own[i]) {
+			t.Errorf("the processing loaded %s as %+v, want %+v", c.target, c.before, own[i])
+		}
+	}
+}
+
+// TestLoaderLoadsAnsweredReports checks that a report of a loaded entry is
+// loaded after its answer took effect, so the core still finds the report
+// when the same answer is given again.
+func TestLoaderLoadsAnsweredReports(t *testing.T) {
+	b := newBench(t)
+	b.mustSubmit("main", "x")
+	p := b.driveTo(is[core.Replay])
+	if err := b.deliver(p.target, conflict(p.action)); err != nil {
+		t.Fatalf("deliver the conflict: %v", err)
+	}
+	number := entryOf(t, b.branch("main"), "x").Report
+	err := b.handle(nil, func(ctx context.Context, _ *gorm.DB, pr *Processing) error {
+		_, d, applyErr := pr.Apply(ctx, "main", core.RebuildAnswer{Report: number})
+		if applyErr == nil && d.Reply != nil {
+			applyErr = d.Reply.Err
+		}
+		return applyErr
+	})
+	if err != nil {
+		t.Fatalf("answer report %d: %v", number, err)
+	}
+	s := b.branch("main")
+	if e := entryOf(t, s, "x"); number == 0 || e.Report != 0 {
+		t.Fatalf("x waits for report %d after answering report %d, want none", e.Report, number)
+	}
+	if len(s.Reports) != 1 || s.Reports[0].Number != number || s.Reports[0].Answer == nil {
+		t.Errorf("reports of main = %+v, want report %d with its answer", s.Reports, number)
+	}
+}
