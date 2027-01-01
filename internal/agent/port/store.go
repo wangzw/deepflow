@@ -1,0 +1,197 @@
+package port
+
+import (
+	"context"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/base/ids"
+)
+
+// Store is agent's tables. Every write method commits a transaction of its
+// own, except BackfillUsage, which joins the caller's. No write touches exec
+// or files, and each raises the change sequence after its commit.
+type Store interface {
+	agent.RecordReads
+
+	// Identify finds a run across tenants; ctx need not carry a tenant.
+	// Error: agent.ErrUnknownRun.
+	Identify(ctx context.Context, run ids.RunID) (agent.Caller, error)
+
+	// BackfillUsage is agent.TelemetrySupport's method of the same name.
+	BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunID, u agent.UsageBackfill) error
+
+	// BeginRun looks up in.Key. A known key returns the recorded run with
+	// Existing set, its stored message and command line. Otherwise it creates
+	// the session when in.New is set, registers the run with its message,
+	// command line, allowed kinds, credential names and first-input message,
+	// and sets the session running. Errors: agent.ErrSessionRunning,
+	// agent.ErrSessionEnded, agent.ErrUnknownSession, agent.ErrKeyConflict.
+	BeginRun(ctx context.Context, in BeginRun) (BegunRun, error)
+
+	// RecordCommand records the command started for the run, or the reason
+	// whether it started is unknown.
+	RecordCommand(ctx context.Context, run ids.RunID, cmd ids.CommandID, unknownReason string) error
+
+	// RecordNotStarted records the outcome not_started, releases the key and
+	// returns the session to its previous state (idle for a first run).
+	RecordNotStarted(ctx context.Context, run ids.RunID, reason agent.NotStartedReason, missing []string, detail string) error
+
+	// RecordMessage registers a message before it is written. The bool is
+	// true when the identifier was already registered on the run.
+	RecordMessage(ctx context.Context, run ids.RunID, m Message) (MessageState, bool, error)
+
+	// RecordMessageWritten records the time the message was written.
+	RecordMessageWritten(ctx context.Context, run ids.RunID, msg agent.MessageID, at time.Time) error
+
+	// RecordMessageConfirmed records the confirmation and, for assistant
+	// runs (first input and user messages), appends message_confirmed.
+	RecordMessageConfirmed(ctx context.Context, run ids.RunID, msg agent.MessageID, at time.Time) error
+
+	// RecordStop records a stop request. The bool is true the first time.
+	RecordStop(ctx context.Context, run ids.RunID, level StopLevel, at time.Time) (bool, error)
+
+	// RecordOutcome writes, in one transaction, the outcome, model, end time,
+	// the run's usage (Cumulative minus the base: the session's latest earlier
+	// cumulative value plus backfills since, or zero for a fresh transcript),
+	// the answers of result replies whose To is a question, the session's new
+	// state and the change records, outcome before question_answered. A run
+	// that already has an outcome is left as it is.
+	RecordOutcome(ctx context.Context, in OutcomeInput) error
+
+	// EndSession appends session_ended for assistant sessions. The bool is
+	// true when the session was already ended. Error: agent.ErrSessionRunning.
+	EndSession(ctx context.Context, session ids.SessionID, at time.Time) (bool, error)
+
+	// SetSandbox records the session's sandbox.
+	SetSandbox(ctx context.Context, session ids.SessionID, sandbox ids.SandboxID) error
+
+	// SetBriefVersion records the role brief version the session was given.
+	SetBriefVersion(ctx context.Context, session ids.SessionID, version string) error
+
+	// RecordQuestion appends question_asked. The bool is true for a repeat.
+	RecordQuestion(ctx context.Context, q QuestionInput) (agent.QuestionRecord, bool, error)
+
+	// AnswerQuestion appends question_answered. An existing answer is kept
+	// and returned with the bool set to true.
+	AnswerQuestion(ctx context.Context, q agent.QuestionID, a agent.Answer) (agent.Answer, bool, error)
+
+	// RunState returns what the runner needs to follow one run.
+	RunState(ctx context.Context, run ids.RunID) (RunState, error)
+
+	// OpenRuns returns the runs without an outcome in the context's tenant.
+	OpenRuns(ctx context.Context) ([]RunState, error)
+}
+
+// StopLevel is how hard a run is asked to stop.
+type StopLevel string
+
+// Stop levels.
+const (
+	StopLevelStop      StopLevel = "stop"
+	StopLevelInterrupt StopLevel = "interrupt"
+	StopLevelTerminate StopLevel = "terminate"
+)
+
+// Valid reports whether l is one of the constants.
+func (l StopLevel) Valid() bool {
+	switch l {
+	case StopLevelStop, StopLevelInterrupt, StopLevelTerminate:
+		return true
+	}
+	return false
+}
+
+// BeginRun is the input of Store.BeginRun.
+type BeginRun struct {
+	Key             ids.IdempotencyKey
+	Session         ids.SessionID
+	New             *NewSession
+	Run             ids.RunID
+	AllowedKinds    []string
+	Credentials     []string
+	Message         string
+	CommandLine     []string
+	FirstInput      agent.MessageID
+	FreshTranscript bool
+	EndedArchitect  agent.EndedArchitectMode
+}
+
+// NewSession describes a session to create.
+type NewSession struct {
+	Kind   agent.SessionKind
+	Owner  agent.Owner
+	Launch LaunchConfig
+}
+
+// LaunchConfig is the launch settings of a session.
+type LaunchConfig struct {
+	Image     string
+	Mounts    []Mount
+	WorkDir   string
+	MemoryDir string
+	Env       map[string]string
+}
+
+// Mount is a directory made visible in the sandbox.
+type Mount struct {
+	Host, Sandbox string
+	ReadOnly      bool
+}
+
+// BegunRun is what Store.BeginRun returns.
+type BegunRun struct {
+	Session     ids.SessionID
+	Run         ids.RunID
+	Existing    bool
+	Message     string
+	CommandLine []string
+	CommandID   ids.CommandID
+}
+
+// Message is a message handed to a running session.
+type Message struct {
+	ID      agent.MessageID
+	Purpose agent.MessagePurpose
+	Text    string
+}
+
+// MessageState is a registered message with its write and confirmation times.
+type MessageState struct {
+	Message
+	WrittenAt, ConfirmedAt time.Time
+}
+
+// OutcomeInput is the input of Store.RecordOutcome. Cumulative is nil when
+// there was no result event.
+type OutcomeInput struct {
+	Run          ids.RunID
+	Outcome      agent.Outcome
+	EndedAt      time.Time
+	Model        string
+	Cumulative   *agent.Usage
+	SessionAfter agent.SessionState
+}
+
+// QuestionInput is the input of Store.RecordQuestion.
+type QuestionInput struct {
+	ID            agent.QuestionID
+	Run           ids.RunID
+	Target        ids.ItemID
+	TargetProject ids.ProjectID
+	Text          string
+}
+
+// RunState is what the runner needs to follow one run.
+type RunState struct {
+	Run             agent.RunRecord
+	Session         agent.SessionRecord
+	Launch          LaunchConfig
+	BriefVersion    string
+	Message         string
+	CommandLine     []string
+	Messages        []MessageState
+	FreshTranscript bool
+}
