@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -245,5 +246,32 @@ func TestAppendEventsAtomicWithRows(t *testing.T) {
 	checkRecord(t, "committed entry", readEntry(t, s, tn.first, projA, 1), entry)
 	if got := s.ChangeSeq(); got != 1 {
 		t.Errorf("sequence after the commit = %d, want 1", got)
+	}
+}
+
+// TestEventEntryIDRoundTrip checks that AppendEvents stores the entry id of an
+// event and Events reads it back, that an event without one reads back
+// without one, and that an id that names no entry is refused with ErrInvalid
+// and none of the events appended.
+func TestEventEntryIDRoundTrip(t *testing.T) {
+	s, tn := openSeqStore(t)
+	withID := func(e train.Event, id train.EntryID) train.Event {
+		ref := *e.Entry
+		ref.ID, e.Entry = id, &ref
+		return e
+	}
+	events := []train.Event{withID(boardedEvent(minutes(1)), EntryIDOf(12)), yieldedEvent(minutes(2))}
+	var got []train.Event
+	mustCommit(t, s, tn.first, appendEvents(s, projA, events, &got))
+	checkRecord(t, "appended events", got, numbered(projA, 1, events...))
+	checkRecord(t, "events read", readEvents(t, s, tn.first, projA), numbered(projA, 1, events...))
+
+	for _, id := range []train.EntryID{"0", "012", "-3", " 4", "entry"} {
+		refused := []train.Event{yieldedEvent(minutes(3)), withID(yieldedEvent(minutes(3)), id)}
+		err := commit(t, s, tn.first, appendEvents(s, projA, refused, &got))
+		checkRefused(t, fmt.Sprintf("an event of entry %q", id), err, ErrInvalid, "events[1].Entry.ID")
+	}
+	if got := readEvents(t, s, tn.first, projA); len(got) != len(events) {
+		t.Errorf("%d events after the refusals, want %d", len(got), len(events))
 	}
 }

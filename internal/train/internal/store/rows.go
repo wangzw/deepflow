@@ -46,6 +46,13 @@ type targetRow struct {
 	TipReadKey        ids.IdempotencyKey
 	TipUpdates        int64
 	RollbackWalk      *RollbackWalk `gorm:"serializer:json"`
+	CheckUsage        int
+	TipFailedChecks   []string     `gorm:"serializer:json"`
+	LandedSincePass   []ids.ItemID `gorm:"serializer:json"`
+	LandedWhileBroken int
+	FetchedTip        train.Commit
+	FetchedAgainst    train.Commit
+	YieldPreparation  *YieldPreparation `gorm:"serializer:json"`
 }
 
 func (targetRow) TableName() string { return tableTargets }
@@ -77,6 +84,7 @@ type entryRow struct {
 	SubmittedAt      time.Time
 	EndedAt          *time.Time
 	LandedTipUpdate  int64
+	RestorePending   bool
 }
 
 func (entryRow) TableName() string { return tableEntries }
@@ -117,6 +125,10 @@ type segmentRow struct {
 	StateTimes       StateTimes `gorm:"serializer:json"`
 	BuildStartedAt   time.Time
 	LandingUnknown   bool
+	ChangedFiles     []string `gorm:"serializer:json"`
+	PolledAt         *time.Time
+	FailedChecks     []string `gorm:"serializer:json"`
+	RetryDue         bool
 }
 
 func (segmentRow) TableName() string { return tableSegments }
@@ -150,6 +162,7 @@ type reportRow struct {
 	AnswerKind    train.AnswerKind
 	Answer        *ReportAnswer `gorm:"serializer:json"`
 	AnsweredAt    *time.Time
+	StoppedSince  *time.Time
 }
 
 func (reportRow) TableName() string { return tableReports }
@@ -193,6 +206,7 @@ type eventRow struct {
 	SegmentBase   train.Commit
 	SegmentTip    train.Commit
 	Payload       string
+	EntrySeq      int64
 }
 
 func (eventRow) TableName() string { return tableEvents }
@@ -273,6 +287,13 @@ func newTargetRow(t TargetRecord) targetRow {
 		TipReadKey:        t.TipReadKey,
 		TipUpdates:        t.TipUpdates,
 		RollbackWalk:      t.RollbackWalk,
+		CheckUsage:        t.CheckUsage,
+		TipFailedChecks:   nilIfEmpty(t.TipFailedChecks),
+		LandedSincePass:   nilIfEmpty(t.LandedSincePass),
+		LandedWhileBroken: t.LandedWhileBroken,
+		FetchedTip:        t.FetchedTip,
+		FetchedAgainst:    t.FetchedAgainst,
+		YieldPreparation:  t.YieldPreparation,
 	}
 }
 
@@ -290,6 +311,13 @@ func (r targetRow) record() TargetRecord {
 		TipReadKey:        r.TipReadKey,
 		TipUpdates:        r.TipUpdates,
 		RollbackWalk:      r.RollbackWalk,
+		CheckUsage:        r.CheckUsage,
+		TipFailedChecks:   r.TipFailedChecks,
+		LandedSincePass:   r.LandedSincePass,
+		LandedWhileBroken: r.LandedWhileBroken,
+		FetchedTip:        r.FetchedTip,
+		FetchedAgainst:    r.FetchedAgainst,
+		YieldPreparation:  r.YieldPreparation,
 	}
 }
 
@@ -320,6 +348,7 @@ func newEntryRow(e EntryRecord) entryRow {
 		SubmittedAt:      e.SubmittedAt,
 		EndedAt:          nullTime(e.EndedAt),
 		LandedTipUpdate:  e.LandedTipUpdate,
+		RestorePending:   e.RestorePending,
 	}
 }
 
@@ -356,6 +385,7 @@ func (r entryRow) record() EntryRecord {
 		SubmittedAt:      r.SubmittedAt,
 		EndedAt:          timeOf(r.EndedAt),
 		LandedTipUpdate:  r.LandedTipUpdate,
+		RestorePending:   r.RestorePending,
 	}
 }
 
@@ -388,6 +418,10 @@ func newSegmentRow(s SegmentRecord) segmentRow {
 		VoidReason:       s.VoidReason,
 		BuildStartedAt:   s.BuildStartedAt,
 		LandingUnknown:   s.LandingUnknown,
+		ChangedFiles:     nilIfEmpty(s.ChangedFiles),
+		PolledAt:         nullTime(s.PolledAt),
+		FailedChecks:     nilIfEmpty(s.FailedChecks),
+		RetryDue:         s.RetryDue,
 	}
 	if len(s.StateTimes) > 0 {
 		row.StateTimes = s.StateTimes
@@ -439,6 +473,10 @@ func (r segmentRow) record() SegmentRecord {
 		StateTimes:       r.StateTimes,
 		BuildStartedAt:   r.BuildStartedAt,
 		LandingUnknown:   r.LandingUnknown,
+		ChangedFiles:     r.ChangedFiles,
+		PolledAt:         timeOf(r.PolledAt),
+		FailedChecks:     r.FailedChecks,
+		RetryDue:         r.RetryDue,
 	}
 }
 
@@ -461,6 +499,7 @@ func newReportRow(p ReportRecord) reportRow {
 		StoppedNs:     p.Stopped,
 		AnswerKind:    p.AnswerKind,
 		AnsweredAt:    nullTime(p.AnsweredAt),
+		StoppedSince:  nullTime(p.StoppedSince),
 	}
 	if p.Answer.Fix != nil || p.Answer.Waiver != nil {
 		row.Answer = &p.Answer
@@ -470,19 +509,20 @@ func newReportRow(p ReportRecord) reportRow {
 
 func (r reportRow) record() ReportRecord {
 	p := ReportRecord{
-		Project:    r.ProjectID,
-		Number:     r.Number,
-		Entry:      r.EntrySeq,
-		Segment:    r.SegmentNumber,
-		Kind:       r.Kind,
-		Reason:     r.Reason,
-		Evidence:   r.Evidence,
-		CanRetry:   r.CanRetry,
-		CanWaive:   r.CanWaive,
-		IssuedAt:   r.IssuedAt,
-		Stopped:    r.StoppedNs,
-		AnswerKind: r.AnswerKind,
-		AnsweredAt: timeOf(r.AnsweredAt),
+		Project:      r.ProjectID,
+		Number:       r.Number,
+		Entry:        r.EntrySeq,
+		Segment:      r.SegmentNumber,
+		Kind:         r.Kind,
+		Reason:       r.Reason,
+		Evidence:     r.Evidence,
+		CanRetry:     r.CanRetry,
+		CanWaive:     r.CanWaive,
+		IssuedAt:     r.IssuedAt,
+		Stopped:      r.StoppedNs,
+		AnswerKind:   r.AnswerKind,
+		AnsweredAt:   timeOf(r.AnsweredAt),
+		StoppedSince: timeOf(r.StoppedSince),
 	}
 	if r.Answer != nil {
 		p.Answer = *r.Answer
@@ -541,7 +581,8 @@ func (r actionRow) record() ActionRecord {
 }
 
 // newEventRow encodes the event's payload as JSON; an Entry or Segment
-// reference without a unit or an id reads back nil.
+// reference without a unit or an id reads back nil, and an entry id that
+// names no entry reads back empty.
 func newEventRow(e train.Event) (eventRow, error) {
 	payload, err := json.Marshal(e.Payload)
 	if err != nil {
@@ -550,6 +591,7 @@ func newEventRow(e train.Event) (eventRow, error) {
 	row := eventRow{ProjectID: e.Project, Seq: e.Seq, Kind: e.Kind, At: e.At, Payload: string(payload)}
 	if ref := e.Entry; ref != nil {
 		row.EntryUnit, row.EntryApproval, row.EntryTarget = ref.Unit, ref.Approval, ref.Target
+		row.EntrySeq, _ = EntrySeqOf(ref.ID)
 	}
 	if ref := e.Segment; ref != nil {
 		row.SegmentID, row.SegmentBase, row.SegmentTip = ref.ID, ref.Base, ref.Tip
@@ -566,7 +608,7 @@ func (r eventRow) event() (train.Event, error) {
 	}
 	e := train.Event{Project: r.ProjectID, Seq: r.Seq, Kind: r.Kind, At: r.At, Payload: payload}
 	if r.EntryUnit != "" {
-		e.Entry = &train.EntryRef{Unit: r.EntryUnit, Approval: r.EntryApproval, Target: r.EntryTarget}
+		e.Entry = &train.EntryRef{ID: EntryIDOf(r.EntrySeq), Unit: r.EntryUnit, Approval: r.EntryApproval, Target: r.EntryTarget}
 	}
 	if r.SegmentID != "" {
 		e.Segment = &train.SegmentRef{ID: r.SegmentID, Base: r.SegmentBase, Tip: r.SegmentTip}

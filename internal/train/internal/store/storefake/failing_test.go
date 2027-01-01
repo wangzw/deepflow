@@ -96,7 +96,8 @@ func TestFailingDelegates(t *testing.T) {
 		if renewErr != nil || renewed.Seq != 2 || !renewed.FinishedAt.IsZero() {
 			t.Errorf("RenewAction = %+v, %v; want the delegated renewal", renewed, renewErr)
 		}
-		return nil
+		_, _, putErr := r.PutBaseCheck(ctx, tx, store.BaseCheckRecord{Project: "p", Base: "b", CommandDigest: "d", RecordedAt: at})
+		return putErr
 	})
 	if err != nil {
 		t.Fatalf("Transact: %v", err)
@@ -105,7 +106,11 @@ func TestFailingDelegates(t *testing.T) {
 	if err != nil || len(landed) != 0 {
 		t.Errorf("LandedEntries = %+v, %v; want the delegated empty page", landed, err)
 	}
-	for _, method := range []string{"RenewAction", "LandedEntries"} {
+	checks, err := r.BaseChecks(ctx, nil, "p", "d", []train.Commit{"b"})
+	if err != nil || len(checks) != 1 {
+		t.Errorf("BaseChecks = %+v, %v; want the delegated result", checks, err)
+	}
+	for _, method := range []string{"RenewAction", "LandedEntries", "BaseChecks"} {
 		if got := r.Calls(method); got != 1 {
 			t.Errorf("Calls(%s) = %d, want 1", method, got)
 		}

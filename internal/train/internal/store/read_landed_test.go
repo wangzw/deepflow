@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -12,8 +13,8 @@ import (
 // TestLandedEntriesPage checks that LandedEntries returns whole updates of a
 // target branch's landed entries below the given update, newest first, until
 // it has at least Min, each with its landed segment's tip or its
-// land-as-landed base, and leaves out other targets, projects and tenants and
-// entries that did not land.
+// land-as-landed base and whether it landed from the train, and leaves out
+// other targets, projects and tenants and entries that did not land.
 func TestLandedEntriesPage(t *testing.T) {
 	s, tn := openStore(t)
 	landed := func(p ids.ProjectID, seq int64, target string, update int64) EntryRecord {
@@ -42,9 +43,11 @@ func TestLandedEntriesPage(t *testing.T) {
 	}
 	voided := segment(projA, 10, 2, "main", train.SegmentVoided)
 	voided.Tip = "voided"
+	voidedThenLanded := segment(projA, 14, 4, "main", train.SegmentLanded)
+	voidedThenLanded.StateTimes = StateTimes{train.SegmentVoided: minutes(1), train.SegmentLanded: minutes(2)}
 	for _, g := range []SegmentRecord{
 		segment(projA, 11, 1, "main", train.SegmentLanded), voided, segment(projA, 12, 2, "main", train.SegmentLanded),
-		segment(projA, 14, 4, "main", train.SegmentLanded), segment(projA, 15, 5, "main", train.SegmentLanded),
+		voidedThenLanded, segment(projA, 15, 5, "main", train.SegmentLanded),
 		segment(projA, 18, 8, "release", train.SegmentLanded), segment(projB, 14, 4, "main", train.SegmentLanded),
 	} {
 		seedSegment(t, h, g)
@@ -76,6 +79,14 @@ func TestLandedEntriesPage(t *testing.T) {
 				t.Errorf("%s: a2 has dependencies %v, want its one", c.name, e.Dependencies)
 			}
 		}
+	}
+	all, err := s.LandedEntries(tn.first, nil, page(100, 10))
+	fromTrain := map[int64]bool{}
+	for _, e := range all {
+		fromTrain[e.Seq] = e.FromTrain
+	}
+	if want := map[int64]bool{1: true, 2: true, 3: false, 4: false, 5: true}; err != nil || !maps.Equal(fromTrain, want) {
+		t.Errorf("FromTrain by entry = %v, %v; want %v", fromTrain, err, want)
 	}
 	got, err := s.LandedEntries(tn.second, nil, page(100, 10))
 	checkNames(t, "the other tenant", got, err, name, "a9:t9")

@@ -110,6 +110,21 @@ func (s *Store) BaseCheck(ctx context.Context, tx *gorm.DB, project ids.ProjectI
 	return records[0], true, nil
 }
 
+// BaseChecks returns the results of the basic check command with the given
+// digest on any of bases, in base order. No bases give nil without a
+// statement; a missing project or digest is refused with ErrInvalid.
+func (s *Store) BaseChecks(ctx context.Context, tx *gorm.DB, project ids.ProjectID, digest string, bases []train.Commit) ([]BaseCheckRecord, error) {
+	if err := checkFields(ErrInvalid, "is missing", []fieldCheck{{"project", project != ""}, {"digest", digest != ""}}); err != nil {
+		return nil, err
+	}
+	if len(bases) == 0 {
+		return nil, nil
+	}
+	return readRecords(ctx, s, tx, "base checks", func(q *gorm.DB) *gorm.DB {
+		return q.Where("project_id = ? AND command_digest = ? AND base IN ?", project, digest, bases).Order("base")
+	}, baseCheckRow.record)
+}
+
 func defaultProject(project ids.ProjectID) ProjectRecord {
 	return ProjectRecord{
 		Project:  project,

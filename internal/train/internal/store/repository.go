@@ -26,6 +26,7 @@ type ReadRepository interface {
 	Actions(ctx context.Context, tx *gorm.DB, f ActionFilter) ([]ActionRecord, error)
 	Periods(ctx context.Context, tx *gorm.DB, f PeriodFilter) ([]PeriodRecord, error)
 	BaseCheck(ctx context.Context, tx *gorm.DB, project ids.ProjectID, base train.Commit, digest string) (BaseCheckRecord, bool, error)
+	BaseChecks(ctx context.Context, tx *gorm.DB, project ids.ProjectID, digest string, bases []train.Commit) ([]BaseCheckRecord, error)
 	LandedEntries(ctx context.Context, tx *gorm.DB, f LandedFilter) ([]LandedEntry, error)
 }
 

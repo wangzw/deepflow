@@ -171,6 +171,13 @@ func (f *FailingRepository) BaseCheck(ctx context.Context, tx *gorm.DB, project 
 	return f.inner.BaseCheck(ctx, tx, project, base, digest)
 }
 
+// BaseChecks counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) BaseChecks(ctx context.Context, tx *gorm.DB, project ids.ProjectID, digest string, bases []train.Commit) ([]store.BaseCheckRecord, error) {
+	return call(f, "BaseChecks", func() ([]store.BaseCheckRecord, error) {
+		return f.inner.BaseChecks(ctx, tx, project, digest, bases)
+	})
+}
+
 // LandedEntries counts the call and fails or delegates as FailNext says.
 func (f *FailingRepository) LandedEntries(ctx context.Context, tx *gorm.DB, q store.LandedFilter) ([]store.LandedEntry, error) {
 	return call(f, "LandedEntries", func() ([]store.LandedEntry, error) { return f.inner.LandedEntries(ctx, tx, q) })

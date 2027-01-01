@@ -19,8 +19,9 @@ import (
 // 的事件"). An event is ErrInvalid, and none of events is appended, when its
 // kind, time or payload is missing, when its payload is not the payload type
 // of its kind, when an event of a boarding entry has no entry reference or an
-// event about a segment no segment reference, or when a reference lacks a
-// field. AppendEvents creates the project's row as PutParams does.
+// event about a segment no segment reference, when a reference lacks a
+// field, or when an entry reference's ID is neither empty nor an id
+// EntryIDOf gives. AppendEvents creates the project's row as PutParams does.
 func (s *Store) AppendEvents(ctx context.Context, tx *gorm.DB, project ids.ProjectID, events []train.Event) ([]train.Event, error) {
 	var appended []train.Event
 	err := s.write(ctx, tx, "append events to project "+string(project), func(tx *gorm.DB) error {
@@ -100,6 +101,11 @@ func eventRowOf(i int, e train.Event) (eventRow, error) {
 	}
 	if err := checkFields(ErrInvalid, "is missing", checks); err != nil {
 		return eventRow{}, err
+	}
+	if ref := e.Entry; ref != nil && ref.ID != "" {
+		if _, ok := EntrySeqOf(ref.ID); !ok {
+			return eventRow{}, fmt.Errorf("%w: %s.Entry.ID %q names no boarding entry", ErrInvalid, name, ref.ID)
+		}
 	}
 	row, err := newEventRow(e)
 	if err != nil {

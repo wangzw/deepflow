@@ -30,6 +30,10 @@ type LandedEntry struct {
 	// LandedTip is the tip of the entry's landed segment, or the base it
 	// ended as landed on when it has no landed segment.
 	LandedTip train.Commit
+	// FromTrain says the entry landed with a segment that was never voided:
+	// false for a voided segment later found on the target branch and for
+	// an entry ended as landed without a segment.
+	FromTrain bool
 }
 
 // LandedEntries returns the entries f selects, each with its dependencies, in
@@ -70,16 +74,16 @@ func (s *Store) LandedEntries(ctx context.Context, tx *gorm.DB, f LandedFilter) 
 		if err != nil {
 			return err
 		}
-		tips := make(map[int64]train.Commit, len(segments))
+		landedSegments := make(map[int64]SegmentRecord, len(segments))
 		for _, g := range segments {
-			tips[g.Entry] = g.Tip
+			landedSegments[g.Entry] = g
 		}
 		page = convertSlice(entries, func(e EntryRecord) LandedEntry {
-			tip, ok := tips[e.Seq]
+			g, ok := landedSegments[e.Seq]
 			if !ok {
-				tip = e.LandAsLandedBase
+				return LandedEntry{EntryRecord: e, LandedTip: e.LandAsLandedBase}
 			}
-			return LandedEntry{EntryRecord: e, LandedTip: tip}
+			return LandedEntry{EntryRecord: e, LandedTip: g.Tip, FromTrain: g.StateTimes[train.SegmentVoided].IsZero()}
 		})
 		slices.SortFunc(page, func(a, b LandedEntry) int {
 			return cmp.Or(cmp.Compare(b.LandedTipUpdate, a.LandedTipUpdate), cmp.Compare(b.Seq, a.Seq))

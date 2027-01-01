@@ -111,8 +111,8 @@ func sortedDependencies(deps []train.Dependency) []train.Dependency {
 
 // TestRowsRoundTrip checks that each record comes back from its rows as it was
 // written: nil lists, nil JSON, nil pointers, zero and set times, typed JSON
-// values with every field, and child rows. An empty list or raw JSON value
-// reads back nil.
+// values with every field, an event's entry id, and child rows. An empty list
+// or raw JSON value in a column of its own reads back nil.
 func TestRowsRoundTrip(t *testing.T) {
 	tn := openTenants(t)
 	handle := tn.db.WithContext(tn.first)
@@ -171,7 +171,12 @@ func TestRowsRoundTrip(t *testing.T) {
 			{
 				Project: project, Target: "main", Tip: commit('c'), TargetExists: true, Broken: true,
 				FailingCommit: commit('d'), LastPassingCommit: commit('e'), TipCheckRetries: 2, WaiveRefused: true,
-				TipReadKey: "read-tip-1", TipUpdates: 5,
+				TipReadKey: "read-tip-1", TipUpdates: 5, CheckUsage: 3, TipFailedChecks: []string{"test", "lint"},
+				LandedSincePass: []ids.ItemID{"unit-z", "unit-a"}, LandedWhileBroken: 1,
+				FetchedTip: commit('7'), FetchedAgainst: commit('c'),
+				YieldPreparation: &YieldPreparation{
+					Entry: 4, Segment: 6, ResumeKey: "resume-4", Resumed: true, CredentialsKey: "credentials-4", CredentialsChecked: true,
+				},
 				RollbackWalk: &RollbackWalk{
 					From: commit('c'), Tip: commit('b'), Start: 5, Below: 3, First: 4,
 					Gone: []GoneUnit{
@@ -180,9 +185,14 @@ func TestRowsRoundTrip(t *testing.T) {
 					},
 				},
 			},
-			{Project: project, Target: "next", Tip: commit('f'), RollbackWalk: &RollbackWalk{Gone: []GoneUnit{}}},
+			{
+				Project: project, Target: "next", Tip: commit('f'), RollbackWalk: &RollbackWalk{Gone: []GoneUnit{}},
+				TipFailedChecks: []string{}, LandedSincePass: []ids.ItemID{}, YieldPreparation: &YieldPreparation{},
+			},
 		}
-		checkRoundTrip(t, handle, "tip", records, records, newTargetRow, targetRow.record)
+		want := slices.Clone(records)
+		want[2].TipFailedChecks, want[2].LandedSincePass = nil, nil
+		checkRoundTrip(t, handle, "tip", records, want, newTargetRow, targetRow.record)
 	})
 
 	t.Run("entries", func(t *testing.T) {
@@ -197,12 +207,17 @@ func TestRowsRoundTrip(t *testing.T) {
 		full.Held, full.HeldAt, full.HoldYieldPending, full.BlockingSince = true, at(3), true, at(4)
 		full.Fix = &FixedSegment{Base: commit('3'), Tip: commit('4'), Fixes: []train.Commit{commit('6'), commit('5')}}
 		full.Report, full.LandAsLandedBase = 4, commit('7')
-		full.Build = &Build{Segment: 9, Base: commit('8'), Step: train.ActionReplay, StepKey: "replay-9", Tip: commit('9'), Branch: "train/main/9"}
+		full.Build = &Build{
+			Segment: 9, Base: commit('8'), Step: train.ActionBasicCheck, StepKey: "check-9", Tip: commit('9'), Branch: "train/main/9",
+			CompareFetchedTip: true, Redo: true, ChangedFiles: []string{"z.go", "a.go"}, BasicCheckOutput: "FAIL ./...",
+			ContainsKey: "contains-9", CredentialsKey: "credentials-9", Urgent: true, OnBase: true, BaseCheckDigest: "digest-9",
+		}
 		full.LocalFailures, full.GoneReported, full.EndedAt, full.LandedTipUpdate = 2, true, at(5), 6
+		full.RestorePending = true
 		full.Dependencies = []train.Dependency{{Unit: "unit-z", Until: train.StepLanded}, {Unit: "unit-m", Until: train.StepBoarded}}
 		empty := base
 		empty.Seq, empty.Unit, empty.Approval = 3, "unit-c", "approval-c"
-		empty.Fix, empty.Build, empty.Dependencies = &FixedSegment{Fixes: []train.Commit{}}, &Build{}, []train.Dependency{}
+		empty.Fix, empty.Build, empty.Dependencies = &FixedSegment{Fixes: []train.Commit{}}, &Build{ChangedFiles: []string{}}, []train.Dependency{}
 		minimal := base
 		minimal.Seq, minimal.Unit, minimal.Approval = 1, "unit-b", "approval-b"
 		records := []EntryRecord{minimal, full, empty}
@@ -245,7 +260,8 @@ func TestRowsRoundTrip(t *testing.T) {
 		full.CheckRequestRef, full.CheckRequestLink, full.Retries = "check-9", "https://forge/check-9", 2
 		full.WaiverReason, full.WaiverBy, full.WaiverReport = "flaky", "run-1", 4
 		full.WaitingForAhead, full.LandingKey, full.CheckKey, full.LandingUnknown = true, "land-2", "check-2", true
-		full.VoidReason = train.VoidCascaded
+		full.VoidReason, full.ChangedFiles, full.PolledAt = train.VoidCascaded, []string{"z.go", "a.go"}, at(5)
+		full.FailedChecks, full.RetryDue = []string{"lint", "test"}, true
 		full.StateTimes = StateTimes{train.SegmentAwaitingCheck: at(2), train.SegmentChecking: at(3), train.SegmentLanded: at(4)}
 		full.Checks = []train.CheckRun{
 			{Name: "test", Link: "https://ci/2", StartedAt: at(3), EndedAt: at(4)},
@@ -253,11 +269,12 @@ func TestRowsRoundTrip(t *testing.T) {
 		}
 		empty := base
 		empty.Number, empty.StateTimes, empty.Checks = 3, StateTimes{}, []train.CheckRun{}
+		empty.ChangedFiles, empty.FailedChecks = []string{}, []string{}
 		minimal := base
 		minimal.Number = 1
 		records := []SegmentRecord{minimal, full, empty}
 		want := slices.Clone(records)
-		want[2].StateTimes, want[2].Checks = nil, nil
+		want[2].StateTimes, want[2].Checks, want[2].ChangedFiles, want[2].FailedChecks = nil, nil, nil, nil
 
 		for _, s := range records {
 			insertRow(t, handle, newSegmentRow(s))
@@ -288,7 +305,7 @@ func TestRowsRoundTrip(t *testing.T) {
 			{
 				Project: project, Number: 2, Entry: 2, Segment: 2, Kind: train.ReportNeedsJudgement,
 				Reason: train.ReasonCheckFailedUnrelated, Evidence: evidence, CanRetry: true, CanWaive: true,
-				IssuedAt: at(2), Stopped: 90 * time.Second, AnswerKind: train.AnswerFix,
+				IssuedAt: at(2), Stopped: 90 * time.Second, StoppedSince: at(3), AnswerKind: train.AnswerFix,
 				Answer:     ReportAnswer{Fix: &FixedSegment{Base: commit('c'), Tip: commit('d'), Fixes: []train.Commit{commit('d')}}},
 				AnsweredAt: at(3),
 			},
@@ -329,7 +346,7 @@ func TestRowsRoundTrip(t *testing.T) {
 	})
 
 	t.Run("events", func(t *testing.T) {
-		entry := &train.EntryRef{Unit: "unit-a", Approval: "approval-a", Target: "main"}
+		entry := &train.EntryRef{ID: EntryIDOf(2), Unit: "unit-a", Approval: "approval-a", Target: "main"}
 		records := []train.Event{
 			{
 				Project: project, Seq: 1, Kind: train.EventTargetBroken, At: at(1),

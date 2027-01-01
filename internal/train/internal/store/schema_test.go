@@ -4,13 +4,20 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/db"
+	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
+	"github.com/vislake/speed/pkg/tenant/catalog"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
@@ -18,6 +25,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/internal/store/storetest"
+	"github.com/wangzw/deepflow/internal/train/migrations"
 )
 
 // testSeq is a changeseq.Seq for tests. WaitChange returns at once when the
@@ -134,8 +142,8 @@ func tableForeignKeys(t *testing.T, handle *gorm.DB, table string) []foreignSpec
 	return out
 }
 
-// TestMigrationSchema checks that the migration applies on a fresh database and
-// gives each of train's tables its columns, its primary key, its unique,
+// TestMigrationSchema checks that the migrations apply on a fresh database and
+// give each of train's tables its columns, its primary key, its unique,
 // partial unique and plain indexes and its foreign keys, all led by
 // tenant_id, that each row model maps onto exactly its table's columns and
 // primary key, and that Tables lists exactly the migrated tables.
@@ -163,12 +171,14 @@ func TestMigrationSchema(t *testing.T) {
 		{&targetRow{}, "train_targets", []string{
 			"tenant_id", "project_id", "target", "tip", "target_exists", "broken", "failing_commit",
 			"last_passing_commit", "tip_check_retries", "waive_refused", "tip_read_key", "tip_updates", "rollback_walk",
+			"check_usage", "tip_failed_checks", "landed_since_pass", "landed_while_broken", "fetched_tip",
+			"fetched_against", "yield_preparation",
 		}, []string{"tenant_id", "project_id", "target"}, nil, nil},
 		{&entryRow{}, "train_entries", []string{
 			"tenant_id", "project_id", "seq", "unit_id", "approval_id", "target", "urgent", "priority", "range_from",
 			"range_to", "location", "state", "state_since", "held", "held_at", "hold_yield_pending", "blocking_since",
 			"fix", "report_number", "land_as_landed_base", "build", "local_failures", "gone_reported", "submitted_at",
-			"ended_at", "landed_tip_update",
+			"ended_at", "landed_tip_update", "restore_pending",
 		}, []string{"tenant_id", "project_id", "seq"}, []indexSpec{
 			{Name: "train_entries_target_state", Columns: []string{"tenant_id", "project_id", "target", "state", "seq"}},
 			{Name: "train_entries_unfinished_unit", Unique: true, Columns: []string{"tenant_id", "project_id", "unit_id"}, Where: "ended_at IS NULL"},
@@ -186,7 +196,8 @@ func TestMigrationSchema(t *testing.T) {
 			"tenant_id", "project_id", "number", "entry_seq", "target", "position", "base", "tip", "branch",
 			"branch_link", "state", "urgent", "check_request_ref", "check_request_link", "retries", "waiver_reason",
 			"waiver_by", "waiver_report", "waiting_for_ahead", "landing_key", "check_key", "void_reason",
-			"state_times", "build_started_at", "landing_unknown",
+			"state_times", "build_started_at", "landing_unknown", "changed_files", "polled_at", "failed_checks",
+			"retry_due",
 		}, []string{"tenant_id", "project_id", "number"}, []indexSpec{
 			{Name: "train_segments_entry", Columns: []string{"tenant_id", "project_id", "entry_seq"}},
 			{Name: "train_segments_target_state", Columns: []string{"tenant_id", "project_id", "target", "state", "position"}},
@@ -200,6 +211,7 @@ func TestMigrationSchema(t *testing.T) {
 		{&reportRow{}, "train_reports", []string{
 			"tenant_id", "project_id", "number", "entry_seq", "segment_number", "kind", "reason", "evidence",
 			"can_retry", "can_waive", "issued_at", "stopped_ns", "answer_kind", "answer", "answered_at",
+			"stopped_since",
 		}, []string{"tenant_id", "project_id", "number"}, []indexSpec{
 			{Name: "train_reports_entry", Columns: []string{"tenant_id", "project_id", "entry_seq"}},
 			{Name: "train_reports_unanswered_entry", Unique: true, Columns: []string{"tenant_id", "project_id", "entry_seq"}, Where: "answered_at IS NULL"},
@@ -216,7 +228,7 @@ func TestMigrationSchema(t *testing.T) {
 		}, nil},
 		{&eventRow{}, "train_events", []string{
 			"tenant_id", "project_id", "seq", "kind", "at", "entry_unit", "entry_approval", "entry_target",
-			"segment_id", "segment_base", "segment_tip", "payload",
+			"segment_id", "segment_base", "segment_tip", "payload", "entry_seq",
 		}, []string{"tenant_id", "project_id", "seq"}, nil, nil},
 		{&periodRow{}, "train_unavailable_periods", []string{
 			"tenant_id", "project_id", "no", "target", "reason", "started_at", "ended_at",
@@ -306,6 +318,79 @@ func TestMigrationSchema(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestMigration0003KeepsRows checks that migration 0003, which rebuilds
+// train_targets, train_segments and train_check_runs, keeps the rows written
+// before it with every earlier column, and gives the new columns their
+// defaults.
+func TestMigration0003KeepsRows(t *testing.T) {
+	const file = "0003_core_state_fields.sql"
+	earlier := fstest.MapFS{}
+	for _, name := range []string{"0001_train_tables.sql", "0002_rollback_walk_and_unknown_landing.sql"} {
+		body, err := fs.ReadFile(migrations.FS, "sqlite/"+name)
+		if err != nil {
+			t.Fatalf("read migration %s: %v", name, err)
+		}
+		earlier["sqlite/"+name] = &fstest.MapFile{Data: body}
+	}
+	handle := sqlitetest.OpenWith(t, sqlitetest.Options{
+		Query: url.Values{"_pragma": {"foreign_keys(1)"}}, DeclarationsOnly: true, Log: t,
+	}, catalog.Module(), core.Module{Name: "train-tables", Resources: []any{db.Migrations{FS: earlier}}}).DB()
+	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))
+
+	target := TargetRecord{
+		Project: "project-a", Target: "main", Tip: "tip", TargetExists: true, Broken: true, FailingCommit: "bad",
+		LastPassingCommit: "good", TipCheckRetries: 1, WaiveRefused: true, TipReadKey: "read-1", TipUpdates: 2,
+		RollbackWalk: &RollbackWalk{From: "tip", Tip: "old", Start: 2, Below: 1, First: 2},
+	}
+	segment := SegmentRecord{
+		Project: "project-a", Number: 1, Entry: 1, Target: "main", Position: 1, Base: "base", Tip: "tip", Branch: "train/main/1",
+		BranchLink: "https://git/train/main/1", State: train.SegmentChecking, Urgent: true, CheckRequestRef: "check-1",
+		CheckRequestLink: "https://git/check-1", Retries: 1, WaiverReason: "flaky", WaiverBy: "run-1", WaiverReport: 2,
+		WaitingForAhead: true, LandingKey: "land-1", LandingUnknown: true, CheckKey: "check-key-1",
+		VoidReason: train.VoidCascaded, StateTimes: StateTimes{train.SegmentChecking: schemaEpoch}, BuildStartedAt: schemaEpoch,
+		Checks: []train.CheckRun{
+			{Name: "test", StartedAt: schemaEpoch, EndedAt: schemaEpoch.Add(time.Minute)}, {Name: "lint", StartedAt: schemaEpoch},
+		},
+	}
+	oldTarget, oldSegment, oldRuns := newTargetRow(target), newSegmentRow(segment), newCheckRunRows(segment)
+	for _, c := range []struct {
+		row  any
+		omit []string
+	}{
+		{&oldTarget, []string{
+			"check_usage", "tip_failed_checks", "landed_since_pass", "landed_while_broken", "fetched_tip", "fetched_against",
+			"yield_preparation",
+		}},
+		{&oldSegment, []string{"changed_files", "polled_at", "failed_checks", "retry_due"}},
+		{&oldRuns, nil},
+	} {
+		if err := h.Omit(c.omit...).Create(c.row).Error; err != nil {
+			t.Fatalf("insert %T before %s: %v", c.row, file, err)
+		}
+	}
+	body, err := fs.ReadFile(migrations.FS, "sqlite/"+file)
+	if err != nil {
+		t.Fatalf("read migration %s: %v", file, err)
+	}
+	if err := handle.Exec(string(body)).Error; err != nil {
+		t.Fatalf("migration %s: %v", file, err)
+	}
+
+	var targets []targetRow
+	var segments []segmentRow
+	var checks []checkRunRow
+	if err := errors.Join(h.Find(&targets).Error, h.Find(&segments).Error, h.Order("ordinal").Find(&checks).Error); err != nil {
+		t.Fatalf("read after %s: %v", file, err)
+	}
+	if len(targets) != 1 || len(segments) != 1 {
+		t.Fatalf("after %s: %d targets and %d segments, want one of each", file, len(targets), len(segments))
+	}
+	checkRecord(t, "target after "+file, targets[0].record(), target)
+	got := segments[0].record()
+	got.Checks = convertSlice(checks, checkRunRow.check)
+	checkRecord(t, "segment after "+file, got, segment)
 }
 
 func sampleEntry(project ids.ProjectID, seq int64, unit ids.ItemID) entryRow {

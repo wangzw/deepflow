@@ -64,6 +64,41 @@ type TargetRecord struct {
 	TipUpdates int64
 	// RollbackWalk is the rollback walk in progress, nil when none.
 	RollbackWalk *RollbackWalk
+	// CheckUsage is the number of checks in the latest check request whose
+	// conclusion was taken over, 0 before any.
+	CheckUsage int
+	// TipFailedChecks names the checks failing on Tip by its latest
+	// conclusion.
+	TipFailedChecks []string
+	// LandedSincePass are the units landed since LastPassingCommit, in
+	// landing order.
+	LandedSincePass []ids.ItemID
+	// LandedWhileBroken is how many of the last units of LandedSincePass
+	// landed while the branch was broken.
+	LandedWhileBroken int
+	// FetchedTip is the tip a fetch found that differed from the recorded tip
+	// FetchedAgainst; both are empty when none differs.
+	FetchedTip     train.Commit
+	FetchedAgainst train.Commit
+	// YieldPreparation is the preparation under way for voiding held segments
+	// for a priority entry, nil when none.
+	YieldPreparation *YieldPreparation
+}
+
+// YieldPreparation resumes the project sandbox and checks the build
+// credentials before the segments from the first held one on the train are
+// voided for a priority entry.
+type YieldPreparation struct {
+	// Entry is the sequence number of the priority entry; Segment is the
+	// number of the first held segment, where the void starts.
+	Entry, Segment int64
+	// ResumeKey is the key of the sandbox resume in flight, empty when none.
+	ResumeKey ids.IdempotencyKey
+	Resumed   bool
+	// CredentialsKey is the key of the credentials check in flight, empty
+	// when none.
+	CredentialsKey     ids.IdempotencyKey
+	CredentialsChecked bool
 }
 
 // RollbackWalk is the check, after the recorded tip was found no longer on
@@ -145,6 +180,9 @@ type EntryRecord struct {
 	// LandedTipUpdate is the update of the target branch's recorded tip at
 	// which the entry was recorded landed, 0 unless it landed.
 	LandedTipUpdate int64
+	// RestorePending says the build location may be left mid-way and is
+	// restored before the next step on it.
+	RestorePending bool
 	// Dependencies is a set: no two have the same unit and their order is
 	// not kept.
 	Dependencies []train.Dependency
@@ -170,6 +208,28 @@ type Build struct {
 	Tip train.Commit
 	// Branch is empty before the push.
 	Branch string
+	// CompareFetchedTip says the tip the fetch finds is compared with the
+	// target branch's recorded tip.
+	CompareFetchedTip bool
+	// Redo says the fetch or push named by Step failed and is done again.
+	Redo bool
+	// ChangedFiles are the files the replay changed.
+	ChangedFiles []string
+	// BasicCheckOutput is the output of the basic check that failed on Tip.
+	BasicCheckOutput string
+	// ContainsKey is the key of the read in flight of whether the entry's
+	// voided segments are on the target branch, empty when none.
+	ContainsKey ids.IdempotencyKey
+	// CredentialsKey is the key of the build credentials check in flight,
+	// empty when none.
+	CredentialsKey ids.IdempotencyKey
+	// Urgent says the build was started as urgent during a breakage.
+	Urgent bool
+	// OnBase says Step, the basic check, runs on Base rather than on Tip.
+	OnBase bool
+	// BaseCheckDigest is the digest of the command of the basic check on
+	// Base in flight, empty when none.
+	BaseCheckDigest string
 }
 
 // SegmentRecord is a segment's row with its check runs.
@@ -204,8 +264,8 @@ type SegmentRecord struct {
 	LandingUnknown bool
 	// CheckKey is the key of the check action in flight, empty when none.
 	CheckKey ids.IdempotencyKey
-	// VoidReason is why the segment was voided; a voided segment later found
-	// landed keeps it.
+	// VoidReason is why the segment was voided, empty unless it is voided:
+	// a voided segment later found landed has none.
 	VoidReason train.VoidReason
 	StateTimes StateTimes
 	// BuildStartedAt is when the segment's build started.
@@ -213,6 +273,16 @@ type SegmentRecord struct {
 	// Checks are the check runs of the check request, in order. A run's
 	// EndedAt is zero while it runs.
 	Checks []train.CheckRun
+	// ChangedFiles are the files the segment changes.
+	ChangedFiles []string
+	// PolledAt is when a read of the conclusion last found it pending, zero
+	// when none has.
+	PolledAt time.Time
+	// FailedChecks names the checks failing by the latest conclusion.
+	FailedChecks []string
+	// RetryDue says the failed segment's check is retried when capacity
+	// allows.
+	RetryDue bool
 }
 
 // StateTimes holds when a segment last entered each state.
@@ -232,8 +302,12 @@ type ReportRecord struct {
 	CanRetry bool
 	CanWaive bool
 	IssuedAt time.Time
-	// Stopped is how long the failure deadline has stopped counting.
+	// Stopped is how long the failure deadline has stopped counting, up to
+	// StoppedSince.
 	Stopped time.Duration
+	// StoppedSince is when the failure deadline stopped counting, zero while
+	// it counts.
+	StoppedSince time.Time
 	// AnswerKind is empty while the report is unanswered.
 	AnswerKind train.AnswerKind
 	Answer     ReportAnswer

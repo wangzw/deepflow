@@ -294,6 +294,48 @@ func allReads(s *Store, project ids.ProjectID) []namedRead {
 			_, ok, err := s.BaseCheck(ctx, tx, project, "base", "digest")
 			return known(ok, err)
 		}, 1},
+		{"BaseChecks", func(ctx context.Context, tx *gorm.DB) (int, error) {
+			return count(s.BaseChecks(ctx, tx, project, "digest", []train.Commit{"base"}))
+		}, 1},
+	}
+}
+
+// TestBaseChecksRead checks that BaseChecks returns the results of the
+// digest on the bases named, in base order, and no result of another digest,
+// base or project; that no bases read nothing, without a statement; and
+// that a missing project or digest is refused with ErrInvalid. Reading in the
+// caller's transaction is checked by TestReadsUseCallerTx.
+func TestBaseChecksRead(t *testing.T) {
+	s, tn := openStore(t)
+	h := tn.db.WithContext(tn.first)
+	check := func(p ids.ProjectID, base train.Commit, digest string) BaseCheckRecord {
+		return BaseCheckRecord{Project: p, Base: base, CommandDigest: digest, Passed: base != "b2", RecordedAt: minutes(1)}
+	}
+	want := []BaseCheckRecord{check(projA, "b1", "digest-1"), check(projA, "b2", "digest-1"), check(projA, "b4", "digest-1")}
+	for _, b := range []BaseCheckRecord{
+		want[2], check(projA, "b3", "digest-1"), want[0], check(projA, "b1", "digest-2"), want[1], check(projB, "b1", "digest-1"),
+	} {
+		insertRow(t, h, newBaseCheckRow(b))
+	}
+	got, err := s.BaseChecks(tn.first, nil, projA, "digest-1", []train.Commit{"b4", "b2", "b5", "b1"})
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("BaseChecks(a, digest-1, b4 b2 b5 b1) = %+v, %v; want %d results", got, err, len(want))
+	}
+	for i := range want {
+		checkRecord(t, fmt.Sprintf("result %d", i), got[i], want[i])
+	}
+	for _, bases := range [][]train.Commit{nil, {}} {
+		if got, err := s.BaseChecks(t.Context(), tn.db, projA, "digest-1", bases); got != nil || err != nil {
+			t.Errorf("BaseChecks of %#v bases without a tenant or a transaction = %+v, %v; want nothing", bases, got, err)
+		}
+	}
+	for _, c := range []struct {
+		project ids.ProjectID
+		digest  string
+	}{{"", "digest-1"}, {projA, ""}} {
+		if _, err := s.BaseChecks(tn.first, nil, c.project, c.digest, []train.Commit{"b1"}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("BaseChecks(%q, %q): %v, want ErrInvalid", c.project, c.digest, err)
+		}
 	}
 }
 
