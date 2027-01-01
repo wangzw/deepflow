@@ -692,7 +692,7 @@ sequenceDiagram
 
 ### 服务启动时的核对
 
-`exec` 在接受调用之前，把记录里没有结束的命令逐条处理（[REQ-operation-014](../../prd/features/prd-operation.md)）。它在整个启动过程里的位置见 [host 的启动的次序](design-host.md#启动的次序)：依赖它的模块等它核对完才启动，服务的监听最后才打开。重发启动要取凭证的值，所以 `external` 和凭据模块在 `exec` 之前启动。
+`exec` 在接受调用之前，把记录里没有结束的命令逐条处理（[REQ-operation-014](../../prd/features/prd-operation.md)）。它在整个启动过程里的位置见 [host 的启动的次序](design-host.md#启动的次序)：依赖它的模块等它核对完才启动，服务的监听在全部模块启动之后才打开。重发启动要取凭证的值，所以 `external` 和凭据模块在 `exec` 之前启动。
 
 | 记录的状态 | 向沙箱模块查到的 | 处理 |
 |---|---|---|
