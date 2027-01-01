@@ -129,7 +129,7 @@ type NotStartedReason string
 
 // The values of NotStartedReason; each constant's text is the text agent uses.
 const (
-	NotStartedCredentialsMissing NotStartedReason = "credentials_missing" //nolint:gosec // G101: a reason text, not a credential
+	NotStartedCredentialsMissing NotStartedReason = "credentials_missing"
 	NotStartedNoCapacity         NotStartedReason = "no_capacity"
 	NotStartedBackendUnreachable NotStartedReason = "backend_unreachable"
 	NotStartedImageUnusable      NotStartedReason = "image_unusable"
