@@ -17,11 +17,14 @@ type ChaseResult struct {
 // cycles of waiting items, as described in design-reconcile "顺着等的关系追到头".
 //
 // direct gives what one object directly waits for; the edges of the walk come
-// from it alone. A nil direct means nothing waits. exempt says that an item is
-// left out of the wait-cycle judgement; a nil exempt exempts nothing. A cycle
-// with no item on it is not reported as a cycle; a unit that reaches it
-// appears in DeadEnds with DeadEndObjectCycle only when no end can be reached
-// from the cycle.
+// from it alone. Chase calls it once for each item, session, train entry and
+// merge segment that s has a fact of and for each object a wait leads to, and
+// looks for cycles among all of these, not only among those a waiting unit
+// reaches. A nil direct means nothing waits. exempt says that an item is left
+// out of the wait-cycle judgement; a nil exempt exempts nothing. A cycle with
+// no item on it is not reported as a cycle; a unit that reaches it appears in
+// DeadEnds with DeadEndObjectCycle only when no end can be reached from the
+// cycle.
 //
 // A wait fact whose target kind is not valid, or a cycle whose key cannot be
 // built, gives an error wrapping ErrInvalidCauseKey and no result; the error

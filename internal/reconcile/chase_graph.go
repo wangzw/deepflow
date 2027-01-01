@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -35,8 +36,9 @@ type waitNode struct {
 	missing []WaitFact
 }
 
-// waitGraph is what the chase walks. units are the nodes of the units that
-// wait for something, sorted by id.
+// waitGraph is what the chase walks and searches for cycles. It has a node
+// for every object of the Snapshot and every object a wait leads to; units
+// are the nodes of the units that wait for something, sorted by id.
 type waitGraph struct {
 	nodes []waitNode
 	index map[waitNodeKey]int
@@ -57,8 +59,9 @@ type waitGraphBuilder struct {
 	errs     []error
 }
 
-// buildWaitGraph builds the graph from the waiting units of s, calling
-// direct once for each object reached. An edge target is missing when s has
+// buildWaitGraph builds the graph from every item, session, train entry and
+// merge segment that s has a fact of, calling direct once for each of them
+// and for each object a wait leads to. An edge target is missing when s has
 // no fact of it and direct gives it no wait. The error joins one error per
 // wait fact whose target kind is not valid, each matching ErrInvalidCauseKey;
 // the graph is then nil.
@@ -69,20 +72,17 @@ func buildWaitGraph(s Snapshot, direct func(Object) []WaitFact) (*waitGraph, err
 		resolved: map[objectKey]resolvedObject{},
 		g:        &waitGraph{index: map[waitNodeKey]int{}},
 	}
-	units := map[objectKey]Object{}
+	units := map[objectKey]bool{}
 	for _, it := range s.Flow.Items {
 		if it.Kind == ItemUnit {
-			units[keyOf(it.Object)] = b.known[keyOf(it.Object)]
+			units[keyOf(it.Object)] = true
 		}
 	}
-	roots := make([]Object, 0, len(units))
-	for _, o := range units {
-		roots = append(roots, o)
-	}
-	slices.SortFunc(roots, compareObjects)
-	for _, o := range roots {
-		if r := b.resolve(o); len(r.waits) > 0 {
-			b.g.units = append(b.g.units, b.add(waitNodeKey{objectKey: keyOf(o)}, r))
+	for _, o := range slices.SortedFunc(maps.Values(b.known), compareObjects) {
+		r := b.resolve(o)
+		i := b.add(waitNodeKey{objectKey: keyOf(o)}, r)
+		if units[keyOf(o)] && len(r.waits) > 0 {
+			b.g.units = append(b.g.units, i)
 		}
 	}
 	for i := 0; i < len(b.g.nodes); i++ {

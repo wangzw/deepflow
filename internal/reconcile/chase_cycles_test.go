@@ -76,7 +76,8 @@ func cycleKeys(t *testing.T, anomalies []Anomaly) []CauseKey {
 }
 
 // randomWaits makes a snapshot of at most a dozen objects of the four kinds
-// and the waits of each. Some train entries belong to a unit, with the
+// and the waits of each. Some items other than the first are known only as
+// open items of the ledger. Some train entries belong to a unit, with the
 // own-entry and owner-unit edges between them; every other wait has a random
 // kind and, for an edge, a random target of the kind the edge names, or a
 // missing one.
@@ -89,6 +90,10 @@ func randomWaits(r *rand.Rand) (Snapshot, map[Object][]WaitFact) {
 			pools[kind] = append(pools[kind], o)
 			switch kind {
 			case ObjectItem:
+				if i > 0 && r.IntN(5) == 0 {
+					snap.Ledger.Open = append(snap.Ledger.Open, OpenItemFact{Object: o})
+					continue
+				}
 				itemKind := []ItemKind{ItemUnit, ItemUnit, ItemTask, ItemWorkItem}[r.IntN(4)]
 				if i == 0 {
 					itemKind = ItemUnit
@@ -151,14 +156,47 @@ func randomWaits(r *rand.Rand) (Snapshot, map[Object][]WaitFact) {
 	return snap, waits
 }
 
+// snapshotObjects lists the items, sessions, train entries and merge
+// segments that snap has a fact of.
+func snapshotObjects(snap Snapshot) []Object {
+	var out []Object
+	for _, f := range snap.Flow.Items {
+		out = append(out, f.Object)
+	}
+	for _, f := range snap.Ledger.Open {
+		out = append(out, f.Object)
+	}
+	for _, f := range snap.Agent.Sessions {
+		out = append(out, f.Object)
+	}
+	for _, f := range snap.Train.Entries {
+		out = append(out, f.Object)
+	}
+	for _, f := range snap.Train.Segments {
+		out = append(out, f.Object)
+	}
+	return out
+}
+
+// waitingUnits lists the units of snap that wait for something.
+func waitingUnits(snap Snapshot, waits map[Object][]WaitFact) []Object {
+	var out []Object
+	for _, f := range snap.Flow.Items {
+		if f.Kind == ItemUnit && len(waits[f.Object]) > 0 {
+			out = append(out, f.Object)
+		}
+	}
+	return out
+}
+
 // bruteForceCycles finds the cycles by searching paths over the objects
 // themselves, without the wait graph. A state is an object and whether it was
 // entered through an owner-unit edge; with ownEntryRule such a state does not
-// take its own-entry edges. The states on a cycle are those reachable from a
-// waiting unit that reach themselves, and a cycle is a class of them that
+// take its own-entry edges. The states on a cycle are those reachable from
+// one of starts that reach themselves, and a cycle is a class of them that
 // reach each other. It returns the cycles as describeCycles does and the
 // keys of the distinct item sets of the cycles, sorted.
-func bruteForceCycles(snap Snapshot, waits map[Object][]WaitFact, ownEntryRule bool) ([]string, []CauseKey) {
+func bruteForceCycles(snap Snapshot, waits map[Object][]WaitFact, starts []Object, ownEntryRule bool) ([]string, []CauseKey) {
 	type state struct {
 		o     Object
 		owner bool
@@ -167,17 +205,8 @@ func bruteForceCycles(snap Snapshot, waits map[Object][]WaitFact, ownEntryRule b
 	for o, w := range waits {
 		present[o] = len(w) > 0
 	}
-	for _, f := range snap.Flow.Items {
-		present[f.Object] = true
-	}
-	for _, f := range snap.Agent.Sessions {
-		present[f.Object] = true
-	}
-	for _, f := range snap.Train.Entries {
-		present[f.Object] = true
-	}
-	for _, f := range snap.Train.Segments {
-		present[f.Object] = true
+	for _, o := range snapshotObjects(snap) {
+		present[o] = true
 	}
 	next := func(s state) []state {
 		var out []state
@@ -207,10 +236,8 @@ func bruteForceCycles(snap Snapshot, waits map[Object][]WaitFact, ownEntryRule b
 	}
 
 	var roots []state
-	for _, f := range snap.Flow.Items {
-		if f.Kind == ItemUnit && len(waits[f.Object]) > 0 {
-			roots = append(roots, state{o: f.Object})
-		}
+	for _, o := range starts {
+		roots = append(roots, state{o: o})
 	}
 	reachable := reach(roots)
 	for _, s := range roots {
@@ -264,14 +291,16 @@ func bruteForceCycles(snap Snapshot, waits map[Object][]WaitFact, ownEntryRule b
 
 // TestCyclesMatchBruteForce checks on random graphs that the cycles of the
 // wait graph, each with its nodes, and the keys of the anomalies equal those
-// of a path search over the objects that applies the own-entry rule itself.
+// of a path search from every object of the snapshot that applies the
+// own-entry rule itself.
 func TestCyclesMatchBruteForce(t *testing.T) {
 	r := rand.New(rand.NewPCG(113, 3))
-	var withCycle, withoutItems, ruleMatters int
+	var withCycle, withoutItems, ruleMatters, startMatters int
 	for round := range 500 {
 		snap, waits := randomWaits(r)
 		g := testGraph(t, snap, directOf(waits))
-		wantCycles, wantKeys := bruteForceCycles(snap, waits, true)
+		objects := snapshotObjects(snap)
+		wantCycles, wantKeys := bruteForceCycles(snap, waits, objects, true)
 		if got := describeCycles(g); !slices.Equal(got, wantCycles) {
 			t.Fatalf("round %d: cycles\n got %q\nwant %q\nwaits %v", round, got, wantCycles, waits)
 		}
@@ -288,15 +317,19 @@ func TestCyclesMatchBruteForce(t *testing.T) {
 		if len(wantKeys) < len(wantCycles) {
 			withoutItems++
 		}
-		if c, _ := bruteForceCycles(snap, waits, false); !slices.Equal(c, wantCycles) {
+		if c, _ := bruteForceCycles(snap, waits, objects, false); !slices.Equal(c, wantCycles) {
 			ruleMatters++
 		}
+		if c, _ := bruteForceCycles(snap, waits, waitingUnits(snap, waits), true); !slices.Equal(c, wantCycles) {
+			startMatters++
+		}
 	}
-	t.Logf("%d rounds with a cycle, %d with one without items, %d where the own-entry rule matters",
-		withCycle, withoutItems, ruleMatters)
-	if withCycle < 100 || withoutItems < 10 || ruleMatters < 10 {
+	t.Logf("%d rounds with a cycle, %d with one without items, %d where the own-entry rule matters, "+
+		"%d with a cycle no waiting unit reaches", withCycle, withoutItems, ruleMatters, startMatters)
+	if withCycle < 100 || withoutItems < 10 || ruleMatters < 10 || startMatters < 10 {
 		t.Errorf("weak sample: %d rounds with a cycle, %d with one without items, "+
-			"%d where the own-entry rule changes the cycles", withCycle, withoutItems, ruleMatters)
+			"%d where the own-entry rule changes the cycles, %d with a cycle no waiting unit reaches",
+			withCycle, withoutItems, ruleMatters, startMatters)
 	}
 }
 
@@ -352,6 +385,44 @@ func TestCycleThroughOwnEntryAndAnotherUnit(t *testing.T) {
 	if len(anomalies) != 1 || anomalies[0].Key != key || len(anomalies[0].Affected) != 2 ||
 		anomalies[0].Affected[0].Object != a || anomalies[0].Affected[1].Object != b {
 		t.Errorf("anomalies = %+v, want one of key %s listing a and b", anomalies, key)
+	}
+}
+
+// TestCycleBetweenTasksThroughHolds checks that two tasks whose holds name
+// each other are a wait cycle although no unit waits, whether flow or only
+// the ledger has a fact of them.
+func TestCycleBetweenTasksThroughHolds(t *testing.T) {
+	t1, t2 := testObject(ObjectItem, "t1"), testObject(ObjectItem, "t2")
+	waits := map[Object][]WaitFact{
+		t1: {waitFor(WaitHoldCounterpart, t2)},
+		t2: {waitFor(WaitHoldCounterpart, t1)},
+	}
+	key, err := WaitCycleKey([]ids.ItemID{"t1", "t2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ChaseResult{Cycles: []Anomaly{{
+		Key: key, Source: SourceReconcile, Since: testNow,
+		Affected: []Affected{
+			{Object: t1, Waiting: waits[t1], Since: testSince},
+			{Object: t2, Waiting: waits[t2], Since: testSince},
+		},
+	}}}
+	for _, tc := range []struct {
+		name string
+		snap Snapshot
+	}{
+		{"flow", Snapshot{Now: testNow, Flow: FlowFacts{Items: []FlowItem{
+			{Object: t1, Kind: ItemTask}, {Object: t2, Kind: ItemTask},
+		}}}},
+		{"ledger", Snapshot{Now: testNow, Ledger: LedgerFacts{Open: []OpenItemFact{{Object: t1}, {Object: t2}}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Chase(tc.snap, directOf(waits), nil)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Chase = %+v, %v\nwant %+v", got, err, want)
+			}
+		})
 	}
 }
 
