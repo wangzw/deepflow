@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/gin-gonic/gin v1.12.0
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/moby/moby/client v0.6.4
 	github.com/vislake/speed/pkg v0.0.0

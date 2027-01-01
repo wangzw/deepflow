@@ -1,0 +1,9 @@
+{
+  "kind": "assistant.reply",
+  "replies": [
+    {
+      "to": "0192f3a4-5b6c-7d8e-9f01-23456789abcd",
+      "text": "The requirement is registered. A session will break it down into units, and you will get a reply when the plan is ready."
+    }
+  ]
+}
