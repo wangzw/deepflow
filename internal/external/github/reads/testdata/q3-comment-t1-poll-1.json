@@ -1,0 +1,49 @@
+[
+  {
+    "url": "https://api.github.com/repos/probe-owner/probe-repo/issues/comments/8273311561",
+    "html_url": "https://github.com/probe-owner/probe-repo/issues/25#issuecomment-8273311561",
+    "issue_url": "https://api.github.com/repos/probe-owner/probe-repo/issues/25",
+    "id": 8273311561,
+    "node_id": "IC_kwDOWpuGhs8AAAAB7SC3SQ",
+    "user": {
+      "login": "probe-owner",
+      "id": 10000001,
+      "node_id": "PROBE_OWNER_NODE_ID",
+      "avatar_url": "https://avatars.example.invalid/probe-owner",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/probe-owner",
+      "html_url": "https://github.com/probe-owner",
+      "followers_url": "https://api.github.com/users/probe-owner/followers",
+      "following_url": "https://api.github.com/users/probe-owner/following{/other_user}",
+      "gists_url": "https://api.github.com/users/probe-owner/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/probe-owner/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/probe-owner/subscriptions",
+      "organizations_url": "https://api.github.com/users/probe-owner/orgs",
+      "repos_url": "https://api.github.com/users/probe-owner/repos",
+      "events_url": "https://api.github.com/users/probe-owner/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/probe-owner/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "created_at": "2027-01-01T04:46:15Z",
+    "updated_at": "2027-01-01T04:46:15Z",
+    "body": "probe-marker: comment-1-d748122087fd",
+    "author_association": "OWNER",
+    "pin": null,
+    "reactions": {
+      "url": "https://api.github.com/repos/probe-owner/probe-repo/issues/comments/8273311561/reactions",
+      "total_count": 0,
+      "+1": 0,
+      "-1": 0,
+      "laugh": 0,
+      "hooray": 0,
+      "confused": 0,
+      "heart": 0,
+      "rocket": 0,
+      "eyes": 0
+    },
+    "performed_via_github_app": null,
+    "minimized": null
+  }
+]
