@@ -36,7 +36,8 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
 # A throwaway checkout: copies of the Makefile and the wrapper, and a Go module without
-# dependencies holding one package with an untagged test and one with an integration test.
+# dependencies holding one package with untagged tests, one of them with subtests, and one
+# with an integration test.
 co=$work/checkout
 co_tmp=$co/.workflow/tmp
 outside=$work/outside
@@ -57,6 +58,11 @@ package plain
 import "testing"
 
 func TestPlain(t *testing.T) {}
+
+func TestX(t *testing.T) {
+	t.Run("sub", func(t *testing.T) {})
+	t.Run("other", func(t *testing.T) {})
+}
 EOF
 cat >"$co/tagged/tagged.go" <<'EOF'
 package tagged
@@ -122,6 +128,12 @@ expect_fail test-no-match 'no tests to run' test PKG=./plain 'RUN=^TestNothing$'
 
 # 3. A matching RUN passes and the test appears in the output.
 expect_ok test-match '--- PASS: TestPlain' test PKG=./plain 'RUN=^TestPlain$'
+
+# A subtest pattern reaches go test as written: make does not expand the $ before the slash.
+expect_ok test-subtest '--- PASS: TestX/sub' test PKG=./plain 'RUN=^TestX$/^sub$'
+if grep -q 'TestX/other' "$work/test-subtest.out"; then
+  fail "test-subtest: a subtest outside the pattern ran"
+fi
 
 # 4. TAGS adds the tagged tests.
 expect_fail test-tag-off 'no tests to run|no test files|build constraints' test PKG=./tagged 'RUN=^TestTagged$'

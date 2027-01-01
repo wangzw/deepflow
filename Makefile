@@ -69,6 +69,9 @@ shellcheck: ## Run shellcheck over tools/*.sh
 	@$(SHELLCHECK) tools/*.sh
 
 # test runs the named tests of the named packages: make test PKG='./internal/x ./internal/y' RUN='^TestA$' [TAGS=integration]
+# RUN is read only through $(value RUN): make expands a variable given on its command line
+# before exporting it, which would drop the $ of a pattern such as '^TestA$/^case$'.
+test: export TEST_RUN := $(value RUN)
 test: ## Run named tests: PKG=<packages, no ...> RUN='<pattern>' [TAGS=<tags>]
 ifeq ($(strip $(PKG)),)
 	@echo "test: PKG is required: one or more package paths, for example PKG=./internal/archtest" >&2; exit 2
@@ -76,11 +79,11 @@ endif
 ifneq ($(findstring ...,$(PKG)),)
 	@echo "test: PKG must name packages without ...: got '$(PKG)'" >&2; exit 2
 endif
-ifeq ($(strip $(RUN)),)
+ifeq ($(strip $(value RUN)),)
 	@echo "test: RUN is required: an anchored test name pattern, for example RUN='^TestA$$'" >&2; exit 2
 endif
 	@out=$$(mktemp) && st=$$(mktemp) || exit 1; \
-	{ $(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 -v $(if $(strip $(TAGS)),-tags='$(strip $(TAGS))') -run "$$RUN" $(PKG); echo $$? >"$$st"; } 2>&1 | tee "$$out"; \
+	{ $(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 -v $(if $(strip $(TAGS)),-tags='$(strip $(TAGS))') -run "$$TEST_RUN" $(PKG); echo $$? >"$$st"; } 2>&1 | tee "$$out"; \
 	code=$$(cat "$$st"); \
 	if grep -Eq '\[no tests to run\]|\[no test files\]' "$$out"; then \
 	  echo "test: a named package ran no test; check PKG and RUN" >&2; \
