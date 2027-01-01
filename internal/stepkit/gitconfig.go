@@ -89,14 +89,17 @@ type configPattern struct {
 
 // refusedConfig lists the keys that make a Git refuse to start git when they are set in
 // repository scope: the local or worktree configuration or a file either includes. No
-// later value cancels them: drivers, filters and diff programs, address rewriting, and
-// the HTTPS settings that change where connections go, how certificates are checked or
-// which headers and cookies a request carries,
-// in the general form http.<key> and the per-URL form http.<URL>.<key>, which takes
-// precedence over the general one. registeredURLSubsection is a remote section named
+// later value cancels them: drivers, filters and diff programs, the commands of trailers
+// and of diff and merge tools, conditional includes, address rewriting, and the HTTPS
+// settings that change where connections go, how certificates are checked, how strong
+// the encryption is or which headers and cookies a request carries, in the general form
+// http.<key> and the per-URL form http.<URL>.<key>, which takes precedence over the
+// general one. A conditional include is refused whatever its condition, because a child
+// process git starts, such as the checkout of worktree add, evaluates it in another git
+// directory than the check does. registeredURLSubsection is a remote section named
 // exactly like the registered URL, which git uses instead of the URL. For a registered
-// URL without "/" the file remotes/<URL> under the common git directory is refused as
-// well, for the same reason.
+// URL without "/" the files remotes/<URL> and branches/<URL> under the common git
+// directory are refused as well, for the same reason.
 var refusedConfig = []configPattern{
 	{"filter", anySubsection, "clean"},
 	{"filter", anySubsection, "smudge"},
@@ -105,6 +108,13 @@ var refusedConfig = []configPattern{
 	{"diff", anySubsection, "command"},
 	{"diff", anySubsection, "textconv"},
 	{"diff", noSubsection, "external"},
+	{"trailer", anySubsection, "cmd"},
+	{"trailer", anySubsection, "command"},
+	{"difftool", anySubsection, "cmd"},
+	{"difftool", anySubsection, "path"},
+	{"mergetool", anySubsection, "cmd"},
+	{"mergetool", anySubsection, "path"},
+	{"includeif", anySubsection, "path"},
 	{"url", anySubsection, "insteadof"},
 	{"url", anySubsection, "pushinsteadof"},
 	{"remote", registeredURLSubsection, ""},
@@ -116,6 +126,8 @@ var refusedConfig = []configPattern{
 	{"http", optionalSubsection, "extraheader"},
 	{"http", optionalSubsection, "cookiefile"},
 	{"http", optionalSubsection, "sslcipherlist"},
+	{"http", optionalSubsection, "sslversion"},
+	{"http", optionalSubsection, "followredirects"},
 }
 
 // repositoryScopes are the scopes git config --show-scope reports for the local and
@@ -150,7 +162,7 @@ func (g *Git) check(ctx context.Context, dir string) ([]configEntry, error) {
 		}
 	}
 	if g.remote != nil && g.remote.nick {
-		files, err := g.legacyRemoteFile(ctx, dir)
+		files, err := g.legacyRemoteFiles(ctx, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -192,9 +204,10 @@ func (g *Git) refused(n configName) bool {
 	return false
 }
 
-// legacyRemoteFile returns the legacy remote file git would read for the registered URL in
-// dir, named relative to the common git directory. A dir outside a repository has none.
-func (g *Git) legacyRemoteFile(ctx context.Context, dir string) ([]string, error) {
+// legacyRemoteFiles returns the legacy remote files git would read for the registered URL
+// in dir, named relative to the common git directory with userinfo removed. A dir outside
+// a repository has none.
+func (g *Git) legacyRemoteFiles(ctx context.Context, dir string) ([]string, error) {
 	out, err := g.start(ctx, dir, []string{"rev-parse", "--git-common-dir"}, g.environment(nil, ""))
 	if err != nil {
 		if errors.As(err, new(*GitError)) {
@@ -206,10 +219,13 @@ func (g *Git) legacyRemoteFile(ctx context.Context, dir string) ([]string, error
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(dir, common)
 	}
-	if _, err := os.Lstat(filepath.Join(common, "remotes", g.remote.raw)); err != nil {
-		return nil, nil
+	var files []string
+	for _, sub := range []string{"remotes", "branches"} {
+		if _, err := os.Lstat(filepath.Join(common, sub, g.remote.raw)); err == nil {
+			files = append(files, sub+"/"+stripUserinfo(g.remote.raw))
+		}
 	}
-	return []string{"remotes/" + stripUserinfo(g.remote.raw)}, nil
+	return files, nil
 }
 
 // parseConfigNames parses the output of git config --list --name-only --show-scope -z:

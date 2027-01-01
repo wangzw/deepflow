@@ -195,6 +195,21 @@ func refusalCases() []struct {
 		fx.commitFile(repo, "f", "base\n")
 		fx.write(filepath.Join(repo, "f"), "changed\n")
 	}
+	// diverged gives f different contents on main and on a new branch side, after driven.
+	diverged := func(fx *fixture, repo string) {
+		fx.git(repo, "switch", "-q", "-c", "side")
+		fx.git(repo, "commit", "-q", "-am", "side")
+		fx.git(repo, "switch", "-q", "main")
+		fx.write(filepath.Join(repo, "f"), "main\n")
+		fx.git(repo, "commit", "-q", "-am", "main")
+	}
+	// conflicted leaves a merge of side into main stopped on a conflict in f.
+	conflicted := func(fx *fixture, repo string) {
+		diverged(fx, repo)
+		if _, err := fx.run(repo, "", nil, "merge", "-q", "--no-edit", "side"); err == nil {
+			fx.t.Fatal("merging side did not conflict; the fixture is broken")
+		}
+	}
 	program := func(fx *fixture) func() bool { return func() bool { return fx.ran("program") } }
 	local := func(key, want string, args ...string) func(fx *fixture, repo string) refusal {
 		return func(fx *fixture, repo string) refusal {
@@ -243,16 +258,40 @@ func refusalCases() []struct {
 		}},
 		{"merge.x.driver", func(fx *fixture, repo string) refusal {
 			r := local("merge.x.driver", "merge.x.driver", "merge", "-q", "--no-edit", "side")(fx, repo)
-			fx.git(repo, "switch", "-q", "-c", "side")
-			fx.git(repo, "commit", "-q", "-am", "side")
-			fx.git(repo, "switch", "-q", "main")
-			fx.write(filepath.Join(repo, "f"), "main\n")
-			fx.git(repo, "commit", "-q", "-am", "main")
+			diverged(fx, repo)
 			return r
 		}},
 		{"diff.x.command", local("diff.x.command", "diff.x.command", "diff")},
 		{"diff.x.textconv", local("diff.x.textconv", "diff.x.textconv", "diff")},
 		{"diff.external", local("diff.external", "diff.external", "diff")},
+		{"trailer.x.cmd", local("trailer.x.cmd", "trailer.x.cmd", "interpret-trailers", "--trailer", "x=v")},
+		{"trailer.x.command", local("trailer.x.command", "trailer.x.command", "interpret-trailers", "--trailer", "x=v")},
+		{"difftool.x.cmd", local("difftool.x.cmd", "difftool.x.cmd", "difftool", "-y", "--tool=x")},
+		{"difftool.<tool>.path", local("difftool.vimdiff.path", "difftool.vimdiff.path", "difftool", "-y", "--tool=vimdiff")},
+		{"mergetool.x.cmd", func(fx *fixture, repo string) refusal {
+			r := local("mergetool.x.cmd", "mergetool.x.cmd", "mergetool", "-y", "--tool=x")(fx, repo)
+			conflicted(fx, repo)
+			return r
+		}},
+		{"mergetool.<tool>.path", func(fx *fixture, repo string) refusal {
+			r := local("mergetool.vimdiff.path", "mergetool.vimdiff.path", "mergetool", "-y", "--tool=vimdiff")(fx, repo)
+			conflicted(fx, repo)
+			return r
+		}},
+		{"includeIf.<condition>.path", func(fx *fixture, repo string) refusal {
+			included := fx.path("conditional.gitconfig")
+			fx.git(fx.dir, "config", "-f", included, "filter.x.smudge", fx.program("program", ""))
+			fx.commitFile(repo, "f", "content\n")
+			fx.write(filepath.Join(repo, ".git", "info", "attributes"), "* filter=x\n")
+			args := []string{"worktree", "add", "-q", "--detach", fx.path("wt")}
+			return refusal{
+				key: "includeIf.gitdir:**/.git/worktrees/**.path", value: included,
+				want:  "includeif.gitdir:**/.git/worktrees/**.path",
+				plain: func() error { _, err := fx.run(repo, "", nil, args...); return err },
+				step:  func(ctx context.Context, g *Git) error { _, err := g.Run(ctx, repo, args...); return err },
+				ran:   program(fx),
+			}
+		}},
 		{"url.<base>.insteadOf", func(fx *fixture, repo string) refusal {
 			registered, decoy := decoys(fx)
 			return fetchDecoy(fx, repo, fileURL(registered), refusal{
@@ -361,30 +400,46 @@ func TestGitRejectsExternalProgramConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("legacy remote file", func(t *testing.T) {
-		t.Parallel()
-		const url = "git@stepkit-host:repo"
-		fx := newFixture(t)
-		decoy := fx.bare("decoy")
-		seed := fx.repo("seed")
-		fx.git(seed, "push", "-q", fileURL(decoy), "HEAD:refs/heads/decoy-only")
-		control, repo := fx.repo("control"), fx.repo("repo")
-		for _, r := range []string{control, repo} {
-			fx.write(filepath.Join(r, ".git", "remotes", url), "URL: "+fileURL(decoy)+"\n")
-		}
-		_, _ = fx.run(control, "", nil, "fetch", "-q", "--", url, "+refs/heads/*:refs/remotes/fetched/*")
-		if !fx.hasRef(control, "refs/remotes/fetched/decoy-only") {
-			t.Fatal("control: plain git did not use the legacy remote file; the fixture is broken")
-		}
-		_, err := fx.runner(url).Fetch(t.Context(), repo, nil, "+refs/heads/*:refs/remotes/fetched/*")
-		var unsafeErr *UnsafeConfigError
-		if !errors.As(err, &unsafeErr) || !slices.Equal(unsafeErr.Keys, []string{"remotes/stepkit-host:repo"}) {
-			t.Fatalf("got %v, want an UnsafeConfigError naming remotes/stepkit-host:repo", err)
-		}
-		if fx.hasRef(repo, "refs/remotes/fetched/decoy-only") {
-			t.Error("the decoy was fetched")
-		}
-	})
+	// A branches file makes git take the address from it and then fail, because the
+	// refspec git builds from the file names the address, whose ":" no ref name allows.
+	const legacyURL = "git@stepkit-host:repo"
+	for _, legacy := range []struct {
+		dir, prefix string
+		used        func(fx *fixture, control string, plainErr error) bool
+	}{
+		{"remotes", "URL: ", func(fx *fixture, control string, _ error) bool {
+			return fx.hasRef(control, "refs/remotes/fetched/decoy-only")
+		}},
+		{"branches", "", func(_ *fixture, _ string, plainErr error) bool {
+			return plainErr != nil && strings.Contains(plainErr.Error(), "invalid refspec 'refs/heads/main:refs/heads/"+legacyURL+"'")
+		}},
+	} {
+		t.Run("legacy "+legacy.dir+" file", func(t *testing.T) {
+			t.Parallel()
+			const url = legacyURL
+			fx := newFixture(t)
+			decoy := fx.bare("decoy")
+			seed := fx.repo("seed")
+			fx.git(seed, "push", "-q", fileURL(decoy), "HEAD:refs/heads/decoy-only")
+			control, repo := fx.repo("control"), fx.repo("repo")
+			for _, r := range []string{control, repo} {
+				fx.write(filepath.Join(r, ".git", legacy.dir, url), legacy.prefix+fileURL(decoy)+"\n")
+			}
+			_, plainErr := fx.run(control, "", nil, "fetch", "-q", "--", url, "+refs/heads/*:refs/remotes/fetched/*")
+			if !legacy.used(fx, control, plainErr) {
+				t.Fatalf("control: plain git did not use the legacy %s file (%v); the fixture is broken", legacy.dir, plainErr)
+			}
+			_, err := fx.runner(url).Fetch(t.Context(), repo, nil, "+refs/heads/*:refs/remotes/fetched/*")
+			want := legacy.dir + "/stepkit-host:repo"
+			var unsafeErr *UnsafeConfigError
+			if !errors.As(err, &unsafeErr) || !slices.Equal(unsafeErr.Keys, []string{want}) {
+				t.Fatalf("got %v, want an UnsafeConfigError naming %s", err, want)
+			}
+			if fx.hasRef(repo, "refs/remotes/fetched/decoy-only") {
+				t.Error("the decoy was fetched")
+			}
+		})
+	}
 
 	t.Run("https settings", func(t *testing.T) {
 		t.Parallel()
@@ -457,6 +512,8 @@ func httpsSettings() []httpsSetting {
 		{"extraHeader", "Authorization: Bearer decoy"},
 		{"cookieFile", "/nonexistent/cookies.txt"},
 		{"sslCipherList", "NULL"},
+		{"sslVersion", "tlsv1.0"},
+		{"followRedirects", "true"},
 	} {
 		lower := strings.ToLower(v.variable)
 		settings = append(settings,
