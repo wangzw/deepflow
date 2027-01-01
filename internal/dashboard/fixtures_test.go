@@ -490,8 +490,7 @@ func TestFixturesCoverEveryField(t *testing.T) {
 			present(v, seen)
 		}
 	}
-	for _, l := range memberLines(reachable(eventRoots())) {
-		key, _, _ := strings.Cut(l, " ")
+	for _, key := range memberKeys(reachable(eventRoots())) {
 		if !seen[key] {
 			t.Errorf("no event fixture gives %s a value", key)
 		}

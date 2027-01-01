@@ -1,289 +1,1661 @@
-AffectedObject.object dashboard.ObjectLabel
-AffectedObject.since *time.Time
-AffectedObject.waiting []dashboard.Wait
-AffectedObject.last_error string
-AnomaliesBlock.checked_at *time.Time
-AnomaliesBlock.anomalies []dashboard.Anomaly
-Anomaly.key string
-Anomaly.cause string
-Anomaly.argument string
-Anomaly.source dashboard.AnomalySource
-Anomaly.since time.Time
-Anomaly.dispatch_stop *dashboard.DispatchStopReason
-Anomaly.affected []dashboard.AffectedObject
-Anomaly.known *dashboard.KnownMark
-AverageUsage.tokens float64
-AverageUsage.cost_micro_usd money.MicroUSD
-CategoryUsage.category dashboard.UsageCategory
-CategoryUsage.usage dashboard.Usage
-CategoryUsage.share dashboard.Share
-Control.key string
-Control.control string
-Control.target string
-Control.words string
-Control.outcome dashboard.ControlOutcome
-Control.reason string
-ConversationAnswer.session ids.SessionID
-ConversationAnswer.session_label *dashboard.SessionLabel
-ConversationAnswer.item ids.ItemID
-ConversationAnswer.answers dashboard.EntryNo
-ConversationAnswer.question string
-ConversationEntry.no dashboard.EntryNo
-ConversationEntry.kind dashboard.EntryKind
-ConversationEntry.time time.Time
-ConversationEntry.settled bool
-ConversationEntry.text string
-ConversationEntry.html dashboard.HTML
-ConversationEntry.user *dashboard.UserWords
-ConversationEntry.reply *dashboard.ReplyRun
-ConversationEntry.control *dashboard.Control
-ConversationEntry.tell *dashboard.ConversationTell
-ConversationEntry.answer *dashboard.ConversationAnswer
-ConversationSummary.id ids.ConversationID
-ConversationSummary.project ids.ProjectID
-ConversationSummary.title string
-ConversationSummary.state dashboard.ConversationState
-ConversationSummary.starting bool
-ConversationSummary.stop *dashboard.StopReason
-ConversationSummary.created_at time.Time
-ConversationSummary.active_at time.Time
-ConversationTell.key string
-ConversationTell.session ids.SessionID
-ConversationTell.session_label *dashboard.SessionLabel
-ConversationTell.outcome dashboard.TellOutcome
-ConversationTell.reason string
-ConversationsBlock.conversations []dashboard.ConversationSummary
-CreateConversationBody.key ids.IdempotencyKey
-CreateConversationBody.project ids.ProjectID
-CreatedConversation.id ids.ConversationID
-DayUsage.date dashboard.Date
-DayUsage.categories []dashboard.CategoryUsage
-DemandLabel.kind dashboard.DemandKind
-DemandLabel.id string
-DemandLabel.project ids.ProjectID
-DemandLabel.title string
-DemandProgress.demand dashboard.DemandLabel
-DemandProgress.state dashboard.DemandState
-DemandProgress.state_day *dashboard.Date
-DemandProgress.stages dashboard.StageCounts
-DemandProgress.units_total int
-DemandProgress.units_ended int
-DemandProgress.tasks []dashboard.TaskProgress
-DemandsBlock.demands []dashboard.DemandProgress
-Dependency.kind dashboard.DependencyKind
-Dependency.on dashboard.ItemLabel
-Dependency.step string
-Dependency.limits dashboard.DependencyLimit
-Dependency.met bool
-DiscardBody.key ids.IdempotencyKey
-DiscardedConversation.state dashboard.ConversationState
-DispatchStop.reason dashboard.DispatchStopReason
-DispatchStop.since time.Time
-DispatchStop.next_retry *time.Time
-DispatchStop.projects []dashboard.DispatchStopProject
-DispatchStopBlock.reasons []dashboard.DispatchStop
-DispatchStopProject.project ids.ProjectID
-DispatchStopProject.since time.Time
-DispatchStopProject.next_retry *time.Time
-EarlierEntries.entries []dashboard.ConversationEntry
-EarlierEntries.earlier bool
-Hold.kind dashboard.HoldKind
-Hold.reason_html dashboard.HTML
-Hold.since time.Time
-Hold.by_user bool
-InProgressUsage.runs int
-InProgressUsage.provisional dashboard.Usage
-ItemLabel.id ids.ItemID
-ItemLabel.kind dashboard.ItemKind
-ItemLabel.project ids.ProjectID
-ItemLabel.issue *dashboard.Ref
-ItemLabel.title string
-KnownMark.reason string
-KnownMark.at time.Time
-Landing.unit dashboard.ItemLabel
-Landing.at time.Time
-LiveReply.run ids.RunID
-LiveReply.from int
-LiveReply.text string
-MessageEvent.conversation ids.ConversationID
-MessageEvent.entry dashboard.ConversationEntry
-ObjectLabel.kind dashboard.ObjectKind
-ObjectLabel.id string
-ObjectLabel.project ids.ProjectID
-ObjectLabel.item *dashboard.ItemLabel
-ObjectLabel.session *dashboard.SessionLabel
-ObjectLabel.title string
-OpenConversation.id ids.ConversationID
-OpenConversation.gone bool
-OpenConversation.entries []dashboard.ConversationEntry
-OpenConversation.earlier bool
-OpenConversation.live *dashboard.LiveReply
-PartUsage.part dashboard.UsagePart
-PartUsage.usage dashboard.Usage
-PartUsage.categories []dashboard.CategoryUsage
-PendingBlock.items []dashboard.PendingItem
-PendingItem.id ids.PendingID
-PendingItem.question_html dashboard.HTML
-PendingItem.background_html dashboard.HTML
-PendingItem.options []dashboard.PendingOption
-PendingItem.recommendation_html dashboard.HTML
-PendingItem.raised_by dashboard.PendingRaiser
-PendingItem.target dashboard.ObjectLabel
-PendingItem.raised_at time.Time
-PendingItem.blocks []dashboard.ItemLabel
-PendingOption.html dashboard.HTML
-PendingRaiser.engine bool
-PendingRaiser.session *dashboard.SessionLabel
-Project.id ids.ProjectID
-Project.name string
-ProjectUsage.parts []dashboard.PartUsage
-ProjectUsage.tasks_ended int
-ProjectUsage.units_ended int
-ProjectUsage.average_per_ended_unit *dashboard.AverageUsage
-ProjectUsage.tasks []dashboard.TaskUsage
-ProjectUsageLine.project ids.ProjectID
-ProjectUsageLine.name string
-ProjectUsageLine.total dashboard.Usage
-ProjectsBlock.projects []dashboard.Project
-Question.html dashboard.HTML
-Question.asked_at time.Time
-Question.by *dashboard.SessionLabel
-RecentBlock.events []dashboard.RecentEvent
-RecentEvent.id string
-RecentEvent.kind dashboard.RecentKind
-RecentEvent.at time.Time
-RecentEvent.project ids.ProjectID
-RecentEvent.subject *dashboard.ObjectLabel
-RecentEvent.demand *dashboard.DemandLabel
-RecentEvent.outcome string
-RecentEvent.detail_html dashboard.HTML
-Ref.text string
-Ref.url string
-ReplyEvent.conversation ids.ConversationID
-ReplyEvent.run ids.RunID
-ReplyEvent.from int
-ReplyEvent.text string
-ReplyRun.run ids.RunID
-SaidEntry.entry dashboard.ConversationEntry
-SayBody.key ids.IdempotencyKey
-SayBody.text string
-ServiceUsage.projects []dashboard.ProjectUsageLine
-ServiceUsage.global_assistant dashboard.Usage
-SessionLabel.id ids.SessionID
-SessionLabel.kind dashboard.SessionKind
-SessionLabel.item *dashboard.ItemLabel
-Share.tokens float64
-Share.cost float64
-SnapshotEvent.now time.Time
-SnapshotEvent.today dashboard.Date
-SnapshotEvent.page_version string
-SnapshotEvent.project *ids.ProjectID
-SnapshotEvent.blocks map[dashboard.BlockName]jsontext.Value
-SnapshotEvent.conversation *dashboard.OpenConversation
-StageCounts.queued int
-StageCounts.in_progress int
-StageCounts.in_review int
-StageCounts.ready int
-StageCounts.done int
-TaskProgress.task dashboard.ItemLabel
-TaskProgress.ended bool
-TaskProgress.stages dashboard.StageCounts
-TaskProgress.units_total int
-TaskProgress.units_ended int
-TaskProgress.units []ids.ItemID
-TaskUsage.task dashboard.ItemLabel
-TaskUsage.status string
-TaskUsage.total dashboard.Usage
-TaskUsage.units_total int
-TaskUsage.units_ended int
-TaskUsage.units []dashboard.UnitUsage
-TokenCounts.input int64
-TokenCounts.output int64
-TokenCounts.cache_read int64
-TokenCounts.cache_write int64
-TrainBlock.projects []dashboard.TrainProject
-TrainBlocker.unit dashboard.ItemLabel
-TrainBlocker.holds []dashboard.Hold
-TrainBlocker.since time.Time
-TrainBlocker.segments_waiting int
-TrainBranch.target string
-TrainBranch.state dashboard.BranchState
-TrainBranch.broken_since *time.Time
-TrainBranch.last_landed *dashboard.Landing
-TrainBranch.segments []dashboard.TrainItem
-TrainBranch.queue []dashboard.TrainItem
-TrainBranch.blockers []dashboard.TrainBlocker
-TrainItem.unit dashboard.ItemLabel
-TrainItem.state dashboard.TrainItemState
-TrainItem.waiting *dashboard.Wait
-TrainItem.behind *dashboard.ItemLabel
-TrainItem.since time.Time
-TrainItem.check_request *dashboard.Ref
-TrainItem.urgent bool
-TrainProject.project ids.ProjectID
-TrainProject.paused bool
-TrainProject.paused_since *time.Time
-TrainProject.branches []dashboard.TrainBranch
-Unit.id ids.ItemID
-Unit.project ids.ProjectID
-Unit.issue *dashboard.Ref
-Unit.title string
-Unit.task dashboard.ItemLabel
-Unit.demand *dashboard.DemandLabel
-Unit.status dashboard.UnitStatus
-Unit.stage dashboard.Stage
-Unit.ended *dashboard.EndKind
-Unit.status_since time.Time
-Unit.ended_at *time.Time
-Unit.ended_day *dashboard.Date
-Unit.priority dashboard.Priority
-Unit.running bool
-Unit.attention []dashboard.Attention
-Unit.waiting *dashboard.UnitWaiting
-Unit.holds []dashboard.Hold
-Unit.work_items dashboard.WorkItemCounts
-Unit.dependencies []dashboard.Dependency
-Unit.questions []dashboard.Question
-Unit.blocks []dashboard.ItemLabel
-Unit.steps_to_start *int
-Unit.tokens *dashboard.TokenCounts
-UnitUsage.unit dashboard.ItemLabel
-UnitUsage.status dashboard.UnitStatus
-UnitUsage.total dashboard.Usage
-UnitWaiting.facts []dashboard.Wait
-UnitWaiting.behind *dashboard.ItemLabel
-UnitWaiting.since *time.Time
-UnitWaiting.end *dashboard.Wait
-UnitWaiting.via []dashboard.ItemLabel
-UnitsBlock.units []dashboard.Unit
-UpdateEvent.now time.Time
-UpdateEvent.today dashboard.Date
-UpdateEvent.blocks map[dashboard.BlockName]jsontext.Value
-Usage.tokens dashboard.TokenCounts
-Usage.cost_micro_usd money.MicroUSD
-Usage.runs int64
-Usage.duration_ms int64
-UsageBlock.ranges []dashboard.UsageRange
-UsageRange.days int
-UsageRange.from dashboard.Date
-UsageRange.to dashboard.Date
-UsageRange.summary dashboard.UsageSummary
-UsageRange.service *dashboard.ServiceUsage
-UsageRange.project *dashboard.ProjectUsage
-UsageSummary.total dashboard.Usage
-UsageSummary.categories []dashboard.CategoryUsage
-UsageSummary.per_day []dashboard.DayUsage
-UsageSummary.in_progress *dashboard.InProgressUsage
-UsageSummary.without_usage int
-UsageSummary.back_filled int
-UserWords.key ids.IdempotencyKey
-UserWords.delivery dashboard.Delivery
-UserWords.from_conversation ids.ConversationID
-Wait.kind dashboard.WaitKind
-Wait.object *dashboard.ObjectLabel
-Wait.step string
-Wait.since *time.Time
-Wait.until *time.Time
-Wait.detail string
-WorkItemCounts.done int
-WorkItemCounts.total int
+snapshot object
+snapshot.now string
+snapshot.today string
+snapshot.page_version string
+snapshot.project nullable string
+snapshot.blocks object
+snapshot.blocks.projects object
+snapshot.blocks.projects.projects array
+snapshot.blocks.projects.projects[] object
+snapshot.blocks.projects.projects[].id string
+snapshot.blocks.projects.projects[].name string
+snapshot.blocks.dispatch_stop object
+snapshot.blocks.dispatch_stop.reasons array
+snapshot.blocks.dispatch_stop.reasons[] object
+snapshot.blocks.dispatch_stop.reasons[].reason string
+snapshot.blocks.dispatch_stop.reasons[].since string
+snapshot.blocks.dispatch_stop.reasons[].next_retry nullable string
+snapshot.blocks.dispatch_stop.reasons[].projects array
+snapshot.blocks.dispatch_stop.reasons[].projects[] object
+snapshot.blocks.dispatch_stop.reasons[].projects[].project string
+snapshot.blocks.dispatch_stop.reasons[].projects[].since string
+snapshot.blocks.dispatch_stop.reasons[].projects[].next_retry nullable string
+snapshot.blocks.pending object
+snapshot.blocks.pending.items array
+snapshot.blocks.pending.items[] object
+snapshot.blocks.pending.items[].id string
+snapshot.blocks.pending.items[].question_html string
+snapshot.blocks.pending.items[].background_html string
+snapshot.blocks.pending.items[].options array
+snapshot.blocks.pending.items[].options[] object
+snapshot.blocks.pending.items[].options[].html string
+snapshot.blocks.pending.items[].recommendation_html string
+snapshot.blocks.pending.items[].raised_by object
+snapshot.blocks.pending.items[].raised_by.engine boolean
+snapshot.blocks.pending.items[].raised_by.session nullable object
+snapshot.blocks.pending.items[].raised_by.session.id string
+snapshot.blocks.pending.items[].raised_by.session.kind string
+snapshot.blocks.pending.items[].raised_by.session.item nullable object
+snapshot.blocks.pending.items[].raised_by.session.item.id string
+snapshot.blocks.pending.items[].raised_by.session.item.kind string
+snapshot.blocks.pending.items[].raised_by.session.item.project string
+snapshot.blocks.pending.items[].raised_by.session.item.issue nullable object
+snapshot.blocks.pending.items[].raised_by.session.item.issue.text string
+snapshot.blocks.pending.items[].raised_by.session.item.issue.url string
+snapshot.blocks.pending.items[].raised_by.session.item.title string
+snapshot.blocks.pending.items[].target object
+snapshot.blocks.pending.items[].target.kind string
+snapshot.blocks.pending.items[].target.id string
+snapshot.blocks.pending.items[].target.project string
+snapshot.blocks.pending.items[].target.item nullable object
+snapshot.blocks.pending.items[].target.item.id string
+snapshot.blocks.pending.items[].target.item.kind string
+snapshot.blocks.pending.items[].target.item.project string
+snapshot.blocks.pending.items[].target.item.issue nullable object
+snapshot.blocks.pending.items[].target.item.issue.text string
+snapshot.blocks.pending.items[].target.item.issue.url string
+snapshot.blocks.pending.items[].target.item.title string
+snapshot.blocks.pending.items[].target.session nullable object
+snapshot.blocks.pending.items[].target.session.id string
+snapshot.blocks.pending.items[].target.session.kind string
+snapshot.blocks.pending.items[].target.session.item nullable object
+snapshot.blocks.pending.items[].target.session.item.id string
+snapshot.blocks.pending.items[].target.session.item.kind string
+snapshot.blocks.pending.items[].target.session.item.project string
+snapshot.blocks.pending.items[].target.session.item.issue nullable object
+snapshot.blocks.pending.items[].target.session.item.issue.text string
+snapshot.blocks.pending.items[].target.session.item.issue.url string
+snapshot.blocks.pending.items[].target.session.item.title string
+snapshot.blocks.pending.items[].target.title string
+snapshot.blocks.pending.items[].raised_at string
+snapshot.blocks.pending.items[].blocks array
+snapshot.blocks.pending.items[].blocks[] object
+snapshot.blocks.pending.items[].blocks[].id string
+snapshot.blocks.pending.items[].blocks[].kind string
+snapshot.blocks.pending.items[].blocks[].project string
+snapshot.blocks.pending.items[].blocks[].issue nullable object
+snapshot.blocks.pending.items[].blocks[].issue.text string
+snapshot.blocks.pending.items[].blocks[].issue.url string
+snapshot.blocks.pending.items[].blocks[].title string
+snapshot.blocks.anomalies object
+snapshot.blocks.anomalies.checked_at nullable string
+snapshot.blocks.anomalies.anomalies array
+snapshot.blocks.anomalies.anomalies[] object
+snapshot.blocks.anomalies.anomalies[].key string
+snapshot.blocks.anomalies.anomalies[].cause string
+snapshot.blocks.anomalies.anomalies[].argument string
+snapshot.blocks.anomalies.anomalies[].source string
+snapshot.blocks.anomalies.anomalies[].since string
+snapshot.blocks.anomalies.anomalies[].dispatch_stop nullable string
+snapshot.blocks.anomalies.anomalies[].affected array
+snapshot.blocks.anomalies.anomalies[].affected[] object
+snapshot.blocks.anomalies.anomalies[].affected[].object object
+snapshot.blocks.anomalies.anomalies[].affected[].object.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].object.id string
+snapshot.blocks.anomalies.anomalies[].affected[].object.project string
+snapshot.blocks.anomalies.anomalies[].affected[].object.item nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.id string
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.project string
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.issue nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.issue.text string
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.issue.url string
+snapshot.blocks.anomalies.anomalies[].affected[].object.item.title string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.id string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.id string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.project string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.issue nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.issue.text string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.issue.url string
+snapshot.blocks.anomalies.anomalies[].affected[].object.session.item.title string
+snapshot.blocks.anomalies.anomalies[].affected[].object.title string
+snapshot.blocks.anomalies.anomalies[].affected[].since nullable string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting array
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[] object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].kind string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.id string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.project string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.id string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.project string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.issue nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.issue.text string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.issue.url string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.item.title string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.id string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.id string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.kind string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.project string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.issue nullable object
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.issue.text string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.issue.url string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.title string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].object.title string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].step string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].since nullable string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].until nullable string
+snapshot.blocks.anomalies.anomalies[].affected[].waiting[].detail string
+snapshot.blocks.anomalies.anomalies[].affected[].last_error string
+snapshot.blocks.anomalies.anomalies[].known nullable object
+snapshot.blocks.anomalies.anomalies[].known.reason string
+snapshot.blocks.anomalies.anomalies[].known.at string
+snapshot.blocks.demands object
+snapshot.blocks.demands.demands array
+snapshot.blocks.demands.demands[] object
+snapshot.blocks.demands.demands[].demand object
+snapshot.blocks.demands.demands[].demand.kind string
+snapshot.blocks.demands.demands[].demand.id string
+snapshot.blocks.demands.demands[].demand.project string
+snapshot.blocks.demands.demands[].demand.title string
+snapshot.blocks.demands.demands[].state string
+snapshot.blocks.demands.demands[].state_day nullable string
+snapshot.blocks.demands.demands[].stages object
+snapshot.blocks.demands.demands[].stages.queued number
+snapshot.blocks.demands.demands[].stages.in_progress number
+snapshot.blocks.demands.demands[].stages.in_review number
+snapshot.blocks.demands.demands[].stages.ready number
+snapshot.blocks.demands.demands[].stages.done number
+snapshot.blocks.demands.demands[].units_total number
+snapshot.blocks.demands.demands[].units_ended number
+snapshot.blocks.demands.demands[].tasks array
+snapshot.blocks.demands.demands[].tasks[] object
+snapshot.blocks.demands.demands[].tasks[].task object
+snapshot.blocks.demands.demands[].tasks[].task.id string
+snapshot.blocks.demands.demands[].tasks[].task.kind string
+snapshot.blocks.demands.demands[].tasks[].task.project string
+snapshot.blocks.demands.demands[].tasks[].task.issue nullable object
+snapshot.blocks.demands.demands[].tasks[].task.issue.text string
+snapshot.blocks.demands.demands[].tasks[].task.issue.url string
+snapshot.blocks.demands.demands[].tasks[].task.title string
+snapshot.blocks.demands.demands[].tasks[].ended boolean
+snapshot.blocks.demands.demands[].tasks[].stages object
+snapshot.blocks.demands.demands[].tasks[].stages.queued number
+snapshot.blocks.demands.demands[].tasks[].stages.in_progress number
+snapshot.blocks.demands.demands[].tasks[].stages.in_review number
+snapshot.blocks.demands.demands[].tasks[].stages.ready number
+snapshot.blocks.demands.demands[].tasks[].stages.done number
+snapshot.blocks.demands.demands[].tasks[].units_total number
+snapshot.blocks.demands.demands[].tasks[].units_ended number
+snapshot.blocks.demands.demands[].tasks[].units array
+snapshot.blocks.demands.demands[].tasks[].units[] string
+snapshot.blocks.units object
+snapshot.blocks.units.units array
+snapshot.blocks.units.units[] object
+snapshot.blocks.units.units[].id string
+snapshot.blocks.units.units[].project string
+snapshot.blocks.units.units[].issue nullable object
+snapshot.blocks.units.units[].issue.text string
+snapshot.blocks.units.units[].issue.url string
+snapshot.blocks.units.units[].title string
+snapshot.blocks.units.units[].task object
+snapshot.blocks.units.units[].task.id string
+snapshot.blocks.units.units[].task.kind string
+snapshot.blocks.units.units[].task.project string
+snapshot.blocks.units.units[].task.issue nullable object
+snapshot.blocks.units.units[].task.issue.text string
+snapshot.blocks.units.units[].task.issue.url string
+snapshot.blocks.units.units[].task.title string
+snapshot.blocks.units.units[].demand nullable object
+snapshot.blocks.units.units[].demand.kind string
+snapshot.blocks.units.units[].demand.id string
+snapshot.blocks.units.units[].demand.project string
+snapshot.blocks.units.units[].demand.title string
+snapshot.blocks.units.units[].status string
+snapshot.blocks.units.units[].stage string
+snapshot.blocks.units.units[].ended nullable string
+snapshot.blocks.units.units[].status_since string
+snapshot.blocks.units.units[].ended_at nullable string
+snapshot.blocks.units.units[].ended_day nullable string
+snapshot.blocks.units.units[].priority string
+snapshot.blocks.units.units[].running boolean
+snapshot.blocks.units.units[].attention array
+snapshot.blocks.units.units[].attention[] string
+snapshot.blocks.units.units[].waiting nullable object
+snapshot.blocks.units.units[].waiting.facts array
+snapshot.blocks.units.units[].waiting.facts[] object
+snapshot.blocks.units.units[].waiting.facts[].kind string
+snapshot.blocks.units.units[].waiting.facts[].object nullable object
+snapshot.blocks.units.units[].waiting.facts[].object.kind string
+snapshot.blocks.units.units[].waiting.facts[].object.id string
+snapshot.blocks.units.units[].waiting.facts[].object.project string
+snapshot.blocks.units.units[].waiting.facts[].object.item nullable object
+snapshot.blocks.units.units[].waiting.facts[].object.item.id string
+snapshot.blocks.units.units[].waiting.facts[].object.item.kind string
+snapshot.blocks.units.units[].waiting.facts[].object.item.project string
+snapshot.blocks.units.units[].waiting.facts[].object.item.issue nullable object
+snapshot.blocks.units.units[].waiting.facts[].object.item.issue.text string
+snapshot.blocks.units.units[].waiting.facts[].object.item.issue.url string
+snapshot.blocks.units.units[].waiting.facts[].object.item.title string
+snapshot.blocks.units.units[].waiting.facts[].object.session nullable object
+snapshot.blocks.units.units[].waiting.facts[].object.session.id string
+snapshot.blocks.units.units[].waiting.facts[].object.session.kind string
+snapshot.blocks.units.units[].waiting.facts[].object.session.item nullable object
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.id string
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.kind string
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.project string
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.issue nullable object
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.issue.text string
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.issue.url string
+snapshot.blocks.units.units[].waiting.facts[].object.session.item.title string
+snapshot.blocks.units.units[].waiting.facts[].object.title string
+snapshot.blocks.units.units[].waiting.facts[].step string
+snapshot.blocks.units.units[].waiting.facts[].since nullable string
+snapshot.blocks.units.units[].waiting.facts[].until nullable string
+snapshot.blocks.units.units[].waiting.facts[].detail string
+snapshot.blocks.units.units[].waiting.behind nullable object
+snapshot.blocks.units.units[].waiting.behind.id string
+snapshot.blocks.units.units[].waiting.behind.kind string
+snapshot.blocks.units.units[].waiting.behind.project string
+snapshot.blocks.units.units[].waiting.behind.issue nullable object
+snapshot.blocks.units.units[].waiting.behind.issue.text string
+snapshot.blocks.units.units[].waiting.behind.issue.url string
+snapshot.blocks.units.units[].waiting.behind.title string
+snapshot.blocks.units.units[].waiting.since nullable string
+snapshot.blocks.units.units[].waiting.end nullable object
+snapshot.blocks.units.units[].waiting.end.kind string
+snapshot.blocks.units.units[].waiting.end.object nullable object
+snapshot.blocks.units.units[].waiting.end.object.kind string
+snapshot.blocks.units.units[].waiting.end.object.id string
+snapshot.blocks.units.units[].waiting.end.object.project string
+snapshot.blocks.units.units[].waiting.end.object.item nullable object
+snapshot.blocks.units.units[].waiting.end.object.item.id string
+snapshot.blocks.units.units[].waiting.end.object.item.kind string
+snapshot.blocks.units.units[].waiting.end.object.item.project string
+snapshot.blocks.units.units[].waiting.end.object.item.issue nullable object
+snapshot.blocks.units.units[].waiting.end.object.item.issue.text string
+snapshot.blocks.units.units[].waiting.end.object.item.issue.url string
+snapshot.blocks.units.units[].waiting.end.object.item.title string
+snapshot.blocks.units.units[].waiting.end.object.session nullable object
+snapshot.blocks.units.units[].waiting.end.object.session.id string
+snapshot.blocks.units.units[].waiting.end.object.session.kind string
+snapshot.blocks.units.units[].waiting.end.object.session.item nullable object
+snapshot.blocks.units.units[].waiting.end.object.session.item.id string
+snapshot.blocks.units.units[].waiting.end.object.session.item.kind string
+snapshot.blocks.units.units[].waiting.end.object.session.item.project string
+snapshot.blocks.units.units[].waiting.end.object.session.item.issue nullable object
+snapshot.blocks.units.units[].waiting.end.object.session.item.issue.text string
+snapshot.blocks.units.units[].waiting.end.object.session.item.issue.url string
+snapshot.blocks.units.units[].waiting.end.object.session.item.title string
+snapshot.blocks.units.units[].waiting.end.object.title string
+snapshot.blocks.units.units[].waiting.end.step string
+snapshot.blocks.units.units[].waiting.end.since nullable string
+snapshot.blocks.units.units[].waiting.end.until nullable string
+snapshot.blocks.units.units[].waiting.end.detail string
+snapshot.blocks.units.units[].waiting.via array
+snapshot.blocks.units.units[].waiting.via[] object
+snapshot.blocks.units.units[].waiting.via[].id string
+snapshot.blocks.units.units[].waiting.via[].kind string
+snapshot.blocks.units.units[].waiting.via[].project string
+snapshot.blocks.units.units[].waiting.via[].issue nullable object
+snapshot.blocks.units.units[].waiting.via[].issue.text string
+snapshot.blocks.units.units[].waiting.via[].issue.url string
+snapshot.blocks.units.units[].waiting.via[].title string
+snapshot.blocks.units.units[].holds array
+snapshot.blocks.units.units[].holds[] object
+snapshot.blocks.units.units[].holds[].kind string
+snapshot.blocks.units.units[].holds[].reason_html string
+snapshot.blocks.units.units[].holds[].since string
+snapshot.blocks.units.units[].holds[].by_user boolean
+snapshot.blocks.units.units[].work_items object
+snapshot.blocks.units.units[].work_items.done number
+snapshot.blocks.units.units[].work_items.total number
+snapshot.blocks.units.units[].dependencies array
+snapshot.blocks.units.units[].dependencies[] object
+snapshot.blocks.units.units[].dependencies[].kind string
+snapshot.blocks.units.units[].dependencies[].on object
+snapshot.blocks.units.units[].dependencies[].on.id string
+snapshot.blocks.units.units[].dependencies[].on.kind string
+snapshot.blocks.units.units[].dependencies[].on.project string
+snapshot.blocks.units.units[].dependencies[].on.issue nullable object
+snapshot.blocks.units.units[].dependencies[].on.issue.text string
+snapshot.blocks.units.units[].dependencies[].on.issue.url string
+snapshot.blocks.units.units[].dependencies[].on.title string
+snapshot.blocks.units.units[].dependencies[].step string
+snapshot.blocks.units.units[].dependencies[].limits string
+snapshot.blocks.units.units[].dependencies[].met boolean
+snapshot.blocks.units.units[].questions array
+snapshot.blocks.units.units[].questions[] object
+snapshot.blocks.units.units[].questions[].html string
+snapshot.blocks.units.units[].questions[].asked_at string
+snapshot.blocks.units.units[].questions[].by nullable object
+snapshot.blocks.units.units[].questions[].by.id string
+snapshot.blocks.units.units[].questions[].by.kind string
+snapshot.blocks.units.units[].questions[].by.item nullable object
+snapshot.blocks.units.units[].questions[].by.item.id string
+snapshot.blocks.units.units[].questions[].by.item.kind string
+snapshot.blocks.units.units[].questions[].by.item.project string
+snapshot.blocks.units.units[].questions[].by.item.issue nullable object
+snapshot.blocks.units.units[].questions[].by.item.issue.text string
+snapshot.blocks.units.units[].questions[].by.item.issue.url string
+snapshot.blocks.units.units[].questions[].by.item.title string
+snapshot.blocks.units.units[].blocks array
+snapshot.blocks.units.units[].blocks[] object
+snapshot.blocks.units.units[].blocks[].id string
+snapshot.blocks.units.units[].blocks[].kind string
+snapshot.blocks.units.units[].blocks[].project string
+snapshot.blocks.units.units[].blocks[].issue nullable object
+snapshot.blocks.units.units[].blocks[].issue.text string
+snapshot.blocks.units.units[].blocks[].issue.url string
+snapshot.blocks.units.units[].blocks[].title string
+snapshot.blocks.units.units[].steps_to_start nullable number
+snapshot.blocks.units.units[].tokens nullable object
+snapshot.blocks.units.units[].tokens.input number
+snapshot.blocks.units.units[].tokens.output number
+snapshot.blocks.units.units[].tokens.cache_read number
+snapshot.blocks.units.units[].tokens.cache_write number
+snapshot.blocks.train object
+snapshot.blocks.train.projects array
+snapshot.blocks.train.projects[] object
+snapshot.blocks.train.projects[].project string
+snapshot.blocks.train.projects[].paused boolean
+snapshot.blocks.train.projects[].paused_since nullable string
+snapshot.blocks.train.projects[].branches array
+snapshot.blocks.train.projects[].branches[] object
+snapshot.blocks.train.projects[].branches[].target string
+snapshot.blocks.train.projects[].branches[].state string
+snapshot.blocks.train.projects[].branches[].broken_since nullable string
+snapshot.blocks.train.projects[].branches[].last_landed nullable object
+snapshot.blocks.train.projects[].branches[].last_landed.unit object
+snapshot.blocks.train.projects[].branches[].last_landed.unit.id string
+snapshot.blocks.train.projects[].branches[].last_landed.unit.kind string
+snapshot.blocks.train.projects[].branches[].last_landed.unit.project string
+snapshot.blocks.train.projects[].branches[].last_landed.unit.issue nullable object
+snapshot.blocks.train.projects[].branches[].last_landed.unit.issue.text string
+snapshot.blocks.train.projects[].branches[].last_landed.unit.issue.url string
+snapshot.blocks.train.projects[].branches[].last_landed.unit.title string
+snapshot.blocks.train.projects[].branches[].last_landed.at string
+snapshot.blocks.train.projects[].branches[].segments array
+snapshot.blocks.train.projects[].branches[].segments[] object
+snapshot.blocks.train.projects[].branches[].segments[].unit object
+snapshot.blocks.train.projects[].branches[].segments[].unit.id string
+snapshot.blocks.train.projects[].branches[].segments[].unit.kind string
+snapshot.blocks.train.projects[].branches[].segments[].unit.project string
+snapshot.blocks.train.projects[].branches[].segments[].unit.issue nullable object
+snapshot.blocks.train.projects[].branches[].segments[].unit.issue.text string
+snapshot.blocks.train.projects[].branches[].segments[].unit.issue.url string
+snapshot.blocks.train.projects[].branches[].segments[].unit.title string
+snapshot.blocks.train.projects[].branches[].segments[].state string
+snapshot.blocks.train.projects[].branches[].segments[].waiting nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.kind string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.kind string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.id string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.project string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.id string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.kind string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.project string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.issue nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.issue.text string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.issue.url string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.item.title string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.id string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.kind string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.id string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.kind string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.project string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.issue nullable object
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.issue.text string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.issue.url string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.session.item.title string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.object.title string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.step string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.since nullable string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.until nullable string
+snapshot.blocks.train.projects[].branches[].segments[].waiting.detail string
+snapshot.blocks.train.projects[].branches[].segments[].behind nullable object
+snapshot.blocks.train.projects[].branches[].segments[].behind.id string
+snapshot.blocks.train.projects[].branches[].segments[].behind.kind string
+snapshot.blocks.train.projects[].branches[].segments[].behind.project string
+snapshot.blocks.train.projects[].branches[].segments[].behind.issue nullable object
+snapshot.blocks.train.projects[].branches[].segments[].behind.issue.text string
+snapshot.blocks.train.projects[].branches[].segments[].behind.issue.url string
+snapshot.blocks.train.projects[].branches[].segments[].behind.title string
+snapshot.blocks.train.projects[].branches[].segments[].since string
+snapshot.blocks.train.projects[].branches[].segments[].check_request nullable object
+snapshot.blocks.train.projects[].branches[].segments[].check_request.text string
+snapshot.blocks.train.projects[].branches[].segments[].check_request.url string
+snapshot.blocks.train.projects[].branches[].segments[].urgent boolean
+snapshot.blocks.train.projects[].branches[].queue array
+snapshot.blocks.train.projects[].branches[].queue[] object
+snapshot.blocks.train.projects[].branches[].queue[].unit object
+snapshot.blocks.train.projects[].branches[].queue[].unit.id string
+snapshot.blocks.train.projects[].branches[].queue[].unit.kind string
+snapshot.blocks.train.projects[].branches[].queue[].unit.project string
+snapshot.blocks.train.projects[].branches[].queue[].unit.issue nullable object
+snapshot.blocks.train.projects[].branches[].queue[].unit.issue.text string
+snapshot.blocks.train.projects[].branches[].queue[].unit.issue.url string
+snapshot.blocks.train.projects[].branches[].queue[].unit.title string
+snapshot.blocks.train.projects[].branches[].queue[].state string
+snapshot.blocks.train.projects[].branches[].queue[].waiting nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.kind string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.kind string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.id string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.project string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.id string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.kind string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.project string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.issue nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.issue.text string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.issue.url string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.item.title string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.id string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.kind string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.id string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.kind string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.project string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.issue nullable object
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.issue.text string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.issue.url string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.session.item.title string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.object.title string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.step string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.since nullable string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.until nullable string
+snapshot.blocks.train.projects[].branches[].queue[].waiting.detail string
+snapshot.blocks.train.projects[].branches[].queue[].behind nullable object
+snapshot.blocks.train.projects[].branches[].queue[].behind.id string
+snapshot.blocks.train.projects[].branches[].queue[].behind.kind string
+snapshot.blocks.train.projects[].branches[].queue[].behind.project string
+snapshot.blocks.train.projects[].branches[].queue[].behind.issue nullable object
+snapshot.blocks.train.projects[].branches[].queue[].behind.issue.text string
+snapshot.blocks.train.projects[].branches[].queue[].behind.issue.url string
+snapshot.blocks.train.projects[].branches[].queue[].behind.title string
+snapshot.blocks.train.projects[].branches[].queue[].since string
+snapshot.blocks.train.projects[].branches[].queue[].check_request nullable object
+snapshot.blocks.train.projects[].branches[].queue[].check_request.text string
+snapshot.blocks.train.projects[].branches[].queue[].check_request.url string
+snapshot.blocks.train.projects[].branches[].queue[].urgent boolean
+snapshot.blocks.train.projects[].branches[].blockers array
+snapshot.blocks.train.projects[].branches[].blockers[] object
+snapshot.blocks.train.projects[].branches[].blockers[].unit object
+snapshot.blocks.train.projects[].branches[].blockers[].unit.id string
+snapshot.blocks.train.projects[].branches[].blockers[].unit.kind string
+snapshot.blocks.train.projects[].branches[].blockers[].unit.project string
+snapshot.blocks.train.projects[].branches[].blockers[].unit.issue nullable object
+snapshot.blocks.train.projects[].branches[].blockers[].unit.issue.text string
+snapshot.blocks.train.projects[].branches[].blockers[].unit.issue.url string
+snapshot.blocks.train.projects[].branches[].blockers[].unit.title string
+snapshot.blocks.train.projects[].branches[].blockers[].holds array
+snapshot.blocks.train.projects[].branches[].blockers[].holds[] object
+snapshot.blocks.train.projects[].branches[].blockers[].holds[].kind string
+snapshot.blocks.train.projects[].branches[].blockers[].holds[].reason_html string
+snapshot.blocks.train.projects[].branches[].blockers[].holds[].since string
+snapshot.blocks.train.projects[].branches[].blockers[].holds[].by_user boolean
+snapshot.blocks.train.projects[].branches[].blockers[].since string
+snapshot.blocks.train.projects[].branches[].blockers[].segments_waiting number
+snapshot.blocks.recent object
+snapshot.blocks.recent.events array
+snapshot.blocks.recent.events[] object
+snapshot.blocks.recent.events[].id string
+snapshot.blocks.recent.events[].kind string
+snapshot.blocks.recent.events[].at string
+snapshot.blocks.recent.events[].project string
+snapshot.blocks.recent.events[].subject nullable object
+snapshot.blocks.recent.events[].subject.kind string
+snapshot.blocks.recent.events[].subject.id string
+snapshot.blocks.recent.events[].subject.project string
+snapshot.blocks.recent.events[].subject.item nullable object
+snapshot.blocks.recent.events[].subject.item.id string
+snapshot.blocks.recent.events[].subject.item.kind string
+snapshot.blocks.recent.events[].subject.item.project string
+snapshot.blocks.recent.events[].subject.item.issue nullable object
+snapshot.blocks.recent.events[].subject.item.issue.text string
+snapshot.blocks.recent.events[].subject.item.issue.url string
+snapshot.blocks.recent.events[].subject.item.title string
+snapshot.blocks.recent.events[].subject.session nullable object
+snapshot.blocks.recent.events[].subject.session.id string
+snapshot.blocks.recent.events[].subject.session.kind string
+snapshot.blocks.recent.events[].subject.session.item nullable object
+snapshot.blocks.recent.events[].subject.session.item.id string
+snapshot.blocks.recent.events[].subject.session.item.kind string
+snapshot.blocks.recent.events[].subject.session.item.project string
+snapshot.blocks.recent.events[].subject.session.item.issue nullable object
+snapshot.blocks.recent.events[].subject.session.item.issue.text string
+snapshot.blocks.recent.events[].subject.session.item.issue.url string
+snapshot.blocks.recent.events[].subject.session.item.title string
+snapshot.blocks.recent.events[].subject.title string
+snapshot.blocks.recent.events[].demand nullable object
+snapshot.blocks.recent.events[].demand.kind string
+snapshot.blocks.recent.events[].demand.id string
+snapshot.blocks.recent.events[].demand.project string
+snapshot.blocks.recent.events[].demand.title string
+snapshot.blocks.recent.events[].outcome string
+snapshot.blocks.recent.events[].detail_html string
+snapshot.blocks.usage object
+snapshot.blocks.usage.ranges array
+snapshot.blocks.usage.ranges[] object
+snapshot.blocks.usage.ranges[].days number
+snapshot.blocks.usage.ranges[].from string
+snapshot.blocks.usage.ranges[].to string
+snapshot.blocks.usage.ranges[].summary object
+snapshot.blocks.usage.ranges[].summary.total object
+snapshot.blocks.usage.ranges[].summary.total.tokens object
+snapshot.blocks.usage.ranges[].summary.total.tokens.input number
+snapshot.blocks.usage.ranges[].summary.total.tokens.output number
+snapshot.blocks.usage.ranges[].summary.total.tokens.cache_read number
+snapshot.blocks.usage.ranges[].summary.total.tokens.cache_write number
+snapshot.blocks.usage.ranges[].summary.total.cost_micro_usd number
+snapshot.blocks.usage.ranges[].summary.total.runs number
+snapshot.blocks.usage.ranges[].summary.total.duration_ms number
+snapshot.blocks.usage.ranges[].summary.categories array
+snapshot.blocks.usage.ranges[].summary.categories[] object
+snapshot.blocks.usage.ranges[].summary.categories[].category string
+snapshot.blocks.usage.ranges[].summary.categories[].usage object
+snapshot.blocks.usage.ranges[].summary.categories[].usage.tokens object
+snapshot.blocks.usage.ranges[].summary.categories[].usage.tokens.input number
+snapshot.blocks.usage.ranges[].summary.categories[].usage.tokens.output number
+snapshot.blocks.usage.ranges[].summary.categories[].usage.tokens.cache_read number
+snapshot.blocks.usage.ranges[].summary.categories[].usage.tokens.cache_write number
+snapshot.blocks.usage.ranges[].summary.categories[].usage.cost_micro_usd number
+snapshot.blocks.usage.ranges[].summary.categories[].usage.runs number
+snapshot.blocks.usage.ranges[].summary.categories[].usage.duration_ms number
+snapshot.blocks.usage.ranges[].summary.categories[].share object
+snapshot.blocks.usage.ranges[].summary.categories[].share.tokens number
+snapshot.blocks.usage.ranges[].summary.categories[].share.cost number
+snapshot.blocks.usage.ranges[].summary.per_day array
+snapshot.blocks.usage.ranges[].summary.per_day[] object
+snapshot.blocks.usage.ranges[].summary.per_day[].date string
+snapshot.blocks.usage.ranges[].summary.per_day[].categories array
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[] object
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].category string
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage object
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens object
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.input number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.output number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.cache_read number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.cache_write number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.cost_micro_usd number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.runs number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].usage.duration_ms number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].share object
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].share.tokens number
+snapshot.blocks.usage.ranges[].summary.per_day[].categories[].share.cost number
+snapshot.blocks.usage.ranges[].summary.in_progress nullable object
+snapshot.blocks.usage.ranges[].summary.in_progress.runs number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional object
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.tokens object
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.tokens.input number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.tokens.output number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.tokens.cache_read number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.tokens.cache_write number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.cost_micro_usd number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.runs number
+snapshot.blocks.usage.ranges[].summary.in_progress.provisional.duration_ms number
+snapshot.blocks.usage.ranges[].summary.without_usage number
+snapshot.blocks.usage.ranges[].summary.back_filled number
+snapshot.blocks.usage.ranges[].service nullable object
+snapshot.blocks.usage.ranges[].service.projects array
+snapshot.blocks.usage.ranges[].service.projects[] object
+snapshot.blocks.usage.ranges[].service.projects[].project string
+snapshot.blocks.usage.ranges[].service.projects[].name string
+snapshot.blocks.usage.ranges[].service.projects[].total object
+snapshot.blocks.usage.ranges[].service.projects[].total.tokens object
+snapshot.blocks.usage.ranges[].service.projects[].total.tokens.input number
+snapshot.blocks.usage.ranges[].service.projects[].total.tokens.output number
+snapshot.blocks.usage.ranges[].service.projects[].total.tokens.cache_read number
+snapshot.blocks.usage.ranges[].service.projects[].total.tokens.cache_write number
+snapshot.blocks.usage.ranges[].service.projects[].total.cost_micro_usd number
+snapshot.blocks.usage.ranges[].service.projects[].total.runs number
+snapshot.blocks.usage.ranges[].service.projects[].total.duration_ms number
+snapshot.blocks.usage.ranges[].service.global_assistant object
+snapshot.blocks.usage.ranges[].service.global_assistant.tokens object
+snapshot.blocks.usage.ranges[].service.global_assistant.tokens.input number
+snapshot.blocks.usage.ranges[].service.global_assistant.tokens.output number
+snapshot.blocks.usage.ranges[].service.global_assistant.tokens.cache_read number
+snapshot.blocks.usage.ranges[].service.global_assistant.tokens.cache_write number
+snapshot.blocks.usage.ranges[].service.global_assistant.cost_micro_usd number
+snapshot.blocks.usage.ranges[].service.global_assistant.runs number
+snapshot.blocks.usage.ranges[].service.global_assistant.duration_ms number
+snapshot.blocks.usage.ranges[].project nullable object
+snapshot.blocks.usage.ranges[].project.parts array
+snapshot.blocks.usage.ranges[].project.parts[] object
+snapshot.blocks.usage.ranges[].project.parts[].part string
+snapshot.blocks.usage.ranges[].project.parts[].usage object
+snapshot.blocks.usage.ranges[].project.parts[].usage.tokens object
+snapshot.blocks.usage.ranges[].project.parts[].usage.tokens.input number
+snapshot.blocks.usage.ranges[].project.parts[].usage.tokens.output number
+snapshot.blocks.usage.ranges[].project.parts[].usage.tokens.cache_read number
+snapshot.blocks.usage.ranges[].project.parts[].usage.tokens.cache_write number
+snapshot.blocks.usage.ranges[].project.parts[].usage.cost_micro_usd number
+snapshot.blocks.usage.ranges[].project.parts[].usage.runs number
+snapshot.blocks.usage.ranges[].project.parts[].usage.duration_ms number
+snapshot.blocks.usage.ranges[].project.parts[].categories array
+snapshot.blocks.usage.ranges[].project.parts[].categories[] object
+snapshot.blocks.usage.ranges[].project.parts[].categories[].category string
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage object
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.tokens object
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.input number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.output number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.cache_read number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.cache_write number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.cost_micro_usd number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.runs number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].usage.duration_ms number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].share object
+snapshot.blocks.usage.ranges[].project.parts[].categories[].share.tokens number
+snapshot.blocks.usage.ranges[].project.parts[].categories[].share.cost number
+snapshot.blocks.usage.ranges[].project.tasks_ended number
+snapshot.blocks.usage.ranges[].project.units_ended number
+snapshot.blocks.usage.ranges[].project.average_per_ended_unit nullable object
+snapshot.blocks.usage.ranges[].project.average_per_ended_unit.tokens number
+snapshot.blocks.usage.ranges[].project.average_per_ended_unit.cost_micro_usd number
+snapshot.blocks.usage.ranges[].project.tasks array
+snapshot.blocks.usage.ranges[].project.tasks[] object
+snapshot.blocks.usage.ranges[].project.tasks[].task object
+snapshot.blocks.usage.ranges[].project.tasks[].task.id string
+snapshot.blocks.usage.ranges[].project.tasks[].task.kind string
+snapshot.blocks.usage.ranges[].project.tasks[].task.project string
+snapshot.blocks.usage.ranges[].project.tasks[].task.issue nullable object
+snapshot.blocks.usage.ranges[].project.tasks[].task.issue.text string
+snapshot.blocks.usage.ranges[].project.tasks[].task.issue.url string
+snapshot.blocks.usage.ranges[].project.tasks[].task.title string
+snapshot.blocks.usage.ranges[].project.tasks[].status string
+snapshot.blocks.usage.ranges[].project.tasks[].total object
+snapshot.blocks.usage.ranges[].project.tasks[].total.tokens object
+snapshot.blocks.usage.ranges[].project.tasks[].total.tokens.input number
+snapshot.blocks.usage.ranges[].project.tasks[].total.tokens.output number
+snapshot.blocks.usage.ranges[].project.tasks[].total.tokens.cache_read number
+snapshot.blocks.usage.ranges[].project.tasks[].total.tokens.cache_write number
+snapshot.blocks.usage.ranges[].project.tasks[].total.cost_micro_usd number
+snapshot.blocks.usage.ranges[].project.tasks[].total.runs number
+snapshot.blocks.usage.ranges[].project.tasks[].total.duration_ms number
+snapshot.blocks.usage.ranges[].project.tasks[].units_total number
+snapshot.blocks.usage.ranges[].project.tasks[].units_ended number
+snapshot.blocks.usage.ranges[].project.tasks[].units array
+snapshot.blocks.usage.ranges[].project.tasks[].units[] object
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit object
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.id string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.kind string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.project string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.issue nullable object
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.issue.text string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.issue.url string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].unit.title string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].status string
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total object
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.tokens object
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.tokens.input number
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.tokens.output number
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.tokens.cache_read number
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.tokens.cache_write number
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.cost_micro_usd number
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.runs number
+snapshot.blocks.usage.ranges[].project.tasks[].units[].total.duration_ms number
+snapshot.blocks.conversations object
+snapshot.blocks.conversations.conversations array
+snapshot.blocks.conversations.conversations[] object
+snapshot.blocks.conversations.conversations[].id string
+snapshot.blocks.conversations.conversations[].project string
+snapshot.blocks.conversations.conversations[].title string
+snapshot.blocks.conversations.conversations[].state string
+snapshot.blocks.conversations.conversations[].starting boolean
+snapshot.blocks.conversations.conversations[].stop nullable string
+snapshot.blocks.conversations.conversations[].created_at string
+snapshot.blocks.conversations.conversations[].active_at string
+snapshot.conversation nullable object
+snapshot.conversation.id string
+snapshot.conversation.gone boolean
+snapshot.conversation.entries array
+snapshot.conversation.entries[] object
+snapshot.conversation.entries[].no number
+snapshot.conversation.entries[].kind string
+snapshot.conversation.entries[].time string
+snapshot.conversation.entries[].settled boolean
+snapshot.conversation.entries[].text string
+snapshot.conversation.entries[].html string
+snapshot.conversation.entries[].user nullable object
+snapshot.conversation.entries[].user.key string
+snapshot.conversation.entries[].user.delivery string
+snapshot.conversation.entries[].user.from_conversation string
+snapshot.conversation.entries[].reply nullable object
+snapshot.conversation.entries[].reply.run string
+snapshot.conversation.entries[].control nullable object
+snapshot.conversation.entries[].control.key string
+snapshot.conversation.entries[].control.control string
+snapshot.conversation.entries[].control.target string
+snapshot.conversation.entries[].control.words string
+snapshot.conversation.entries[].control.outcome string
+snapshot.conversation.entries[].control.reason string
+snapshot.conversation.entries[].tell nullable object
+snapshot.conversation.entries[].tell.key string
+snapshot.conversation.entries[].tell.session string
+snapshot.conversation.entries[].tell.session_label nullable object
+snapshot.conversation.entries[].tell.session_label.id string
+snapshot.conversation.entries[].tell.session_label.kind string
+snapshot.conversation.entries[].tell.session_label.item nullable object
+snapshot.conversation.entries[].tell.session_label.item.id string
+snapshot.conversation.entries[].tell.session_label.item.kind string
+snapshot.conversation.entries[].tell.session_label.item.project string
+snapshot.conversation.entries[].tell.session_label.item.issue nullable object
+snapshot.conversation.entries[].tell.session_label.item.issue.text string
+snapshot.conversation.entries[].tell.session_label.item.issue.url string
+snapshot.conversation.entries[].tell.session_label.item.title string
+snapshot.conversation.entries[].tell.outcome string
+snapshot.conversation.entries[].tell.reason string
+snapshot.conversation.entries[].answer nullable object
+snapshot.conversation.entries[].answer.session string
+snapshot.conversation.entries[].answer.session_label nullable object
+snapshot.conversation.entries[].answer.session_label.id string
+snapshot.conversation.entries[].answer.session_label.kind string
+snapshot.conversation.entries[].answer.session_label.item nullable object
+snapshot.conversation.entries[].answer.session_label.item.id string
+snapshot.conversation.entries[].answer.session_label.item.kind string
+snapshot.conversation.entries[].answer.session_label.item.project string
+snapshot.conversation.entries[].answer.session_label.item.issue nullable object
+snapshot.conversation.entries[].answer.session_label.item.issue.text string
+snapshot.conversation.entries[].answer.session_label.item.issue.url string
+snapshot.conversation.entries[].answer.session_label.item.title string
+snapshot.conversation.entries[].answer.item string
+snapshot.conversation.entries[].answer.answers number
+snapshot.conversation.entries[].answer.question string
+snapshot.conversation.earlier boolean
+snapshot.conversation.live nullable object
+snapshot.conversation.live.run string
+snapshot.conversation.live.from number
+snapshot.conversation.live.text string
+update object
+update.now string
+update.today string
+update.blocks object
+update.blocks.projects object
+update.blocks.projects.projects array
+update.blocks.projects.projects[] object
+update.blocks.projects.projects[].id string
+update.blocks.projects.projects[].name string
+update.blocks.dispatch_stop object
+update.blocks.dispatch_stop.reasons array
+update.blocks.dispatch_stop.reasons[] object
+update.blocks.dispatch_stop.reasons[].reason string
+update.blocks.dispatch_stop.reasons[].since string
+update.blocks.dispatch_stop.reasons[].next_retry nullable string
+update.blocks.dispatch_stop.reasons[].projects array
+update.blocks.dispatch_stop.reasons[].projects[] object
+update.blocks.dispatch_stop.reasons[].projects[].project string
+update.blocks.dispatch_stop.reasons[].projects[].since string
+update.blocks.dispatch_stop.reasons[].projects[].next_retry nullable string
+update.blocks.pending object
+update.blocks.pending.items array
+update.blocks.pending.items[] object
+update.blocks.pending.items[].id string
+update.blocks.pending.items[].question_html string
+update.blocks.pending.items[].background_html string
+update.blocks.pending.items[].options array
+update.blocks.pending.items[].options[] object
+update.blocks.pending.items[].options[].html string
+update.blocks.pending.items[].recommendation_html string
+update.blocks.pending.items[].raised_by object
+update.blocks.pending.items[].raised_by.engine boolean
+update.blocks.pending.items[].raised_by.session nullable object
+update.blocks.pending.items[].raised_by.session.id string
+update.blocks.pending.items[].raised_by.session.kind string
+update.blocks.pending.items[].raised_by.session.item nullable object
+update.blocks.pending.items[].raised_by.session.item.id string
+update.blocks.pending.items[].raised_by.session.item.kind string
+update.blocks.pending.items[].raised_by.session.item.project string
+update.blocks.pending.items[].raised_by.session.item.issue nullable object
+update.blocks.pending.items[].raised_by.session.item.issue.text string
+update.blocks.pending.items[].raised_by.session.item.issue.url string
+update.blocks.pending.items[].raised_by.session.item.title string
+update.blocks.pending.items[].target object
+update.blocks.pending.items[].target.kind string
+update.blocks.pending.items[].target.id string
+update.blocks.pending.items[].target.project string
+update.blocks.pending.items[].target.item nullable object
+update.blocks.pending.items[].target.item.id string
+update.blocks.pending.items[].target.item.kind string
+update.blocks.pending.items[].target.item.project string
+update.blocks.pending.items[].target.item.issue nullable object
+update.blocks.pending.items[].target.item.issue.text string
+update.blocks.pending.items[].target.item.issue.url string
+update.blocks.pending.items[].target.item.title string
+update.blocks.pending.items[].target.session nullable object
+update.blocks.pending.items[].target.session.id string
+update.blocks.pending.items[].target.session.kind string
+update.blocks.pending.items[].target.session.item nullable object
+update.blocks.pending.items[].target.session.item.id string
+update.blocks.pending.items[].target.session.item.kind string
+update.blocks.pending.items[].target.session.item.project string
+update.blocks.pending.items[].target.session.item.issue nullable object
+update.blocks.pending.items[].target.session.item.issue.text string
+update.blocks.pending.items[].target.session.item.issue.url string
+update.blocks.pending.items[].target.session.item.title string
+update.blocks.pending.items[].target.title string
+update.blocks.pending.items[].raised_at string
+update.blocks.pending.items[].blocks array
+update.blocks.pending.items[].blocks[] object
+update.blocks.pending.items[].blocks[].id string
+update.blocks.pending.items[].blocks[].kind string
+update.blocks.pending.items[].blocks[].project string
+update.blocks.pending.items[].blocks[].issue nullable object
+update.blocks.pending.items[].blocks[].issue.text string
+update.blocks.pending.items[].blocks[].issue.url string
+update.blocks.pending.items[].blocks[].title string
+update.blocks.anomalies object
+update.blocks.anomalies.checked_at nullable string
+update.blocks.anomalies.anomalies array
+update.blocks.anomalies.anomalies[] object
+update.blocks.anomalies.anomalies[].key string
+update.blocks.anomalies.anomalies[].cause string
+update.blocks.anomalies.anomalies[].argument string
+update.blocks.anomalies.anomalies[].source string
+update.blocks.anomalies.anomalies[].since string
+update.blocks.anomalies.anomalies[].dispatch_stop nullable string
+update.blocks.anomalies.anomalies[].affected array
+update.blocks.anomalies.anomalies[].affected[] object
+update.blocks.anomalies.anomalies[].affected[].object object
+update.blocks.anomalies.anomalies[].affected[].object.kind string
+update.blocks.anomalies.anomalies[].affected[].object.id string
+update.blocks.anomalies.anomalies[].affected[].object.project string
+update.blocks.anomalies.anomalies[].affected[].object.item nullable object
+update.blocks.anomalies.anomalies[].affected[].object.item.id string
+update.blocks.anomalies.anomalies[].affected[].object.item.kind string
+update.blocks.anomalies.anomalies[].affected[].object.item.project string
+update.blocks.anomalies.anomalies[].affected[].object.item.issue nullable object
+update.blocks.anomalies.anomalies[].affected[].object.item.issue.text string
+update.blocks.anomalies.anomalies[].affected[].object.item.issue.url string
+update.blocks.anomalies.anomalies[].affected[].object.item.title string
+update.blocks.anomalies.anomalies[].affected[].object.session nullable object
+update.blocks.anomalies.anomalies[].affected[].object.session.id string
+update.blocks.anomalies.anomalies[].affected[].object.session.kind string
+update.blocks.anomalies.anomalies[].affected[].object.session.item nullable object
+update.blocks.anomalies.anomalies[].affected[].object.session.item.id string
+update.blocks.anomalies.anomalies[].affected[].object.session.item.kind string
+update.blocks.anomalies.anomalies[].affected[].object.session.item.project string
+update.blocks.anomalies.anomalies[].affected[].object.session.item.issue nullable object
+update.blocks.anomalies.anomalies[].affected[].object.session.item.issue.text string
+update.blocks.anomalies.anomalies[].affected[].object.session.item.issue.url string
+update.blocks.anomalies.anomalies[].affected[].object.session.item.title string
+update.blocks.anomalies.anomalies[].affected[].object.title string
+update.blocks.anomalies.anomalies[].affected[].since nullable string
+update.blocks.anomalies.anomalies[].affected[].waiting array
+update.blocks.anomalies.anomalies[].affected[].waiting[] object
+update.blocks.anomalies.anomalies[].affected[].waiting[].kind string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object nullable object
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.kind string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.id string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.project string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item nullable object
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.id string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.kind string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.project string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.issue nullable object
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.issue.text string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.issue.url string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.item.title string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session nullable object
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.id string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.kind string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item nullable object
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.id string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.kind string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.project string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.issue nullable object
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.issue.text string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.issue.url string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.session.item.title string
+update.blocks.anomalies.anomalies[].affected[].waiting[].object.title string
+update.blocks.anomalies.anomalies[].affected[].waiting[].step string
+update.blocks.anomalies.anomalies[].affected[].waiting[].since nullable string
+update.blocks.anomalies.anomalies[].affected[].waiting[].until nullable string
+update.blocks.anomalies.anomalies[].affected[].waiting[].detail string
+update.blocks.anomalies.anomalies[].affected[].last_error string
+update.blocks.anomalies.anomalies[].known nullable object
+update.blocks.anomalies.anomalies[].known.reason string
+update.blocks.anomalies.anomalies[].known.at string
+update.blocks.demands object
+update.blocks.demands.demands array
+update.blocks.demands.demands[] object
+update.blocks.demands.demands[].demand object
+update.blocks.demands.demands[].demand.kind string
+update.blocks.demands.demands[].demand.id string
+update.blocks.demands.demands[].demand.project string
+update.blocks.demands.demands[].demand.title string
+update.blocks.demands.demands[].state string
+update.blocks.demands.demands[].state_day nullable string
+update.blocks.demands.demands[].stages object
+update.blocks.demands.demands[].stages.queued number
+update.blocks.demands.demands[].stages.in_progress number
+update.blocks.demands.demands[].stages.in_review number
+update.blocks.demands.demands[].stages.ready number
+update.blocks.demands.demands[].stages.done number
+update.blocks.demands.demands[].units_total number
+update.blocks.demands.demands[].units_ended number
+update.blocks.demands.demands[].tasks array
+update.blocks.demands.demands[].tasks[] object
+update.blocks.demands.demands[].tasks[].task object
+update.blocks.demands.demands[].tasks[].task.id string
+update.blocks.demands.demands[].tasks[].task.kind string
+update.blocks.demands.demands[].tasks[].task.project string
+update.blocks.demands.demands[].tasks[].task.issue nullable object
+update.blocks.demands.demands[].tasks[].task.issue.text string
+update.blocks.demands.demands[].tasks[].task.issue.url string
+update.blocks.demands.demands[].tasks[].task.title string
+update.blocks.demands.demands[].tasks[].ended boolean
+update.blocks.demands.demands[].tasks[].stages object
+update.blocks.demands.demands[].tasks[].stages.queued number
+update.blocks.demands.demands[].tasks[].stages.in_progress number
+update.blocks.demands.demands[].tasks[].stages.in_review number
+update.blocks.demands.demands[].tasks[].stages.ready number
+update.blocks.demands.demands[].tasks[].stages.done number
+update.blocks.demands.demands[].tasks[].units_total number
+update.blocks.demands.demands[].tasks[].units_ended number
+update.blocks.demands.demands[].tasks[].units array
+update.blocks.demands.demands[].tasks[].units[] string
+update.blocks.units object
+update.blocks.units.units array
+update.blocks.units.units[] object
+update.blocks.units.units[].id string
+update.blocks.units.units[].project string
+update.blocks.units.units[].issue nullable object
+update.blocks.units.units[].issue.text string
+update.blocks.units.units[].issue.url string
+update.blocks.units.units[].title string
+update.blocks.units.units[].task object
+update.blocks.units.units[].task.id string
+update.blocks.units.units[].task.kind string
+update.blocks.units.units[].task.project string
+update.blocks.units.units[].task.issue nullable object
+update.blocks.units.units[].task.issue.text string
+update.blocks.units.units[].task.issue.url string
+update.blocks.units.units[].task.title string
+update.blocks.units.units[].demand nullable object
+update.blocks.units.units[].demand.kind string
+update.blocks.units.units[].demand.id string
+update.blocks.units.units[].demand.project string
+update.blocks.units.units[].demand.title string
+update.blocks.units.units[].status string
+update.blocks.units.units[].stage string
+update.blocks.units.units[].ended nullable string
+update.blocks.units.units[].status_since string
+update.blocks.units.units[].ended_at nullable string
+update.blocks.units.units[].ended_day nullable string
+update.blocks.units.units[].priority string
+update.blocks.units.units[].running boolean
+update.blocks.units.units[].attention array
+update.blocks.units.units[].attention[] string
+update.blocks.units.units[].waiting nullable object
+update.blocks.units.units[].waiting.facts array
+update.blocks.units.units[].waiting.facts[] object
+update.blocks.units.units[].waiting.facts[].kind string
+update.blocks.units.units[].waiting.facts[].object nullable object
+update.blocks.units.units[].waiting.facts[].object.kind string
+update.blocks.units.units[].waiting.facts[].object.id string
+update.blocks.units.units[].waiting.facts[].object.project string
+update.blocks.units.units[].waiting.facts[].object.item nullable object
+update.blocks.units.units[].waiting.facts[].object.item.id string
+update.blocks.units.units[].waiting.facts[].object.item.kind string
+update.blocks.units.units[].waiting.facts[].object.item.project string
+update.blocks.units.units[].waiting.facts[].object.item.issue nullable object
+update.blocks.units.units[].waiting.facts[].object.item.issue.text string
+update.blocks.units.units[].waiting.facts[].object.item.issue.url string
+update.blocks.units.units[].waiting.facts[].object.item.title string
+update.blocks.units.units[].waiting.facts[].object.session nullable object
+update.blocks.units.units[].waiting.facts[].object.session.id string
+update.blocks.units.units[].waiting.facts[].object.session.kind string
+update.blocks.units.units[].waiting.facts[].object.session.item nullable object
+update.blocks.units.units[].waiting.facts[].object.session.item.id string
+update.blocks.units.units[].waiting.facts[].object.session.item.kind string
+update.blocks.units.units[].waiting.facts[].object.session.item.project string
+update.blocks.units.units[].waiting.facts[].object.session.item.issue nullable object
+update.blocks.units.units[].waiting.facts[].object.session.item.issue.text string
+update.blocks.units.units[].waiting.facts[].object.session.item.issue.url string
+update.blocks.units.units[].waiting.facts[].object.session.item.title string
+update.blocks.units.units[].waiting.facts[].object.title string
+update.blocks.units.units[].waiting.facts[].step string
+update.blocks.units.units[].waiting.facts[].since nullable string
+update.blocks.units.units[].waiting.facts[].until nullable string
+update.blocks.units.units[].waiting.facts[].detail string
+update.blocks.units.units[].waiting.behind nullable object
+update.blocks.units.units[].waiting.behind.id string
+update.blocks.units.units[].waiting.behind.kind string
+update.blocks.units.units[].waiting.behind.project string
+update.blocks.units.units[].waiting.behind.issue nullable object
+update.blocks.units.units[].waiting.behind.issue.text string
+update.blocks.units.units[].waiting.behind.issue.url string
+update.blocks.units.units[].waiting.behind.title string
+update.blocks.units.units[].waiting.since nullable string
+update.blocks.units.units[].waiting.end nullable object
+update.blocks.units.units[].waiting.end.kind string
+update.blocks.units.units[].waiting.end.object nullable object
+update.blocks.units.units[].waiting.end.object.kind string
+update.blocks.units.units[].waiting.end.object.id string
+update.blocks.units.units[].waiting.end.object.project string
+update.blocks.units.units[].waiting.end.object.item nullable object
+update.blocks.units.units[].waiting.end.object.item.id string
+update.blocks.units.units[].waiting.end.object.item.kind string
+update.blocks.units.units[].waiting.end.object.item.project string
+update.blocks.units.units[].waiting.end.object.item.issue nullable object
+update.blocks.units.units[].waiting.end.object.item.issue.text string
+update.blocks.units.units[].waiting.end.object.item.issue.url string
+update.blocks.units.units[].waiting.end.object.item.title string
+update.blocks.units.units[].waiting.end.object.session nullable object
+update.blocks.units.units[].waiting.end.object.session.id string
+update.blocks.units.units[].waiting.end.object.session.kind string
+update.blocks.units.units[].waiting.end.object.session.item nullable object
+update.blocks.units.units[].waiting.end.object.session.item.id string
+update.blocks.units.units[].waiting.end.object.session.item.kind string
+update.blocks.units.units[].waiting.end.object.session.item.project string
+update.blocks.units.units[].waiting.end.object.session.item.issue nullable object
+update.blocks.units.units[].waiting.end.object.session.item.issue.text string
+update.blocks.units.units[].waiting.end.object.session.item.issue.url string
+update.blocks.units.units[].waiting.end.object.session.item.title string
+update.blocks.units.units[].waiting.end.object.title string
+update.blocks.units.units[].waiting.end.step string
+update.blocks.units.units[].waiting.end.since nullable string
+update.blocks.units.units[].waiting.end.until nullable string
+update.blocks.units.units[].waiting.end.detail string
+update.blocks.units.units[].waiting.via array
+update.blocks.units.units[].waiting.via[] object
+update.blocks.units.units[].waiting.via[].id string
+update.blocks.units.units[].waiting.via[].kind string
+update.blocks.units.units[].waiting.via[].project string
+update.blocks.units.units[].waiting.via[].issue nullable object
+update.blocks.units.units[].waiting.via[].issue.text string
+update.blocks.units.units[].waiting.via[].issue.url string
+update.blocks.units.units[].waiting.via[].title string
+update.blocks.units.units[].holds array
+update.blocks.units.units[].holds[] object
+update.blocks.units.units[].holds[].kind string
+update.blocks.units.units[].holds[].reason_html string
+update.blocks.units.units[].holds[].since string
+update.blocks.units.units[].holds[].by_user boolean
+update.blocks.units.units[].work_items object
+update.blocks.units.units[].work_items.done number
+update.blocks.units.units[].work_items.total number
+update.blocks.units.units[].dependencies array
+update.blocks.units.units[].dependencies[] object
+update.blocks.units.units[].dependencies[].kind string
+update.blocks.units.units[].dependencies[].on object
+update.blocks.units.units[].dependencies[].on.id string
+update.blocks.units.units[].dependencies[].on.kind string
+update.blocks.units.units[].dependencies[].on.project string
+update.blocks.units.units[].dependencies[].on.issue nullable object
+update.blocks.units.units[].dependencies[].on.issue.text string
+update.blocks.units.units[].dependencies[].on.issue.url string
+update.blocks.units.units[].dependencies[].on.title string
+update.blocks.units.units[].dependencies[].step string
+update.blocks.units.units[].dependencies[].limits string
+update.blocks.units.units[].dependencies[].met boolean
+update.blocks.units.units[].questions array
+update.blocks.units.units[].questions[] object
+update.blocks.units.units[].questions[].html string
+update.blocks.units.units[].questions[].asked_at string
+update.blocks.units.units[].questions[].by nullable object
+update.blocks.units.units[].questions[].by.id string
+update.blocks.units.units[].questions[].by.kind string
+update.blocks.units.units[].questions[].by.item nullable object
+update.blocks.units.units[].questions[].by.item.id string
+update.blocks.units.units[].questions[].by.item.kind string
+update.blocks.units.units[].questions[].by.item.project string
+update.blocks.units.units[].questions[].by.item.issue nullable object
+update.blocks.units.units[].questions[].by.item.issue.text string
+update.blocks.units.units[].questions[].by.item.issue.url string
+update.blocks.units.units[].questions[].by.item.title string
+update.blocks.units.units[].blocks array
+update.blocks.units.units[].blocks[] object
+update.blocks.units.units[].blocks[].id string
+update.blocks.units.units[].blocks[].kind string
+update.blocks.units.units[].blocks[].project string
+update.blocks.units.units[].blocks[].issue nullable object
+update.blocks.units.units[].blocks[].issue.text string
+update.blocks.units.units[].blocks[].issue.url string
+update.blocks.units.units[].blocks[].title string
+update.blocks.units.units[].steps_to_start nullable number
+update.blocks.units.units[].tokens nullable object
+update.blocks.units.units[].tokens.input number
+update.blocks.units.units[].tokens.output number
+update.blocks.units.units[].tokens.cache_read number
+update.blocks.units.units[].tokens.cache_write number
+update.blocks.train object
+update.blocks.train.projects array
+update.blocks.train.projects[] object
+update.blocks.train.projects[].project string
+update.blocks.train.projects[].paused boolean
+update.blocks.train.projects[].paused_since nullable string
+update.blocks.train.projects[].branches array
+update.blocks.train.projects[].branches[] object
+update.blocks.train.projects[].branches[].target string
+update.blocks.train.projects[].branches[].state string
+update.blocks.train.projects[].branches[].broken_since nullable string
+update.blocks.train.projects[].branches[].last_landed nullable object
+update.blocks.train.projects[].branches[].last_landed.unit object
+update.blocks.train.projects[].branches[].last_landed.unit.id string
+update.blocks.train.projects[].branches[].last_landed.unit.kind string
+update.blocks.train.projects[].branches[].last_landed.unit.project string
+update.blocks.train.projects[].branches[].last_landed.unit.issue nullable object
+update.blocks.train.projects[].branches[].last_landed.unit.issue.text string
+update.blocks.train.projects[].branches[].last_landed.unit.issue.url string
+update.blocks.train.projects[].branches[].last_landed.unit.title string
+update.blocks.train.projects[].branches[].last_landed.at string
+update.blocks.train.projects[].branches[].segments array
+update.blocks.train.projects[].branches[].segments[] object
+update.blocks.train.projects[].branches[].segments[].unit object
+update.blocks.train.projects[].branches[].segments[].unit.id string
+update.blocks.train.projects[].branches[].segments[].unit.kind string
+update.blocks.train.projects[].branches[].segments[].unit.project string
+update.blocks.train.projects[].branches[].segments[].unit.issue nullable object
+update.blocks.train.projects[].branches[].segments[].unit.issue.text string
+update.blocks.train.projects[].branches[].segments[].unit.issue.url string
+update.blocks.train.projects[].branches[].segments[].unit.title string
+update.blocks.train.projects[].branches[].segments[].state string
+update.blocks.train.projects[].branches[].segments[].waiting nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.kind string
+update.blocks.train.projects[].branches[].segments[].waiting.object nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.object.kind string
+update.blocks.train.projects[].branches[].segments[].waiting.object.id string
+update.blocks.train.projects[].branches[].segments[].waiting.object.project string
+update.blocks.train.projects[].branches[].segments[].waiting.object.item nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.id string
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.kind string
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.project string
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.issue nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.issue.text string
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.issue.url string
+update.blocks.train.projects[].branches[].segments[].waiting.object.item.title string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.id string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.kind string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.id string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.kind string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.project string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.issue nullable object
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.issue.text string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.issue.url string
+update.blocks.train.projects[].branches[].segments[].waiting.object.session.item.title string
+update.blocks.train.projects[].branches[].segments[].waiting.object.title string
+update.blocks.train.projects[].branches[].segments[].waiting.step string
+update.blocks.train.projects[].branches[].segments[].waiting.since nullable string
+update.blocks.train.projects[].branches[].segments[].waiting.until nullable string
+update.blocks.train.projects[].branches[].segments[].waiting.detail string
+update.blocks.train.projects[].branches[].segments[].behind nullable object
+update.blocks.train.projects[].branches[].segments[].behind.id string
+update.blocks.train.projects[].branches[].segments[].behind.kind string
+update.blocks.train.projects[].branches[].segments[].behind.project string
+update.blocks.train.projects[].branches[].segments[].behind.issue nullable object
+update.blocks.train.projects[].branches[].segments[].behind.issue.text string
+update.blocks.train.projects[].branches[].segments[].behind.issue.url string
+update.blocks.train.projects[].branches[].segments[].behind.title string
+update.blocks.train.projects[].branches[].segments[].since string
+update.blocks.train.projects[].branches[].segments[].check_request nullable object
+update.blocks.train.projects[].branches[].segments[].check_request.text string
+update.blocks.train.projects[].branches[].segments[].check_request.url string
+update.blocks.train.projects[].branches[].segments[].urgent boolean
+update.blocks.train.projects[].branches[].queue array
+update.blocks.train.projects[].branches[].queue[] object
+update.blocks.train.projects[].branches[].queue[].unit object
+update.blocks.train.projects[].branches[].queue[].unit.id string
+update.blocks.train.projects[].branches[].queue[].unit.kind string
+update.blocks.train.projects[].branches[].queue[].unit.project string
+update.blocks.train.projects[].branches[].queue[].unit.issue nullable object
+update.blocks.train.projects[].branches[].queue[].unit.issue.text string
+update.blocks.train.projects[].branches[].queue[].unit.issue.url string
+update.blocks.train.projects[].branches[].queue[].unit.title string
+update.blocks.train.projects[].branches[].queue[].state string
+update.blocks.train.projects[].branches[].queue[].waiting nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.kind string
+update.blocks.train.projects[].branches[].queue[].waiting.object nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.object.kind string
+update.blocks.train.projects[].branches[].queue[].waiting.object.id string
+update.blocks.train.projects[].branches[].queue[].waiting.object.project string
+update.blocks.train.projects[].branches[].queue[].waiting.object.item nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.id string
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.kind string
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.project string
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.issue nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.issue.text string
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.issue.url string
+update.blocks.train.projects[].branches[].queue[].waiting.object.item.title string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.id string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.kind string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.id string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.kind string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.project string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.issue nullable object
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.issue.text string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.issue.url string
+update.blocks.train.projects[].branches[].queue[].waiting.object.session.item.title string
+update.blocks.train.projects[].branches[].queue[].waiting.object.title string
+update.blocks.train.projects[].branches[].queue[].waiting.step string
+update.blocks.train.projects[].branches[].queue[].waiting.since nullable string
+update.blocks.train.projects[].branches[].queue[].waiting.until nullable string
+update.blocks.train.projects[].branches[].queue[].waiting.detail string
+update.blocks.train.projects[].branches[].queue[].behind nullable object
+update.blocks.train.projects[].branches[].queue[].behind.id string
+update.blocks.train.projects[].branches[].queue[].behind.kind string
+update.blocks.train.projects[].branches[].queue[].behind.project string
+update.blocks.train.projects[].branches[].queue[].behind.issue nullable object
+update.blocks.train.projects[].branches[].queue[].behind.issue.text string
+update.blocks.train.projects[].branches[].queue[].behind.issue.url string
+update.blocks.train.projects[].branches[].queue[].behind.title string
+update.blocks.train.projects[].branches[].queue[].since string
+update.blocks.train.projects[].branches[].queue[].check_request nullable object
+update.blocks.train.projects[].branches[].queue[].check_request.text string
+update.blocks.train.projects[].branches[].queue[].check_request.url string
+update.blocks.train.projects[].branches[].queue[].urgent boolean
+update.blocks.train.projects[].branches[].blockers array
+update.blocks.train.projects[].branches[].blockers[] object
+update.blocks.train.projects[].branches[].blockers[].unit object
+update.blocks.train.projects[].branches[].blockers[].unit.id string
+update.blocks.train.projects[].branches[].blockers[].unit.kind string
+update.blocks.train.projects[].branches[].blockers[].unit.project string
+update.blocks.train.projects[].branches[].blockers[].unit.issue nullable object
+update.blocks.train.projects[].branches[].blockers[].unit.issue.text string
+update.blocks.train.projects[].branches[].blockers[].unit.issue.url string
+update.blocks.train.projects[].branches[].blockers[].unit.title string
+update.blocks.train.projects[].branches[].blockers[].holds array
+update.blocks.train.projects[].branches[].blockers[].holds[] object
+update.blocks.train.projects[].branches[].blockers[].holds[].kind string
+update.blocks.train.projects[].branches[].blockers[].holds[].reason_html string
+update.blocks.train.projects[].branches[].blockers[].holds[].since string
+update.blocks.train.projects[].branches[].blockers[].holds[].by_user boolean
+update.blocks.train.projects[].branches[].blockers[].since string
+update.blocks.train.projects[].branches[].blockers[].segments_waiting number
+update.blocks.recent object
+update.blocks.recent.events array
+update.blocks.recent.events[] object
+update.blocks.recent.events[].id string
+update.blocks.recent.events[].kind string
+update.blocks.recent.events[].at string
+update.blocks.recent.events[].project string
+update.blocks.recent.events[].subject nullable object
+update.blocks.recent.events[].subject.kind string
+update.blocks.recent.events[].subject.id string
+update.blocks.recent.events[].subject.project string
+update.blocks.recent.events[].subject.item nullable object
+update.blocks.recent.events[].subject.item.id string
+update.blocks.recent.events[].subject.item.kind string
+update.blocks.recent.events[].subject.item.project string
+update.blocks.recent.events[].subject.item.issue nullable object
+update.blocks.recent.events[].subject.item.issue.text string
+update.blocks.recent.events[].subject.item.issue.url string
+update.blocks.recent.events[].subject.item.title string
+update.blocks.recent.events[].subject.session nullable object
+update.blocks.recent.events[].subject.session.id string
+update.blocks.recent.events[].subject.session.kind string
+update.blocks.recent.events[].subject.session.item nullable object
+update.blocks.recent.events[].subject.session.item.id string
+update.blocks.recent.events[].subject.session.item.kind string
+update.blocks.recent.events[].subject.session.item.project string
+update.blocks.recent.events[].subject.session.item.issue nullable object
+update.blocks.recent.events[].subject.session.item.issue.text string
+update.blocks.recent.events[].subject.session.item.issue.url string
+update.blocks.recent.events[].subject.session.item.title string
+update.blocks.recent.events[].subject.title string
+update.blocks.recent.events[].demand nullable object
+update.blocks.recent.events[].demand.kind string
+update.blocks.recent.events[].demand.id string
+update.blocks.recent.events[].demand.project string
+update.blocks.recent.events[].demand.title string
+update.blocks.recent.events[].outcome string
+update.blocks.recent.events[].detail_html string
+update.blocks.usage object
+update.blocks.usage.ranges array
+update.blocks.usage.ranges[] object
+update.blocks.usage.ranges[].days number
+update.blocks.usage.ranges[].from string
+update.blocks.usage.ranges[].to string
+update.blocks.usage.ranges[].summary object
+update.blocks.usage.ranges[].summary.total object
+update.blocks.usage.ranges[].summary.total.tokens object
+update.blocks.usage.ranges[].summary.total.tokens.input number
+update.blocks.usage.ranges[].summary.total.tokens.output number
+update.blocks.usage.ranges[].summary.total.tokens.cache_read number
+update.blocks.usage.ranges[].summary.total.tokens.cache_write number
+update.blocks.usage.ranges[].summary.total.cost_micro_usd number
+update.blocks.usage.ranges[].summary.total.runs number
+update.blocks.usage.ranges[].summary.total.duration_ms number
+update.blocks.usage.ranges[].summary.categories array
+update.blocks.usage.ranges[].summary.categories[] object
+update.blocks.usage.ranges[].summary.categories[].category string
+update.blocks.usage.ranges[].summary.categories[].usage object
+update.blocks.usage.ranges[].summary.categories[].usage.tokens object
+update.blocks.usage.ranges[].summary.categories[].usage.tokens.input number
+update.blocks.usage.ranges[].summary.categories[].usage.tokens.output number
+update.blocks.usage.ranges[].summary.categories[].usage.tokens.cache_read number
+update.blocks.usage.ranges[].summary.categories[].usage.tokens.cache_write number
+update.blocks.usage.ranges[].summary.categories[].usage.cost_micro_usd number
+update.blocks.usage.ranges[].summary.categories[].usage.runs number
+update.blocks.usage.ranges[].summary.categories[].usage.duration_ms number
+update.blocks.usage.ranges[].summary.categories[].share object
+update.blocks.usage.ranges[].summary.categories[].share.tokens number
+update.blocks.usage.ranges[].summary.categories[].share.cost number
+update.blocks.usage.ranges[].summary.per_day array
+update.blocks.usage.ranges[].summary.per_day[] object
+update.blocks.usage.ranges[].summary.per_day[].date string
+update.blocks.usage.ranges[].summary.per_day[].categories array
+update.blocks.usage.ranges[].summary.per_day[].categories[] object
+update.blocks.usage.ranges[].summary.per_day[].categories[].category string
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage object
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens object
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.input number
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.output number
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.cache_read number
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.tokens.cache_write number
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.cost_micro_usd number
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.runs number
+update.blocks.usage.ranges[].summary.per_day[].categories[].usage.duration_ms number
+update.blocks.usage.ranges[].summary.per_day[].categories[].share object
+update.blocks.usage.ranges[].summary.per_day[].categories[].share.tokens number
+update.blocks.usage.ranges[].summary.per_day[].categories[].share.cost number
+update.blocks.usage.ranges[].summary.in_progress nullable object
+update.blocks.usage.ranges[].summary.in_progress.runs number
+update.blocks.usage.ranges[].summary.in_progress.provisional object
+update.blocks.usage.ranges[].summary.in_progress.provisional.tokens object
+update.blocks.usage.ranges[].summary.in_progress.provisional.tokens.input number
+update.blocks.usage.ranges[].summary.in_progress.provisional.tokens.output number
+update.blocks.usage.ranges[].summary.in_progress.provisional.tokens.cache_read number
+update.blocks.usage.ranges[].summary.in_progress.provisional.tokens.cache_write number
+update.blocks.usage.ranges[].summary.in_progress.provisional.cost_micro_usd number
+update.blocks.usage.ranges[].summary.in_progress.provisional.runs number
+update.blocks.usage.ranges[].summary.in_progress.provisional.duration_ms number
+update.blocks.usage.ranges[].summary.without_usage number
+update.blocks.usage.ranges[].summary.back_filled number
+update.blocks.usage.ranges[].service nullable object
+update.blocks.usage.ranges[].service.projects array
+update.blocks.usage.ranges[].service.projects[] object
+update.blocks.usage.ranges[].service.projects[].project string
+update.blocks.usage.ranges[].service.projects[].name string
+update.blocks.usage.ranges[].service.projects[].total object
+update.blocks.usage.ranges[].service.projects[].total.tokens object
+update.blocks.usage.ranges[].service.projects[].total.tokens.input number
+update.blocks.usage.ranges[].service.projects[].total.tokens.output number
+update.blocks.usage.ranges[].service.projects[].total.tokens.cache_read number
+update.blocks.usage.ranges[].service.projects[].total.tokens.cache_write number
+update.blocks.usage.ranges[].service.projects[].total.cost_micro_usd number
+update.blocks.usage.ranges[].service.projects[].total.runs number
+update.blocks.usage.ranges[].service.projects[].total.duration_ms number
+update.blocks.usage.ranges[].service.global_assistant object
+update.blocks.usage.ranges[].service.global_assistant.tokens object
+update.blocks.usage.ranges[].service.global_assistant.tokens.input number
+update.blocks.usage.ranges[].service.global_assistant.tokens.output number
+update.blocks.usage.ranges[].service.global_assistant.tokens.cache_read number
+update.blocks.usage.ranges[].service.global_assistant.tokens.cache_write number
+update.blocks.usage.ranges[].service.global_assistant.cost_micro_usd number
+update.blocks.usage.ranges[].service.global_assistant.runs number
+update.blocks.usage.ranges[].service.global_assistant.duration_ms number
+update.blocks.usage.ranges[].project nullable object
+update.blocks.usage.ranges[].project.parts array
+update.blocks.usage.ranges[].project.parts[] object
+update.blocks.usage.ranges[].project.parts[].part string
+update.blocks.usage.ranges[].project.parts[].usage object
+update.blocks.usage.ranges[].project.parts[].usage.tokens object
+update.blocks.usage.ranges[].project.parts[].usage.tokens.input number
+update.blocks.usage.ranges[].project.parts[].usage.tokens.output number
+update.blocks.usage.ranges[].project.parts[].usage.tokens.cache_read number
+update.blocks.usage.ranges[].project.parts[].usage.tokens.cache_write number
+update.blocks.usage.ranges[].project.parts[].usage.cost_micro_usd number
+update.blocks.usage.ranges[].project.parts[].usage.runs number
+update.blocks.usage.ranges[].project.parts[].usage.duration_ms number
+update.blocks.usage.ranges[].project.parts[].categories array
+update.blocks.usage.ranges[].project.parts[].categories[] object
+update.blocks.usage.ranges[].project.parts[].categories[].category string
+update.blocks.usage.ranges[].project.parts[].categories[].usage object
+update.blocks.usage.ranges[].project.parts[].categories[].usage.tokens object
+update.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.input number
+update.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.output number
+update.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.cache_read number
+update.blocks.usage.ranges[].project.parts[].categories[].usage.tokens.cache_write number
+update.blocks.usage.ranges[].project.parts[].categories[].usage.cost_micro_usd number
+update.blocks.usage.ranges[].project.parts[].categories[].usage.runs number
+update.blocks.usage.ranges[].project.parts[].categories[].usage.duration_ms number
+update.blocks.usage.ranges[].project.parts[].categories[].share object
+update.blocks.usage.ranges[].project.parts[].categories[].share.tokens number
+update.blocks.usage.ranges[].project.parts[].categories[].share.cost number
+update.blocks.usage.ranges[].project.tasks_ended number
+update.blocks.usage.ranges[].project.units_ended number
+update.blocks.usage.ranges[].project.average_per_ended_unit nullable object
+update.blocks.usage.ranges[].project.average_per_ended_unit.tokens number
+update.blocks.usage.ranges[].project.average_per_ended_unit.cost_micro_usd number
+update.blocks.usage.ranges[].project.tasks array
+update.blocks.usage.ranges[].project.tasks[] object
+update.blocks.usage.ranges[].project.tasks[].task object
+update.blocks.usage.ranges[].project.tasks[].task.id string
+update.blocks.usage.ranges[].project.tasks[].task.kind string
+update.blocks.usage.ranges[].project.tasks[].task.project string
+update.blocks.usage.ranges[].project.tasks[].task.issue nullable object
+update.blocks.usage.ranges[].project.tasks[].task.issue.text string
+update.blocks.usage.ranges[].project.tasks[].task.issue.url string
+update.blocks.usage.ranges[].project.tasks[].task.title string
+update.blocks.usage.ranges[].project.tasks[].status string
+update.blocks.usage.ranges[].project.tasks[].total object
+update.blocks.usage.ranges[].project.tasks[].total.tokens object
+update.blocks.usage.ranges[].project.tasks[].total.tokens.input number
+update.blocks.usage.ranges[].project.tasks[].total.tokens.output number
+update.blocks.usage.ranges[].project.tasks[].total.tokens.cache_read number
+update.blocks.usage.ranges[].project.tasks[].total.tokens.cache_write number
+update.blocks.usage.ranges[].project.tasks[].total.cost_micro_usd number
+update.blocks.usage.ranges[].project.tasks[].total.runs number
+update.blocks.usage.ranges[].project.tasks[].total.duration_ms number
+update.blocks.usage.ranges[].project.tasks[].units_total number
+update.blocks.usage.ranges[].project.tasks[].units_ended number
+update.blocks.usage.ranges[].project.tasks[].units array
+update.blocks.usage.ranges[].project.tasks[].units[] object
+update.blocks.usage.ranges[].project.tasks[].units[].unit object
+update.blocks.usage.ranges[].project.tasks[].units[].unit.id string
+update.blocks.usage.ranges[].project.tasks[].units[].unit.kind string
+update.blocks.usage.ranges[].project.tasks[].units[].unit.project string
+update.blocks.usage.ranges[].project.tasks[].units[].unit.issue nullable object
+update.blocks.usage.ranges[].project.tasks[].units[].unit.issue.text string
+update.blocks.usage.ranges[].project.tasks[].units[].unit.issue.url string
+update.blocks.usage.ranges[].project.tasks[].units[].unit.title string
+update.blocks.usage.ranges[].project.tasks[].units[].status string
+update.blocks.usage.ranges[].project.tasks[].units[].total object
+update.blocks.usage.ranges[].project.tasks[].units[].total.tokens object
+update.blocks.usage.ranges[].project.tasks[].units[].total.tokens.input number
+update.blocks.usage.ranges[].project.tasks[].units[].total.tokens.output number
+update.blocks.usage.ranges[].project.tasks[].units[].total.tokens.cache_read number
+update.blocks.usage.ranges[].project.tasks[].units[].total.tokens.cache_write number
+update.blocks.usage.ranges[].project.tasks[].units[].total.cost_micro_usd number
+update.blocks.usage.ranges[].project.tasks[].units[].total.runs number
+update.blocks.usage.ranges[].project.tasks[].units[].total.duration_ms number
+update.blocks.conversations object
+update.blocks.conversations.conversations array
+update.blocks.conversations.conversations[] object
+update.blocks.conversations.conversations[].id string
+update.blocks.conversations.conversations[].project string
+update.blocks.conversations.conversations[].title string
+update.blocks.conversations.conversations[].state string
+update.blocks.conversations.conversations[].starting boolean
+update.blocks.conversations.conversations[].stop nullable string
+update.blocks.conversations.conversations[].created_at string
+update.blocks.conversations.conversations[].active_at string
+message object
+message.conversation string
+message.entry object
+message.entry.no number
+message.entry.kind string
+message.entry.time string
+message.entry.settled boolean
+message.entry.text string
+message.entry.html string
+message.entry.user nullable object
+message.entry.user.key string
+message.entry.user.delivery string
+message.entry.user.from_conversation string
+message.entry.reply nullable object
+message.entry.reply.run string
+message.entry.control nullable object
+message.entry.control.key string
+message.entry.control.control string
+message.entry.control.target string
+message.entry.control.words string
+message.entry.control.outcome string
+message.entry.control.reason string
+message.entry.tell nullable object
+message.entry.tell.key string
+message.entry.tell.session string
+message.entry.tell.session_label nullable object
+message.entry.tell.session_label.id string
+message.entry.tell.session_label.kind string
+message.entry.tell.session_label.item nullable object
+message.entry.tell.session_label.item.id string
+message.entry.tell.session_label.item.kind string
+message.entry.tell.session_label.item.project string
+message.entry.tell.session_label.item.issue nullable object
+message.entry.tell.session_label.item.issue.text string
+message.entry.tell.session_label.item.issue.url string
+message.entry.tell.session_label.item.title string
+message.entry.tell.outcome string
+message.entry.tell.reason string
+message.entry.answer nullable object
+message.entry.answer.session string
+message.entry.answer.session_label nullable object
+message.entry.answer.session_label.id string
+message.entry.answer.session_label.kind string
+message.entry.answer.session_label.item nullable object
+message.entry.answer.session_label.item.id string
+message.entry.answer.session_label.item.kind string
+message.entry.answer.session_label.item.project string
+message.entry.answer.session_label.item.issue nullable object
+message.entry.answer.session_label.item.issue.text string
+message.entry.answer.session_label.item.issue.url string
+message.entry.answer.session_label.item.title string
+message.entry.answer.item string
+message.entry.answer.answers number
+message.entry.answer.question string
+reply object
+reply.conversation string
+reply.run string
+reply.from number
+reply.text string
+ping object
+dashboard_conversation_create.request object
+dashboard_conversation_create.request.key string
+dashboard_conversation_create.request.project string
+dashboard_conversation_create.response object
+dashboard_conversation_create.response.id string
+dashboard_conversation_discard.request object
+dashboard_conversation_discard.request.key string
+dashboard_conversation_discard.response object
+dashboard_conversation_discard.response.state string
+dashboard_conversation_earlier.response object
+dashboard_conversation_earlier.response.entries array
+dashboard_conversation_earlier.response.entries[] object
+dashboard_conversation_earlier.response.entries[].no number
+dashboard_conversation_earlier.response.entries[].kind string
+dashboard_conversation_earlier.response.entries[].time string
+dashboard_conversation_earlier.response.entries[].settled boolean
+dashboard_conversation_earlier.response.entries[].text string
+dashboard_conversation_earlier.response.entries[].html string
+dashboard_conversation_earlier.response.entries[].user nullable object
+dashboard_conversation_earlier.response.entries[].user.key string
+dashboard_conversation_earlier.response.entries[].user.delivery string
+dashboard_conversation_earlier.response.entries[].user.from_conversation string
+dashboard_conversation_earlier.response.entries[].reply nullable object
+dashboard_conversation_earlier.response.entries[].reply.run string
+dashboard_conversation_earlier.response.entries[].control nullable object
+dashboard_conversation_earlier.response.entries[].control.key string
+dashboard_conversation_earlier.response.entries[].control.control string
+dashboard_conversation_earlier.response.entries[].control.target string
+dashboard_conversation_earlier.response.entries[].control.words string
+dashboard_conversation_earlier.response.entries[].control.outcome string
+dashboard_conversation_earlier.response.entries[].control.reason string
+dashboard_conversation_earlier.response.entries[].tell nullable object
+dashboard_conversation_earlier.response.entries[].tell.key string
+dashboard_conversation_earlier.response.entries[].tell.session string
+dashboard_conversation_earlier.response.entries[].tell.session_label nullable object
+dashboard_conversation_earlier.response.entries[].tell.session_label.id string
+dashboard_conversation_earlier.response.entries[].tell.session_label.kind string
+dashboard_conversation_earlier.response.entries[].tell.session_label.item nullable object
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.id string
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.kind string
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.project string
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.issue nullable object
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.issue.text string
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.issue.url string
+dashboard_conversation_earlier.response.entries[].tell.session_label.item.title string
+dashboard_conversation_earlier.response.entries[].tell.outcome string
+dashboard_conversation_earlier.response.entries[].tell.reason string
+dashboard_conversation_earlier.response.entries[].answer nullable object
+dashboard_conversation_earlier.response.entries[].answer.session string
+dashboard_conversation_earlier.response.entries[].answer.session_label nullable object
+dashboard_conversation_earlier.response.entries[].answer.session_label.id string
+dashboard_conversation_earlier.response.entries[].answer.session_label.kind string
+dashboard_conversation_earlier.response.entries[].answer.session_label.item nullable object
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.id string
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.kind string
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.project string
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.issue nullable object
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.issue.text string
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.issue.url string
+dashboard_conversation_earlier.response.entries[].answer.session_label.item.title string
+dashboard_conversation_earlier.response.entries[].answer.item string
+dashboard_conversation_earlier.response.entries[].answer.answers number
+dashboard_conversation_earlier.response.entries[].answer.question string
+dashboard_conversation_earlier.response.earlier boolean
+dashboard_conversation_say.request object
+dashboard_conversation_say.request.key string
+dashboard_conversation_say.request.text string
+dashboard_conversation_say.response object
+dashboard_conversation_say.response.entry object
+dashboard_conversation_say.response.entry.no number
+dashboard_conversation_say.response.entry.kind string
+dashboard_conversation_say.response.entry.time string
+dashboard_conversation_say.response.entry.settled boolean
+dashboard_conversation_say.response.entry.text string
+dashboard_conversation_say.response.entry.html string
+dashboard_conversation_say.response.entry.user nullable object
+dashboard_conversation_say.response.entry.user.key string
+dashboard_conversation_say.response.entry.user.delivery string
+dashboard_conversation_say.response.entry.user.from_conversation string
+dashboard_conversation_say.response.entry.reply nullable object
+dashboard_conversation_say.response.entry.reply.run string
+dashboard_conversation_say.response.entry.control nullable object
+dashboard_conversation_say.response.entry.control.key string
+dashboard_conversation_say.response.entry.control.control string
+dashboard_conversation_say.response.entry.control.target string
+dashboard_conversation_say.response.entry.control.words string
+dashboard_conversation_say.response.entry.control.outcome string
+dashboard_conversation_say.response.entry.control.reason string
+dashboard_conversation_say.response.entry.tell nullable object
+dashboard_conversation_say.response.entry.tell.key string
+dashboard_conversation_say.response.entry.tell.session string
+dashboard_conversation_say.response.entry.tell.session_label nullable object
+dashboard_conversation_say.response.entry.tell.session_label.id string
+dashboard_conversation_say.response.entry.tell.session_label.kind string
+dashboard_conversation_say.response.entry.tell.session_label.item nullable object
+dashboard_conversation_say.response.entry.tell.session_label.item.id string
+dashboard_conversation_say.response.entry.tell.session_label.item.kind string
+dashboard_conversation_say.response.entry.tell.session_label.item.project string
+dashboard_conversation_say.response.entry.tell.session_label.item.issue nullable object
+dashboard_conversation_say.response.entry.tell.session_label.item.issue.text string
+dashboard_conversation_say.response.entry.tell.session_label.item.issue.url string
+dashboard_conversation_say.response.entry.tell.session_label.item.title string
+dashboard_conversation_say.response.entry.tell.outcome string
+dashboard_conversation_say.response.entry.tell.reason string
+dashboard_conversation_say.response.entry.answer nullable object
+dashboard_conversation_say.response.entry.answer.session string
+dashboard_conversation_say.response.entry.answer.session_label nullable object
+dashboard_conversation_say.response.entry.answer.session_label.id string
+dashboard_conversation_say.response.entry.answer.session_label.kind string
+dashboard_conversation_say.response.entry.answer.session_label.item nullable object
+dashboard_conversation_say.response.entry.answer.session_label.item.id string
+dashboard_conversation_say.response.entry.answer.session_label.item.kind string
+dashboard_conversation_say.response.entry.answer.session_label.item.project string
+dashboard_conversation_say.response.entry.answer.session_label.item.issue nullable object
+dashboard_conversation_say.response.entry.answer.session_label.item.issue.text string
+dashboard_conversation_say.response.entry.answer.session_label.item.issue.url string
+dashboard_conversation_say.response.entry.answer.session_label.item.title string
+dashboard_conversation_say.response.entry.answer.item string
+dashboard_conversation_say.response.entry.answer.answers number
+dashboard_conversation_say.response.entry.answer.question string

@@ -1,19 +1,28 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/fields.golden")
 
 const goldenPath = "testdata/fields.golden"
+
+// goldenLine is the form of a line of fields.golden: a JSON member path from
+// an event name or an operation's request or response, with "[]" for the
+// elements of a list, and the JSON kind of the value there.
+var goldenLine = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*|\[\])* (nullable )?(object|array|string|number|boolean)$`)
 
 // eventRoots are the types the five events are decoded into, and the ten
 // block types their blocks hold.
@@ -87,24 +96,91 @@ func reachable(roots []reflect.Type) map[string]reflect.Type {
 	return out
 }
 
-// memberLines returns one line per member of the types, "Type.name GoType",
-// sorted by type name and in declaration order within a type.
-func memberLines(types map[string]reflect.Type) []string {
+// memberKeys returns "Type.name" for every member of the types, sorted by
+// type name and in declaration order within a type.
+func memberKeys(types map[string]reflect.Type) []string {
 	names := make([]string, 0, len(types))
 	for n := range types {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	var lines []string
+	var keys []string
 	for _, n := range names {
 		t := types[n]
 		for i := range t.NumField() {
 			if name := memberName(t.Field(i)); name != "" {
-				lines = append(lines, fmt.Sprintf("%s.%s %s", n, name, t.Field(i).Type))
+				keys = append(keys, n+"."+name)
 			}
 		}
 	}
+	return keys
+}
+
+var (
+	timeType   = reflect.TypeFor[time.Time]()
+	rawType    = reflect.TypeFor[json.RawMessage]()
+	blocksType = reflect.TypeFor[map[BlockName]json.RawMessage]()
+)
+
+// fieldPaths returns the lines of fields.golden: every JSON member path of the
+// five events and of the request and response bodies of the HTTP operations,
+// each followed by the JSON kind of its value.
+func fieldPaths() []string {
+	var lines []string
+	for _, e := range []Event{SnapshotEvent{}, UpdateEvent{}, MessageEvent{}, ReplyEvent{}, PingEvent{}} {
+		lines = describe(lines, e.EventName(), reflect.TypeOf(e))
+	}
+	for _, op := range slices.Sorted(maps.Keys(httpOps)) {
+		if req := httpOps[op].req; req != nil {
+			lines = describe(lines, op+".request", req)
+		}
+		lines = describe(lines, op+".response", httpOps[op].resp)
+	}
 	return lines
+}
+
+// describe appends the line of path, whose value has Go type t, and the lines
+// of the members and list elements inside it. A blocks map holds the ten
+// blocks, each under its name.
+func describe(lines []string, path string, t reflect.Type) []string {
+	nullable := ""
+	if t.Kind() == reflect.Pointer {
+		nullable, t = "nullable ", t.Elem()
+	}
+	line := func(kind string) []string { return append(lines, path+" "+nullable+kind) }
+	switch {
+	case t == timeType:
+		return line("string")
+	case t == blocksType:
+		lines = line("object")
+		for _, n := range BlockNames() {
+			v, _ := NewBlockValue(n)
+			lines = describe(lines, path+"."+string(n), reflect.TypeOf(v).Elem())
+		}
+		return lines
+	case t == rawType:
+		panic(fmt.Sprintf("%s: raw JSON outside a blocks map", path))
+	case t.Kind() == reflect.Slice:
+		lines = line("array")
+		return describe(lines, path+"[]", t.Elem())
+	case isOwnStruct(t):
+		lines = line("object")
+		for i := range t.NumField() {
+			if name := memberName(t.Field(i)); name != "" {
+				lines = describe(lines, path+"."+name, t.Field(i).Type)
+			}
+		}
+		return lines
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return line("string")
+	case reflect.Bool:
+		return line("boolean")
+	case reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint32, reflect.Uint64, reflect.Float64:
+		return line("number")
+	}
+	panic(fmt.Sprintf("%s: no JSON kind for %s", path, t))
 }
 
 func allTypes() map[string]reflect.Type {
@@ -141,8 +217,11 @@ func denied(name string) string {
 	return ""
 }
 
+// TestEventFieldsWhitelisted checks that the JSON member paths of the events
+// and the HTTP bodies equal fields.golden and that no member has a name the
+// page must never carry.
 func TestEventFieldsWhitelisted(t *testing.T) {
-	got := strings.Join(memberLines(allTypes()), "\n") + "\n"
+	got := strings.Join(fieldPaths(), "\n") + "\n"
 	if *update {
 		if err := os.WriteFile(goldenPath, []byte(got), 0o600); err != nil {
 			t.Fatal(err)
@@ -151,6 +230,11 @@ func TestEventFieldsWhitelisted(t *testing.T) {
 	want, err := os.ReadFile(goldenPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, l := range strings.Split(strings.TrimSuffix(string(want), "\n"), "\n") {
+		if !goldenLine.MatchString(l) {
+			t.Errorf("%s: line %q is not a JSON member path and its JSON kind", goldenPath, l)
+		}
 	}
 	if string(want) != got {
 		gl, wl := strings.Split(got, "\n"), strings.Split(string(want), "\n")
@@ -166,8 +250,7 @@ func TestEventFieldsWhitelisted(t *testing.T) {
 		}
 		t.Fatalf("%s differs from the types; review the change and rerun with -update", goldenPath)
 	}
-	for _, l := range strings.Split(strings.TrimSpace(got), "\n") {
-		key, _, _ := strings.Cut(l, " ")
+	for _, key := range memberKeys(allTypes()) {
 		_, name, _ := strings.Cut(key, ".")
 		if w := denied(name); w != "" && allowedNames[key] == "" {
 			t.Errorf("member %s names %q, which the page must never carry", key, w)
