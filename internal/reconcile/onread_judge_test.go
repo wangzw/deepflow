@@ -38,8 +38,9 @@ func onReadFound(key reconcile.CauseKey, a reconcile.Affected) reconcile.Anomaly
 }
 
 // TestJudgeUnexplained checks that open tasks, units and train entries with no
-// direct wait are reported, that work items are not judged, and that any one
-// wait source or exclusion keeps an object from being reported.
+// direct wait are reported, that work items and ended entries are not judged,
+// and that any one wait source or exclusion keeps an object from being
+// reported.
 func TestJudgeUnexplained(t *testing.T) {
 	u1 := onReadObj("p1", reconcile.ObjectItem, "u1")
 	e1 := onReadObj("p1", reconcile.ObjectTrainEntry, "e1")
@@ -88,6 +89,11 @@ func TestJudgeUnexplained(t *testing.T) {
 			[]reconciletest.SnapshotOption{reconciletest.WithTrainEntry(reconcile.TrainEntryFact{
 				Object: e2, Waits: []reconcile.WaitFact{onReadWait(reconcile.WaitTrainOrder, u2, onReadT0)},
 			})},
+			both,
+		},
+		{
+			"ended entry",
+			[]reconciletest.SnapshotOption{reconciletest.WithTrainEntry(reconcile.TrainEntryFact{Object: e2, Since: onReadAt(3), Ended: true})},
 			both,
 		},
 		{

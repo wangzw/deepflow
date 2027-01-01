@@ -10,18 +10,19 @@ import (
 )
 
 // JudgeOnRead judges the rows of s that are reported as soon as they are
-// read: an open task, unit or train entry with no direct wait; an unmeetable
-// dependency or wait of flow whose waiting unit has no action not done, no
-// architect queue entry naming the same dependency or wait and no unanswered
-// pending item naming it, reported on the waiting unit; and, when the
-// sandbox backend answered, a sandbox exec has no record of. Objects that
-// OnReadExcluded leaves out are not judged, the waiting unit standing for an
-// unmeetable fact; sandboxes have no project and are always judged. Each
-// anomaly has one affected object, source SourceReconcile and Since s.Now,
-// and the result is sorted by key, then by object. The error joins one error
-// per fact that cannot be keyed, per open item of no valid kind, per invalid
-// DependencyRef and per unmeetable fact without its waiting unit, each
-// matching ErrInvalidCauseKey; the result is then nil.
+// read: an open task or unit, or a train entry that has not ended, with no
+// direct wait; an unmeetable dependency or wait of flow whose waiting unit
+// has no action not done, no architect queue entry naming the same
+// dependency or wait and no unanswered pending item naming it, reported on
+// the waiting unit; and, when the sandbox backend answered, a sandbox exec
+// has no record of. Objects that OnReadExcluded leaves out are not judged,
+// the waiting unit standing for an unmeetable fact; sandboxes have no project
+// and are always judged. Each anomaly has one affected object, source
+// SourceReconcile and Since s.Now, and the result is sorted by key, then by
+// object. The error joins one error per fact that cannot be keyed, per open
+// item of no valid kind, per invalid DependencyRef and per unmeetable fact
+// without its waiting unit, each matching ErrInvalidCauseKey; the result is
+// then nil.
 func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 	waits := DirectWaits(s)
 	var found []Anomaly
@@ -47,7 +48,7 @@ func JudgeOnRead(s Snapshot) ([]Anomaly, error) {
 		}
 	}
 	for _, e := range s.Train.Entries {
-		if unexplained(e.Object) {
+		if !e.Ended && unexplained(e.Object) {
 			key, err := EntryUnexplainedKey(e.Object.ID)
 			add(fmt.Sprintf("train entry %q", e.Object.ID), key, err, Affected{Object: e.Object, Since: e.Since})
 		}

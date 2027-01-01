@@ -311,8 +311,9 @@ type RunFact struct {
 
 // TrainFacts are the facts read from the merge train.
 type TrainFacts struct {
-	// Entries holds the entries that have not ended, and an ended entry only
-	// while a step of it still runs; its Waits then name that action.
+	// Entries holds the entries that have not ended, an ended entry while a
+	// step of it still runs, its Waits then naming that action, and for each
+	// unit the entry of it that ended last. Ended tells the ended ones apart.
 	Entries  []TrainEntryFact
 	Segments []SegmentFact
 	Blocked  []BlockedActionFact
@@ -333,6 +334,8 @@ type TrainEntryFact struct {
 	// Waits are the waits that train records for the entry. DirectWaits derives
 	// the direct waits of the entry from them and from other facts.
 	Waits []WaitFact
+	// Ended reports whether the entry has ended, that is landed or alighted.
+	Ended bool
 }
 
 // SegmentFact is a merge segment.
