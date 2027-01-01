@@ -99,30 +99,42 @@ func TestCountsCharacters(t *testing.T) {
 	}
 }
 
+// TestErrorText checks the message Check returns for each kind of problem, that
+// it starts with the field, and that the error is found by errors.As through wrapping.
 func TestErrorText(t *testing.T) {
 	tests := []struct {
-		err  *Error
-		want string
+		spec       Spec
+		field, src string
+		want       string
 	}{
-		{&Error{Field: "context", Problem: TooLong, Got: 1501, Limit: 1500}, "context: 1,501 characters, at most 1,500"},
-		{&Error{Field: "context", Line: 3, Part: "paragraph 2", Problem: TooLong, Got: 401, Limit: 400}, "context: paragraph 2 (line 3) is 401 characters, at most 400"},
-		{&Error{Field: "issues[0]", Line: 1, Part: "list 1", Problem: TooManyItems, Got: 11, Limit: 10}, "issues[0]: list 1 (line 1) has 11 items, at most 10"},
-		{&Error{Field: "title", Problem: NotOneLine}, "title: must be one line without line breaks"},
-		{&Error{Field: "reason", Line: 1, Problem: NotAllowed, Element: "heading"}, "reason: line 1 has a heading, which is not allowed"},
+		{PendingContext, "context", strings.Repeat("a", 1501), "context: 1,501 characters, at most 1,500"},
+		{PendingContext, "context", "a\n\n" + strings.Repeat("a", 401), "context: paragraph 2 (line 3) is 401 characters, at most 400"},
+		{ReturnIssue, "issues[0]", strings.Repeat("- a\n", 11), "issues[0]: list 1 (line 1) has 11 items, at most 10"},
+		{Title, "title", "a\nb", "title: line 1 ends with a line break; the value must be one line"},
+		{PendingContext, "context", "a\n\n# h", "context: line 3 has a heading, which is not allowed"},
+		{PendingContext, "context", "![a](https://x.example/a.png)", "context: line 1 has an image, which is not allowed"},
+		{Reason, "reason", "[a](mailto:a@b.c)", "reason: line 1 has a link that is not an http or https link; write a path in inline code"},
+		{Reason, "reason", "1. a", `reason: line 1 is read as a list; write "1\. a" to keep it as text`},
+		{Reason, "reason", "    a", "reason: line 1 is read as an indented code block; remove the leading spaces to keep it as text"},
 	}
 	for _, tt := range tests {
-		if got := tt.err.Error(); got != tt.want {
+		err := tt.spec.Check(tt.field, tt.src)
+		var e *Error
+		if !errors.As(err, &e) {
+			t.Fatalf("Check(%q) = %v, want *Error", tt.src, err)
+		}
+		if got := e.Error(); got != tt.want {
 			t.Errorf("got %q, want %q", got, tt.want)
 		}
-		if !strings.HasPrefix(tt.err.Error(), tt.err.Field+":") {
-			t.Errorf("message does not start with the field: %q", tt.err.Error())
+		if !strings.HasPrefix(e.Error(), tt.field+":") {
+			t.Errorf("message does not start with the field: %q", e.Error())
 		}
 		var target *Error
-		if !errors.As(fmt.Errorf("wrap: %w", tt.err), &target) || target != tt.err {
+		if !errors.As(fmt.Errorf("wrap: %w", err), &target) || target != e {
 			t.Errorf("errors.As failed through %%w for %q", tt.want)
 		}
 	}
-	names := map[Problem]string{TooLong: "TooLong", TooManyItems: "TooManyItems", NotOneLine: "NotOneLine", NotOneParagraph: "NotOneParagraph", NotAllowed: "NotAllowed", WebLinkOnly: "WebLinkOnly"}
+	names := map[Problem]string{TooLong: "TooLong", TooManyItems: "TooManyItems", NotOneLine: "NotOneLine", NotOneParagraph: "NotOneParagraph", NotAllowed: "NotAllowed", WebLinkOnly: "WebLinkOnly", ReadAsMarkup: "ReadAsMarkup"}
 	for p, n := range names {
 		if p.String() != n {
 			t.Errorf("Problem %d String() = %q, want %q", int(p), p.String(), n)

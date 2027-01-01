@@ -66,13 +66,10 @@ func checkInline(field, src string) error {
 	if first == nil {
 		return nil
 	}
-	if element, problem := forbidden(first, source); element != "" {
-		return &Error{Field: field, Line: 1, Problem: problem, Element: element}
-	}
 	switch first.Kind() {
 	case ast.KindParagraph, ast.KindHTMLBlock:
 	default:
-		return &Error{Field: field, Line: 1, Problem: ReadAsMarkup, Element: readAs(first)}
+		return &Error{Field: field, Line: 1, Problem: ReadAsMarkup, Element: readAs(first), Escaped: escape(src, first)}
 	}
 	if first.NextSibling() != nil {
 		return &Error{Field: field, Line: 1, Problem: NotOneParagraph}
@@ -99,9 +96,32 @@ func readAs(n ast.Node) string {
 		return "indented code block"
 	case ast.KindFencedCodeBlock:
 		return "fenced code block"
+	case ast.KindHeading:
+		return "heading"
+	case ast.KindThematicBreak:
+		return "thematic break"
+	case ast.KindLinkReferenceDefinition:
+		return "link reference definition"
 	default:
 		return strings.ToLower(n.Kind().String())
 	}
+}
+
+// escape returns src, a one-line value read as the block n, with a backslash
+// before the marker that made it so: before the delimiter of an ordered list,
+// because a backslash before a digit stays in the text, and before the first
+// character otherwise. It returns "" for an indented code block.
+func escape(src string, n ast.Node) string {
+	if n.Kind() == ast.KindCodeBlock {
+		return ""
+	}
+	at := len(src) - len(strings.TrimLeft(src, " \t"))
+	if l, ok := n.(*ast.List); ok && l.IsOrdered() {
+		if i := strings.IndexByte(src[at:], l.Marker); i >= 0 {
+			at += i
+		}
+	}
+	return src[:at] + `\` + src[at:]
 }
 
 type openList struct {

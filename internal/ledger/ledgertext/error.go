@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Problem is the kind of defect an Error reports.
@@ -47,8 +48,11 @@ func (p Problem) String() string {
 // Line is 1-based inside the value and 0 when the problem concerns the whole
 // value. Part names the place ("paragraph 2", "item 3 of list 1",
 // "code block 1", "list 2"), empty for the whole value. Element names a
-// forbidden element. Got and Limit carry the counts of TooLong and
-// TooManyItems.
+// forbidden element, or for ReadAsMarkup what the text was read as. Got and
+// Limit carry the counts of TooLong and TooManyItems. Escaped is, for
+// ReadAsMarkup, the value with a backslash that makes it read as text; it is
+// empty when the value was read as an indented code block, which only removing
+// the leading spaces keeps as text.
 type Error struct {
 	Field   string
 	Line    int
@@ -57,6 +61,7 @@ type Error struct {
 	Got     int
 	Limit   int
 	Element string
+	Escaped string
 }
 
 // Error returns a message that starts with the field.
@@ -83,19 +88,43 @@ func (e *Error) Error() string {
 	case TooManyItems:
 		fmt.Fprintf(&b, "has %s items, at most %s", group(e.Got), group(e.Limit))
 	case NotOneLine:
-		b.WriteString("must be one line without line breaks")
+		b.WriteString("ends with a line break; the value must be one line")
 	case NotOneParagraph:
 		b.WriteString("must be exactly one paragraph")
 	case NotAllowed:
-		fmt.Fprintf(&b, "has a %s, which is not allowed", e.Element)
+		fmt.Fprintf(&b, "has %s %s, which is not allowed", article(e.Element), e.Element)
 	case WebLinkOnly:
-		fmt.Fprintf(&b, "has a %s that is not an http or https link; write a path in inline code", e.Element)
+		fmt.Fprintf(&b, "has %s %s that is not an http or https link; write a path in inline code", article(e.Element), e.Element)
 	case ReadAsMarkup:
-		fmt.Fprintf(&b, "is read as a %s; put a backslash before its first character to keep it as text", e.Element)
+		fmt.Fprintf(&b, "is read as %s %s; ", article(e.Element), e.Element)
+		if e.Escaped == "" {
+			b.WriteString("remove the leading spaces to keep it as text")
+		} else {
+			fmt.Fprintf(&b, "write \"%s\" to keep it as text", quote(e.Escaped))
+		}
 	default:
 		fmt.Fprintf(&b, "is invalid (%s)", e.Problem)
 	}
 	return b.String()
+}
+
+// article returns the indefinite article for an element name.
+func article(element string) string {
+	if element != "" && strings.ContainsRune("aeiou", rune(element[0])) {
+		return "an"
+	}
+	return "a"
+}
+
+// quoteRunes is how many characters of Escaped the message quotes.
+const quoteRunes = 40
+
+// quote returns the first quoteRunes characters of s, with an ellipsis when s is longer.
+func quote(s string) string {
+	if utf8.RuneCountInString(s) <= quoteRunes {
+		return s
+	}
+	return string([]rune(s)[:quoteRunes]) + "…"
 }
 
 // group formats n with a comma between thousands.

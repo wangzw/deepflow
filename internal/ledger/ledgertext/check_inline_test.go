@@ -54,9 +54,9 @@ func TestInlineRejected(t *testing.T) {
 		problem   Problem
 		element   string
 	}{
-		{"heading", "# title", NotAllowed, "heading"},
-		{"thematic break", "---", NotAllowed, "thematic break"},
-		{"definition", "[a]: http://x.example", NotAllowed, "link reference definition"},
+		{"heading", "# title", ReadAsMarkup, "heading"},
+		{"thematic break", "---", ReadAsMarkup, "thematic break"},
+		{"definition", "[a]: http://x.example", ReadAsMarkup, "link reference definition"},
 		{"image", "see ![a](https://x.example/a.png)", NotAllowed, "image"},
 		{"mailto link", "[a](mailto:a@b.c)", WebLinkOnly, "link"},
 		{"email autolink", "<a@b.c>", WebLinkOnly, "link"},
@@ -106,22 +106,45 @@ func TestPlainNotParsed(t *testing.T) {
 	}
 }
 
+// TestInlineReadAs checks that an inline value CommonMark reads as a block
+// construct names the construct and gives a form of the value that is read as text.
 func TestInlineReadAs(t *testing.T) {
-	cases := []struct{ src, want string }{
-		{"- a", "list"},
-		{"1. a", "list"},
-		{"> a", "quote"},
-		{"# a", "heading"},
-		{"    a", "code block"},
+	cases := []struct{ src, element, escaped string }{
+		{"1. a", "list", `1\. a`},
+		{"1) a", "list", `1\) a`},
+		{"- a", "list", `\- a`},
+		{"> a", "quote", `\> a`},
+		{"```go", "fenced code block", "\\```go"},
+		{"# a", "heading", `\# a`},
+		{"---", "thematic break", `\---`},
+		{"[WIP]: x", "link reference definition", `\[WIP]: x`},
 	}
 	for _, c := range cases {
-		e := checkErr(t, Reason, c.src)
-		if !strings.Contains(e.Error(), c.want) {
-			t.Errorf("%q: message %q does not name %q", c.src, e.Error(), c.want)
+		t.Run(c.src, func(t *testing.T) {
+			e := checkErr(t, Reason, c.src)
+			if e.Problem != ReadAsMarkup || e.Element != c.element || e.Line != 1 {
+				t.Errorf("got %v %q line %d, want ReadAsMarkup %q line 1", e.Problem, e.Element, e.Line, c.element)
+			}
+			if msg := e.Error(); !strings.Contains(msg, c.escaped) {
+				t.Errorf("message %q does not contain %q", msg, c.escaped)
+			}
+			if err := Reason.Check("f", c.escaped); err != nil {
+				t.Errorf("escaped form %q: %v", c.escaped, err)
+			}
+		})
+	}
+	t.Run("indented code", func(t *testing.T) {
+		e := checkErr(t, Reason, "    a")
+		msg := e.Error()
+		if e.Problem != ReadAsMarkup || !strings.Contains(msg, "indented code block") || !strings.Contains(msg, "remove the leading spaces") || strings.Contains(msg, "backslash") {
+			t.Errorf("got %v, message %q", e.Problem, msg)
 		}
-	}
-	msg := checkErr(t, Reason, "- a").Error()
-	if !strings.Contains(msg, "backslash") {
-		t.Errorf("message %q does not say how to keep it as text", msg)
-	}
+	})
+	t.Run("long value", func(t *testing.T) {
+		src := "- " + strings.Repeat("y", 100)
+		msg := checkErr(t, Reason, src).Error()
+		if want := `\- ` + strings.Repeat("y", 37) + "…"; !strings.Contains(msg, want) || strings.Contains(msg, strings.Repeat("y", 38)) {
+			t.Errorf("message %q does not quote the escaped start %q", msg, want)
+		}
+	})
 }
