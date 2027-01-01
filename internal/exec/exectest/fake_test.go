@@ -935,6 +935,42 @@ func TestFakeFilesFailNextAfterValidation(t *testing.T) {
 	}
 }
 
+// TestFakeCredentialsFailNextAfterValidation checks that a credentials
+// request with a name of bad syntax is refused before the injected failure,
+// which stays for the next valid call, and that the refused call is logged.
+func TestFakeCredentialsFailNextAfterValidation(t *testing.T) {
+	f := New()
+	creds := f.Credentials()
+	boom := errors.New("boom")
+	invalid := func(err error) bool { return errors.Is(err, exec.ErrInvalidRequest) }
+	syntax := func(err error) bool {
+		var bn *exec.BadNameError
+		return errors.As(err, &bn) && bn.Reason == exec.NameSyntax
+	}
+	for _, c := range []struct {
+		m       Method
+		call    func(name string) error
+		refused func(error) bool
+	}{
+		{MethodCheck, func(n string) error { _, err := creds.Check(ctx, []string{n}); return err }, invalid},
+		{MethodDeclareVariables, func(n string) error { return creds.DeclareVariables(ctx, "agent", []string{n}, nil) }, invalid},
+		{MethodCheckName, func(n string) error { return creds.CheckName(ctx, n) }, syntax},
+	} {
+		f.FailNext(c.m, boom)
+		for _, n := range []string{"", "1BAD", "a-b"} {
+			if err := c.call(n); !c.refused(err) {
+				t.Errorf("%s(%q) = %v, want the refusal of a bad name", c.m, n, err)
+			}
+		}
+		if err := c.call("GITHUB_TOKEN"); !errors.Is(err, boom) {
+			t.Errorf("%s after invalid requests = %v, want the injected error", c.m, err)
+		}
+	}
+	if calls := f.Calls(); len(calls) != 12 {
+		t.Errorf("calls = %v, want every call logged", calls)
+	}
+}
+
 // sentinel returns the file-operation sentinel err matches, or nil.
 func sentinel(err error) error {
 	for _, s := range []error{exec.ErrInvalidRequest, exec.ErrFileNotFound, exec.ErrPathNotAllowed, exec.ErrSymlink} {

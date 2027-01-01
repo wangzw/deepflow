@@ -86,10 +86,11 @@ func (v credentialsView) CheckName(_ context.Context, name string) error {
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.enter(MethodCheckName); err != nil {
+	if err := exec.CheckVariableName(name); err != nil {
+		f.calls = append(f.calls, MethodCheckName)
 		return err
 	}
-	if err := exec.CheckVariableName(name); err != nil {
+	if err := f.enter(MethodCheckName); err != nil {
 		return err
 	}
 	modules := make([]string, 0, len(f.declared))
