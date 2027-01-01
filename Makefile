@@ -1,0 +1,117 @@
+.DEFAULT_GOAL := help
+
+# Concurrency of the gates: go -p and -parallel, GOMAXPROCS, golangci-lint --concurrency.
+GATE_JOBS ?= 4
+# Build tags of the suites that run outside the gate, in .github/workflows/scheduled.yml.
+SCHEDULED_TAGS := integration,browser,deepcheck
+comma := ,
+SCHEDULED_TAG_LIST := $(subst $(comma), ,$(SCHEDULED_TAGS))
+
+ACTIONLINT ?= actionlint
+SHELLCHECK ?= shellcheck
+WORKFLOWS := $(sort $(wildcard .github/workflows/*.yml))
+
+GO_ENV := GOMAXPROCS=$(GATE_JOBS)
+GO_BUILD_FLAGS := -p=$(GATE_JOBS)
+GO_TEST_FLAGS := -p=$(GATE_JOBS) -parallel=$(GATE_JOBS)
+
+.PHONY: help fmt fmt-check lint vet build tidy-check deps-check actionlint shellcheck \
+        test ci-unit-tests ci-scheduled tools-test
+
+help: ## List the entry points
+	@awk 'BEGIN{FS=":.*## "} /^[a-z0-9][a-z0-9-]*:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+# Every recipe line of these targets runs through tools/with-tmpdir.sh, so Go commands write
+# temporary files under .workflow/tmp/ of the checkout and not under TMPDIR.
+GO_SHELL_TARGETS := fmt fmt-check lint vet build tidy-check deps-check test ci-unit-tests ci-scheduled
+$(GO_SHELL_TARGETS): SHELL := tools/with-tmpdir.sh
+
+fmt: ## Rewrite Go files in place with the configured formatters
+	@$(GO_ENV) golangci-lint fmt ./...
+
+fmt-check: ## Fail when a Go file is not formatted
+	@out=$$($(GO_ENV) golangci-lint fmt --diff ./...); code=$$?; \
+	if [ -n "$$out" ]; then \
+	  printf '%s\n' "$$out"; \
+	  echo "fmt-check: the files above are not formatted; run make fmt" >&2; \
+	  exit 1; \
+	fi; \
+	exit "$$code"
+
+lint: ## Run golangci-lint over the module
+	@$(GO_ENV) golangci-lint run --concurrency=$(GATE_JOBS) ./...
+
+vet: ## Run go vet without build tags and with every scheduled tag
+	@$(GO_ENV) go vet $(GO_BUILD_FLAGS) ./...
+	@$(GO_ENV) go vet $(GO_BUILD_FLAGS) -tags=$(SCHEDULED_TAGS) ./...
+
+build: ## Build every package
+	@$(GO_ENV) go build $(GO_BUILD_FLAGS) ./...
+
+tidy-check: ## Fail when go mod tidy would change go.mod or go.sum
+	@go mod tidy -diff
+
+deps-check: ## Check the module dependency order (reads the import graph, runs no behaviour test)
+	@$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -run '^(TestModuleDependencies|TestModuleDependencyViolations)$$' ./internal/archtest
+
+actionlint: ## Lint every workflow with actionlint and shellcheck
+	@if [ -z "$(strip $(WORKFLOWS))" ]; then \
+	  echo "actionlint: no workflow file under .github/workflows; an empty directory would pass without checking anything." >&2; \
+	  exit 1; \
+	fi
+	@if ! command -v '$(SHELLCHECK)' >/dev/null 2>&1; then \
+	  echo "actionlint: '$(SHELLCHECK)' is not on PATH; without it actionlint skips every run: script. Install the version .mise.toml pins (mise install)." >&2; \
+	  exit 1; \
+	fi
+	@$(GO_ENV) '$(ACTIONLINT)' -shellcheck='$(SHELLCHECK)' $(WORKFLOWS)
+
+shellcheck: ## Run shellcheck over tools/*.sh
+	@$(SHELLCHECK) tools/*.sh
+
+# test runs the named tests of the named packages: make test PKG='./internal/x ./internal/y' RUN='^TestA$' [TAGS=integration]
+test: ## Run named tests: PKG=<packages, no ...> RUN='<pattern>' [TAGS=<tags>]
+ifeq ($(strip $(PKG)),)
+	@echo "test: PKG is required: one or more package paths, for example PKG=./internal/archtest" >&2; exit 2
+endif
+ifneq ($(findstring ...,$(PKG)),)
+	@echo "test: PKG must name packages without ...: got '$(PKG)'" >&2; exit 2
+endif
+ifeq ($(strip $(RUN)),)
+	@echo "test: RUN is required: an anchored test name pattern, for example RUN='^TestA$$'" >&2; exit 2
+endif
+	@out=$$(mktemp) && st=$$(mktemp) || exit 1; \
+	{ $(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 -v $(if $(strip $(TAGS)),-tags='$(strip $(TAGS))') -run "$$RUN" $(PKG); echo $$? >"$$st"; } 2>&1 | tee "$$out"; \
+	code=$$(cat "$$st"); \
+	if grep -Eq '\[no tests to run\]|\[no test files\]' "$$out"; then \
+	  echo "test: a named package ran no test; check PKG and RUN" >&2; \
+	  exit 1; \
+	fi; \
+	exit "$$code"
+
+ci-unit-tests: ## Run every Go test that has no build tag, with the race detector
+	@$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 ./...
+
+# ci-scheduled runs the tests of the packages that have a _test.go file whose //go:build line names the tag.
+ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck>
+ifeq ($(and $(filter 1,$(words $(TAG))),$(filter $(SCHEDULED_TAG_LIST),$(TAG))),)
+	@echo "ci-scheduled: TAG must be one of $(SCHEDULED_TAG_LIST): got '$(TAG)'" >&2; exit 2
+endif
+	@pkgs=$$(find . -mindepth 1 \( -name '.*' -o -name '_*' -o -name testdata \) -prune -o -name '*_test.go' -print \
+	  | xargs -r grep -lE '^//go:build (.*[^!A-Za-z0-9_])?$(TAG)([^A-Za-z0-9_]|$$)' \
+	  | xargs -r -n1 dirname | sort -u); \
+	if [ -z "$$pkgs" ]; then \
+	  echo "ci-scheduled: no package has tests under the tag $(TAG)"; \
+	  exit 0; \
+	fi; \
+	$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -tags=$(TAG) $$pkgs
+
+tools-test: ## Run every tools/*-test.sh
+	@failed=; \
+	for script in tools/*-test.sh; do \
+	  echo "==> $$script"; \
+	  "$$script" || failed="$${failed:+$$failed }$$script"; \
+	done; \
+	if [ -n "$$failed" ]; then \
+	  echo "tools-test: failed: $$failed" >&2; \
+	  exit 1; \
+	fi
