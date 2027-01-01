@@ -222,12 +222,20 @@ func TestAffectedRoundTrip(t *testing.T) {
 }
 
 // TestWaitingUnitRoundTrip checks that a waiting unit, with its direct waits,
-// ends of every kind and the items it passes through, reads back unchanged
-// from its check result row, and which columns the row carries.
+// ends of every kind with every field set and the items it passes through,
+// reads back unchanged from its check result row, and which columns the row
+// carries.
 func TestWaitingUnitRoundTrip(t *testing.T) {
 	var ends []reconcile.End
 	for k := reconcile.EndKind(1); k.Valid(); k++ {
-		ends = append(ends, reconcile.End{Class: k.Class(), Kind: k, Object: item(fmt.Sprintf("end-%d", k)), Since: at(int(k))})
+		ends = append(ends, reconcile.End{
+			Class:   k.Class(),
+			Kind:    k,
+			Object:  item(fmt.Sprintf("end-%d", k)),
+			Pending: ids.PendingID(fmt.Sprintf("pending-%d", k)),
+			Until:   at(int(k) + 60),
+			Since:   at(int(k)),
+		})
 	}
 	direct := everyWait()
 	direct[3].Since = at(-5)

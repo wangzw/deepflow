@@ -73,10 +73,12 @@ type affectedDoc struct {
 }
 
 type endDoc struct {
-	Class  string    `json:"class,omitempty"`
-	Kind   string    `json:"kind,omitempty"`
-	Object objectDoc `json:"object,omitzero"`
-	Since  time.Time `json:"since,omitzero"`
+	Class   string    `json:"class,omitempty"`
+	Kind    string    `json:"kind,omitempty"`
+	Object  objectDoc `json:"object,omitzero"`
+	Pending string    `json:"pending,omitempty"`
+	Until   time.Time `json:"until,omitzero"`
+	Since   time.Time `json:"since,omitzero"`
 }
 
 type waitingUnitDoc struct {
@@ -287,10 +289,12 @@ func waitingUnitRow(u reconcile.WaitingUnit) (CheckResultRow, error) {
 	}
 	for _, e := range u.Ends {
 		d.Ends = append(d.Ends, endDoc{
-			Class:  text(e.Class),
-			Kind:   text(e.Kind),
-			Object: encodeObject(e.Object),
-			Since:  utc(e.Since),
+			Class:   text(e.Class),
+			Kind:    text(e.Kind),
+			Object:  encodeObject(e.Object),
+			Pending: string(e.Pending),
+			Until:   utc(e.Until),
+			Since:   utc(e.Since),
 		})
 	}
 	for i, item := range u.Via {
@@ -327,10 +331,12 @@ func (r CheckResultRow) waitingUnit() (reconcile.WaitingUnit, error) {
 	u := reconcile.WaitingUnit{Unit: d.Unit.object(), Direct: decodeWaits(d.Direct)}
 	for _, e := range d.Ends {
 		u.Ends = append(u.Ends, reconcile.End{
-			Class:  endClasses[e.Class],
-			Kind:   endKinds[e.Kind],
-			Object: e.Object.object(),
-			Since:  utc(e.Since),
+			Class:   endClasses[e.Class],
+			Kind:    endKinds[e.Kind],
+			Object:  e.Object.object(),
+			Pending: ids.PendingID(e.Pending),
+			Until:   utc(e.Until),
+			Since:   utc(e.Since),
 		})
 	}
 	for _, item := range d.Via {
