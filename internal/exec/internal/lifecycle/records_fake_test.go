@@ -88,6 +88,27 @@ func (f *recordsFake) AddCommand(ctx context.Context, id ids.CommandID, sandbox 
 	d.commands = append(d.commands, fakeCommand{id: id, sandbox: sandbox, finished: finished})
 }
 
+// InsertCommand registers an unfinished command of the sandbox as the store's InsertCommand does
+// for a new key: only in a running sandbox, else *StateError with the sandbox's state.
+func (f *recordsFake) InsertCommand(ctx context.Context, id ids.CommandID, sandbox ids.SandboxID) error {
+	tid, ok := tenant.FromContext(ctx)
+	if !ok {
+		return tenant.ErrNoTenantInContext
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := f.data(tid)
+	s, ok := d.sandboxes[sandbox]
+	switch {
+	case !ok:
+		return exec.ErrNoSuchSandbox
+	case s.State != StateRunning:
+		return &StateError{Record: "sandbox", State: string(s.State)}
+	}
+	d.commands = append(d.commands, fakeCommand{id: id, sandbox: sandbox})
+	return nil
+}
+
 // Commands returns the seeded commands of the sandbox.
 func (f *recordsFake) Commands(ctx context.Context, sandbox ids.SandboxID) []fakeCommand {
 	tid, _ := tenant.FromContext(ctx)
@@ -359,6 +380,7 @@ func (t *fakeTx) BeginSuspend(id ids.SandboxID) error {
 	}
 	s.State = StateSuspending
 	t.d.sandboxes[id] = s
+	t.f.trace.note("records.BeginSuspend")
 	return nil
 }
 
@@ -378,5 +400,6 @@ func (t *fakeTx) EndUnfinishedCommands(sandbox ids.SandboxID, at time.Time) (int
 			n++
 		}
 	}
+	t.f.trace.note("records.EndUnfinishedCommands")
 	return n, nil
 }

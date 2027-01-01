@@ -16,15 +16,23 @@ import (
 	"github.com/wangzw/deepflow/internal/exec/internal/port"
 )
 
+var (
+	_ exec.Sandboxes = (*Service)(nil)
+	_ port.Signer    = (*Service)(nil)
+	_ port.Lifecycle = (*Service)(nil)
+)
+
 // Config holds what New needs; every field is required.
 type Config struct {
 	Sandboxes sandbox.Sandboxes
-	Records   Records
-	Paths     port.Paths
-	Delivery  port.Delivery
-	Tools     port.Tools
-	External  port.External
-	Clock     clock.Clock
+	// Pinger is the sandbox module's probe of the backend, which it provides beside Sandboxes.
+	Pinger   sandbox.Pinger
+	Records  Records
+	Paths    port.Paths
+	Delivery port.Delivery
+	Tools    port.Tools
+	External port.External
+	Clock    clock.Clock
 	// UID and GID are the service process's user and group, the identity commands run as.
 	UID, GID uint32
 	// ProgramDir and MountSources are exec.Options.ProgramDir and exec.Options.MountSources.
@@ -52,6 +60,7 @@ func New(c Config) (*Service, error) {
 		}
 	}
 	missing("Sandboxes", c.Sandboxes == nil)
+	missing("Pinger", c.Pinger == nil)
 	missing("Records", c.Records == nil)
 	missing("Paths", c.Paths == nil)
 	missing("Delivery", c.Delivery == nil)

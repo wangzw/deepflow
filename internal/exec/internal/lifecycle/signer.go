@@ -43,6 +43,12 @@ func (a *signerArgvs) get(id ids.SandboxID) ([]string, bool) {
 	return slices.Clone(argv), ok
 }
 
+func (a *signerArgvs) drop(id ids.SandboxID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.m, id)
+}
+
 // signerKey is the idempotency key of the signing helper started after prev, the recorded
 // helper's command id, or of the first one in the backend sandbox number seq when prev is empty.
 // It is never a UUID, so it cannot equal the key of a caller's command.

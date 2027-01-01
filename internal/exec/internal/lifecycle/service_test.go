@@ -390,6 +390,7 @@ func TestNewRefusesConfig(t *testing.T) {
 		want   string
 	}{
 		{"sandboxes", func(c *Config) { c.Sandboxes = nil }, "Sandboxes"},
+		{"pinger", func(c *Config) { c.Pinger = nil }, "Pinger"},
 		{"records", func(c *Config) { c.Records = nil }, "Records"},
 		{"paths", func(c *Config) { c.Paths = nil }, "Paths"},
 		{"delivery", func(c *Config) { c.Delivery = nil }, "Delivery"},

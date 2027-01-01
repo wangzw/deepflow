@@ -230,6 +230,7 @@ func newHarness(t *testing.T) *harness {
 	h.sandbox = sandboxfake.New(sandboxfake.WithClock(h.clock.Now))
 	h.cfg = Config{
 		Sandboxes:  &tracedSandboxes{Sandboxes: h.sandbox, trace: h.trace},
+		Pinger:     &tracedPinger{Pinger: h.sandbox, trace: h.trace},
 		Records:    h.records,
 		Paths:      h.paths,
 		Delivery:   h.delivery,
@@ -334,7 +335,11 @@ func (s *tracedSandboxes) List(ctx context.Context, q sandbox.ListQuery) ([]sand
 }
 
 func (s *tracedSandboxes) Suspend(ctx context.Context, id string, opts sandbox.SuspendOptions) error {
-	s.trace.add("sandbox.Suspend " + id)
+	if opts.Force {
+		s.trace.add("sandbox.Suspend " + id + " force")
+	} else {
+		s.trace.add("sandbox.Suspend " + id)
+	}
 	return s.Sandboxes.Suspend(ctx, id, opts)
 }
 
@@ -366,6 +371,17 @@ func (s *tracedSandboxes) Commands(ctx context.Context, id string, q sandbox.Com
 func (s *tracedSandboxes) Cancel(ctx context.Context, id string) error {
 	s.trace.add("sandbox.Cancel " + id)
 	return s.Sandboxes.Cancel(ctx, id)
+}
+
+// tracedPinger records the service's probes of the backend in the trace.
+type tracedPinger struct {
+	sandbox.Pinger
+	trace *trace
+}
+
+func (p *tracedPinger) Ping(ctx context.Context) error {
+	p.trace.add("sandbox.Ping")
+	return p.Pinger.Ping(ctx)
 }
 
 // spy puts a spySandboxes over the harness's double under a new service and returns it.
