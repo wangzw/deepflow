@@ -38,6 +38,9 @@ var anyTenant = map[string]bool{
 	"Ledger.ChangeSeq":         true,
 	"Agent.ChangeSeq":          true,
 	"Train.ChangeSeq":          true,
+	"Ledger.WaitChange":        true,
+	"Agent.WaitChange":         true,
+	"Train.WaitChange":         true,
 	"Exec.CheckCredentialName": true,
 	"External.ChangesAppended": true,
 }
@@ -360,6 +363,57 @@ func TestDoublesRequireTenant(t *testing.T) {
 				if called || !errors.Is(err, tenant.ErrNoTenantInContext) {
 					t.Errorf("%s without a tenant: called %v, error %v; want refused", m.name, called, err)
 				}
+			}
+		})
+	}
+}
+
+// TestWaitChangeWithoutTenant checks that WaitChange of Ledger, Agent and Train
+// runs with a ctx that carries no tenant: an unset field blocks until ctx ends
+// and returns ctx.Err(), a set field is called and its result returned, and
+// both calls are recorded.
+func TestWaitChangeWithoutTenant(t *testing.T) {
+	t.Parallel()
+	type waiter interface {
+		recorded
+		WaitChange(context.Context, uint64) (uint64, error)
+	}
+	cases := []struct {
+		name  string
+		build func(f func(context.Context, uint64) (uint64, error)) waiter
+	}{
+		{"Ledger", func(f func(context.Context, uint64) (uint64, error)) waiter { return &Ledger{WaitChangeFunc: f} }},
+		{"Agent", func(f func(context.Context, uint64) (uint64, error)) waiter { return &Agent{WaitChangeFunc: f} }},
+		{"Train", func(f func(context.Context, uint64) (uint64, error)) waiter { return &Train{WaitChangeFunc: f} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name+"/unset", func(t *testing.T) {
+			t.Parallel()
+			w := c.build(nil)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+			defer cancel()
+			seq, err := w.WaitChange(ctx, 5)
+			if seq != 0 || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("WaitChange = %d, %v; want 0 and the deadline error", seq, err)
+			}
+			got := w.Calls()
+			if len(got) != 1 || got[0].Method != "WaitChange" || got[0].Tx != nil || len(got[0].Args) != 1 || got[0].Args[0] != uint64(5) {
+				t.Errorf("calls = %+v, want one WaitChange with argument 5", got)
+			}
+		})
+		t.Run(c.name+"/set", func(t *testing.T) {
+			t.Parallel()
+			var gotSeen uint64
+			w := c.build(func(_ context.Context, seen uint64) (uint64, error) {
+				gotSeen = seen
+				return 9, nil
+			})
+			seq, err := w.WaitChange(context.Background(), 5)
+			if seq != 9 || err != nil || gotSeen != 5 {
+				t.Errorf("WaitChange = %d, %v (field saw %d); want 9, nil (saw 5)", seq, err, gotSeen)
+			}
+			if got := w.Calls(); len(got) != 1 || got[0].Method != "WaitChange" {
+				t.Errorf("calls = %+v, want one WaitChange", got)
 			}
 		})
 	}
