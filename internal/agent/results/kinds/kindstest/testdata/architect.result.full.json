@@ -1,0 +1,167 @@
+{
+  "kind": "architect.result",
+  "replies": [{"to": "m-17", "text": "The parser issue changes the plan; the naming issue is rejected."}],
+  "conclusion": {
+    "matter": "matter-42",
+    "outcome": "dispose_issues",
+    "reason": "One issue is about the plan, the other repeats a settled decision.",
+    "issues": [
+      {"issue": "I1", "disposition": "plan"},
+      {"issue": "I2", "disposition": "reject"}
+    ]
+  },
+  "decisions": [
+    {
+      "ref": "dec-naming",
+      "item_ref": "unit-parser",
+      "question": "Should result kinds be named after the session or after the conclusion?",
+      "options": ["session first", "conclusion first"],
+      "choice": "session first",
+      "rationale": "Kinds of one session sort together.",
+      "revert": "Rename the kinds and their samples.",
+      "basis": {"pending": "9e5d6f7a-8b9c-4da4-8ebf-3a4b5c6d7e8f"},
+      "rejected_issues": ["I2"]
+    },
+    {
+      "item": "5a1f2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+      "question": "May the report go to the library project?",
+      "options": ["send it", "hold it"],
+      "choice": "send it",
+      "rationale": "A standing grant covers reports to that project.",
+      "revert": "A sent report cannot be recalled.",
+      "basis": {"grant": "grant-reports-library"}
+    }
+  ],
+  "add_units": [
+    {
+      "ref": "unit-parser",
+      "title": "Parse the new result kinds",
+      "theme": true,
+      "priority": "high",
+      "fix": true,
+      "urgent": true,
+      "introduced_by": {"units": ["6b2a3c4d-5e6f-4a71-9b8c-0d1e2f3a4b5c"]},
+      "dependencies": [
+        {"on": "7c3b4d5e-6f7a-4b82-8c9d-1e2f3a4b5c6d", "until": "landed", "blocks": "start", "reason": "It needs the registry."}
+      ],
+      "work_items": [
+        {"number": "1", "title": "Decoder", "ref": "wi-decoder"},
+        {
+          "number": "2",
+          "title": "Samples",
+          "dependencies": [
+            {"on_ref": "wi-decoder", "until": "completed", "blocks": "start", "reason": "Samples are checked by the decoder."}
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "unit-docs",
+      "title": "Document the result kinds",
+      "theme": false,
+      "priority": "normal",
+      "introduced_by": {"unknown": "The defect predates the ledger."},
+      "dependencies": [
+        {"on_ref": "unit-parser", "until": "approved", "blocks": "plan", "reason": "The names come from the parser."},
+        {"on_ref": "task-library", "until": "completed", "blocks": "board", "reason": "The library must publish first."}
+      ]
+    }
+  ],
+  "modify": [
+    {
+      "item": "5a1f2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+      "title": "Validate results with the new kinds",
+      "priority": "normal",
+      "theme": false,
+      "urgent": true,
+      "introduced_by": {"units": ["8d4c5e6f-7a8b-4c93-9dae-2f3a4b5c6d7e"]},
+      "add_dependencies": [
+        {"on_ref": "unit-parser", "until": "boarded", "blocks": "board", "reason": "It validates against the parser's schemas."}
+      ],
+      "remove_dependencies": [
+        {"on": "6b2a3c4d-5e6f-4a71-9b8c-0d1e2f3a4b5c", "until": "landed", "blocks": "start", "reason": "The shared code moved."}
+      ],
+      "cancel_waits": [
+        {"on": "7c3b4d5e-6f7a-4b82-8c9d-1e2f3a4b5c6d", "reason": "The awaited unit was cancelled."}
+      ],
+      "add_work_items": [
+        {
+          "number": "4",
+          "title": "Error messages",
+          "ref": "wi-errors",
+          "dependencies": [
+            {"on_ref": "wi-decoder", "until": "completed", "blocks": "start", "reason": "Messages name the decoder's pointers."}
+          ]
+        }
+      ]
+    }
+  ],
+  "cancel": [
+    {"item": "d2919dbe-cfd0-41e8-8cf3-7e8f90a1b2c3", "reason": "Replaced by unit-parser and unit-docs."}
+  ],
+  "plans": [
+    {
+      "unit_ref": "unit-parser",
+      "path": ".workflow/impl/plans/unit-parser.md",
+      "worktree": true,
+      "code": true,
+      "credentials": ["package-registry"]
+    },
+    {
+      "unit": "5a1f2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+      "path": ".workflow/impl/plans/unit-validate.md",
+      "worktree": false,
+      "code": false
+    }
+  ],
+  "interface_list": {
+    "path": ".workflow/impl/interfaces.md",
+    "affected": ["5a1f2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b"],
+    "none_affected": true
+  },
+  "withdraw_plans": ["e3a0aecf-d0e1-42f9-9d04-8f90a1b2c3d4"],
+  "keep_plans": ["7c3b4d5e-6f7a-4b82-8c9d-1e2f3a4b5c6d"],
+  "add_tasks": [
+    {
+      "ref": "task-library",
+      "title": "Publish the schema library",
+      "scope": "Publish the schemas as a library other services link.",
+      "done_criteria": "The library is released and linked by this service.",
+      "interfaces": "This task links the released library."
+    }
+  ],
+  "task": {
+    "scope": "Result kinds of every session, without the check command.",
+    "done_criteria": "Every kind has a schema, a decoder and a sample."
+  },
+  "halt": [
+    {"unit": "6b2a3c4d-5e6f-4a71-9b8c-0d1e2f3a4b5c", "reason": "Its plan depends on the rejected naming."}
+  ],
+  "unboard": [
+    {"unit": "8d4c5e6f-7a8b-4c93-9dae-2f3a4b5c6d7e", "reason": "It must wait for unit-parser."}
+  ],
+  "pending": [
+    {
+      "item": "5a1f2b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+      "kind": "blocker",
+      "stops": "item",
+      "question": "Who can grant access to the package registry?",
+      "background": "The unit publishes to a registry this project has no grant for.",
+      "options": ["grant access", "publish elsewhere"],
+      "recommendation": "grant access"
+    }
+  ],
+  "reports": [
+    {
+      "project": "af6e7a8b-9cad-4eb5-9fc0-4b5c6d7e8f90",
+      "content": "The schema library rejects documents with a trailing newline.",
+      "existing": ["e3a0aecf-d0e1-42f9-9d04-8f90a1b2c3d4"],
+      "basis_decisions": ["b07f8b9c-adbe-4fc6-8ad1-5c6d7e8f90a1"],
+      "basis_refs": ["dec-naming"],
+      "follows": "c1808cad-becf-40d7-9be2-6d7e8f90a1b2"
+    }
+  ],
+  "train_answer": {"report": 12, "answer": "waive", "reason": "The failing check is known to be unrelated."},
+  "verification": {"result": "passed", "text": "Every done criterion holds on the target branch."},
+  "no_more_units": true
+}

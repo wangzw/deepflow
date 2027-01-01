@@ -1,0 +1,35 @@
+{
+  "kind": "architect.result",
+  "conclusion": {"matter": "matter-1", "outcome": "breakdown"},
+  "add_units": [
+    {
+      "ref": "unit-store",
+      "title": "Store results",
+      "theme": true,
+      "work_items": [
+        {"number": "1", "title": "Tables", "ref": "wi-tables"},
+        {
+          "number": "2",
+          "title": "Queries",
+          "dependencies": [
+            {"on_ref": "wi-tables", "until": "completed", "blocks": "start", "reason": "Queries read the tables."}
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "unit-view",
+      "title": "Show results",
+      "theme": true,
+      "dependencies": [
+        {"on_ref": "unit-store", "until": "landed", "blocks": "start", "reason": "It reads stored results."}
+      ]
+    }
+  ],
+  "plans": [
+    {"unit_ref": "unit-store", "path": ".workflow/impl/plans/unit-store.md", "worktree": true, "code": true},
+    {"unit_ref": "unit-view", "path": ".workflow/impl/plans/unit-view.md", "worktree": true, "code": true}
+  ],
+  "interface_list": {"path": ".workflow/impl/interfaces.md", "none_affected": true},
+  "task": {"done_criteria": "Results are stored and shown."}
+}

@@ -1,0 +1,14 @@
+{
+  "kind": "architect.result",
+  "conclusion": {"matter": "matter-7", "outcome": "waiting"},
+  "pending": [
+    {
+      "kind": "decision",
+      "stops": "action",
+      "question": "Should the unit be split before it is planned?",
+      "background": "The unit touches two modules that land on different schedules.",
+      "options": ["split it", "keep one unit"],
+      "recommendation": "split it"
+    }
+  ]
+}
