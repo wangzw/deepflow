@@ -325,6 +325,8 @@ func TestControlRequestValidate(t *testing.T) {
 			Event: "e", Reason: "wrong", EventFix: &flow.EventFix{Reason: ptr("r")},
 		}, "event"},
 		{"event fix changing nothing", eventFix(flow.EventFix{}), "event fix"},
+		{"cause with no member", eventFix(flow.EventFix{Cause: &flow.EventCause{}}), "cause"},
+		{"cause with no member beside a reason", eventFix(flow.EventFix{Reason: ptr("r"), Cause: &flow.EventCause{}}), "cause"},
 		{"cause with two members", eventFix(flow.EventFix{Cause: &flow.EventCause{Event: eventID, Run: runID}}), "cause"},
 		{"cause with a negative report", eventFix(flow.EventFix{Cause: &flow.EventCause{TrainReport: -1}}), "cause"},
 		{"cause naming a malformed run", eventFix(flow.EventFix{Cause: &flow.EventCause{Run: "r"}}), "cause: run"},

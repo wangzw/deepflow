@@ -582,7 +582,8 @@ func (c EventCause) validate() error {
 
 // EventFix holds the correctable fields of an event (design-ledger "更正和删除"):
 // its reason, its cause, and the texts of returned issues keyed by issue id.
-// A nil member is unchanged.
+// A nil member is unchanged. A non-nil Cause sets exactly one member, because
+// a correction changes an event's cause and never clears it.
 type EventFix struct {
 	Reason     *string           `json:"reason"`
 	Cause      *EventCause       `json:"cause"`
@@ -599,6 +600,9 @@ func (f EventFix) validate() error {
 		}
 	}
 	if f.Cause != nil {
+		if *f.Cause == (EventCause{}) {
+			return invalid("cause: exactly one member is required to change the cause")
+		}
 		return f.Cause.validate()
 	}
 	return nil
