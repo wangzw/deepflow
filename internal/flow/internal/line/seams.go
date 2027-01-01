@@ -68,6 +68,9 @@ type ActionRecorder interface {
 	Finish(ctx context.Context, tx *gorm.DB, in core.Input, at time.Time) (bool, error)
 	// Update applies w at at.
 	Update(ctx context.Context, tx *gorm.DB, w core.ActionWrite, at time.Time) error
+	// PruneActions deletes the action records of project finished before
+	// before and returns how many it deleted.
+	PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error)
 }
 
 // ActionWaker wakes the executor after a commit that recorded an action,

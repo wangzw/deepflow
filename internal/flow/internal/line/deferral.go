@@ -135,8 +135,9 @@ func (ln *line) arm(ctx context.Context, tx *gorm.DB, rp retryPayload, now time.
 	}, now, out)
 }
 
-// expire prunes the project's finished action records and final control results older than
-// the retention of its snapshot's policy, which must be positive, and arms the next expiry.
+// expire has the ActionRecorder prune the project's finished action records, and prunes its
+// final control results, older than the retention of its snapshot's policy, which must be
+// positive, and arms the next expiry.
 func (ln *line) expire(ctx context.Context, tx *gorm.DB, now time.Time, out *applied) error {
 	p := ln.proc
 	s, err := p.Loader.Load(ctx, tx, p.project, core.Scope{}, now)
@@ -147,7 +148,7 @@ func (ln *line) expire(ctx context.Context, tx *gorm.DB, now time.Time, out *app
 	if keep <= 0 {
 		return fmt.Errorf("%w: the policy of project %s keeps no retention", core.ErrInvalid, p.project)
 	}
-	if _, err := p.Store.PruneActions(ctx, tx, p.project, now.Add(-keep)); err != nil {
+	if _, err := p.Actions.PruneActions(ctx, tx, p.project, now.Add(-keep)); err != nil {
 		return err
 	}
 	if _, err := p.Store.PruneControlResults(ctx, tx, p.project, now.Add(-keep)); err != nil {

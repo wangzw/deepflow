@@ -36,7 +36,8 @@ var (
 )
 
 // seamCall is one call of the applier to the ledger ("ledger"), the record
-// writer ("write") or the action recorder ("record", "finish", "update").
+// writer ("write") or the action recorder ("record", "finish", "update",
+// "prune").
 type seamCall struct {
 	Seam    string
 	Arg     any
@@ -82,6 +83,11 @@ func (s *seams) Finish(_ context.Context, tx *gorm.DB, in core.Input, at time.Ti
 func (s *seams) Update(_ context.Context, tx *gorm.DB, w core.ActionWrite, at time.Time) error {
 	s.add(tx, seamCall{Seam: "update", Arg: w, At: at})
 	return nil
+}
+
+func (s *seams) PruneActions(_ context.Context, tx *gorm.DB, p ids.ProjectID, before time.Time) (int, error) {
+	s.add(tx, seamCall{Seam: "prune", Project: p, At: before})
+	return 0, nil
 }
 
 func (s *seams) ledgerWrite(_ context.Context, tx *gorm.DB, w port.LedgerWrite) (port.WriteResult, error) {

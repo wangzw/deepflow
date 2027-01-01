@@ -168,9 +168,10 @@ func TestDeferredInputRetried(t *testing.T) {
 }
 
 // TestActionRecordsExpire checks that the start-up pass arms a project's
-// retention timer when it has none, and that the timer's input prunes the
-// finished action records and final control results older than the
-// policy's retention and arms the next one an hour on.
+// retention timer when it has none, and that the timer's input has the
+// action recorder prune the finished action records older than the policy's
+// retention, deleting none itself, prunes the final control results older
+// than it and arms the next one an hour on.
 func TestActionRecordsExpire(t *testing.T) {
 	r := newLinesRig(t)
 	r.addPolicy(t, project)
@@ -209,9 +210,12 @@ func TestActionRecordsExpire(t *testing.T) {
 	r.addInputs(t, coretest.Timer(core.InputTimerActionRecordsExpired, project, r.clock.Now(), "action-records-expired", projectRef))
 	l.Wake(r.ctx, project)
 	r.await(t, "the retention input", func() bool { return r.own(t, project) == 1 })
+	if p := r.actions.Prunes(); len(p) != 1 || p[0].Project != project || !p[0].Before.Equal(r.clock.Now().Add(-24*time.Hour)) {
+		t.Errorf("prunes %+v, want one of %s before %v", p, project, r.clock.Now().Add(-24*time.Hour))
+	}
 	actions, err := r.store.Actions(r.ctx, nil, store.ActionFilter{Projects: []ids.ProjectID{project}})
-	if err != nil || len(actions) != 1 || !actions[0].RecordedAt.Equal(recent) {
-		t.Errorf("actions %+v, %v; want the recent one only", actions, err)
+	if err != nil || len(actions) != 2 {
+		t.Errorf("actions %+v, %v; want both, which only the action recorder prunes", actions, err)
 	}
 	if _, err := r.store.ControlResult(r.ctx, nil, ids.IdempotencyKey("expire-test:"+old.Format(time.RFC3339))); err == nil {
 		t.Error("the old control result is kept")

@@ -150,15 +150,23 @@ func (r *RecordWriter) Write(ctx context.Context, _ *gorm.DB, project ids.Projec
 // Writes returns the committed writes in order.
 func (r *RecordWriter) Writes() []Write { return r.writes.all() }
 
-// ActionRecorder keeps the actions it records, finishes and updates once
-// committed. FinishFunc decides whether Finish finishes; with a nil
-// FinishFunc nothing is finished.
+// Prune is one call of ActionRecorder.PruneActions.
+type Prune struct {
+	Project ids.ProjectID
+	Before  time.Time
+}
+
+// ActionRecorder keeps the actions it records, finishes and updates, and the
+// prunes it is asked for, once committed. FinishFunc decides whether Finish
+// finishes; with a nil FinishFunc nothing is finished. PruneActions deletes
+// nothing and returns 0.
 type ActionRecorder struct {
 	FinishFunc func(in core.Input) (bool, error)
 
 	actions  committed[core.Action]
 	finished committed[core.ActionRef]
 	updates  committed[core.ActionWrite]
+	prunes   committed[Prune]
 }
 
 // Record keeps actions.
@@ -184,6 +192,11 @@ func (r *ActionRecorder) Update(ctx context.Context, _ *gorm.DB, w core.ActionWr
 	return r.updates.add(ctx, w)
 }
 
+// PruneActions keeps the prune of project before before.
+func (r *ActionRecorder) PruneActions(ctx context.Context, _ *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
+	return 0, r.prunes.add(ctx, Prune{Project: project, Before: before})
+}
+
 // Actions returns the committed recorded actions in order.
 func (r *ActionRecorder) Actions() []core.Action { return r.actions.all() }
 
@@ -192,6 +205,9 @@ func (r *ActionRecorder) Finished() []core.ActionRef { return r.finished.all() }
 
 // Updates returns the committed action writes in order.
 func (r *ActionRecorder) Updates() []core.ActionWrite { return r.updates.all() }
+
+// Prunes returns the committed prunes in order.
+func (r *ActionRecorder) Prunes() []Prune { return r.prunes.all() }
 
 // Preparer prepares with Func, or returns the input as it is when Func is
 // nil, and keeps every input it is given at once.
