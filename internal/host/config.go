@@ -38,6 +38,7 @@ type Config struct {
 	Sandbox      SandboxConfig
 	Sessions     SessionsConfig
 	Telemetry    TelemetryConfig
+	Database     DatabaseConfig
 	Log          LogConfig
 }
 
@@ -106,6 +107,13 @@ type TelemetryConfig struct {
 	CommandTextLimit  int           // telemetry.command-text-limit in bytes, default 16384
 	QueueLimit        int           // telemetry.queue-limit in events, default 10000
 	RequestSizeLimit  int64         // telemetry.request-size-limit in bytes, default 4194304
+}
+
+// DatabaseConfig holds the database settings.
+type DatabaseConfig struct {
+	// SlowStatementThreshold is database.slow-statement-threshold, default
+	// 200ms: a statement running longer is logged as a warning; 0s logs none.
+	SlowStatementThreshold time.Duration
 }
 
 // LogConfig holds the service log settings.
@@ -207,6 +215,7 @@ const (
 	keyCommandTextLimit            = "telemetry.command-text-limit"
 	keyQueueLimit                  = "telemetry.queue-limit"
 	keyRequestSizeLimit            = "telemetry.request-size-limit"
+	keySlowStatementThreshold      = "database.slow-statement-threshold"
 	keyLogLevel                    = "log.level"
 	keyLogMaxSizeMB                = "log.max-size-mb"
 	keyLogMaxFiles                 = "log.max-files"
@@ -230,6 +239,7 @@ const (
 	defaultCommandTextLimit     = 16384
 	defaultQueueLimit           = 10000
 	defaultRequestSizeLimit     = 4194304
+	defaultSlowStatement        = 200 * time.Millisecond
 	defaultLogLevel             = "info"
 	defaultLogMaxSizeMB         = 100
 	defaultLogMaxFiles          = 10
@@ -279,6 +289,7 @@ type configCarrier struct {
 	Sandbox   sandboxCarrier   `config:"sandbox"`
 	Sessions  sessionsCarrier  `config:"sessions"`
 	Telemetry telemetryCarrier `config:"telemetry"`
+	Database  databaseCarrier  `config:"database"`
 	Log       logCarrier       `config:"log"`
 }
 
@@ -337,6 +348,10 @@ type telemetryCarrier struct {
 	RequestSizeLimit  int64         `config:"request-size-limit"`
 }
 
+type databaseCarrier struct {
+	SlowStatementThreshold time.Duration `config:"slow-statement-threshold"`
+}
+
 type logCarrier struct {
 	Level     string `config:"level"`
 	MaxSizeMB int    `config:"max-size-mb"`
@@ -362,6 +377,7 @@ func defaultCarrier() configCarrier {
 	c.Telemetry.CommandTextLimit = defaultCommandTextLimit
 	c.Telemetry.QueueLimit = defaultQueueLimit
 	c.Telemetry.RequestSizeLimit = defaultRequestSizeLimit
+	c.Database.SlowStatementThreshold = defaultSlowStatement
 	c.Log.Level = defaultLogLevel
 	c.Log.MaxSizeMB = defaultLogMaxSizeMB
 	c.Log.MaxFiles = defaultLogMaxFiles
@@ -413,6 +429,7 @@ func configItems() map[string]config.Item {
 		keyCommandTextLimit:            optional(atLeast(1)),
 		keyQueueLimit:                  optional(atLeast(1)),
 		keyRequestSizeLimit:            optional(atLeast(1)),
+		keySlowStatementThreshold:      optional(atLeast(0)),
 		keyLogLevel:                    optional(config.OneOf("debug", "info", "warn", "error")),
 		keyLogMaxSizeMB:                optional(atLeast(1)),
 		keyLogMaxFiles:                 optional(atLeast(1)),
@@ -656,6 +673,7 @@ func (d *configDecoder) build(c *configCarrier) Config {
 			QueueLimit:        c.Telemetry.QueueLimit,
 			RequestSizeLimit:  c.Telemetry.RequestSizeLimit,
 		},
+		Database: DatabaseConfig{SlowStatementThreshold: c.Database.SlowStatementThreshold},
 		Log: LogConfig{
 			Level:     c.Log.Level,
 			MaxSizeMB: c.Log.MaxSizeMB,

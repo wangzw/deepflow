@@ -148,7 +148,8 @@ func requiredDefaults(home string) Config {
 			QueueLimit:        10000,
 			RequestSizeLimit:  4194304,
 		},
-		Log: LogConfig{Level: "info", MaxSizeMB: 100, MaxFiles: 10},
+		Database: DatabaseConfig{SlowStatementThreshold: 200 * time.Millisecond},
+		Log:      LogConfig{Level: "info", MaxSizeMB: 100, MaxFiles: 10},
 	}
 }
 
@@ -186,6 +187,20 @@ func TestConfigDecodesDefaults(t *testing.T) {
 	}
 	want.File = path
 	assertConfig(t, loaded, want)
+
+	t.Run("slow-statement threshold", func(t *testing.T) {
+		for value, want := range map[string]time.Duration{"5s": 5 * time.Second, "0s": 0, "1ns": time.Nanosecond} {
+			tree := requiredSettings()
+			setting(tree, keySlowStatementThreshold, value)
+			cfg, err := DecodeConfig(ctx, document(t, tree))
+			if err != nil {
+				t.Fatalf("DecodeConfig with %s = %s: %v", keySlowStatementThreshold, value, err)
+			}
+			if got := cfg.Database.SlowStatementThreshold; got != want {
+				t.Errorf("SlowStatementThreshold = %v for %s, want %v", got, value, want)
+			}
+		}
+	})
 
 	t.Run("browser listener on a loopback address", func(t *testing.T) {
 		for _, address := range []string{"127.1.2.3:8001", "[::1]:8001"} {
@@ -314,6 +329,8 @@ func invalidSettings() []invalidSetting {
 		{"command-text-limit zero", keyCommandTextLimit, keyCommandTextLimit, 0, keyCommandTextLimit, "0", "at least 1"},
 		{"queue-limit zero", keyQueueLimit, keyQueueLimit, 0, keyQueueLimit, "0", "at least 1"},
 		{"request-size-limit zero", keyRequestSizeLimit, keyRequestSizeLimit, 0, keyRequestSizeLimit, "0", "at least 1"},
+		{"slow-statement-threshold negative", keySlowStatementThreshold, keySlowStatementThreshold, "-1s", keySlowStatementThreshold, "-1s", "at least 0"},
+		{"slow-statement-threshold number", keySlowStatementThreshold, keySlowStatementThreshold, 200, keySlowStatementThreshold, "200", "a duration"},
 		{"log level unknown", keyLogLevel, keyLogLevel, "verbose", keyLogLevel, "verbose", `one of "debug", "info", "warn", "error"`},
 		{"log max-size-mb zero", keyLogMaxSizeMB, keyLogMaxSizeMB, 0, keyLogMaxSizeMB, "0", "at least 1"},
 		{"log max-files zero", keyLogMaxFiles, keyLogMaxFiles, 0, keyLogMaxFiles, "0", "at least 1"},

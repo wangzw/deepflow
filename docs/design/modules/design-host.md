@@ -275,6 +275,12 @@ sequenceDiagram
 | 日志的级别 | `log.level` | `host` | `info` | 取 `debug`、`info`、`warn`、`error` 之一 |
 | 日志文件的大小和份数 | `log.max-size-mb`、`log.max-files` | `host` | 100 MB、10 份 | 超过大小就换一个文件，超过份数的删掉最早的 |
 
+数据库：
+
+| 设置 | 键 | 使用的模块 | 缺省 | 说明 |
+|---|---|---|---|---|
+| 慢语句的时限 | `database.slow-statement-threshold` | speed 的 SQLite 模块 | `200ms` | 语句运行超过它，SQLite 模块就写一条警告日志；写 `0s` 不记录慢语句，不接受负值。`host` 每次启动时把它写入 SQLite 模块的 `slow-statement-threshold` |
+
 观察平台的间隔、运行没有输出的时限、停止派发之后再试的间隔和动作记录的保留期按项目设定，是策略参数，不在配置文件里。
 
 ### 启停记录

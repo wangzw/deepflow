@@ -239,6 +239,7 @@ func settingAttrs(cfg Config) []slog.Attr {
 		slog.Int(keyCommandTextLimit, cfg.Telemetry.CommandTextLimit),
 		slog.Int(keyQueueLimit, cfg.Telemetry.QueueLimit),
 		slog.Int64(keyRequestSizeLimit, cfg.Telemetry.RequestSizeLimit),
+		slog.String(keySlowStatementThreshold, cfg.Database.SlowStatementThreshold.String()),
 		slog.String(keyLogLevel, cfg.Log.Level),
 		slog.Int(keyLogMaxSizeMB, cfg.Log.MaxSizeMB),
 		slog.Int(keyLogMaxFiles, cfg.Log.MaxFiles),

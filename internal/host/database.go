@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/vislake/speed/pkg/db"
 	"github.com/vislake/speed/pkg/db/sqlite"
@@ -28,6 +29,9 @@ type DatabaseSetup struct {
 	locator string
 	key     string
 	guard   migrationGuard
+	// slow is the slow-statement threshold, used when slowSet.
+	slow    time.Duration
+	slowSet bool
 }
 
 // PrepareDatabase prepares the database <dataDir>/deepflow.db and its
@@ -75,17 +79,30 @@ func (s *DatabaseSetup) File() string { return s.file }
 // <dataDir>/snapshots. PrepareDatabase does not create it.
 func (s *DatabaseSetup) SnapshotDir() string { return filepath.Join(s.dataDir, snapshotDirName) }
 
+// SetSlowStatementThreshold sets the duration over which speed's db.sqlite
+// logs a statement as slow; 0 logs none. Without a call DBSection leaves the
+// key out and speed's default applies. Not safe for use with DBSection at
+// the same time.
+func (s *DatabaseSetup) SetSlowStatementThreshold(d time.Duration) {
+	s.slow, s.slowSet = d, true
+}
+
 // DBSection returns a new copy of the value of the top-level db key of speed's
 // configuration document: the db.sqlite locator of File with WAL, durable
 // commits, foreign keys and a busy timeout on every connection, the exclusive
-// lock on the database file, and the encryption key. Pool keys are left to
+// lock on the database file, the encryption key and, once set, the
+// slow-statement threshold. Pool keys are left to
 // speed's defaults.
 func (s *DatabaseSetup) DBSection() map[string]any {
-	return map[string]any{"sqlite": map[string]any{
+	sqliteSection := map[string]any{
 		"dsn":            s.locator,
 		"exclusive":      true,
 		"encryption-key": s.key,
-	}}
+	}
+	if s.slowSet {
+		sqliteSection["slow-statement-threshold"] = s.slow.String()
+	}
+	return map[string]any{"sqlite": sqliteSection}
 }
 
 // Explain returns err with the reason host knows for it, wrapping err. For an

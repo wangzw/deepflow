@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/vislake/speed/pkg/audit"
 	"github.com/vislake/speed/pkg/audit/journal"
@@ -345,6 +346,16 @@ func orderServe(t *testing.T, cfg Config) []string {
 	return state
 }
 
+// orderConfig is asmConfig with the database's slow-statement threshold set
+// above what a statement takes on a busy machine; any other warning in the
+// service log still fails the test.
+func orderConfig(t *testing.T) Config {
+	t.Helper()
+	cfg := asmConfig(t)
+	cfg.Database.SlowStatementThreshold = 5 * time.Second
+	return cfg
+}
+
 // TestRestartAfterEachStage kills a service child with SIGKILL after each
 // stage of its start, then runs it again until SIGTERM: the state equals that
 // of a start never interrupted, with one start row per start that reached the
@@ -367,14 +378,14 @@ func TestRestartAfterEachStage(t *testing.T) {
 	serveChildMain(t)
 	start, stop := string(LifecycleStart), string(LifecycleStop)
 
-	uninterrupted := asmConfig(t)
+	uninterrupted := orderConfig(t)
 	want := orderServe(t, uninterrupted)
 	if got := asmKinds(t, uninterrupted); !slices.Equal(got, []string{start, stop}) {
 		t.Fatalf("lifecycle rows of a start never interrupted %v", got)
 	}
 	for _, stage := range orderForward {
 		t.Run(stage, func(t *testing.T) {
-			cfg := asmConfig(t)
+			cfg := orderConfig(t)
 			t.Setenv(orderStageEnv, stage)
 			child := serveChildStart(t, serveChildPlan{Config: cfg})
 			child.expect(t, orderBlocked)

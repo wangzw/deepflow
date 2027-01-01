@@ -374,6 +374,7 @@ func serveWantSettings(cfg Config) map[string]string {
 		keyCommandTextLimit:            fmt.Sprint(te.CommandTextLimit),
 		keyQueueLimit:                  fmt.Sprint(te.QueueLimit),
 		keyRequestSizeLimit:            fmt.Sprint(te.RequestSizeLimit),
+		keySlowStatementThreshold:      cfg.Database.SlowStatementThreshold.String(),
 		keyLogLevel:                    cfg.Log.Level,
 		keyLogMaxSizeMB:                fmt.Sprint(cfg.Log.MaxSizeMB),
 		keyLogMaxFiles:                 fmt.Sprint(cfg.Log.MaxFiles),

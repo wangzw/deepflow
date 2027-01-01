@@ -106,6 +106,7 @@ func newAssembly(ctx context.Context, cfg Config, backend core.Module, entries [
 	if a.setup, err = PrepareDatabase(cfg.Paths.DataDir, cfg.Paths.EncryptionKeyFile); err != nil {
 		return nil, err
 	}
+	a.setup.SetSlowStatementThreshold(cfg.Database.SlowStatementThreshold)
 	document, err := speedDocument(cfg, a.setup, logFile, backend.Name == docker.ModuleName)
 	if err != nil {
 		return nil, err

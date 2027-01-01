@@ -102,6 +102,19 @@ func TestDatabaseLocator(t *testing.T) {
 		}
 	})
 
+	t.Run("slow-statement threshold", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "data")
+		setup, err := PrepareDatabase(dataDir, filepath.Join(dataDir, "encryption.key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		setup.SetSlowStatementThreshold(1500 * time.Millisecond)
+		section, _ := setup.DBSection()["sqlite"].(map[string]any)
+		if got := section["slow-statement-threshold"]; got != "1.5s" {
+			t.Errorf("slow-statement-threshold = %v, want 1.5s", got)
+		}
+	})
+
 	t.Run("existing data directory keeps its mode", func(t *testing.T) {
 		dataDir := filepath.Join(t.TempDir(), "data")
 		if err := os.Mkdir(dataDir, 0o700); err != nil {
