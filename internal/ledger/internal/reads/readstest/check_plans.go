@@ -11,6 +11,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/ledger"
+	"github.com/wangzw/deepflow/internal/ledger/model"
 )
 
 // PlanQueries is the part of reads.Queries that CheckPlans asserts.
@@ -25,6 +26,7 @@ type PlanQueries interface {
 func CheckPlans(t *testing.T, ctx context.Context, q PlanQueries) {
 	t.Helper()
 	checkPlanValues(t, ctx, q)
+	checkApprovalWithoutValidSubmission(t, ctx, q)
 	checkVerdicts(t, ctx, q)
 	checkStartable(t, ctx, q)
 
@@ -87,6 +89,48 @@ func checkPlanValues(t *testing.T, ctx context.Context, q PlanQueries) {
 		landed.ValidApproval.ID != ApprovalLanded || landed.OnTrain {
 		t.Errorf("Plans(%s) = %+v, want %s approved by %s and off the train", UnitLanded, landed, SubmissionApproved, ApprovalLanded)
 	}
+}
+
+// checkApprovalWithoutValidSubmission asserts that, in the two orders the
+// checks allow that leave a valid approval and no valid submission, Plans
+// returns the valid approval as derived.
+func checkApprovalWithoutValidSubmission(t *testing.T, ctx context.Context, q PlanQueries) {
+	t.Helper()
+	fixture := Fixture()
+	cases := []struct {
+		name       string
+		unit       ids.ItemID
+		submission ids.SubmissionID
+		approval   ids.ApprovalID
+	}{
+		{"approved then returned", UnitApprovedReturned, SubmissionApprovedReturned, ApprovalBeforeReturn},
+		{"reworked then approved", UnitReworkedApproved, SubmissionReworked, ApprovalAfterRework},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := q.Plans(ctx, nil, []ids.ItemID{c.unit})
+			if err != nil || len(got) != 1 {
+				t.Fatalf("Plans(%s) = %d results, %v; want one", c.unit, len(got), err)
+			}
+			want := ledger.Approval{ID: c.approval, Submission: c.submission, At: approvedAt(fixture, c.unit)}
+			p := got[0]
+			if p.ValidSubmission != "" || p.ValidApproval == nil || p.ValidApproval.ID != want.ID ||
+				p.ValidApproval.Submission != want.Submission || !p.ValidApproval.At.Equal(want.At) {
+				t.Errorf("Plans(%s) valid submission %q, valid approval %+v; want none and %+v",
+					c.unit, p.ValidSubmission, p.ValidApproval, want)
+			}
+		})
+	}
+}
+
+// approvedAt returns the time of the unit's approved event in b.
+func approvedAt(b *model.Book, unit ids.ItemID) time.Time {
+	for _, e := range b.Events[unit] {
+		if e.Kind == ledger.EventApproved {
+			return e.At
+		}
+	}
+	return time.Time{}
 }
 
 func checkVerdicts(t *testing.T, ctx context.Context, q PlanQueries) {

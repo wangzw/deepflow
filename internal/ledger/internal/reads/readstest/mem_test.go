@@ -124,7 +124,10 @@ func TestMemLoadFollowsScope(t *testing.T) {
 	})
 
 	t.Run("open graph", func(t *testing.T) {
-		open := []ids.ItemID{TaskA, UnitReturned, WorkItemStarted, UnitBlocked, TaskB, UnitStartedB, UnitStartableB}
+		open := []ids.ItemID{
+			TaskA, UnitReturned, WorkItemStarted, UnitBlocked, TaskB, UnitStartedB, UnitStartableB,
+			UnitApprovedReturned, UnitReworkedApproved,
+		}
 		b := load(t, m, model.Scope{OpenGraph: true})
 		want(t, "items", keys(b.Items), open)
 		for _, id := range open {
@@ -409,6 +412,7 @@ func TestFixture(t *testing.T) {
 		UnitLanded: ledger.StatusLanded, UnitCancelled: ledger.StatusCancelled, UnitBlocked: ledger.StatusRegistered,
 		TaskEnded: ledger.StatusCompleted, UnitOfEndedTask: ledger.StatusLanded, TaskB: ledger.StatusRegistered,
 		UnitStartedB: ledger.StatusStarted, UnitStartableB: ledger.StatusRegistered,
+		UnitApprovedReturned: ledger.StatusStarted, UnitReworkedApproved: ledger.StatusStarted,
 	}
 	want(t, "items", keys(b.Items), keys(statuses))
 	for id, status := range statuses {

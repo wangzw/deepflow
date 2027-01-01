@@ -28,6 +28,7 @@ func CheckItems(t *testing.T, ctx context.Context, q ItemQueries) {
 		UnitBlocked: ledger.StatusRegistered, TaskEnded: ledger.StatusCompleted,
 		UnitOfEndedTask: ledger.StatusLanded, TaskB: ledger.StatusRegistered,
 		UnitStartedB: ledger.StatusStarted, UnitStartableB: ledger.StatusRegistered,
+		UnitApprovedReturned: ledger.StatusStarted, UnitReworkedApproved: ledger.StatusStarted,
 	}
 	all := slices.Sorted(func(yield func(ids.ItemID) bool) {
 		for id := range statuses {
@@ -70,7 +71,11 @@ func CheckItems(t *testing.T, ctx context.Context, q ItemQueries) {
 		want []ids.ItemID
 	}{
 		{"everything", ledger.ItemFilter{}, all},
-		{"project B", ledger.ItemFilter{Project: ProjectB}, []ids.ItemID{TaskB, UnitStartedB, UnitStartableB}},
+		{
+			"project B",
+			ledger.ItemFilter{Project: ProjectB},
+			[]ids.ItemID{TaskB, UnitStartedB, UnitStartableB, UnitApprovedReturned, UnitReworkedApproved},
+		},
 		{"tasks", ledger.ItemFilter{Kinds: []ledger.ItemKind{ledger.ItemTask}}, []ids.ItemID{TaskA, TaskEnded, TaskB}},
 		{
 			"units of task A",

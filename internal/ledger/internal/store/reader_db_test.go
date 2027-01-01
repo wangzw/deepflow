@@ -53,11 +53,16 @@ func TestReaderSeesCallersWrites(t *testing.T) {
 			return err
 		}
 		page, err := r.ListItems(ctx, tx, started)
-		if err != nil || len(page.Items) != 2 || page.Items[0].ID != UnitReturned || page.Items[1].ID != UnitStartedB {
-			t.Errorf("ListItems of started units in the transaction = %+v, %v; want %s and %s", page, err, UnitReturned, UnitStartedB)
+		var units []ids.ItemID
+		for _, it := range page.Items {
+			units = append(units, it.ID)
+		}
+		want := fmt.Sprint([]ids.ItemID{UnitReturned, UnitStartedB, UnitApprovedReturned, UnitReworkedApproved})
+		if err != nil || fmt.Sprint(units) != want {
+			t.Errorf("ListItems of started units in the transaction = %v, %v; want %s", units, err, want)
 		}
 		got, err := r.Waiters(ctx, tx, []ids.ItemID{UnitLanded})
-		want := fmt.Sprint(map[ids.ItemID][]ids.ItemID{UnitLanded: {UnitBlocked, UnitStartableB}})
+		want = fmt.Sprint(map[ids.ItemID][]ids.ItemID{UnitLanded: {UnitBlocked, UnitStartableB}})
 		if err != nil || fmt.Sprint(got) != want {
 			t.Errorf("Waiters in the transaction = %v, %v; want %s", got, err, want)
 		}

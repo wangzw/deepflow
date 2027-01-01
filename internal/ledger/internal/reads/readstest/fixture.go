@@ -54,6 +54,12 @@ const (
 	// start hold. Its issue-linked event has UnitLanded's deleted one as its
 	// cause.
 	UnitStartableB ids.ItemID = "00000000-0000-7000-8000-040000000012"
+	// UnitApprovedReturned, under TaskB, started; ApprovalBeforeReturn
+	// approved SubmissionApprovedReturned, which a review then returned.
+	UnitApprovedReturned ids.ItemID = "00000000-0000-7000-8000-040000000013"
+	// UnitReworkedApproved, under TaskB, started; a rework followed
+	// SubmissionReworked, which ApprovalAfterRework then approved.
+	UnitReworkedApproved ids.ItemID = "00000000-0000-7000-8000-040000000014"
 )
 
 // The holds of the fixture.
@@ -66,11 +72,15 @@ const (
 	HoldReleased ids.HoldID = "00000000-0000-7000-8000-060000000003"
 )
 
-// The submissions and the approval of the fixture.
+// The submissions and the approvals of the fixture.
 const (
-	SubmissionReturned ids.SubmissionID = "00000000-0000-7000-8000-070000000001"
-	SubmissionApproved ids.SubmissionID = "00000000-0000-7000-8000-070000000002"
-	ApprovalLanded     ids.ApprovalID   = "00000000-0000-7000-8000-080000000001"
+	SubmissionReturned         ids.SubmissionID = "00000000-0000-7000-8000-070000000001"
+	SubmissionApproved         ids.SubmissionID = "00000000-0000-7000-8000-070000000002"
+	SubmissionApprovedReturned ids.SubmissionID = "00000000-0000-7000-8000-070000000003"
+	SubmissionReworked         ids.SubmissionID = "00000000-0000-7000-8000-070000000004"
+	ApprovalLanded             ids.ApprovalID   = "00000000-0000-7000-8000-080000000001"
+	ApprovalBeforeReturn       ids.ApprovalID   = "00000000-0000-7000-8000-080000000002"
+	ApprovalAfterRework        ids.ApprovalID   = "00000000-0000-7000-8000-080000000003"
 )
 
 // The review issues of SubmissionReturned's return; DecisionRejects rejects
@@ -229,6 +239,24 @@ func Fixture() *model.Book {
 	f.decision(DecisionProject, ProjectA, "", ledger.DecisionSourceSession, engine)
 	f.decision(DecisionB, ProjectB, UnitStartedB, ledger.DecisionSourceSession, engine)
 	f.constraint(wait(UnitOfEndedTask, UnitCancelled), false)
+
+	f.unit(UnitApprovedReturned, TaskB)
+	f.plan(UnitApprovedReturned, 1, true)
+	f.event(UnitApprovedReturned, ledger.Started{}, "")
+	f.submit(UnitApprovedReturned, SubmissionApprovedReturned)
+	f.event(UnitApprovedReturned, ledger.Approved{
+		Submission: SubmissionApprovedReturned, Approval: ApprovalBeforeReturn,
+	}, "")
+	f.event(UnitApprovedReturned, ledger.Returned{
+		Submission: SubmissionApprovedReturned, ReturnKind: ledger.ReturnKindReview,
+		Issues: []ledger.ReviewIssue{{ID: "issue-3", Owner: ledger.IssueOwnerImplementation, Text: "A check fails."}},
+	}, "review found issues")
+	f.unit(UnitReworkedApproved, TaskB)
+	f.plan(UnitReworkedApproved, 1, true)
+	f.event(UnitReworkedApproved, ledger.Started{}, "")
+	f.submit(UnitReworkedApproved, SubmissionReworked)
+	f.event(UnitReworkedApproved, ledger.Reworked{}, "")
+	f.event(UnitReworkedApproved, ledger.Approved{Submission: SubmissionReworked, Approval: ApprovalAfterRework}, "")
 	return f.book
 }
 

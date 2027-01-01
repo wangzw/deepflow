@@ -161,7 +161,11 @@ func TestListItemsFilters(t *testing.T) {
 		f    ledger.ItemFilter
 		want []ids.ItemID
 	}{
-		{"project", ledger.ItemFilter{Project: ProjectB}, []ids.ItemID{TaskB, UnitStartedB, UnitStartableB}},
+		{
+			"project",
+			ledger.ItemFilter{Project: ProjectB},
+			[]ids.ItemID{TaskB, UnitStartedB, UnitStartableB, UnitApprovedReturned, UnitReworkedApproved},
+		},
 		{"kinds", ledger.ItemFilter{Kinds: []ledger.ItemKind{ledger.ItemWorkItem}}, []ids.ItemID{WorkItemCompleted, WorkItemStarted}},
 		{"parent", ledger.ItemFilter{Parent: UnitReturned}, []ids.ItemID{WorkItemCompleted, WorkItemStarted}},
 		{"requirement", ledger.ItemFilter{Requirement: RequirementA}, []ids.ItemID{TaskA}},
@@ -185,8 +189,8 @@ func TestListItemsEnded(t *testing.T) {
 	all, _ := listIDs(t, r, ledger.ItemFilter{Ended: &yes})
 	wantIDs(t, "ended", all, []ids.ItemID{WorkItemCompleted, UnitLanded, UnitCancelled, TaskEnded, UnitOfEndedTask})
 	open, _ := listIDs(t, r, ledger.ItemFilter{Ended: &no})
-	if len(open) != 7 {
-		t.Errorf("open items = %v, want 7", open)
+	if len(open) != 9 {
+		t.Errorf("open items = %v, want 9", open)
 	}
 	since := map[ids.ItemID]time.Time{}
 	page, err := r.Items(tenantContext(t), nil, []ids.ItemID{UnitLanded, UnitCancelled, UnitOfEndedTask})
@@ -210,8 +214,8 @@ func TestListItemsStatuses(t *testing.T) {
 	r, rec := newMemReader(t)
 	got, page := listIDs(t, r, ledger.ItemFilter{Statuses: []ledger.Status{ledger.StatusStarted}, Limit: 1})
 	wantIDs(t, "started", got, []ids.ItemID{UnitReturned})
-	if page.Total != 3 {
-		t.Errorf("total of started = %d, want 3", page.Total)
+	if page.Total != 5 {
+		t.Errorf("total of started = %d, want 5", page.Total)
 	}
 	got, _ = listIDs(t, r, ledger.ItemFilter{Statuses: []ledger.Status{ledger.StatusRegistered, ledger.StatusCancelled}, Kinds: []ledger.ItemKind{ledger.ItemUnit}})
 	wantIDs(t, "registered or cancelled units", got, []ids.ItemID{UnitCancelled, UnitBlocked, UnitStartableB})

@@ -267,7 +267,9 @@ func TestLookupLatestStateKinds(t *testing.T) {
 	kinds := func(k ...ledger.EventKind) lookupCall { return callItems(model.ItemQuery{LatestStateKinds: k}) }
 	checkLookups(t, w, []lookupCase{
 		{"landed", kinds(ledger.EventLanded), itemIDs{UnitLanded, UnitOfEndedTask}},
-		{"started", kinds(ledger.EventStarted), itemIDs{UnitReturned, WorkItemStarted, UnitStartedB, unitRelanded}},
+		{"started", kinds(ledger.EventStarted), itemIDs{
+			UnitReturned, WorkItemStarted, UnitStartedB, UnitApprovedReturned, UnitReworkedApproved, unitRelanded,
+		}},
 		{"ended", kinds(ledger.EventCompleted, ledger.EventCancelled), itemIDs{WorkItemCompleted, UnitCancelled, TaskEnded}},
 		{"not a state", kinds(ledger.EventIssueLinked), itemIDs{}},
 	})
@@ -289,7 +291,7 @@ func TestLookupChildren(t *testing.T) {
 		{"parents", callChildren(TaskA, UnitReturned, UnitLanded, TaskB, UnknownItem, ""), map[ids.ItemID]itemIDs{
 			TaskA:        {UnitReturned, UnitLanded, UnitCancelled, UnitBlocked},
 			UnitReturned: {WorkItemCompleted, WorkItemStarted},
-			TaskB:        {UnitStartedB, UnitStartableB},
+			TaskB:        {UnitStartedB, UnitStartableB, UnitApprovedReturned, UnitReworkedApproved},
 		}},
 		{"none", callChildren(), map[ids.ItemID]itemIDs{}},
 	})
@@ -415,7 +417,8 @@ func TestLookupPendings(t *testing.T) {
 // allItems are Fixture's items.
 var allItems = itemIDs{
 	TaskA, UnitReturned, WorkItemCompleted, WorkItemStarted, UnitLanded, UnitCancelled,
-	UnitBlocked, TaskEnded, UnitOfEndedTask, TaskB, UnitStartedB, UnitStartableB,
+	UnitBlocked, TaskEnded, UnitOfEndedTask, TaskB, UnitStartedB, UnitStartableB, UnitApprovedReturned,
+	UnitReworkedApproved,
 }
 
 // TestLookupChunksLongLists checks, with groups of two, that a list of
@@ -431,10 +434,10 @@ func TestLookupChunksLongLists(t *testing.T) {
 		lookupCase
 		statements int
 	}{
-		{lookupCase{"items", callItems(model.ItemQuery{IDs: append(slices.Clone(allItems), UnknownItem)}), allItems}, 7},
+		{lookupCase{"items", callItems(model.ItemQuery{IDs: append(slices.Clone(allItems), UnknownItem)}), allItems}, 8},
 		{lookupCase{"children", callChildren(TaskA, UnitReturned, TaskB), map[ids.ItemID]itemIDs{
 			TaskA: {UnitReturned, UnitLanded, UnitCancelled, UnitBlocked}, UnitReturned: {WorkItemCompleted, WorkItemStarted},
-			TaskB: {UnitStartedB, UnitStartableB},
+			TaskB: {UnitStartedB, UnitStartableB, UnitApprovedReturned, UnitReworkedApproved},
 		}}, 2},
 		{lookupCase{"constraints", callConstraints(model.ConstraintQuery{
 			Waiting:      itemIDs{UnitBlocked, UnitStartableB, UnitOfEndedTask},
