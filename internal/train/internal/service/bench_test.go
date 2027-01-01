@@ -38,11 +38,12 @@ const (
 var epoch = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // recorder is the ActionRecorder of the tests: it keeps the actions of every
-// decision.
+// decision; taken counts those driveTo has gone through.
 type recorder struct {
 	mu      sync.Mutex
 	targets []string
 	actions []core.Action
+	taken   int
 }
 
 func (r *recorder) Record(_ context.Context, _ *gorm.DB, _ ids.ProjectID, target string,
@@ -74,6 +75,43 @@ func (r *recorder) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.actions)
+}
+
+// next takes the first recorded action not taken yet and returns it with its
+// target, or false when there is none.
+func (r *recorder) next() (core.Action, string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.taken == len(r.actions) {
+		return nil, "", false
+	}
+	r.taken++
+	return r.actions[r.taken-1], r.targets[r.taken-1], true
+}
+
+func is[A core.Action](a core.Action) bool {
+	_, ok := a.(A)
+	return ok
+}
+
+// success returns the result of a that succeeded, with a fetch finding the
+// seeded tip, or nil for an action the tests do not answer.
+func success(a core.Action) core.Input {
+	switch a := a.(type) {
+	case core.Fetch:
+		return core.FetchDone{Key: a.Key(), Tip: core.CommitRef(commit('0'))}
+	case core.Replay:
+		return core.ReplayDone{Key: a.Key(), Tip: core.CommitRef("tip-" + string(a.Key())), ChangedFiles: []string{"a.go"}}
+	case core.RunBasicCheck:
+		return core.BasicCheckDone{Key: a.Key()}
+	case core.Push:
+		return core.PushDone{Key: a.Key(), Branch: a.Branch}
+	case core.StartCheck:
+		return core.CheckStartDone{Key: a.Key(), Request: "req-1", Link: "https://checks.example/1"}
+	case core.ReadConclusion:
+		return core.CheckConcluded{Key: a.Key(), Conclusion: core.ConclusionPassed}
+	}
+	return nil
 }
 
 // roster answers List and EnterRegistered; any other method panics on the
@@ -176,13 +214,15 @@ func (b *bench) entry(unit ids.ItemID) store.EntryRecord {
 }
 
 // seedTip records a tip for target, which the first segment on it takes as
-// its base.
-func (b *bench) seedTip(target string) {
+// its base, with the changes given applied to the row.
+func (b *bench) seedTip(target string, changes ...func(*store.TargetRecord)) {
 	b.t.Helper()
+	row := store.TargetRecord{Project: projectOne, Target: target, Tip: commit('0'), TargetExists: true}
+	for _, change := range changes {
+		change(&row)
+	}
 	err := b.store.Transact(b.ctx, func(ctx context.Context, tx *gorm.DB) error {
-		return b.store.PutTarget(ctx, tx, store.TargetRecord{
-			Project: projectOne, Target: target, Tip: commit('0'), TargetExists: true,
-		})
+		return b.store.PutTarget(ctx, tx, row)
 	})
 	if err != nil {
 		b.t.Fatalf("seed target %s: %v", target, err)
@@ -199,11 +239,66 @@ func (b *bench) report(unit ids.ItemID, approval ids.ApprovalID, target string) 
 	b.deliver(target, core.FetchDone{Key: fetch.Key(), Tip: core.CommitRef(commit('0'))})
 	replay, _ := last[core.Replay](b.rec)
 	b.deliver(target, core.ReplayConflict{Key: replay.Key(), Commits: []core.CommitRef{"c1"}, Files: []string{"a.go"}})
+	return b.reportOf(unit)
+}
+
+// checkReport submits unit to target and drives its segment to a failed check
+// in a file the segment changes, retryable as given, and returns the number
+// of the report on it.
+func (b *bench) checkReport(unit ids.ItemID, target string, retryable bool) train.ReportNumber {
+	b.t.Helper()
+	b.submit(request(unit, approval1, target))
+	read, at := b.driveTo(is[core.ReadConclusion])
+	b.deliver(at, core.CheckFailed{Key: read.Key(), ChangedFiles: []string{"a.go"}, Failures: []core.CheckFailure{{
+		Check: "unit", Class: core.FailureTestOrCode, Retryable: retryable, Files: []string{"a.go"}, FilesKnown: true,
+	}}})
+	return b.reportOf(unit)
+}
+
+// contentReport submits unit to target and drives its build to a replay that
+// finds the content on the base, and returns the number of the report on it.
+func (b *bench) contentReport(unit ids.ItemID, target string) train.ReportNumber {
+	b.t.Helper()
+	b.submit(request(unit, approval1, target))
+	replay, at := b.driveTo(is[core.Replay])
+	b.deliver(at, core.NoChange{Key: replay.Key()})
+	return b.reportOf(unit)
+}
+
+func (b *bench) reportOf(unit ids.ItemID) train.ReportNumber {
+	b.t.Helper()
 	e := b.entry(unit)
 	if e.Report == 0 {
-		b.t.Fatalf("entry %d has no report after the conflict", e.Seq)
+		b.t.Fatalf("entry %d is %s without a report", e.Seq, e.State)
 	}
 	return e.Report
+}
+
+// driveTo answers the recorded actions not taken yet with their successes,
+// in order, running a processing without an operation when none is left,
+// until an action until matches, which it returns with its target
+// unanswered.
+func (b *bench) driveTo(until func(core.Action) bool) (core.Action, string) {
+	b.t.Helper()
+	for idle := false; ; {
+		a, target, ok := b.rec.next()
+		switch {
+		case !ok && idle:
+			b.t.Fatal("no recorded action matches")
+		case !ok:
+			if err := b.lines.Handle(b.ctx, projectOne, nil, nil); err != nil {
+				b.t.Fatalf("processing: %v", err)
+			}
+			idle = true
+			continue
+		case until(a):
+			return a, target
+		}
+		idle = false
+		if in := success(a); in != nil {
+			b.deliver(target, in)
+		}
+	}
 }
 
 func (b *bench) deliver(target string, in core.Input) {

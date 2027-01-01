@@ -177,7 +177,8 @@ func putChanged[R any, K comparable](ctx context.Context, tx *gorm.DB, was, is [
 
 // end stores the project's params, pause, sandbox condition and counters
 // that changed, with the event counter as the appends left it, then opens
-// and closes the periods the branches' states call for.
+// and closes the periods the project's pause and the branches' states call
+// for.
 func (p *Processing) end(ctx context.Context) error {
 	st, tx, was, is := p.proc.store, p.tx, p.loaded.Project, p.project
 	var err error
@@ -206,13 +207,27 @@ type periodKey struct {
 	reason train.UnavailableReason
 }
 
-// periods keeps a full period open on each branch whose train holds
-// MaxSegments segments and a broken period on each broken branch, and closes
-// the other open ones.
+// periods keeps open a paused period of the project, with an empty target,
+// while the project is paused, and on each branch a full period while its
+// train holds MaxSegments segments, a broken period while it is broken and a
+// missing period while it is missing, and closes the other open ones.
 func (p *Processing) periods(ctx context.Context) error {
 	open := make(map[periodKey]bool, len(p.open))
 	for _, r := range p.open {
 		open[periodKey{r.Target, r.Reason}] = true
+	}
+	keep := func(target string, reason train.UnavailableReason, want bool) error {
+		var err error
+		switch was := open[periodKey{target, reason}]; {
+		case want && !was:
+			_, _, err = p.proc.store.OpenPeriod(ctx, p.tx, store.PeriodRecord{Project: p.id, Target: target, Reason: reason, StartedAt: p.now})
+		case !want && was:
+			_, err = p.proc.store.ClosePeriod(ctx, p.tx, p.id, target, reason, p.now)
+		}
+		return err
+	}
+	if err := keep("", train.UnavailablePaused, !p.project.PausedSince.IsZero()); err != nil {
+		return err
 	}
 	for _, s := range p.states {
 		target, segments := string(s.Branch.Name), 0
@@ -227,15 +242,9 @@ func (p *Processing) periods(ctx context.Context) error {
 		}{
 			{train.UnavailableFull, segments >= s.Params.MaxSegments},
 			{train.UnavailableBroken, s.Branch.Broken},
+			{train.UnavailableMissing, s.Branch.Missing},
 		} {
-			var err error
-			switch was := open[periodKey{target, c.reason}]; {
-			case c.want && !was:
-				_, _, err = p.proc.store.OpenPeriod(ctx, p.tx, store.PeriodRecord{Project: p.id, Target: target, Reason: c.reason, StartedAt: p.now})
-			case !c.want && was:
-				_, err = p.proc.store.ClosePeriod(ctx, p.tx, p.id, target, c.reason, p.now)
-			}
-			if err != nil {
+			if err := keep(target, c.reason, c.want); err != nil {
 				return err
 			}
 		}

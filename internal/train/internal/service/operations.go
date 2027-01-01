@@ -73,19 +73,15 @@ func sameParams(a, b train.Params) bool {
 
 // Submit hands the unit to the train. A unit whose latest entry is on
 // another target branch is answered here, because the core sees one branch:
-// an unfinished entry rejects the submit, a landed entry of the same approval
-// is OutcomeLanded, and an ended one is left behind for a new entry on the
-// requested target.
+// an unfinished entry rejects the submit, a landed entry is OutcomeLanded
+// whatever the approval, and an alighted one is left behind for a new entry
+// on the requested target.
 func (s *Service) Submit(ctx context.Context, req train.SubmitRequest) (train.SubmitResult, error) {
 	if err := req.Validate(); err != nil {
 		return train.SubmitResult{}, err
 	}
-	units := []ids.ItemID{req.Unit}
-	for _, d := range req.Dependencies {
-		units = append(units, d.Unit)
-	}
 	var res train.SubmitResult
-	err := s.lines.Handle(ctx, req.Project, units, func(ctx context.Context, tx *gorm.DB, p *line.Processing) error {
+	err := s.lines.Handle(ctx, req.Project, withDependencies(req.Unit, req.Dependencies), func(ctx context.Context, tx *gorm.DB, p *line.Processing) error {
 		latest, found, err := s.latest(ctx, tx, req.Project, req.Unit)
 		if err != nil {
 			return err
@@ -96,7 +92,7 @@ func (s *Service) Submit(ctx context.Context, req train.SubmitRequest) (train.Su
 				return train.ErrNotYielded
 			case latest.EndedAt.IsZero():
 				return train.ErrOtherActiveEntry
-			case latest.State == train.EntryLanded && latest.Approval == req.Approval:
+			case latest.State == train.EntryLanded:
 				res = train.SubmitResult{Outcome: train.OutcomeLanded}
 				return nil
 			}
@@ -115,21 +111,35 @@ func (s *Service) Submit(ctx context.Context, req train.SubmitRequest) (train.Su
 	return res, nil
 }
 
-func coreSubmit(req train.SubmitRequest) core.Submit {
-	in := core.Submit{
-		Unit: core.UnitRef(req.Unit), Approval: core.ApprovalRef(req.Approval), Urgent: req.Urgent,
-		Priority: corePriority(req.Priority),
-		Commits:  core.CommitRange{From: core.CommitRef(req.Range.From), To: core.CommitRef(req.Range.To)},
-		Location: core.BuildLocationRef(req.BuildLocation),
+// withDependencies returns unit followed by the units of deps.
+func withDependencies(unit ids.ItemID, deps []train.Dependency) []ids.ItemID {
+	units := []ids.ItemID{unit}
+	for _, d := range deps {
+		units = append(units, d.Unit)
 	}
-	for _, d := range req.Dependencies {
+	return units
+}
+
+func coreSubmit(req train.SubmitRequest) core.Submit {
+	return core.Submit{
+		Unit: core.UnitRef(req.Unit), Approval: core.ApprovalRef(req.Approval), Urgent: req.Urgent,
+		Priority:     corePriority(req.Priority),
+		Commits:      core.CommitRange{From: core.CommitRef(req.Range.From), To: core.CommitRef(req.Range.To)},
+		Location:     core.BuildLocationRef(req.BuildLocation),
+		Dependencies: coreDependencies(req.Dependencies),
+	}
+}
+
+func coreDependencies(deps []train.Dependency) []core.Dependency {
+	var out []core.Dependency
+	for _, d := range deps {
 		step := core.DependencyLanded
 		if d.Until == train.StepBoarded {
 			step = core.DependencyBoarded
 		}
-		in.Dependencies = append(in.Dependencies, core.Dependency{Unit: core.UnitRef(d.Unit), Step: step})
+		out = append(out, core.Dependency{Unit: core.UnitRef(d.Unit), Step: step})
 	}
-	return in
+	return out
 }
 
 func corePriority(p train.Priority) core.Priority {
@@ -139,34 +149,27 @@ func corePriority(p train.Priority) core.Priority {
 	return core.PriorityRegular
 }
 
-// Update is not supported yet.
-func (s *Service) Update(_ context.Context, req train.UpdateRequest) (train.Outcome, error) {
+// Update changes the urgency, priority and dependencies of the unit's latest
+// entry on its target branch.
+func (s *Service) Update(ctx context.Context, req train.UpdateRequest) (train.Outcome, error) {
 	if err := req.Validate(); err != nil {
 		return "", err
 	}
-	return "", unsupported("update")
+	in := core.Update{
+		Unit: core.UnitRef(req.Unit), Urgent: req.Urgent, Priority: corePriority(req.Priority),
+		Dependencies: coreDependencies(req.Dependencies),
+	}
+	return s.onLatestEntry(ctx, req.Project, withDependencies(req.Unit, req.Dependencies), in)
 }
 
-// Answer answers a train report with a fix or a rebuild; the other answers
-// are not supported yet.
+// Answer answers a train report on the target branch of the report's entry.
 func (s *Service) Answer(ctx context.Context, req train.AnswerRequest) (train.Outcome, error) {
 	if err := req.Validate(); err != nil {
 		return "", err
 	}
-	var in func(core.ReportNumber) core.Input
-	switch a := req.Answer.(type) {
-	case train.FixAnswer:
-		in = func(n core.ReportNumber) core.Input {
-			fix := core.FixedSegment{Base: core.CommitRef(a.Base), Tip: core.CommitRef(a.Tip)}
-			for _, c := range a.Fixes {
-				fix.Fixes = append(fix.Fixes, core.CommitRef(c))
-			}
-			return core.FixAnswer{Report: n, Fix: fix}
-		}
-	case train.RebuildAnswer:
-		in = func(n core.ReportNumber) core.Input { return core.RebuildAnswer{Report: n} }
-	default:
-		return "", unsupported(string(req.Answer.Kind()) + " answer")
+	in, answerErr := coreAnswer(req)
+	if answerErr != nil {
+		return "", answerErr
 	}
 	var out train.Outcome
 	err := s.lines.Handle(ctx, req.Project, nil, func(ctx context.Context, tx *gorm.DB, p *line.Processing) error {
@@ -190,7 +193,7 @@ func (s *Service) Answer(ctx context.Context, req train.AnswerRequest) (train.Ou
 		}
 		e := entries[0]
 		if e.EndedAt.IsZero() {
-			out, _, err = apply(ctx, p, e.Target, in(core.ReportNumber(req.Report)))
+			out, _, err = apply(ctx, p, e.Target, in)
 			return err
 		}
 		// A processing loads an ended entry only as the latest entry of a unit
@@ -204,44 +207,76 @@ func (s *Service) Answer(ctx context.Context, req train.AnswerRequest) (train.Ou
 	return out, err
 }
 
+// coreAnswer returns the core's input for the answer of req, valid by
+// train.AnswerRequest.Validate.
+func coreAnswer(req train.AnswerRequest) (core.Input, error) {
+	n := core.ReportNumber(req.Report)
+	switch a := req.Answer.(type) {
+	case train.FixAnswer:
+		fix := core.FixedSegment{Base: core.CommitRef(a.Base), Tip: core.CommitRef(a.Tip)}
+		for _, c := range a.Fixes {
+			fix.Fixes = append(fix.Fixes, core.CommitRef(c))
+		}
+		return core.FixAnswer{Report: n, Fix: fix}, nil
+	case train.RebuildAnswer:
+		return core.RebuildAnswer{Report: n}, nil
+	case train.RetryAnswer:
+		return core.RetryAnswer{Report: n}, nil
+	case train.WaiveAnswer:
+		return core.WaiveAnswer{Report: n, Reason: a.Reason, By: core.RunRef(a.By)}, nil
+	case train.WaitAheadAnswer:
+		return core.WaitForAheadAnswer{Report: n}, nil
+	case train.LandAsLandedAnswer:
+		return core.LandAsLandedAnswer{Report: n}, nil
+	}
+	return nil, fmt.Errorf("train service: an answer of type %T", req.Answer)
+}
+
 // Alight ends the unit's latest boarding entry by alighting.
 func (s *Service) Alight(ctx context.Context, project ids.ProjectID, unit ids.ItemID) (train.Outcome, error) {
-	return s.onLatestEntry(ctx, project, unit, core.Alight{Unit: core.UnitRef(unit)})
+	return s.onLatestEntry(ctx, project, []ids.ItemID{unit}, core.Alight{Unit: core.UnitRef(unit)})
 }
 
 // Hold puts the unit's latest boarding entry on hold.
 func (s *Service) Hold(ctx context.Context, project ids.ProjectID, unit ids.ItemID) (train.Outcome, error) {
-	return s.onLatestEntry(ctx, project, unit, core.Hold{Unit: core.UnitRef(unit)})
+	return s.onLatestEntry(ctx, project, []ids.ItemID{unit}, core.Hold{Unit: core.UnitRef(unit)})
 }
 
 // Release lifts the hold of the unit's latest boarding entry.
 func (s *Service) Release(ctx context.Context, project ids.ProjectID, unit ids.ItemID) (train.Outcome, error) {
-	return s.onLatestEntry(ctx, project, unit, core.Release{Unit: core.UnitRef(unit)})
+	return s.onLatestEntry(ctx, project, []ids.ItemID{unit}, core.Release{Unit: core.UnitRef(unit)})
 }
 
-// Pause is not supported yet.
-func (s *Service) Pause(_ context.Context, project ids.ProjectID) error {
+// Pause pauses the project on every target branch; a repeat changes nothing.
+func (s *Service) Pause(ctx context.Context, project ids.ProjectID) error {
+	return s.onProject(ctx, project, core.Pause{})
+}
+
+// Resume lifts the project's pause on every target branch; a repeat changes
+// nothing.
+func (s *Service) Resume(ctx context.Context, project ids.ProjectID) error {
+	return s.onProject(ctx, project, core.Resume{})
+}
+
+// onProject applies in to the whole project.
+func (s *Service) onProject(ctx context.Context, project ids.ProjectID, in core.Input) error {
 	if err := checkIDs(project); err != nil {
 		return err
 	}
-	return unsupported("pause")
+	return s.lines.Handle(ctx, project, nil, func(ctx context.Context, _ *gorm.DB, p *line.Processing) error {
+		return p.ApplyProject(ctx, in)
+	})
 }
 
-// Resume is not supported yet.
-func (s *Service) Resume(_ context.Context, project ids.ProjectID) error {
-	if err := checkIDs(project); err != nil {
-		return err
-	}
-	return unsupported("resume")
-}
-
-// onLatestEntry applies in to the target branch of the unit's latest entry.
-func (s *Service) onLatestEntry(ctx context.Context, project ids.ProjectID, unit ids.ItemID, in core.Input) (train.Outcome, error) {
-	if err := checkIDs(project, unit); err != nil {
+// onLatestEntry applies in to the target branch of the latest entry of the
+// first of units, in a processing that loads the latest entries of units.
+func (s *Service) onLatestEntry(ctx context.Context, project ids.ProjectID, units []ids.ItemID, in core.Input) (train.Outcome, error) {
+	if err := checkIDs(project, units...); err != nil {
 		return "", err
 	}
+	unit := units[0]
 	var out train.Outcome
-	err := s.lines.Handle(ctx, project, []ids.ItemID{unit}, func(ctx context.Context, tx *gorm.DB, p *line.Processing) error {
+	err := s.lines.Handle(ctx, project, units, func(ctx context.Context, tx *gorm.DB, p *line.Processing) error {
 		latest, found, err := s.latest(ctx, tx, project, unit)
 		if err != nil {
 			return err
@@ -278,10 +313,6 @@ func apply(ctx context.Context, p *line.Processing, target string, in core.Input
 		return "", core.Decision{}, err
 	}
 	return out, d, nil
-}
-
-func unsupported(what string) error {
-	return fmt.Errorf("train service: %s: %w", what, errors.ErrUnsupported)
 }
 
 // checkIDs returns train.ErrInvalidRequest when project or one of units is

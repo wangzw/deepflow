@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/vislake/speed/pkg/tenant"
@@ -19,9 +18,9 @@ func fixAnswer() train.FixAnswer {
 	return train.FixAnswer{Base: commit('3'), Tip: commit('4'), Fixes: []train.Commit{commit('5')}}
 }
 
-// TestOperationsThroughLine checks that each implemented operation runs in a
-// processing of the project's line, with a round of every target branch after
-// it, and that its effects are committed when it returns.
+// TestOperationsThroughLine checks that each operation runs in a processing
+// of the project's line, with a round of every target branch after it, and
+// that its effects are committed when it returns.
 func TestOperationsThroughLine(t *testing.T) {
 	b := newBench(t)
 	b.seedTip("main")
@@ -71,6 +70,26 @@ func TestOperationsThroughLine(t *testing.T) {
 	if got, err := b.svc.Alight(b.ctx, projectOne, unitB); err != nil || got != train.OutcomeAlighted {
 		t.Fatalf("Alight again = %q, %v; want alighted", got, err)
 	}
+
+	update := train.UpdateRequest{Project: projectOne, Unit: unitA, Priority: train.PriorityHigh}
+	if got, err := b.svc.Update(b.ctx, update); err != nil || got != train.OutcomeApplied || b.entry(unitA).Priority != train.PriorityHigh {
+		t.Fatalf("Update = %q, %v with entry %+v; want applied with high priority", got, err, b.entry(unitA))
+	}
+	for _, p := range []struct {
+		name   string
+		call   func(context.Context, ids.ProjectID) error
+		paused bool
+	}{{"Pause", b.svc.Pause, true}, {"Resume", b.svc.Resume, false}} {
+		err := p.call(b.ctx, projectOne)
+		r, readErr := b.store.Project(b.ctx, nil, projectOne)
+		if err != nil || readErr != nil || r.PausedSince.IsZero() == p.paused {
+			t.Fatalf("%s = %v, project %+v, %v; want paused %v", p.name, err, r, readErr, p.paused)
+		}
+		seq := b.repo.ChangeSeq()
+		if err = p.call(b.ctx, projectOne); err != nil || b.repo.ChangeSeq() != seq {
+			t.Fatalf("%s again = %v, change sequence %d to %d; want no change", p.name, err, seq, b.repo.ChangeSeq())
+		}
+	}
 }
 
 // TestOperationRejections checks that an operation the request validation,
@@ -110,6 +129,11 @@ func TestOperationRejections(t *testing.T) {
 		{"invalid unit", func() error { _, err := b.svc.Hold(b.ctx, projectOne, "unit"); return err }, train.ErrInvalidRequest, 0},
 		{"invalid project", func() error { _, err := b.svc.Release(b.ctx, "p", unitA); return err }, train.ErrInvalidRequest, 0},
 		{"invalid params", func() error { return b.svc.SetParams(b.ctx, projectOne, train.Params{}) }, train.ErrInvalidRequest, 0},
+		{"invalid update", func() error {
+			_, err := b.svc.Update(b.ctx, train.UpdateRequest{Project: projectOne, Unit: unitA})
+			return err
+		}, train.ErrInvalidRequest, 0},
+		{"invalid pause", func() error { return b.svc.Pause(b.ctx, "p") }, train.ErrInvalidRequest, 0},
 		{"invalid answer", func() error { _, err := b.svc.Answer(b.ctx, answer(nil)); return err }, train.ErrInvalidRequest, 0},
 		{"waive without reason", func() error { _, err := b.svc.Answer(b.ctx, answer(train.WaiveAnswer{})); return err }, train.ErrAnswerNotApplicable, 0},
 		{"alight of an unsubmitted unit", func() error { _, err := b.svc.Alight(b.ctx, projectOne, otherUnit); return err }, train.ErrUnitNotSubmitted, 1},
@@ -174,8 +198,9 @@ func TestSubmitReplies(t *testing.T) {
 }
 
 // TestCrossTargetSubmit checks a submit of a unit whose latest entry is on
-// another target: the service answers without the core, or submits the unit
-// to the requested target as a new entry.
+// another target: the service answers without the core, a landed unit as
+// landed whatever the approval, or submits the unit to the requested target
+// as a new entry.
 func TestCrossTargetSubmit(t *testing.T) {
 	b := newBench(t)
 	b.seedTip("main")
@@ -203,8 +228,111 @@ func TestCrossTargetSubmit(t *testing.T) {
 
 	b.land(unitA)
 	other := b.submit(request(unitA, approval2, "main"))
-	if got := b.entry(unitA); other.Outcome != train.OutcomeApplied || got.Seq != other.Seq || got.Target != "main" {
-		t.Fatalf("Submit of a landed unit with another approval = %+v, latest entry %+v; want a new entry on main", other, got)
+	if got := b.entry(unitA); other != (train.SubmitResult{Outcome: train.OutcomeLanded}) || got.Seq != moved.Seq || got.Target != "dev" {
+		t.Fatalf("Submit of a unit landed on dev with another approval = %+v, latest entry %+v; want landed and no new entry", other, got)
+	}
+}
+
+// TestAnswersCarriedOut checks that retry, waive and wait-ahead answers put a
+// failed segment back on the train and a land-as-landed answer ends its entry
+// as landed, each stored when it returns and changing nothing when given
+// again; that each reason a report refuses an answer for is returned and
+// changes nothing; and that a retry after the segment was voided is carried
+// out as a rebuild.
+func TestAnswersCarriedOut(t *testing.T) {
+	waive := train.WaiveAnswer{Reason: "flaky runner", By: ids.New[ids.RunID]()}
+	check := func(b *bench) train.ReportNumber { return b.checkReport(unitA, "main", true) }
+	for _, tc := range []struct {
+		answer train.Answer
+		report func(*bench) train.ReportNumber
+		want   train.EntryState
+		again  train.Outcome
+	}{
+		{train.RetryAnswer{}, check, train.EntryOnTrain, train.OutcomeUnchanged},
+		{waive, check, train.EntryOnTrain, train.OutcomeUnchanged},
+		{train.WaitAheadAnswer{}, check, train.EntryOnTrain, train.OutcomeUnchanged},
+		{train.LandAsLandedAnswer{}, func(b *bench) train.ReportNumber { return b.contentReport(unitA, "main") }, train.EntryLanded, train.OutcomeLanded},
+	} {
+		t.Run(string(tc.answer.Kind()), func(t *testing.T) {
+			b := newBench(t)
+			b.seedTip("main")
+			req := train.AnswerRequest{Project: projectOne, Report: tc.report(b), Answer: tc.answer}
+			if got, err := b.svc.Answer(b.ctx, req); err != nil || got != train.OutcomeApplied {
+				t.Fatalf("Answer = %q, %v; want applied", got, err)
+			}
+			f := store.ReportFilter{Projects: []ids.ProjectID{projectOne}, Numbers: []train.ReportNumber{req.Report}}
+			reports, err := b.store.Reports(b.ctx, nil, f)
+			if e := b.entry(unitA); err != nil || len(reports) != 1 || reports[0].AnswerKind != tc.answer.Kind() || e.State != tc.want {
+				t.Errorf("after the answer: report %+v, %v, entry %+v; want the answer stored and the entry %s", reports, err, e, tc.want)
+			}
+			seq := b.repo.ChangeSeq()
+			if got, err := b.svc.Answer(b.ctx, req); err != nil || got != tc.again || b.repo.ChangeSeq() != seq {
+				t.Errorf("repeated Answer = %q, %v, change sequence %d to %d; want %q and no change", got, err, seq, b.repo.ChangeSeq(), tc.again)
+			}
+		})
+	}
+
+	b := newBench(t)
+	b.seedTip("main", func(r *store.TargetRecord) { r.WaiveRefused = true })
+	b.seedTip("dev")
+	report, fatal := b.checkReport(unitA, "main", true), b.checkReport(unitB, "dev", false)
+	for _, tc := range []struct {
+		report train.ReportNumber
+		answer train.Answer
+		want   train.NotApplicableReason
+	}{
+		{report, train.LandAsLandedAnswer{}, train.NotAcceptedForReason},
+		{report, waive, train.WaiveRefused},
+		{report, train.WaiveAnswer{Reason: "flaky runner"}, train.WaiveIncomplete},
+		{fatal, train.WaitAheadAnswer{}, train.NotRetryable},
+	} {
+		seq := b.repo.ChangeSeq()
+		_, err := b.svc.Answer(b.ctx, train.AnswerRequest{Project: projectOne, Report: tc.report, Answer: tc.answer})
+		var refused *train.NotApplicableError
+		if !errors.As(err, &refused) || refused.Reason != tc.want || b.repo.ChangeSeq() != seq {
+			t.Errorf("%s answer to report %d = %v, change sequence %d to %d; want %s and no change",
+				tc.answer.Kind(), tc.report, err, seq, b.repo.ChangeSeq(), tc.want)
+		}
+	}
+	update := train.UpdateRequest{
+		Project: projectOne, Unit: unitA, Priority: train.PriorityNormal,
+		Dependencies: []train.Dependency{{Unit: unitB, Until: train.StepLanded}},
+	}
+	if got, err := b.svc.Update(b.ctx, update); err != nil || got != train.OutcomeApplied {
+		t.Fatalf("Update with a dependency not met = %q, %v; want applied", got, err)
+	}
+	retry := train.AnswerRequest{Project: projectOne, Report: report, Answer: train.RetryAnswer{}}
+	if got, err := b.svc.Answer(b.ctx, retry); err != nil || got != train.OutcomeAsRebuild {
+		t.Fatalf("retry after the update voided the segment = %q, %v; want as-rebuild", got, err)
+	}
+}
+
+// TestUpdateReplies checks the outcome of an update that changes the unit's
+// entry, of one that changes nothing, of one that changes the dependencies
+// while the entry is landing, of one of a landed unit and of one of a unit
+// never submitted.
+func TestUpdateReplies(t *testing.T) {
+	b := newBench(t)
+	b.seedTip("main")
+	b.submit(request(unitA, approval1, "main"))
+	update := train.UpdateRequest{Project: projectOne, Unit: unitA, Priority: train.PriorityHigh}
+	for _, want := range []train.Outcome{train.OutcomeApplied, train.OutcomeUnchanged} {
+		if got, err := b.svc.Update(b.ctx, update); err != nil || got != want {
+			t.Fatalf("Update = %q, %v; want %q", got, err, want)
+		}
+	}
+	landing, at := b.driveTo(is[core.FastForward])
+	update.Dependencies = []train.Dependency{{Unit: unitB, Until: train.StepLanded}}
+	if _, err := b.svc.Update(b.ctx, update); !errors.Is(err, train.ErrLanding) {
+		t.Fatalf("Update of the dependencies while landing = %v, want ErrLanding", err)
+	}
+	b.deliver(at, core.FastForwardDone{Key: landing.Key(), Outcome: core.FastForwardSucceeded})
+	if got, err := b.svc.Update(b.ctx, update); err != nil || got != train.OutcomeLanded {
+		t.Fatalf("Update of a landed unit = %q, %v; want landed", got, err)
+	}
+	other := train.UpdateRequest{Project: projectOne, Unit: unitB, Priority: train.PriorityNormal}
+	if _, err := b.svc.Update(b.ctx, other); !errors.Is(err, train.ErrUnitNotSubmitted) {
+		t.Fatalf("Update of a unit never submitted = %v, want ErrUnitNotSubmitted", err)
 	}
 }
 
@@ -283,65 +411,36 @@ func TestSetParams(t *testing.T) {
 	}
 }
 
-// TestDeferredOperationsUnsupported checks that the operations whose core
-// input does not exist yet validate their request and then report that they
-// are unsupported, naming the operation and writing nothing.
-func TestDeferredOperationsUnsupported(t *testing.T) {
-	b := newBench(t)
-	answer := func(a train.Answer) func() error {
-		return func() error {
-			_, err := b.svc.Answer(b.ctx, train.AnswerRequest{Project: projectOne, Report: 1, Answer: a})
-			return err
-		}
-	}
-	update := train.UpdateRequest{Project: projectOne, Unit: unitA, Priority: train.PriorityNormal}
-	tests := []struct {
-		name string
-		call func() error
-	}{
-		{"update", func() error { _, err := b.svc.Update(b.ctx, update); return err }},
-		{"pause", func() error { return b.svc.Pause(b.ctx, projectOne) }},
-		{"resume", func() error { return b.svc.Resume(b.ctx, projectOne) }},
-		{"retry answer", answer(train.RetryAnswer{})},
-		{"waive answer", answer(train.WaiveAnswer{Reason: "flaky", By: ids.New[ids.RunID]()})},
-		{"wait-ahead answer", answer(train.WaitAheadAnswer{})},
-		{"land-as-landed answer", answer(train.LandAsLandedAnswer{})},
-	}
-	seq := b.repo.ChangeSeq()
-	for _, tt := range tests {
-		err := tt.call()
-		if !errors.Is(err, errors.ErrUnsupported) || !strings.Contains(err.Error(), tt.name) {
-			t.Errorf("%s = %v, want an error matching ErrUnsupported that names it", tt.name, err)
-		}
-	}
-	if got := b.lookups.Load(); got != 0 || b.repo.ChangeSeq() != seq {
-		t.Errorf("after the deferred operations: %d lookups, change sequence %d to %d; want none and no change", got, seq, b.repo.ChangeSeq())
-	}
-	bad := update
-	bad.Priority = ""
-	if _, err := b.svc.Update(b.ctx, bad); !errors.Is(err, train.ErrInvalidRequest) {
-		t.Errorf("Update with an invalid request = %v, want ErrInvalidRequest", err)
-	}
-	if err := b.svc.Pause(b.ctx, "p"); !errors.Is(err, train.ErrInvalidRequest) {
-		t.Errorf("Pause of an invalid project = %v, want ErrInvalidRequest", err)
-	}
-}
-
-// TestOperationsNeedTenant checks that every operation refuses a context
-// without a tenant.
+// TestOperationsNeedTenant checks that every operation, with every kind of
+// answer, refuses a context without a tenant.
 func TestOperationsNeedTenant(t *testing.T) {
 	b := newBench(t)
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"SetParams": func() error { return b.svc.SetParams(ctx, projectOne, train.DefaultParams()) },
 		"Submit":    func() error { _, err := b.svc.Submit(ctx, request(unitA, approval1, "main")); return err },
-		"Answer": func() error {
-			_, err := b.svc.Answer(ctx, train.AnswerRequest{Project: projectOne, Report: 1, Answer: train.RebuildAnswer{}})
+		"Update": func() error {
+			_, err := b.svc.Update(ctx, train.UpdateRequest{Project: projectOne, Unit: unitA, Priority: train.PriorityNormal})
 			return err
 		},
 		"Alight":  func() error { _, err := b.svc.Alight(ctx, projectOne, unitA); return err },
 		"Hold":    func() error { _, err := b.svc.Hold(ctx, projectOne, unitA); return err },
 		"Release": func() error { _, err := b.svc.Release(ctx, projectOne, unitA); return err },
+		"Pause":   func() error { return b.svc.Pause(ctx, projectOne) },
+		"Resume":  func() error { return b.svc.Resume(ctx, projectOne) },
+	}
+	for _, a := range []train.Answer{
+		fixAnswer(),
+		train.RebuildAnswer{},
+		train.RetryAnswer{},
+		train.WaiveAnswer{Reason: "flaky runner", By: ids.New[ids.RunID]()},
+		train.WaitAheadAnswer{},
+		train.LandAsLandedAnswer{},
+	} {
+		calls["Answer "+string(a.Kind())] = func() error {
+			_, err := b.svc.Answer(ctx, train.AnswerRequest{Project: projectOne, Report: 1, Answer: a})
+			return err
+		}
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, tenant.ErrNoTenantInContext) {

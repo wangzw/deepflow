@@ -614,8 +614,70 @@ func TestCountersAfterAppendEvents(t *testing.T) {
 	}
 }
 
-// TestPeriodsFollowState checks that the full and broken periods of a target
-// branch open and close with its state.
+// applyProject runs a processing whose operation applies in to the whole
+// project.
+func (b *bench) applyProject(in core.Input) {
+	b.t.Helper()
+	err := b.handle(nil, func(ctx context.Context, _ *gorm.DB, p *Processing) error { return p.ApplyProject(ctx, in) })
+	if err != nil {
+		b.t.Fatalf("apply %T to the project: %v", in, err)
+	}
+}
+
+// TestPauseReachesEveryTarget checks that a pause and its resume reach every
+// target branch: the failure deadline of each report stops and counts again,
+// and each build whose base changed while the project was paused is given up
+// at the resume and built again on the new base; and that a project without a
+// target branch keeps its pause for the first submit.
+func TestPauseReachesEveryTarget(t *testing.T) {
+	b := newBench(t)
+	targets := []string{"main", "release"}
+	for _, target := range targets {
+		b.seedTip(target)
+		b.mustSubmit(target, "x-"+target)
+		replay := b.driveTo(is[core.Replay])
+		b.mustDeliver(replay.target, conflict(replay.action))
+	}
+	for _, target := range targets {
+		b.mustSubmit(target, "y-"+target)
+	}
+	b.applyProject(core.Pause{})
+	for range targets {
+		fetch := b.take(is[core.Fetch])
+		b.mustDeliver(fetch.target, b.result(fetch))
+		b.changeTarget(fetch.target, func(r *store.TargetRecord) { r.Tip = train.Commit("moved-" + r.Target) })
+	}
+	for _, target := range targets {
+		s := b.branch(target)
+		if r := reportOf(t, s, entryOf(t, s, "x-"+target).Report); !r.StoppedSince.Equal(epoch) {
+			t.Errorf("report on %s while paused = %+v, want its deadline stopped at the pause", target, r)
+		}
+	}
+	b.applyProject(core.Resume{})
+	for _, target := range targets {
+		s := b.branch(target)
+		if r := reportOf(t, s, entryOf(t, s, "x-"+target).Report); !r.StoppedSince.IsZero() {
+			t.Errorf("report on %s after the resume = %+v, want its deadline counting", target, r)
+		}
+		if y := entryOf(t, s, "y-"+target); y.Build == nil || y.Build.Base != core.CommitRef("moved-"+target) {
+			t.Errorf("y-%s after the resume is %s with build %+v, want it built again on moved-%s", target, y.Status, y.Build, target)
+		}
+	}
+
+	fresh := newBench(t)
+	fresh.applyProject(core.Pause{})
+	if p := fresh.dump().Project; !p.PausedSince.Equal(epoch) {
+		t.Errorf("project without a target branch after the pause = %+v, want it paused", p)
+	}
+	fresh.mustSubmit("main", "z")
+	if s := fresh.branch("main"); !s.Paused || entryOf(t, s, "z").Status != core.EntryQueued {
+		t.Errorf("main after the first submit = %+v, want the project paused and z queued", s)
+	}
+}
+
+// TestPeriodsFollowState checks that the full, broken and missing periods of
+// a target branch and the paused period of the project open and close with
+// the states.
 func TestPeriodsFollowState(t *testing.T) {
 	b := newBench(t)
 	b.seedTip("main")
@@ -634,6 +696,15 @@ func TestPeriodsFollowState(t *testing.T) {
 	b.setBroken("main", false)
 	b.process()
 	b.wantPeriods("main full ended", "main broken ended")
+	b.applyProject(core.Pause{})
+	b.wantPeriods("main full ended", "main broken ended", " paused open")
+	b.applyProject(core.Resume{})
+	b.wantPeriods("main full ended", "main broken ended", " paused ended")
+	b.mustDeliver("main", core.TipReadDone{Key: b.branch("main").Branch.TipRead})
+	b.wantPeriods("main full ended", "main broken ended", " paused ended", "main missing open")
+	b.changeTarget("main", func(r *store.TargetRecord) { r.TargetExists = true })
+	b.process()
+	b.wantPeriods("main full ended", "main broken ended", " paused ended", "main missing ended")
 }
 
 // TestRecordCalledPerDecision checks that Record is called for each decision

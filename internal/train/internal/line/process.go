@@ -225,6 +225,38 @@ func (p *Processing) Apply(ctx context.Context, target string, in core.Input) (c
 	return base, d, nil
 }
 
+// ApplyProject applies in, an input that acts on the whole project such as
+// core.Pause or core.Resume, to the state of every target branch as it was
+// before any of the decisions, so that each branch sees the project as it
+// was, then writes each decision and records its actions in name order. A
+// project without a target branch keeps what in changes on its row. The
+// error of a write or of Record is returned.
+func (p *Processing) ApplyProject(ctx context.Context, in core.Input) error {
+	if len(p.states) == 0 {
+		states, err := mapping.States(mapping.Snapshot{Project: p.project, Targets: []store.TargetRecord{{Project: p.id}}})
+		if err != nil {
+			return fmt.Errorf("train line: %w", err)
+		}
+		out, err := mapping.Records(mapping.Snapshot{Project: p.project}, []core.State{core.Apply(states[0], in, p.now).State}, p.now)
+		if err != nil {
+			return fmt.Errorf("train line: %w", err)
+		}
+		p.written.Project, p.project = out.Project, out.Project
+		return nil
+	}
+	before := slices.Clone(p.states)
+	decisions := make([]core.Decision, len(before))
+	for i, s := range before {
+		decisions[i] = core.Apply(s, in, p.now)
+	}
+	for i, d := range decisions {
+		if err := p.decide(ctx, i, &before[i], d, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Params returns the project's params as this processing has them.
 func (p *Processing) Params() train.Params {
 	return p.project.Params
