@@ -66,7 +66,9 @@ func (r *Runner) recoverRun(ctx context.Context, rs port.RunState) {
 // redo runs launch steps 2 to 5 of run again with the restart flag, under
 // the launch guard a repeated Start with the same key waits on; hold is
 // called once the guard is taken or was waited for. A launch that fails
-// without a certain answer is retried.
+// without a certain answer is retried; one that fails with
+// agent.ErrInvalidRequest, which no retry changes, ends the run as a
+// refusal does.
 func (r *Runner) redo(ctx context.Context, run ids.RunID, hold func()) {
 	r.retry(ctx, run, "redo the launch", func() error {
 		_, err := r.launchOnce(ctx, run, func() (agent.Started, error) {
@@ -75,7 +77,11 @@ func (r *Runner) redo(ctx context.Context, run ids.RunID, hold func()) {
 			if err != nil {
 				return agent.Started{}, stepFailed(fmt.Sprintf("read the state of run %s", run), err)
 			}
-			return r.continueLaunch(ctx, rs, "", true)
+			started, err := r.continueLaunch(ctx, rs, "", true)
+			if !errors.Is(err, agent.ErrInvalidRequest) {
+				return started, err
+			}
+			return r.redoRefused(ctx, run, err)
 		})
 		hold()
 		if errors.As(err, new(*agent.NotStartedError)) {
@@ -83,6 +89,20 @@ func (r *Runner) redo(ctx context.Context, run ids.RunID, hold func()) {
 		}
 		return err
 	})
+}
+
+// redoRefused ends run, whose redo failed with cause before exec was asked
+// for the command, as a certain refusal: stopped when a stop was recorded,
+// otherwise not started with a fixed detail. The sandbox the redo may have
+// made available is the one the session records.
+func (r *Runner) redoRefused(ctx context.Context, run ids.RunID, cause error) (agent.Started, error) {
+	r.log.WarnContext(ctx, "runner: the launch cannot be redone", "run", run, "error", errorClass(cause))
+	rs, err := r.cfg.Store.RunState(ctx, run)
+	if err != nil {
+		return agent.Started{}, stepFailed(fmt.Sprintf("read the state of run %s", run), err)
+	}
+	rf := refusal{reason: agent.NotStartedSandboxUnavailable, detail: detailRedoRefused}
+	return r.refused(ctx, rs, rf, rs.Session.SandboxID, true)
 }
 
 // refused ends rs's run, whose command certainly did not start: stopped when

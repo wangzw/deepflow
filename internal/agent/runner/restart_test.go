@@ -471,6 +471,48 @@ func TestRecoverDeliversRecordedStop(t *testing.T) {
 	})
 }
 
+// TestRecoverRedoInvalidEnds checks that a redo that fails for a reason no
+// retry changes, here a stored memory directory the launch refuses, ends
+// the run at once: not started, or stopped when a stop was recorded, with
+// no retry and no command asked for.
+func TestRecoverRedoInvalidEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		stop bool
+	}{{"not started", false}, {"stop recorded", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newLaunchRig(t)
+			st, _ := failedStart(t, g)
+			if tc.stop {
+				if err := g.r.RequestStop(g.ctx, st.Run); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g.store.mu.Lock()
+			g.store.sessions[st.Session].launch.MemoryDir = "relative/memory"
+			g.store.mu.Unlock()
+			restartAndRecover(t, g.rig)
+			if tc.stop {
+				if o := recorded(t, g.rig, st.Run); o.Outcome.Kind != agent.OutcomeStopped {
+					t.Errorf("outcome %+v; want stopped", o.Outcome)
+				}
+			} else {
+				g.store.await(t, "the run's end", func() bool { return countLocked(&g.store.recorder, "RecordNotStarted") > 0 })
+				c := g.store.callsOf("RecordNotStarted")
+				if len(c) != 1 || c[0].Args[1] != agent.NotStartedSandboxUnavailable || c[0].Args[3] == "" {
+					t.Errorf("RecordNotStarted calls %+v; want one, sandbox_unavailable with a detail", c)
+				}
+			}
+			if n := len(g.exec.callsOf("StartCommand")); n != 1 {
+				t.Errorf("%d StartCommand calls; want only the failed start's", n)
+			}
+			if logs := g.logs.String(); strings.Contains(logs, "retrying") {
+				t.Errorf("the redo was retried:\n%s", logs)
+			}
+		})
+	}
+}
+
 // sessionsHook runs after, when set, once Sessions has listed.
 type sessionsHook struct {
 	Store

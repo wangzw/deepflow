@@ -23,11 +23,13 @@ var (
 )
 
 // Fixed texts of a launch: the detail of a sandbox whose mounts were refused
-// twice, the detail of a run token exec could not deliver, and the reason of
-// a start exec could not tell without giving one.
+// twice, the detail of a run token exec could not deliver, the detail of a
+// redo after a restart that failed for a reason no retry changes, and the
+// reason of a start exec could not tell without giving one.
 const (
 	detailMountsRefused = "the sandbox's mounts were refused"
 	detailRunCredential = "the service's run credential could not be delivered"
+	detailRedoRefused   = "the run's launch could not be made again after the restart"
 	reasonUnknownStart  = "exec could not tell whether the command started"
 )
 
