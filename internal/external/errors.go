@@ -107,6 +107,13 @@ const (
 	// RefusedCredentialUpdate means the forge token credential could not be
 	// updated.
 	RefusedCredentialUpdate RefusalReason = "credential-update" //nolint:gosec // G101: refusal reason label, not a credential
+	// RefusedDirectoryOverlap means the directory is another project's root,
+	// lies inside one or contains one. First registrations not yet confirmed
+	// count as projects.
+	RefusedDirectoryOverlap RefusalReason = "directory-overlap"
+	// RefusedOutsideProjectRoots means the directory does not lie strictly
+	// inside any of the deployer's project roots.
+	RefusedOutsideProjectRoots RefusalReason = "outside-project-roots"
 )
 
 // Valid reports whether r is one of the listed kinds.
@@ -114,7 +121,8 @@ func (r RefusalReason) Valid() bool {
 	switch r {
 	case RefusedNotRepositoryRoot, RefusedNoOrigin, RefusedCredentialsInRemote,
 		RefusedUnsupportedForge, RefusedShallowClone, RefusedTokenUnobtainable,
-		RefusedRepositoryUnreadable, RefusedDirectoryMismatch, RefusedCredentialUpdate:
+		RefusedRepositoryUnreadable, RefusedDirectoryMismatch, RefusedCredentialUpdate,
+		RefusedDirectoryOverlap, RefusedOutsideProjectRoots:
 		return true
 	}
 	return false
