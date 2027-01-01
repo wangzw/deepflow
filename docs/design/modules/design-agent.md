@@ -787,7 +787,8 @@ engineer 把工作项派给 subagent 之后，主会话要等 subagent 交回才
 | 提问、登记和更正决策、报告工作项的工具 | 未实现 | — |
 | 助理会话的启动配置 | 未实现 | — |
 | 助理会话正在输出的文字和工具调用 | 部分实现 | `internal/agent/claudecode` 的 `LiveItems` |
-| 用量和命令记录 | 部分实现 | `internal/agent/transcript` |
-| 补记用量 | 未实现 | — |
-| 等变化 | 未实现 | — |
+| 用量和命令记录 | 部分实现 | `internal/agent/transcript`、`internal/agent/internal/store` |
+| 补记用量 | 部分实现 | `internal/agent/internal/store` |
+| 等变化 | 部分实现 | `internal/agent/internal/store` |
+| 会话、运行、提问和变化记录的保存和读取 | 部分实现 | `internal/agent/internal/store`、`internal/agent/migrations` |
 | 服务重启后接上运行 | 未实现 | — |
