@@ -98,8 +98,8 @@ func moduleViolations(pkgs []listedPackage) []string {
 				switch {
 				case importerShared && importedIsModule:
 					add(p.ImportPath, imp, "packages under internal/base and internal/stepkit import no module")
-				case isCmd && !hasPathPrefix(relImp, "internal/host") && strings.HasPrefix(relImp, "internal/") && importedIsModule:
-					add(p.ImportPath, imp, "cmd/deepflow imports only internal/host among the modules")
+				case isCmd && !hasPathPrefix(relImp, "internal/host"):
+					add(p.ImportPath, imp, "cmd/deepflow imports only internal/host among this module's packages")
 				case inModule && importedIsModule && importerModule != importedModule:
 					im, in := slices.Index(modules, importerModule), slices.Index(modules, importedModule)
 					switch {
@@ -235,7 +235,17 @@ func TestModuleDependencyViolations(t *testing.T) {
 		{
 			name: "cmd/deepflow imports another module",
 			pkgs: []listedPackage{pkg("cmd/deepflow", mod("host"), mod("flow"))},
-			want: []string{modulePath + "/cmd/deepflow imports " + mod("flow") + ": cmd/deepflow imports only internal/host among the modules"},
+			want: []string{modulePath + "/cmd/deepflow imports " + mod("flow") + ": cmd/deepflow imports only internal/host among this module's packages"},
+		},
+		{
+			name: "cmd/deepflow imports a shared package",
+			pkgs: []listedPackage{pkg("cmd/deepflow", mod("host"), mod("base"))},
+			want: []string{modulePath + "/cmd/deepflow imports " + mod("base") + ": cmd/deepflow imports only internal/host among this module's packages"},
+		},
+		{
+			name: "cmd/deepflow imports a non-internal package of this module",
+			pkgs: []listedPackage{pkg("cmd/deepflow", modulePath+"/pkg/x")},
+			want: []string{modulePath + "/cmd/deepflow imports " + modulePath + "/pkg/x: cmd/deepflow imports only internal/host among this module's packages"},
 		},
 		{
 			name: "agent imports speed sandbox",
@@ -277,8 +287,8 @@ func TestModuleDependencyViolations(t *testing.T) {
 			pkgs: []listedPackage{pkg("internal/external", speed("credential/helper"))},
 		},
 		{
-			name: "cmd/deepflow imports host and shared packages",
-			pkgs: []listedPackage{pkg("cmd/deepflow", mod("host"), mod("base"))},
+			name: "cmd/deepflow imports host and the standard library",
+			pkgs: []listedPackage{pkg("cmd/deepflow", mod("host"), mod("host/run"), "os")},
 		},
 		{
 			name: "other programs are unconstrained",
