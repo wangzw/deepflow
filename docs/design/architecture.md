@@ -176,6 +176,7 @@ graph TD
     exec --> sandbox["speed 的沙箱模块"]
     exec --> credential["speed 的凭据模块"]
     exec --> audit["speed 的审计模块"]
+    agent --> credential
     external --> credential
     external --> forge["代码托管平台"]
 ```
