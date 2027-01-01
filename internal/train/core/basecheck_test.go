@@ -328,6 +328,21 @@ func TestFetchedTipMismatch(t *testing.T) {
 		}
 	})
 
+	t.Run("a read of the target branch at the recorded tip clears it, and the build starts again", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		quiet(t, h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key(), Tip: "T9"}))
+		quiet(t, h.round())
+		h.apply(readResult(h, "T0", []CommitRef{"T0"}))
+		if b := h.state.Branch; b.FetchedTip != "" || b.FetchedAgainst != "" {
+			t.Fatalf("branch %+v", b)
+		}
+		only[Fetch](t, h.round())
+		if e := h.entry(1); e.Status != EntryBuilding || e.Build.Base != "T0" {
+			t.Fatalf("U %+v", e)
+		}
+	})
+
 	t.Run("a mismatch does not stop a build behind a segment on the train", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))

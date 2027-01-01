@@ -240,7 +240,7 @@ type TargetBranch struct {
 	// TipRead is the key of the observation of the branch in flight; empty when none.
 	TipRead ActionKey
 	// FetchedTip is the tip a fetch found for the branch when it differed from the recorded tip, then
-	// FetchedAgainst; empty after a fetch that found the recorded tip.
+	// FetchedAgainst; empty after a fetch that found the recorded tip or an observation that read it.
 	FetchedTip CommitRef
 	// FetchedAgainst is the recorded tip FetchedTip differed from.
 	FetchedAgainst CommitRef
