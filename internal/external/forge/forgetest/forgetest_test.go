@@ -390,6 +390,84 @@ func TestFakeForgeApplyThenVerify(t *testing.T) {
 	})
 }
 
+func TestFakeForgeFastForwardRefusal(t *testing.T) {
+	ctx := context.Background()
+	const words = "protected branch hook declined"
+	setup := func() *forgetest.Forge {
+		f, _ := newForge()
+		f.SetHead(repo, "main", "c1")
+		f.SetHead(repo, "other", "o1")
+		return f
+	}
+	move := forge.Op{Kind: forge.OpFastForward, Branch: "main", Expected: "c1", Next: "c2"}
+	head := func(t *testing.T, f *forgetest.Forge, branch string) string {
+		t.Helper()
+		h, err := f.Head(ctx, repo, branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.Head
+	}
+
+	t.Run("refuses a move and leaves the head", func(t *testing.T) {
+		f := setup()
+		f.SetFastForwardRefusal(repo, "main", words)
+		for i := 0; i < 2; i++ {
+			out, err := f.Apply(ctx, repo, move)
+			if err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+			want := external.FastForwardResult{Outcome: external.FastForwardProtectionRejected, Text: words}
+			if out.FastForward != want {
+				t.Fatalf("Apply #%d = %+v, want %+v", i+1, out.FastForward, want)
+			}
+		}
+		if h := head(t, f, "main"); h != "c1" {
+			t.Fatalf("head moved to %q", h)
+		}
+		v, err := f.Verify(ctx, repo, move, &forge.Sent{})
+		if err != nil || v.Applied {
+			t.Fatalf("Verify = %+v, %v; want not applied", v, err)
+		}
+	})
+
+	t.Run("leaves other branches and other outcomes alone", func(t *testing.T) {
+		f := setup()
+		f.SetFastForwardRefusal(repo, "main", words)
+		out, err := f.Apply(ctx, repo, forge.Op{Kind: forge.OpFastForward, Branch: "other", Expected: "o1", Next: "o2"})
+		if err != nil || out.FastForward.Outcome != external.FastForwardSucceeded {
+			t.Fatalf("other branch = %+v, %v", out, err)
+		}
+		out, err = f.Apply(ctx, repo, forge.Op{Kind: forge.OpFastForward, Branch: "main", Expected: "c0", Next: "c2"})
+		if err != nil || out.FastForward.Outcome != external.FastForwardHeadMoved {
+			t.Fatalf("stale expected = %+v, %v", out, err)
+		}
+	})
+
+	t.Run("a move that already happened stays succeeded", func(t *testing.T) {
+		f := setup()
+		f.SetHead(repo, "main", "c2")
+		f.SetFastForwardRefusal(repo, "main", words)
+		out, err := f.Apply(ctx, repo, move)
+		if err != nil || out.FastForward.Outcome != external.FastForwardSucceeded {
+			t.Fatalf("Apply = %+v, %v", out, err)
+		}
+	})
+
+	t.Run("an empty text lifts the refusal", func(t *testing.T) {
+		f := setup()
+		f.SetFastForwardRefusal(repo, "main", words)
+		f.SetFastForwardRefusal(repo, "main", "")
+		out, err := f.Apply(ctx, repo, move)
+		if err != nil || out.FastForward.Outcome != external.FastForwardSucceeded {
+			t.Fatalf("Apply = %+v, %v", out, err)
+		}
+		if h := head(t, f, "main"); h != "c2" {
+			t.Fatalf("head = %q, want c2", h)
+		}
+	})
+}
+
 func TestFakeForgeInjectsErrors(t *testing.T) {
 	f, _ := newForge()
 	ctx := context.Background()

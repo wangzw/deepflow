@@ -93,6 +93,7 @@ type repoState struct {
 	links       map[[2]external.IssueRef]bool
 	version     int
 	lastList    map[string]listSeen
+	refusals    map[string]string
 }
 
 // Forge implements forge.Forge over in-memory repositories. It is safe for
@@ -360,6 +361,26 @@ func (f *Forge) SetListDelay(d time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.delay = d
+}
+
+// SetFastForwardRefusal makes a fast-forward of branch that would move the
+// head return external.FastForwardProtectionRejected with text as the forge's
+// words, as a branch protection rule does; the head stays where it is. It holds
+// until it is called again for the branch, and an empty text lifts it. A
+// fast-forward that would give head-moved, or whose move already happened,
+// is not affected.
+func (f *Forge) SetFastForwardRefusal(repo forge.Repo, branch, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rs := f.repo(repo)
+	if text == "" {
+		delete(rs.refusals, branch)
+		return
+	}
+	if rs.refusals == nil {
+		rs.refusals = map[string]string{}
+	}
+	rs.refusals[branch] = text
 }
 
 // Error injection and recording.
@@ -746,6 +767,10 @@ func (f *Forge) Apply(_ context.Context, repo forge.Repo, op forge.Op) (forge.Ou
 		}
 		switch head {
 		case op.Expected:
+			if text, refused := rs.refusals[op.Branch]; refused {
+				out.FastForward = external.FastForwardResult{Outcome: external.FastForwardProtectionRejected, Text: text}
+				break
+			}
 			rs.setHead(op.Branch, op.Next)
 			out.FastForward = external.FastForwardResult{Outcome: external.FastForwardSucceeded}
 		case op.Next:
