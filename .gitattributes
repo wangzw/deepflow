@@ -29,6 +29,7 @@ internal/train/internal/store/storefake/*.go devflow-test
 internal/ledger/internal/ledgerdbtest/*.go devflow-test
 internal/ledger/internal/store/storetest/*.go devflow-test
 internal/flow/core/coretest/*.go devflow-test
+internal/stats/port/porttest/*.go devflow-test
 
 # Test support for the result kinds: fixtures and helpers that are not tests.
 internal/agent/results/kinds/kindstest/*.go devflow-test
