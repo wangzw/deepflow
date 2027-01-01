@@ -55,7 +55,7 @@ func (s *conversationService) entriesKind() intakeKind {
 }
 
 func (s *conversationService) listEntryKind(ctx context.Context, tx *gorm.DB, req querykind.ListRequest) (querykind.Page, error) {
-	conv, hasConv, err := filterID(req.Filter, "conversation")
+	conv, hasConv, err := filterID[ids.ConversationID](req.Filter, "conversation")
 	if err != nil {
 		return querykind.Page{}, err
 	}

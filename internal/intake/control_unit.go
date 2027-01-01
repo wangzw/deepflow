@@ -15,6 +15,12 @@ var (
 	controlBlocks     = []string{"plan", "start", "board"}
 )
 
+// ControlValues returns copies of the priorities, the until values and the
+// blocks values the control tools accept.
+func ControlValues() (priorities, untils, blocks []string) {
+	return slices.Clone(controlPriorities), slices.Clone(controlUntils), slices.Clone(controlBlocks)
+}
+
 type setPriorityIn struct {
 	Key      string `json:"key" description:"Your key for this control."`
 	Unit     string `json:"unit" description:"Identifier of the unit."`

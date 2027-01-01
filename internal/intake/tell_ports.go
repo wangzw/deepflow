@@ -35,7 +35,9 @@ type TellFlow interface {
 	Replies(ctx context.Context, tx *gorm.DB, after string, limit int) (TellReplyPage, error)
 
 	// TellResults reads, in tx and in commit order, the later changes of Tell
-	// results after the opaque position after, at most limit.
+	// results after the opaque position after, at most limit. It scans until
+	// it has limit changes or reaches the stream's tail, so a page shorter
+	// than limit means every record up to the tail was scanned.
 	TellResults(ctx context.Context, tx *gorm.DB, after string, limit int) (TellResultPage, error)
 }
 
@@ -87,7 +89,8 @@ type TellResultChange struct {
 }
 
 // TellResultPage is a page of result changes. Next is the position after the
-// last change returned, equal to the requested position when there is none.
+// last record scanned for the page, which may lie past the last change, so an
+// empty page can advance it too.
 type TellResultPage struct {
 	Changes []TellResultChange
 	Next    string

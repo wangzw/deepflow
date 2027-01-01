@@ -101,14 +101,15 @@ func queryPage[R any](tx *gorm.DB, scope func(*gorm.DB) *gorm.DB, order string, 
 	return rows, int(n), nextCursor(offset, len(rows), int(n)), nil
 }
 
-// filterID returns the identifier filter name holds and whether it is set.
-func filterID(filter map[string]any, name string) (string, bool, error) {
+// filterID returns the identifier of type T filter name holds and whether it
+// is set.
+func filterID[T ids.ID](filter map[string]any, name string) (string, bool, error) {
 	v, ok := filter[name]
 	if !ok {
 		return "", false, nil
 	}
 	s, _ := v.(string)
-	if _, err := ids.Parse[ids.ConversationID](s); err != nil {
+	if _, err := ids.Parse[T](s); err != nil {
 		return "", false, invalidFilter("filter %q: %v", name, err)
 	}
 	return s, true, nil
@@ -177,6 +178,7 @@ func (s *conversationService) conversationsKind() intakeKind {
 				{Name: "digest_position", Type: querykind.FieldString, Description: "Position up to which the digest was handed over."},
 				{Name: "failures", Type: querykind.FieldInteger, Description: "Consecutive failed runs."},
 				{Name: "stuck_raised", Type: querykind.FieldBoolean, Description: "Whether the failures were raised as stuck."},
+				{Name: "stuck_run_id", Type: querykind.FieldID, Description: "Run the stuck report was made for, empty when none."},
 				{Name: "discard_key", Type: querykind.FieldString, Description: "Key of the first discard request."},
 				{Name: "created_at", Type: querykind.FieldTime, Description: "Creation time."},
 				{Name: "active_at", Type: querykind.FieldTime, Description: "Time of the last user words or reply."},
@@ -220,7 +222,7 @@ func entryCounts(ctx context.Context, tx *gorm.DB, convs []string) (map[string]i
 }
 
 func (s *conversationService) listConversationKind(ctx context.Context, tx *gorm.DB, req querykind.ListRequest) (querykind.Page, error) {
-	project, hasProject, err := filterID(req.Filter, "project")
+	project, hasProject, err := filterID[ids.ProjectID](req.Filter, "project")
 	if err != nil {
 		return querykind.Page{}, err
 	}
@@ -298,10 +300,14 @@ func (s *conversationService) getConversationKind(ctx context.Context, tx *gorm.
 	}
 	var facts []*conversationFacts
 	var counts map[string]int
+	var stuckRun string
 	err := dbtx.ReadOnly(ctx, s.c.DB, tx, func(tx *gorm.DB) error {
 		row, err := findOne[conversationRow](tx, func(q *gorm.DB) *gorm.DB { return q.Where("id = ?", id) })
 		if err != nil {
 			return err
+		}
+		if err = tx.Model(&conversationRow{}).Select("stuck_run_id").Where("id = ?", id).Scan(&stuckRun).Error; err != nil {
+			return fmt.Errorf("intake: read stuck_run_id of %s: %w", id, err)
 		}
 		if facts, err = loadConversationFacts(ctx, tx, []conversationRow{row}); err != nil {
 			return err
@@ -325,6 +331,7 @@ func (s *conversationService) getConversationKind(ctx context.Context, tx *gorm.
 		"digest_position":      r.DigestPosition,
 		"failures":             r.Failures,
 		"stuck_raised":         r.StuckRaised,
+		"stuck_run_id":         stuckRun,
 		"discard_key":          r.DiscardKey,
 		"created_at":           r.CreatedAt,
 		"active_at":            r.ActiveAt,
@@ -371,7 +378,7 @@ func (s *conversationService) runsKind() intakeKind {
 }
 
 func (s *conversationService) listRunKind(ctx context.Context, tx *gorm.DB, req querykind.ListRequest) (querykind.Page, error) {
-	conv, hasConv, err := filterID(req.Filter, "conversation")
+	conv, hasConv, err := filterID[ids.ConversationID](req.Filter, "conversation")
 	if err != nil {
 		return querykind.Page{}, err
 	}

@@ -48,8 +48,7 @@ type QueryWaitingUnit struct {
 	Waits   []string
 }
 
-// QueryDispatch tells whether dispatch is stopped for Project, or for the
-// whole service when Project is empty.
+// QueryDispatch tells whether dispatch is stopped for Project.
 type QueryDispatch struct {
 	Project ids.ProjectID
 	Stopped bool
@@ -77,8 +76,8 @@ type QueryReconcileOverview interface {
 
 // QueryFlowOverview reads whether dispatch is stopped. It is exported for
 // intake's assembly, whose adapter over flow implements it. An empty project
-// gives every project and the service-wide entry; tx is the query's read-only
-// transaction.
+// gives every project, with no entry for the whole service; tx is the query's
+// read-only transaction.
 type QueryFlowOverview interface {
 	Dispatch(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]QueryDispatch, error)
 }
@@ -155,7 +154,6 @@ type queryWaitingOut struct {
 }
 
 type queryDispatchOut struct {
-	// Project is empty for the service-wide entry.
 	Project string   `json:"project"`
 	Stopped bool     `json:"stopped"`
 	Reasons []string `json:"reasons"`

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -302,7 +303,7 @@ func TestIntakeKindsExposeStoredColumns(t *testing.T) {
 	}{
 		{"intake.conversations", conv.ID, []string{
 			"id", "create_key", "project_id", "session_id", "digest_position", "failures", "stuck_raised",
-			"discard_key", "created_at", "active_at", "discard_requested_at", "discarded_at",
+			"stuck_run_id", "discard_key", "created_at", "active_at", "discard_requested_at", "discarded_at",
 		}, []string{"title", "state", "stop", "starting", "entries"}},
 		{"intake.runs", run.Key, []string{
 			"key", "conversation_id", "session_id", "run_id", "entries", "digest_to", "note", "planned_at",
@@ -473,6 +474,49 @@ func TestIntakeKindsTenantScoped(t *testing.T) {
 		}
 		if _, err := k.Get(context.Background(), nil, ids2[tenantA][name]); !errors.Is(err, tenant.ErrNoTenantInContext) {
 			t.Errorf("%s: Get without a tenant = %v, want %v", name, err, tenant.ErrNoTenantInContext)
+		}
+	}
+}
+
+// TestConversationsKindShowsStuckRun checks that intake.conversations gives
+// the run a stuck report was made for, and nothing when none was.
+func TestConversationsKindShowsStuckRun(t *testing.T) {
+	ctx := inTenant(t, tenantA)
+	f := newConvFixture(t)
+	stuck := convSeed(t, ctx, f.db, intake.ConversationRow{Failures: 3, StuckRaised: true})
+	plain := convSeed(t, ctx, f.db, intake.ConversationRow{})
+	commit(t, ctx, f.db, func(tx *gorm.DB) error {
+		return tx.Model(&intake.ConversationRow{}).Where("id = ?", stuck.ID).Update("stuck_run_id", "run-7").Error
+	})
+	k := convKind(t, f, "intake.conversations")
+	for id, want := range map[string]string{stuck.ID: "run-7", plain.ID: ""} {
+		if rec, err := k.Get(ctx, nil, id); err != nil || rec["stuck_run_id"] != want {
+			t.Errorf("Get(%s) = %v, %v; want stuck_run_id %q", id, rec, err, want)
+		}
+	}
+}
+
+// TestIdentifierFiltersAreNameNeutral checks that the project and
+// conversation filters each take an identifier and name themselves when
+// refusing one.
+func TestIdentifierFiltersAreNameNeutral(t *testing.T) {
+	ctx := inTenant(t, tenantA)
+	f := newConvFixture(t)
+	conv := convSeed(t, ctx, f.db, intake.ConversationRow{ProjectID: string(ids.New[ids.ProjectID]())})
+	convSeedRun(t, ctx, f.db, intake.RunRow{ConversationID: conv.ID})
+	for kind, filter := range map[string]map[string]any{
+		"intake.conversations": {"project": conv.ProjectID},
+		"intake.runs":          {"conversation": conv.ID},
+	} {
+		k := convKind(t, f, kind)
+		if page := kindList(t, ctx, k, filter, "", 10); page.Total != 1 {
+			t.Errorf("%s with %v: total %d, want 1", kind, filter, page.Total)
+		}
+		for name := range filter {
+			_, err := k.List(ctx, nil, querykind.ListRequest{Filter: map[string]any{name: "p-1"}, Limit: 10})
+			if !errors.Is(err, querykind.ErrInvalidFilter) || !strings.Contains(err.Error(), fmt.Sprintf("%q", name)) {
+				t.Errorf("%s with %s p-1: %v, want an invalid filter naming it", kind, name, err)
+			}
 		}
 	}
 }

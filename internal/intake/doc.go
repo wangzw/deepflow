@@ -3,8 +3,8 @@
 // The package holds the contract the intake units and dashboard code against.
 // Every file belongs to one area: conversations_* (the conversation interface
 // and its implementation), dispatch_*, digest_*, live_*, guard_*, query_*,
-// tell_*, control_*. Units add files of their own area and do not share a
-// file. The assembly files, module* and adapter_*, live in the subpackage
+// tell_*, control_*, assemble* (the entry that builds the other areas). Units
+// add files of their own area and do not share a file. The assembly files, module* and adapter_*, live in the subpackage
 // internal/intake/assembly, not in this package.
 //
 // Every operation takes the tenant from its context, and background work

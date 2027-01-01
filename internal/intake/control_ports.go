@@ -160,9 +160,10 @@ type ControlFeedResult struct {
 type ControlFeedPage struct {
 	// Results are in commit order.
 	Results []ControlFeedResult
-	// Next is the position after the last result: it always advances past
-	// the position read after when Results is non-empty, and equals that
-	// position when Results is empty.
+	// Next is the position after the last record scanned for the page,
+	// which may lie past the last result, so an empty page can advance it
+	// too. It always advances past the position read after when Results is
+	// non-empty.
 	Next string
 }
 
@@ -172,9 +173,11 @@ type ControlResultFeed interface {
 	changeseq.Waiter
 
 	// ControlResultsAfter returns at most limit results of the tenant in ctx
-	// after the position after, read in tx, the caller's transaction.
-	// Positions are opaque; empty means the start. An error is a failure the
-	// caller retries.
+	// after the position after, read in tx, the caller's transaction. It
+	// scans until it has limit results or reaches the stream's tail, so a
+	// page shorter than limit means every record up to the tail was
+	// scanned. Positions are opaque; empty means the start. An error is a
+	// failure the caller retries.
 	ControlResultsAfter(ctx context.Context, tx *gorm.DB, after string, limit int) (ControlFeedPage, error)
 }
 

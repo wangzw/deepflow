@@ -15,8 +15,10 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
-// mcpServer is the name of the one MCP server every tool goes to.
-const mcpServer = "deepflow"
+// MCPServerName is the name of the one MCP server every tool is exported to.
+const MCPServerName = "deepflow"
+
+const mcpServer = MCPServerName
 
 // maxToolKeyLen is the longest key a tool accepts: the conversation's
 // identifier, a colon and the key must fit the 255 bytes of an
