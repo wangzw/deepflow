@@ -12,8 +12,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
-// Exec is agent's view of exec. Paths of the file methods are host paths in
-// the workspace or Claude Code's configuration directory.
+// Exec is agent's view of exec. The file methods name files by FileRef.
 type Exec interface {
 	// DeclareEnv declares the environment variable names and prefixes agent's
 	// commands may carry.
@@ -22,11 +21,16 @@ type Exec interface {
 	// CheckCredentials returns the names among names that have no value.
 	CheckCredentials(ctx context.Context, names []string) (missing []string, err error)
 
-	// CreateSandbox is idempotent by spec.Key.
+	// CreateSandbox is idempotent by spec.Key. It returns *StartRefusedError
+	// with reason no_capacity, image_unusable or sandbox_unavailable when the
+	// sandbox certainly was not created, ErrBackendUnreachable when the
+	// backend cannot be reached and *MountRejectedError when the mounts are
+	// refused. It may return an ID together with an error: exec recorded the
+	// sandbox, and a repeat with the same key continues it.
 	CreateSandbox(ctx context.Context, spec SandboxSpec) (ids.SandboxID, error)
 
-	// ResumeSandbox recreates a lost sandbox from its declaration. It returns
-	// *MountRejectedError when the mounts are refused.
+	// ResumeSandbox recreates a lost sandbox from its declaration. Its errors
+	// are those of CreateSandbox.
 	ResumeSandbox(ctx context.Context, id ids.SandboxID) error
 
 	// SuspendSandbox suspends a sandbox.
@@ -37,8 +41,9 @@ type Exec interface {
 	DestroySandbox(ctx context.Context, id ids.SandboxID) error
 
 	// StartCommand returns *StartRefusedError when the command certainly did
-	// not start. When exec cannot tell, it returns a CommandStart with
-	// Unknown set.
+	// not start: reason credentials_missing with Missing set, or
+	// sandbox_unavailable. When exec cannot tell, it returns a CommandStart
+	// with Unknown set.
 	StartCommand(ctx context.Context, spec CommandSpec) (CommandStart, error)
 
 	// Command returns the status of a command.
@@ -53,22 +58,34 @@ type Exec interface {
 	OpenOutput(ctx context.Context, id ids.CommandID, stream agent.OutputStream, from int64, follow bool) (OutputReader, error)
 
 	// WriteInput writes to the command's stdin. Writes are not deduplicated.
+	// InputNotWritten is certain: nothing reached the command.
 	WriteInput(ctx context.Context, id ids.CommandID, data []byte) (InputResult, error)
 
-	// CloseInput closes the command's stdin.
+	// CloseInput closes the command's stdin. InputNotWritten means the
+	// command is not running yet.
 	CloseInput(ctx context.Context, id ids.CommandID) (InputResult, error)
 
 	// Cancel sends SIGTERM, then SIGKILL after the grace period.
 	Cancel(ctx context.Context, id ids.CommandID) error
 
-	// WriteFile writes a host file.
-	WriteFile(ctx context.Context, path string, data []byte) error
+	// WriteFile writes a file.
+	WriteFile(ctx context.Context, f FileRef, data []byte) error
 
-	// ReadFile reads a host file; it returns ErrFileNotFound when absent.
-	ReadFile(ctx context.Context, path string) ([]byte, error)
+	// ReadFile reads a file; it returns ErrFileNotFound when absent.
+	ReadFile(ctx context.Context, f FileRef) ([]byte, error)
 
-	// ListDir lists a host directory; it returns ErrFileNotFound when absent.
-	ListDir(ctx context.Context, path string) ([]DirEntry, error)
+	// ListDir lists a directory; it returns ErrFileNotFound when absent.
+	ListDir(ctx context.Context, f FileRef) ([]DirEntry, error)
+}
+
+// FileRef names a file or directory under a project root or the
+// service-level fixed directory.
+type FileRef struct {
+	// Project empty means the service-level fixed directory.
+	Project ids.ProjectID
+	// Path is slash-separated and relative; empty is the root itself, for
+	// listing only.
+	Path string
 }
 
 // OutputReader reads a command's output items in order.
@@ -85,6 +102,8 @@ type OutputReader interface {
 type SandboxSpec struct {
 	Key     ids.IdempotencyKey
 	Session ids.SessionID
+	// Project is empty for a service-level sandbox.
+	Project ids.ProjectID
 	Image   string
 	Mounts  []Mount
 	Env     map[string]string
@@ -92,7 +111,9 @@ type SandboxSpec struct {
 
 // CommandSpec describes a command to start.
 type CommandSpec struct {
-	Key           ids.IdempotencyKey
+	Key ids.IdempotencyKey
+	// Run is the run the command belongs to, recorded by exec as its origin.
+	Run           ids.RunID
 	Sandbox       ids.SandboxID
 	Args          []string
 	Env           map[string]string
@@ -110,9 +131,10 @@ type CommandStart struct {
 
 // CommandStatus is a command's state as exec reports it.
 type CommandStatus struct {
-	State                 CommandState
-	EndReason             EndReason
-	ExitCode              int
+	State     CommandState
+	EndReason EndReason
+	// ExitCode is nil when exec gave none.
+	ExitCode              *int
 	NeverConfirmedStarted bool
 	LastOutputAt          time.Time
 	BackendReachable      bool
