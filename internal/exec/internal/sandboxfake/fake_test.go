@@ -277,9 +277,9 @@ func TestFakeOutputDeliveredOnce(t *testing.T) {
 	if _, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout}); !errors.Is(err, boom) {
 		t.Fatalf("next Output: %v, want the queued failure", err)
 	}
-	r3, err := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout})
-	if err != nil {
-		t.Fatalf("failure delivered twice: %v", err)
+	r3, err3 := f.Output(ctx, c.ID, sandbox.OutputQuery{Stream: sandbox.Stdout})
+	if err3 != nil {
+		t.Fatalf("failure delivered twice: %v", err3)
 	}
 	_ = r3.Close()
 
