@@ -496,8 +496,9 @@ func TestDispatchRetriesLaterWithoutCounting(t *testing.T) {
 }
 
 // TestDispatchCountsPersistentNotStarted checks that a start that did not
-// start for a reason waiting rarely cures, or whose key agent holds for
-// another request, counts and is tried again after the interval.
+// start for a reason waiting rarely cures, or whose key agent holds for a
+// different request without naming the run, counts and is tried again after
+// the interval.
 func TestDispatchCountsPersistentNotStarted(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -507,7 +508,7 @@ func TestDispatchCountsPersistentNotStarted(t *testing.T) {
 		{"image unusable", &intake.AgentNotStartedError{Reason: intake.NotStartedImageUnusable}, intake.NotStartedImageUnusable},
 		{"sandbox unavailable", &intake.AgentNotStartedError{Reason: intake.NotStartedSandboxUnavailable}, intake.NotStartedSandboxUnavailable},
 		{"other", &intake.AgentNotStartedError{Reason: intake.NotStartedOther}, intake.NotStartedOther},
-		{"key conflict", intake.ErrAgentKeyConflict, intake.NotStartedOther},
+		{"key conflict naming no run", intake.ErrAgentKeyConflict, intake.NotStartedOther},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -528,6 +529,75 @@ func TestDispatchCountsPersistentNotStarted(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestDispatchAdoptsRunHoldingKey checks that a start sent again whose key
+// agent holds for a different request takes the run the conflict names as
+// its row's run, logged as a defect: no other session is started, and at the
+// limit that run is reported.
+func TestDispatchAdoptsRunHoldingKey(t *testing.T) {
+	// conflicting lets the first start of a conversation take effect with
+	// its answer lost and the start sent again conflict, naming session-1 and
+	// run-1.
+	conflicting := func(t *testing.T, adjust ...func(*intake.DispatchConfig)) (*dispatchRig, context.Context, ids.ConversationID, intake.EntryNo) {
+		t.Helper()
+		r := newDispatchRig(t)
+		r.logs = &dispatchLogs{}
+		r.d = r.startDispatcher(t, adjust...)
+		ctx := inTenant(t, tenantA)
+		conv := ids.New[ids.ConversationID]()
+		r.conversation(t, ctx, conv)
+		words, _ := r.say(t, ctx, conv, "hello")
+		key := dispatchKeyOf(t, conv, 1)
+		r.agent.LoseAnswers = map[ids.IdempotencyKey]int{key: 1}
+		intake.DispatchWake(r.d, conv)
+		dispatchSettled(t, "a retry timer", r.retryArmed)
+		r.agent.StartAnswers = map[ids.IdempotencyKey]dispatchStartAnswer{
+			key: {Err: &intake.AgentKeyConflictError{Session: "session-1", Run: "run-1"}},
+		}
+		r.retryLater(t, 2)
+		return r, ctx, conv, words
+	}
+	t.Run("sent again", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r, ctx, conv, words := conflicting(t)
+			r.clock.Advance(intake.DefaultRetryAfter)
+			r.settle(t)
+			key := dispatchKeyOf(t, conv, 1)
+			if starts := r.agent.Ops("start"); len(starts) != 2 || starts[0].Key != key || starts[1].Key != key {
+				t.Errorf("starts = %+v, want two with key %s", starts, key)
+			}
+			if n := r.agent.RunCount(); n != 1 {
+				t.Errorf("runs agent created = %d, want 1", n)
+			}
+			if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].SessionID != "session-1" || runs[0].RunID != "run-1" || runs[0].Outcome != "" {
+				t.Errorf("rows = %+v, want the one row open and recorded as session-1, run-1", runs)
+			}
+			if c := dispatchConversationRow(t, ctx, r.h, conv); c.SessionID != "session-1" {
+				t.Errorf("conversation session = %q, want session-1", c.SessionID)
+			}
+			if e := storedRow(t, ctx, r.h, conv, words); e.RunID != "run-1" {
+				t.Errorf("words given to run %q, want run-1", e.RunID)
+			}
+			if w := intake.LiveWatches(r.live); !slices.Contains(w, intake.LiveWatch{Conv: string(conv), Run: "run-1"}) {
+				t.Errorf("watches = %+v, want run-1 followed", w)
+			}
+			if defects := r.logs.Records(slog.LevelError, "defect", `"run":"run-1"`, `"session":"session-1"`); len(defects) != 1 {
+				t.Errorf("defects logged = %q, want one naming session-1 and run-1", defects)
+			}
+		})
+	})
+	t.Run("limit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r, ctx, conv, _ := conflicting(t, dispatchLimitOne)
+			r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchInvalid())))
+			want := intake.StuckAssistant{Run: "run-1", Session: "session-1", Conversation: conv}
+			if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{want}) {
+				t.Errorf("proposals = %+v, want %+v", got, want)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 1, true, "run-1")
+		})
+	})
 }
 
 // TestDispatchSerialPerConversation checks that agent calls for one

@@ -163,9 +163,25 @@ var (
 	ErrAgentSessionEnded = errors.New("intake: the session has ended")
 	// ErrAgentUnknownRun means agent has no such run.
 	ErrAgentUnknownRun = errors.New("intake: unknown run")
-	// ErrAgentKeyConflict means the key was used for a different request.
+	// ErrAgentKeyConflict means the key was used for a different request. It
+	// is matched by *AgentKeyConflictError.
 	ErrAgentKeyConflict = errors.New("intake: idempotency key conflict")
 )
+
+// AgentKeyConflictError is what Start and Resume return when agent holds the
+// key for a different request. Session and Run name the run agent recorded
+// for the key. It matches ErrAgentKeyConflict.
+type AgentKeyConflictError struct {
+	Session ids.SessionID
+	Run     ids.RunID
+}
+
+func (e *AgentKeyConflictError) Error() string {
+	return "intake: idempotency key conflict: the key holds run " + string(e.Run)
+}
+
+// Is matches ErrAgentKeyConflict.
+func (e *AgentKeyConflictError) Is(target error) bool { return target == ErrAgentKeyConflict }
 
 // AgentNotStartedError is what Start and Resume return when the run did not
 // start. It matches ErrAgentNotStarted.
