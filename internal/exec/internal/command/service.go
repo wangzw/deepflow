@@ -24,6 +24,9 @@ const defaultInterval = 5 * time.Second
 type Options struct {
 	// Sandboxes is speed's sandbox module.
 	Sandboxes sandbox.Sandboxes
+	// Pinger asks the sandbox module's backend whether it is reachable now; Get and List use it for a
+	// command whose output is not being read.
+	Pinger sandbox.Pinger
 	// Records holds the command records.
 	Records Records
 	// Output is the store of saved output, over the service's output directory.
@@ -50,7 +53,7 @@ type Options struct {
 // concurrent use.
 type Service struct {
 	sandboxes sandbox.Sandboxes
-	reach     *reachability
+	pinger    sandbox.Pinger
 	records   Records
 	output    *output.Store
 	delivery  port.Delivery
@@ -81,7 +84,7 @@ type Service struct {
 var errClosed = errors.New("command: service closed")
 
 // New returns a Service. It fails with an error naming every missing dependency among Sandboxes,
-// Records, Output, Delivery, Tools and Signer.
+// Pinger, Records, Output, Delivery, Tools and Signer.
 func New(o Options) (*Service, error) {
 	var missing []string
 	for _, d := range []struct {
@@ -89,6 +92,7 @@ func New(o Options) (*Service, error) {
 		nil  bool
 	}{
 		{"Sandboxes", o.Sandboxes == nil},
+		{"Pinger", o.Pinger == nil},
 		{"Records", o.Records == nil},
 		{"Output", o.Output == nil},
 		{"Delivery", o.Delivery == nil},
@@ -102,10 +106,9 @@ func New(o Options) (*Service, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("command: missing %s", strings.Join(missing, ", "))
 	}
-	reach := &reachability{Sandboxes: o.Sandboxes}
 	s := &Service{
-		sandboxes: reach,
-		reach:     reach,
+		sandboxes: o.Sandboxes,
+		pinger:    o.Pinger,
 		records:   o.Records,
 		output:    o.Output,
 		delivery:  o.Delivery,

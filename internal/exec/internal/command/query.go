@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sync/atomic"
 
 	"github.com/vislake/speed/pkg/sandbox"
 	"github.com/vislake/speed/pkg/tenant"
@@ -16,43 +15,26 @@ import (
 	"github.com/wangzw/deepflow/internal/exec/output"
 )
 
-// reachability wraps the sandbox module and notes whether its last call that goes to the backend
-// could reach it.
-type reachability struct {
-	sandbox.Sandboxes
-	down atomic.Bool
+// backendNow asks the sandbox module's Pinger whether the backend is reachable, at most once per query,
+// for the commands whose output is not being read.
+type backendNow struct {
+	ctx    context.Context
+	pinger sandbox.Pinger
+	asked  bool
+	up     bool
 }
 
-func (r *reachability) note(err error) {
-	r.down.Store(errors.Is(err, sandbox.ErrRuntimeUnavailable))
-}
-
-func (r *reachability) Run(ctx context.Context, id string, spec sandbox.CommandSpec) (sandbox.Command, error) {
-	cmd, err := r.Sandboxes.Run(ctx, id, spec)
-	r.note(err)
-	return cmd, err
-}
-
-func (r *reachability) Command(ctx context.Context, id string) (sandbox.Command, error) {
-	cmd, err := r.Sandboxes.Command(ctx, id)
-	r.note(err)
-	return cmd, err
-}
-
-func (r *reachability) Commands(ctx context.Context, id string, q sandbox.CommandQuery) ([]sandbox.Command, error) {
-	cmds, err := r.Sandboxes.Commands(ctx, id, q)
-	r.note(err)
-	return cmds, err
-}
-
-func (r *reachability) Output(ctx context.Context, id string, q sandbox.OutputQuery) (sandbox.OutputReader, error) {
-	rd, err := r.Sandboxes.Output(ctx, id, q)
-	r.note(err)
-	return rd, err
+func (b *backendNow) reachable() bool {
+	if !b.asked {
+		b.up, b.asked = b.pinger.Ping(b.ctx) == nil, true
+	}
+	return b.up
 }
 
 // Get returns the record of the command, its fetch records, the saved end and gaps of each stream
-// and whether the backend is reachable, as exec.Commands.Get.
+// and whether the backend is reachable, as exec.Commands.Get. For a command whose output is being
+// read, the backend is reachable when its last read worked; for any other command the sandbox
+// module's Pinger is asked.
 func (s *Service) Get(ctx context.Context, id ids.CommandID) (exec.CommandInfo, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok {
@@ -66,11 +48,12 @@ func (s *Service) Get(ctx context.Context, id ids.CommandID) (exec.CommandInfo, 
 	if err != nil {
 		return exec.CommandInfo{}, err
 	}
-	return s.describe(tid, rec, fetches[id])
+	return s.describe(tid, rec, fetches[id], &backendNow{ctx: ctx, pinger: s.pinger})
 }
 
 // List returns the commands of the sandbox in creation order after q.After, as exec.Commands.List.
 // Only exec's records appear. An After that names no command of the sandbox is exec.ErrInvalidRequest.
+// Whether the backend is reachable is found as Get finds it, with the Pinger asked at most once.
 func (s *Service) List(ctx context.Context, ref exec.SandboxRef, q exec.CommandQuery) ([]exec.CommandInfo, error) {
 	tid, ok := tenant.FromContext(ctx)
 	if !ok {
@@ -104,18 +87,20 @@ func (s *Service) List(ctx context.Context, ref exec.SandboxRef, q exec.CommandQ
 	if err != nil {
 		return nil, err
 	}
+	now := &backendNow{ctx: ctx, pinger: s.pinger}
 	out := make([]exec.CommandInfo, len(recs))
 	for i, r := range recs {
-		if out[i], err = s.describe(tid, r, fetches[r.ID]); err != nil {
+		if out[i], err = s.describe(tid, r, fetches[r.ID], now); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
-// describe makes the caller's view of a record. A stream file with a corrupt record fails the call
-// with an error that matches no sentinel.
-func (s *Service) describe(tid tenant.ID, r Record, fetches []Fetch) (exec.CommandInfo, error) {
+// describe makes the caller's view of a record; now answers whether the backend is reachable for a
+// command whose output is not being read. A stream file with a corrupt record fails the call with an
+// error that matches no sentinel.
+func (s *Service) describe(tid tenant.ID, r Record, fetches []Fetch, now *backendNow) (exec.CommandInfo, error) {
 	info := exec.CommandInfo{
 		ID:               r.ID,
 		Sandbox:          r.Sandbox,
@@ -137,7 +122,6 @@ func (s *Service) describe(tid tenant.ID, r Record, fetches []Fetch) (exec.Comma
 		ExitCode:         r.ExitCode,
 		ConfirmedStarted: r.ConfirmedStarted,
 		LastOutputAt:     r.LastOutputAt,
-		BackendReachable: !s.reach.down.Load(),
 	}
 	for _, f := range fetches {
 		info.Fetches = append(info.Fetches, exec.CredentialFetch{At: f.At, Names: slices.Clone(f.Names), OK: f.OK, Missing: slices.Clone(f.Missing)})
@@ -150,6 +134,8 @@ func (s *Service) describe(tid tenant.ID, r Record, fetches []Fetch) (exec.Comma
 			info.LastOutputAt = &last
 		}
 		info.BackendReachable = reachable
+	} else {
+		info.BackendReachable = now.reachable()
 	}
 	var err error
 	if info.Stdout, err = s.streamInfo(tid, r.ID, exec.Stdout); err != nil {

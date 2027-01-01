@@ -18,6 +18,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/exec"
+	"github.com/wangzw/deepflow/internal/exec/internal/sandboxfake"
 )
 
 // renderItem shows a chunk as "offset:bytes" and a gap as "gap from-to".
@@ -111,6 +112,70 @@ func TestGetCommandInfo(t *testing.T) {
 	}
 	if _, err := r.svc.Get(context.Background(), id); !errors.Is(err, tenant.ErrNoTenantInContext) {
 		t.Fatalf("no tenant: %v", err)
+	}
+}
+
+// TestReachabilityWithoutReadingTasks checks that for a command whose output is not being read, a
+// finished one or one starting without a backend command id, Get and List ask the sandbox module's
+// Pinger whether the backend is reachable, reachable and unreachable, and that a command whose output
+// is being read is answered from its reads without asking.
+func TestReachabilityWithoutReadingTasks(t *testing.T) {
+	r := newRig(t)
+	done, bc := r.running("done")
+	if err := r.fake.Exit(bc, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.finished(done)
+	eventually(t, "the output of the finished command is no longer read", func() bool {
+		return r.svc.trackers.get(trackKey{tenant: "tenant-a", id: done}) == nil
+	})
+	waiting := r.interrupted(r.req("waiting"), time.Now()).ID
+	unread := []ids.CommandID{done, waiting}
+
+	reachable := func(id ids.CommandID) bool {
+		t.Helper()
+		info, err := r.svc.Get(r.ctx, id)
+		if err != nil {
+			t.Fatalf("Get %s: %v", id, err)
+		}
+		return info.BackendReachable
+	}
+	listed := func() map[ids.CommandID]bool {
+		t.Helper()
+		infos, err := r.svc.List(r.ctx, exec.ByID(r.sandbox), exec.CommandQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[ids.CommandID]bool{}
+		for _, i := range infos {
+			out[i.ID] = i.BackendReachable
+		}
+		return out
+	}
+	check := func(backend string, want bool) {
+		t.Helper()
+		got := listed()
+		for _, id := range unread {
+			if reachable(id) != want || got[id] != want {
+				t.Errorf("command %s with the backend %s: BackendReachable from Get %v, from List %v, want %v",
+					id, backend, reachable(id), got[id], want)
+			}
+		}
+	}
+
+	check("reachable", true)
+	r.fake.SetUnreachable(true)
+	check("unreachable", false)
+	r.fake.SetUnreachable(false)
+	check("reachable again", true)
+
+	read, _ := r.running("read")
+	pings := r.fake.Calls(sandboxfake.MethodPing)
+	if !reachable(read) {
+		t.Error("a command whose output is read: BackendReachable false")
+	}
+	if n := r.fake.Calls(sandboxfake.MethodPing); n != pings {
+		t.Errorf("Get of a command whose output is read asked the Pinger %d times", n-pings)
 	}
 }
 

@@ -339,6 +339,7 @@ func newRig(t *testing.T, opts ...func(*Options)) *rig {
 	})
 	o := Options{
 		Sandboxes:     r.sb,
+		Pinger:        r.sb,
 		Records:       r.records,
 		Output:        store,
 		Delivery:      r.delivery,
