@@ -86,11 +86,13 @@ CREATE INDEX exec_commands_unfinished
     WHERE state <> 'finished';
 
 -- No foreign key to exec_commands: a record outlives the command record
--- deleted when the command definitely did not start.
+-- deleted when the command definitely did not start, so it keeps the
+-- command's project itself.
 CREATE TABLE exec_credential_fetches (
     tenant_id  TEXT      NOT NULL,
     command_id TEXT      NOT NULL,
     seq        INTEGER   NOT NULL,
+    project_id TEXT      NOT NULL DEFAULT '',
     origin_id  TEXT      NOT NULL DEFAULT '',
     at         TIMESTAMP NOT NULL,
     names      TEXT      NULL,

@@ -10,16 +10,18 @@ import (
 )
 
 // InsertFetch appends a record of a taking of named credentials to the
-// command's records with the next Seq of the command, whatever f.Seq says, and
-// returns it as stored. It returns exec.ErrNoSuchCommand when the command has
-// no record.
+// command's records with the next Seq of the command and the command's
+// project, whatever f.Seq and f.Project say, and returns it as stored. It
+// returns exec.ErrNoSuchCommand when the command has no record.
 func InsertFetch(ctx context.Context, tx *gorm.DB, f Fetch) (Fetch, error) {
-	if _, err := commandByID(ctx, tx, f.Command); err != nil {
+	command, err := commandByID(ctx, tx, f.Command)
+	if err != nil {
 		return Fetch{}, err
 	}
+	f.Project = command.ProjectID
 	h := tx.WithContext(ctx)
 	var last int64
-	err := h.Model(&fetchRow{}).Where("command_id = ?", f.Command).Select("COALESCE(MAX(seq), 0)").Scan(&last).Error
+	err = h.Model(&fetchRow{}).Where("command_id = ?", f.Command).Select("COALESCE(MAX(seq), 0)").Scan(&last).Error
 	if err != nil {
 		return Fetch{}, fmt.Errorf("allocate fetch sequence: %w", err)
 	}

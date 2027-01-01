@@ -27,29 +27,40 @@ func mustInsertFetch(t *testing.T, ctx context.Context, tx *gorm.DB, f Fetch) Fe
 func TestFetchRecordInsert(t *testing.T) {
 	tn := openTenants(t)
 	ctx, db := tn.first, tn.db
-	sb := runningSandbox(t, ctx, db, "sb", ids.New[ids.ProjectID]())
+	project := ids.New[ids.ProjectID]()
+	sb := runningSandbox(t, ctx, db, "sb", project)
+	service := runningSandbox(t, ctx, db, "service", "")
 	cmd := mustInsertCommand(t, ctx, db, newTestCommand("cmd", sb.ID, exec.CommandStarting))
-	other := mustInsertCommand(t, ctx, db, newTestCommand("other", sb.ID, exec.CommandStarting))
+	other := mustInsertCommand(t, ctx, db, newTestCommand("other", service.ID, exec.CommandStarting))
 
-	ok := Fetch{Command: cmd.ID, Seq: 99, Origin: "origin-1", At: fetchEpoch, Names: []string{"a", "b"}, OK: true}
+	ok := Fetch{Command: cmd.ID, Seq: 99, Project: ids.New[ids.ProjectID](), Origin: "origin-1", At: fetchEpoch, Names: []string{"a", "b"}, OK: true}
 	bad := Fetch{
 		Command: cmd.ID, Origin: "origin-2", At: fetchEpoch.Add(time.Second), Names: []string{"a", "c"},
 		Missing: []exec.MissingCredential{{Name: "a", Reason: exec.MissingAbsent}, {Name: "c", Reason: exec.MissingUnavailable}},
 	}
 	first := mustInsertFetch(t, ctx, db, ok)
 	second := mustInsertFetch(t, ctx, db, bad)
-	otherFirst := mustInsertFetch(t, ctx, db, Fetch{Command: other.ID, Origin: "origin-1", At: fetchEpoch, Names: []string{"x"}, OK: true})
+	otherFirst := mustInsertFetch(t, ctx, db, Fetch{Command: other.ID, Project: project, Origin: "origin-1", At: fetchEpoch, Names: []string{"x"}, OK: true})
 	if first.Seq != 1 || second.Seq != 2 || otherFirst.Seq != 1 {
 		t.Errorf("seqs = %d, %d, %d; want 1, 2, 1", first.Seq, second.Seq, otherFirst.Seq)
 	}
+	if first.Project != project || second.Project != project || otherFirst.Project != "" {
+		t.Errorf("projects = %q, %q, %q; want the sandboxes' %q, %q, %q", first.Project, second.Project, otherFirst.Project, project, project, "")
+	}
 
-	got, err := Fetches(ctx, db, []ids.CommandID{cmd.ID})
+	got, err := Fetches(ctx, db, []ids.CommandID{cmd.ID, other.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	list := got[cmd.ID]
 	if len(list) != 2 || list[0].Seq != 1 || list[1].Seq != 2 {
 		t.Fatalf("Fetches = %+v, want the two records in Seq order", list)
+	}
+	if list[0].Project != project || list[1].Project != project {
+		t.Errorf("stored projects = %q, %q; want the sandbox's %q", list[0].Project, list[1].Project, project)
+	}
+	if l := got[other.ID]; len(l) != 1 || l[0].Project != "" {
+		t.Errorf("record of the service-level command = %+v, want one without a project", l)
 	}
 	if !reflect.DeepEqual(list[0].Names, ok.Names) || !list[0].OK || len(list[0].Missing) != 0 || list[0].Origin != "origin-1" || !list[0].At.Equal(ok.At) {
 		t.Errorf("successful taking = %+v, want names %v, no missing items", list[0], ok.Names)
@@ -67,7 +78,8 @@ func TestFetchRecordInsert(t *testing.T) {
 func TestFetchesSurviveCommandDeletion(t *testing.T) {
 	tn := openTenants(t)
 	ctx, db := tn.first, tn.db
-	sb := runningSandbox(t, ctx, db, "sb", ids.New[ids.ProjectID]())
+	project := ids.New[ids.ProjectID]()
+	sb := runningSandbox(t, ctx, db, "sb", project)
 	gone := mustInsertCommand(t, ctx, db, newTestCommand("gone", sb.ID, exec.CommandStarting))
 	kept := mustInsertCommand(t, ctx, db, newTestCommand("kept", sb.ID, exec.CommandStarting))
 	none := mustInsertCommand(t, ctx, db, newTestCommand("none", sb.ID, exec.CommandStarting))
@@ -92,11 +104,11 @@ func TestFetchesSurviveCommandDeletion(t *testing.T) {
 	if _, present := got[none.ID]; present {
 		t.Errorf("command without records is in the map")
 	}
-	if l := got[gone.ID]; len(l) != 1 || l[0].OK || !reflect.DeepEqual(l[0].Missing, missing) || l[0].Origin != "origin-1" {
-		t.Errorf("record of the deleted command = %+v", l)
+	if l := got[gone.ID]; len(l) != 1 || l[0].OK || !reflect.DeepEqual(l[0].Missing, missing) || l[0].Origin != "origin-1" || l[0].Project != project {
+		t.Errorf("record of the deleted command = %+v, want the missing token and project %q", l, project)
 	}
-	if l := got[kept.ID]; len(l) != 1 || !l[0].OK {
-		t.Errorf("record of the kept command = %+v", l)
+	if l := got[kept.ID]; len(l) != 1 || !l[0].OK || l[0].Project != project {
+		t.Errorf("record of the kept command = %+v, want project %q", l, project)
 	}
 	if got, err := Fetches(ctx, db, nil); err != nil || len(got) != 0 {
 		t.Errorf("Fetches(nil) = %+v, %v; want empty", got, err)

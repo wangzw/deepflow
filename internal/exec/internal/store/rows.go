@@ -103,8 +103,11 @@ type Command struct {
 type Fetch struct {
 	Command ids.CommandID
 	// Seq orders a command's records.
-	Seq    int
-	Origin exec.OriginID
+	Seq int
+	// Project is the project of the command's sandbox, empty for a
+	// service-level sandbox.
+	Project ids.ProjectID
+	Origin  exec.OriginID
 	At     time.Time
 	Names  []string
 	OK     bool
@@ -191,6 +194,7 @@ type fetchRow struct {
 	tenant.Model
 	CommandID ids.CommandID `gorm:"primaryKey"`
 	Seq       int           `gorm:"primaryKey"`
+	ProjectID ids.ProjectID
 	OriginID  exec.OriginID
 	At        time.Time
 	Names     []string `gorm:"serializer:json"`
@@ -327,6 +331,7 @@ func newFetchRow(f Fetch) fetchRow {
 	return fetchRow{
 		CommandID: f.Command,
 		Seq:       f.Seq,
+		ProjectID: f.Project,
 		OriginID:  f.Origin,
 		At:        f.At,
 		Names:     f.Names,
@@ -339,6 +344,7 @@ func (r fetchRow) record() Fetch {
 	return Fetch{
 		Command: r.CommandID,
 		Seq:     r.Seq,
+		Project: r.ProjectID,
 		Origin:  r.OriginID,
 		At:      r.At,
 		Names:   r.Names,

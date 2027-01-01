@@ -82,9 +82,9 @@ func tableForeignKeys(t *testing.T, handle *gorm.DB, table string) []foreignSpec
 }
 
 // TestMigrationSchema checks that the migration applies on a fresh database and
-// gives each table its primary key led by tenant_id, its unique, partial unique
-// and plain indexes and its foreign keys, and that each row model maps onto
-// exactly its table's columns and primary key.
+// gives each table its columns, its primary key led by tenant_id, its unique,
+// partial unique and plain indexes and its foreign keys, and that each row
+// model maps onto exactly its table's columns and primary key.
 func TestMigrationSchema(t *testing.T) {
 	handle := openDB(t)
 
@@ -98,24 +98,37 @@ func TestMigrationSchema(t *testing.T) {
 	cases := []struct {
 		model   any
 		table   string
+		columns []string
 		primary []string
 		indexes []indexSpec
 		foreign []foreignSpec
 	}{
-		{&sandboxRow{}, "exec_sandboxes", []string{"tenant_id", "id"}, []indexSpec{
+		{&sandboxRow{}, "exec_sandboxes", []string{
+			"tenant_id", "id", "idempotency_key", "project_id", "kind", "labels", "declaration", "state",
+			"created_at", "running_since", "suspended_at", "destroyed_at", "backend_id", "plan", "signer_command_id",
+		}, []string{"tenant_id", "id"}, []indexSpec{
 			{Name: "exec_sandboxes_dedicated", Unique: true, Columns: []string{"tenant_id", "project_id"}, Where: "kind = 'dedicated' AND state <> 'destroyed'"},
 			{Name: "exec_sandboxes_idempotency_key", Unique: true, Columns: []string{"tenant_id", "idempotency_key"}},
 		}, nil},
-		{&backendRow{}, "exec_sandbox_backends", []string{"tenant_id", "sandbox_id", "seq"}, []indexSpec{
+		{&backendRow{}, "exec_sandbox_backends", []string{
+			"tenant_id", "sandbox_id", "seq", "backend_id", "created_at", "retired_at",
+		}, []string{"tenant_id", "sandbox_id", "seq"}, []indexSpec{
 			{Name: "exec_sandbox_backends_backend_id", Columns: []string{"tenant_id", "backend_id"}},
 		}, toSandboxes},
-		{&commandRow{}, "exec_commands", []string{"tenant_id", "id"}, []indexSpec{
+		{&commandRow{}, "exec_commands", []string{
+			"tenant_id", "id", "seq", "idempotency_key", "sandbox_id", "project_id", "origin_id", "argv", "dir", "env",
+			"credential_names", "keep_stdin", "timeout", "main_clone", "queued", "state", "created_at", "started_at",
+			"finished_at", "reason", "exit_code", "confirmed_started", "last_output_at", "backend_sandbox_id",
+			"backend_command_id",
+		}, []string{"tenant_id", "id"}, []indexSpec{
 			{Name: "exec_commands_idempotency_key", Unique: true, Columns: []string{"tenant_id", "idempotency_key"}},
 			{Name: "exec_commands_sandbox_seq", Columns: []string{"tenant_id", "sandbox_id", "seq"}},
 			{Name: "exec_commands_seq", Unique: true, Columns: []string{"tenant_id", "seq"}},
 			{Name: "exec_commands_unfinished", Columns: []string{"tenant_id", "sandbox_id", "seq"}, Where: "state <> 'finished'"},
 		}, toSandboxes},
-		{&fetchRow{}, "exec_credential_fetches", []string{"tenant_id", "command_id", "seq"}, nil, nil},
+		{&fetchRow{}, "exec_credential_fetches", []string{
+			"tenant_id", "command_id", "seq", "project_id", "origin_id", "at", "names", "ok", "missing",
+		}, []string{"tenant_id", "command_id", "seq"}, nil, nil},
 	}
 
 	var tables []string
@@ -149,6 +162,10 @@ func TestMigrationSchema(t *testing.T) {
 			if !slices.Equal(primary, c.primary) {
 				t.Errorf("primary key = %q, want %q", primary, c.primary)
 			}
+			slices.Sort(names)
+			if want := slices.Sorted(slices.Values(c.columns)); !slices.Equal(names, want) {
+				t.Errorf("table columns = %q, want %q", names, want)
+			}
 
 			stmt := &gorm.Statement{DB: handle}
 			if err := stmt.Parse(c.model); err != nil {
@@ -158,7 +175,7 @@ func TestMigrationSchema(t *testing.T) {
 				t.Errorf("model table = %q, want %q", stmt.Schema.Table, c.table)
 			}
 			modelColumns := slices.Sorted(slices.Values(stmt.Schema.DBNames))
-			if slices.Sort(names); !slices.Equal(modelColumns, names) {
+			if !slices.Equal(modelColumns, names) {
 				t.Errorf("model columns = %q, table columns = %q", modelColumns, names)
 			}
 			if !slices.Equal(stmt.Schema.PrimaryFieldDBNames, c.primary) {
@@ -287,9 +304,9 @@ func TestRowsRoundTrip(t *testing.T) {
 	fetched := commands[2].ID
 	fetches := []Fetch{
 		{Command: fetched, Seq: 1, At: *at(4), OK: true},
-		{Command: fetched, Seq: 2, At: *at(5), Names: []string{}, OK: true, Missing: []exec.MissingCredential{}},
+		{Command: fetched, Seq: 2, Project: project, At: *at(5), Names: []string{}, OK: true, Missing: []exec.MissingCredential{}},
 		{
-			Command: fetched, Seq: 3, Origin: "run-1", At: *at(6), Names: []string{"github", "npm"},
+			Command: fetched, Seq: 3, Project: project, Origin: "run-1", At: *at(6), Names: []string{"github", "npm"},
 			Missing: []exec.MissingCredential{{Name: "npm", Reason: exec.MissingAbsent}},
 		},
 	}
