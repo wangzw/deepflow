@@ -46,9 +46,9 @@ type ItemPlans struct {
 	Current     int
 	Submissions []Submission
 	// ValidSubmission is the valid submission, zero when none. ValidApproval
-	// is the latest approval with no rework or withdrawal after it (D-9), nil
-	// when none, whose Submission may differ from ValidSubmission in orders
-	// the checks allow but the engine does not produce.
+	// is the latest approval with no rework or withdrawal after it, nil when
+	// none, whose Submission may differ from ValidSubmission in orders the
+	// checks allow but the engine does not produce.
 	ValidSubmission ids.SubmissionID
 	ValidApproval   *Approval
 	// ReviewReturns counts the review returns.
