@@ -632,3 +632,24 @@ func TestConnEnds(t *testing.T) {
 		})
 	}
 }
+
+// TestConnFailedWriteLogsClassOfError checks that the record of a failed
+// write carries the class of the error and no trace of its text.
+func TestConnFailedWriteLogsClassOfError(t *testing.T) {
+	const leak = "/var/lib/deepflow/leak.sock"
+	hr := newHubRig(t)
+	var logs syncBuffer
+	ctx := log.WithLogger(inTenant(t), slog.New(slog.NewJSONHandler(&logs, nil)))
+	hr.subscribe(t, ctx, "")
+	sink := newFakeSink()
+	sink.failSends(errors.New("write unix " + leak + ": broken pipe"))
+	c := hr.start(t, ctx, sink, "", "")
+	if err := c.end(t); err != nil {
+		t.Fatalf("a connection whose write failed ended with %v, want no error", err)
+	}
+	out := logs.String()
+	if !strings.Contains(out, `"msg":"dashboard: a stream connection ended on a failed write"`) ||
+		!strings.Contains(out, `"error_class":"failed"`) || strings.Contains(out, leak) {
+		t.Errorf("records %s; want the failed write with its class and no trace of %s", out, leak)
+	}
+}

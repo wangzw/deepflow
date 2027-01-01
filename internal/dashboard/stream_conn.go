@@ -15,6 +15,7 @@ import (
 	"github.com/vislake/speed/pkg/log"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -41,11 +42,11 @@ func (f writeFailure) Unwrap() error { return f.err }
 // conversation and pings. Each event goes through Encode and is written after
 // setting a write deadline WriteTimeout from the wall clock. The hub and its
 // other connections go on while a write is blocked. It returns nil when ctx
-// ends and when a write fails, logging the failure at Info (at Debug once ctx
-// has ended); otherwise it returns the error that ended the hub, Open's or
-// Next's error, or the error of a sink that supports no write deadline. When
-// it returns, the connection has left the hub and no wait of its own is in
-// progress.
+// ends and when a write fails, logging the class of the failure at Info (at
+// Debug once ctx has ended); otherwise it returns the error that ended the
+// hub, Open's or Next's error, or the error of a sink that supports no write
+// deadline. When it returns, the connection has left the hub and no wait of
+// its own is in progress.
 func serveConn(ctx context.Context, hubs *hubRegistry, sink eventSink, project ids.ProjectID, conv ids.ConversationID) error {
 	err := runConn(ctx, hubs, sink, project, conv)
 	var failed writeFailure
@@ -56,7 +57,7 @@ func serveConn(ctx context.Context, hubs *hubRegistry, sink eventSink, project i
 			level = slog.LevelDebug
 		}
 		log.FromContext(ctx).Log(ctx, level, "dashboard: a stream connection ended on a failed write",
-			"project", string(project), "error", failed.err)
+			"project", string(project), "error_class", errclass.Of(failed.err))
 		return nil
 	case ctx.Err() != nil:
 		return nil
