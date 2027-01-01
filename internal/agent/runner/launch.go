@@ -178,7 +178,9 @@ type begun struct {
 	token, version string
 }
 
-// begin builds run's command line and registers run with it.
+// begin builds run's command line and registers run with it. A registration
+// refused with a key conflict that names no holder is made once more in a new
+// transaction, which finds a key a concurrent call registered first.
 func (r *Runner) begin(ctx context.Context, in launchRequest, run ids.RunID) (begun, error) {
 	loc, err := transcript.Locate(ctx, r.cfg.Records, in.config.WorkDir, in.session)
 	if err != nil {
@@ -203,24 +205,46 @@ func (r *Runner) begin(ctx context.Context, in launchRequest, run ids.RunID) (be
 	if err != nil {
 		return begun{}, stepFailed("build the command", err, agent.ErrInvalidRequest)
 	}
-	b, err := r.cfg.Store.BeginRun(ctx, port.BeginRun{
+	reg := port.BeginRun{
 		Key: in.key, Session: in.session, New: in.newSession, Run: run, AllowedKinds: in.allowed,
 		Credentials: in.credentials, Message: in.message, CommandLine: cmd.Args,
 		FirstInput: agent.MessageID(newAgentID("first-input")), FreshTranscript: !loc.Found,
 		EndedArchitect: in.endedArchitect, TokenDigest: digest,
-	})
+	}
+	b, err := r.cfg.Store.BeginRun(ctx, reg)
+	if noHolder(err) {
+		b, err = r.cfg.Store.BeginRun(ctx, reg)
+	}
 	var conflict *agent.KeyConflictError
 	switch {
 	case errors.As(err, &conflict):
 		return begun{}, fmt.Errorf("runner: register the run: %w", conflict)
+	case noHolder(err):
+		return begun{}, &noHolderError{errorClass(err)}
 	case err != nil:
 		return begun{}, stepFailed("register the run", err, agent.ErrInvalidRequest, agent.ErrSessionRunning,
-			agent.ErrSessionEnded, agent.ErrUnknownSession, agent.ErrKeyConflict)
+			agent.ErrSessionEnded, agent.ErrUnknownSession)
 	}
 	if !record {
 		rb.Version = ""
 	}
 	return begun{b, token, rb.Version}, nil
+}
+
+// noHolder reports whether err is the store's key conflict that names no
+// holder.
+func noHolder(err error) bool {
+	var held *agent.KeyConflictError
+	return errors.Is(err, agent.ErrKeyConflict) && !errors.As(err, &held)
+}
+
+// noHolderError is the failure of a registration refused twice with a key
+// conflict that names no holder. It holds the class of the store's error, not
+// the error, so that it matches no sentinel.
+type noHolderError struct{ class string }
+
+func (e *noHolderError) Error() string {
+	return "runner: register the run: a key conflict naming no holder: " + e.class
 }
 
 func (r *Runner) continueRun(ctx context.Context, run ids.RunID, token string) (agent.Started, error) {

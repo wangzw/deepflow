@@ -503,6 +503,58 @@ func TestStartKeyConflictNamesHolder(t *testing.T) {
 	}
 }
 
+// TestRegistrationRaceOnOneKey checks that a launch whose registration lost a
+// race on its key, the store's plain key conflict, gets the winner's run when
+// it repeats the winner's operation and a key conflict naming that run when it
+// is another operation.
+func TestRegistrationRaceOnOneKey(t *testing.T) {
+	for _, tc := range []struct{ name, winner, loser string }{
+		{"resume loses to a start", "start", "resume"},
+		{"start loses to a resume", "resume", "start"},
+		{"start loses to the same start", "start", "start"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newLaunchRig(t)
+			idle := g.start(t, g.request("key-idle", agent.KindEngineer))
+			g.finish(t, idle)
+			call := map[string]func() (agent.Started, error){
+				"start":  func() (agent.Started, error) { return g.r.Start(g.ctx, g.request("key-race", agent.KindEngineer)) },
+				"resume": func() (agent.Started, error) { return g.r.Resume(g.ctx, resumeRequest("key-race", idle.Session)) },
+			}
+			won, err := call[tc.winner]()
+			if err != nil {
+				t.Fatalf("the winner's %s: %v", tc.winner, err)
+			}
+			g.store.fail("BeginRun", fmt.Errorf("%w: duplicated key", agent.ErrKeyConflict))
+			got, err := call[tc.loser]()
+			var kc *agent.KeyConflictError
+			switch {
+			case tc.loser == tc.winner && (err != nil || got != won):
+				t.Errorf("the repeated %s = %+v, %v; want the winner's %+v", tc.loser, got, err, won)
+			case tc.loser != tc.winner && (!errors.As(err, &kc) || kc.Key != "key-race" || kc.Session != won.Session || kc.Run != won.Run):
+				t.Errorf("the losing %s = %v; want a key conflict naming %+v", tc.loser, err, won)
+			}
+		})
+	}
+}
+
+// TestRegistrationPlainConflictTwice checks that a registration refused twice
+// with the store's plain key conflict, which names no holder, fails with the
+// error's class under a fixed text and matches no key conflict.
+func TestRegistrationPlainConflictTwice(t *testing.T) {
+	g := newLaunchRig(t)
+	plain := fmt.Errorf("%w: session s-taken exists", agent.ErrKeyConflict)
+	g.store.fail("BeginRun", plain, plain)
+	_, err := g.r.Start(g.ctx, g.request("key-1", agent.KindEngineer))
+	if err == nil || errors.Is(err, agent.ErrKeyConflict) || !strings.HasSuffix(err.Error(), errorClass(plain)) ||
+		strings.Contains(err.Error(), "s-taken") {
+		t.Errorf("Start = %v; want a failure with the class %q matching no key conflict", err, errorClass(plain))
+	}
+	if n := len(g.store.callsOf("BeginRun")); n != 2 {
+		t.Errorf("%d BeginRun calls, want 2", n)
+	}
+}
+
 // TestStartNotStartedMissingCredentials checks that a missing credential ends
 // the run as not started before any sandbox step.
 func TestStartNotStartedMissingCredentials(t *testing.T) {
