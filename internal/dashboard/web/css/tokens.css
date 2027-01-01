@@ -1,0 +1,52 @@
+/* Design tokens: every colour is light-dark(<light>, <dark>) and follows the
+   system setting. No other file writes a colour literal. */
+:root {
+  color-scheme: light dark;
+
+  --page: light-dark(#f2f4f0, #22272b);
+  --surface: light-dark(#ffffff, #2b3136);
+  --surface-2: light-dark(#f6f7f4, #313840);
+  --ink: light-dark(#1c2736, #e6e8e3);
+  --ink-2: light-dark(#58616c, #a3aab1);
+  --line: light-dark(#d5dbd2, #3b4249);
+  --line-strong: light-dark(#858e84, #7e8791);
+  --accent: light-dark(#1d5bb8, #91b9f4);
+  --accent-wash: light-dark(#e7eef9, #263a55);
+  --stage-queued: light-dark(#7a838d, #7d858e);
+  --stage-in-progress: light-dark(#4f88d0, #4f88d6);
+  --stage-in-review: light-dark(#2c66bd, #79aef0);
+  --stage-ready: light-dark(#163a73, #b9d8fa);
+  --stage-done: light-dark(#1b7337, #5cc27a);
+  --warn: light-dark(#b97800, #f2b54e);
+  --warn-ink: light-dark(#8a4f00, #f2b54e);
+  --warn-wash: light-dark(#fbf1de, #3d3220);
+  --warn-line: light-dark(#dcb46a, #6e5826);
+  --critical: light-dark(#b42318, #ff8f80);
+  --critical-ink: light-dark(#b42318, #ff8f80);
+  --critical-wash: light-dark(#fbe9e7, #45231f);
+  --critical-line: light-dark(#e4a59e, #7d3a33);
+  --critical-solid: light-dark(#b42318, #b42318);
+  --on-critical-solid: light-dark(#ffffff, #ffffff);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-panel: 6px;
+  --radius-control: 4px;
+
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-16: 16px;
+  --text-21: 21px;
+  --text-28: 28px;
+
+  --font-sans: "Atkinson Hyperlegible Next", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", monospace;
+}

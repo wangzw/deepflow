@@ -1,0 +1,273 @@
+/* Component classes of the view contract (CLASS in lib/contract.js).
+
+   Conventions for view authors:
+   - The main slot is a container named `main` (`container: main / inline-size`),
+     so a view's own CSS can use `@container main (max-width: 1080px)`.
+   - Views never set styles. A bar split by stage is an SVG whose `rect`
+     elements carry `progress-segment` plus a stage class, with percentage `x`
+     and `width` attributes; a single value is a native `<progress class="progress">`.
+   - A stage class sets `--stage-color`, which its children and the pill dot use.
+   - Amber (`pill-warn`, `banner-warn`, `row-attention`) and red
+     (`pill-critical`, `banner-critical`) always come with an icon and text.
+   - `panel-head` holds a heading (h2 or h3; a `span` inside it is the grey
+     count) and then the right-hand note or link.
+   - A selected `segmented` button carries `aria-pressed="true"`; an expandable
+     `row` carries `aria-expanded`.
+   - `segmented` is a container whose children are `<button type="button">`
+     elements; the chosen one has `aria-pressed="true"`.
+   - `more` is a `<button type="button" class="more">` (a text button that
+     shows more rows), not a link.
+   - `tag` is an inline element (`<span class="tag">`) holding a short label.
+   - `empty` is a block element (`<p class="empty">`) holding the text that
+     stands in for a panel body without rows. */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+}
+
+.panel-head > :is(h2, h3) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-size: var(--text-16);
+  font-weight: 600;
+}
+
+.panel-head > :is(h2, h3) > span {
+  margin-inline-start: var(--space-1);
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.panel-head > :not(h2, h3) {
+  flex: 0 0 auto;
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.panel-body {
+  padding: var(--space-1) var(--space-4) var(--space-3);
+}
+
+.empty {
+  padding: var(--space-3) 0;
+  color: var(--ink-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 38px;
+  padding-inline: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  border-inline-start: 3px solid transparent;
+}
+
+.row:last-child {
+  border-block-end: 0;
+}
+
+.row[aria-expanded] {
+  cursor: pointer;
+}
+
+.row[aria-expanded]:hover {
+  background: var(--surface-2);
+}
+
+.row-attention {
+  border-inline-start-color: var(--warn);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 1px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--text-12);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.pill::before {
+  content: "";
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--stage-color, var(--ink-2));
+}
+
+.pill-warn,
+.pill-critical {
+  font-weight: 600;
+}
+
+.pill-warn::before,
+.pill-critical::before {
+  content: none;
+}
+
+.pill-warn {
+  background: var(--warn-wash);
+  border-color: var(--warn-line);
+  color: var(--warn-ink);
+}
+
+.pill-critical {
+  background: var(--critical-wash);
+  border-color: var(--critical-line);
+  color: var(--critical-ink);
+}
+
+.tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: var(--text-12);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.segmented > button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: var(--text-13);
+}
+
+.segmented > button[aria-pressed="true"] {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.more {
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--text-13);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.banner > :is(h1, h2) {
+  font-size: var(--text-28);
+  line-height: 1.2;
+}
+
+.banner-critical {
+  background: var(--critical-solid);
+  color: var(--on-critical-solid);
+}
+
+.banner-critical a {
+  color: inherit;
+}
+
+.banner-warn {
+  border-inline-start: 4px solid var(--warn);
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+}
+
+.progress {
+  display: block;
+  inline-size: 100%;
+  block-size: 8px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+progress.progress {
+  appearance: none;
+  border: 0;
+  overflow: hidden;
+  color: var(--stage-color, var(--accent));
+}
+
+progress.progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+
+progress.progress::-webkit-progress-value {
+  background: currentColor;
+}
+
+progress.progress::-moz-progress-bar {
+  background: currentColor;
+}
+
+.progress-segment {
+  fill: var(--stage-color, var(--stage-queued));
+  background: var(--stage-color, var(--stage-queued));
+}
+
+.stage-queued {
+  --stage-color: var(--stage-queued);
+}
+
+.stage-in-progress {
+  --stage-color: var(--stage-in-progress);
+}
+
+.stage-in-review {
+  --stage-color: var(--stage-in-review);
+}
+
+.stage-ready {
+  --stage-color: var(--stage-ready);
+}
+
+.stage-done {
+  --stage-color: var(--stage-done);
+}
+
+@media (forced-colors: active) {
+  .pill,
+  .tag,
+  .banner {
+    border: 1px solid CanvasText;
+  }
+
+  .pill::before {
+    forced-color-adjust: none;
+  }
+
+  .progress-segment {
+    fill: Highlight;
+  }
+}
