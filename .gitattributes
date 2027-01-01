@@ -31,3 +31,6 @@ internal/agent/results/kinds/kindstest/*.go devflow-test
 
 # Browser test support of dashboard: the harness page, its sample views and the Go helpers.
 internal/dashboard/webtest/** devflow-test
+
+# Third-party fonts of the dashboard page.
+internal/dashboard/web/fonts/** linguist-generated
