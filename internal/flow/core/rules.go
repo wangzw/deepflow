@@ -317,7 +317,8 @@ func (n *NextRows[S]) Rows(state S) []NextRowEntry { return slices.Clone(n.bySta
 
 // Precondition reports whether the general preconditions let the advancing
 // action of kind k about object go ahead on s (design-flow "单元的下一步",
-// "任务的判定表"). The line applies it to advancing actions only. It is pure.
+// "任务的判定表"). The line applies it to advancing actions only, and applies
+// of a step what Next.Applied returns for its answer. It is pure.
 type Precondition func(s *Snapshot, object ObjectRef, k ActionKind) bool
 
 // Rules gathers the registries the decision units fill and the line reads,

@@ -331,22 +331,44 @@ type WaitReason string
 
 // Next is the next-step stage's result for one object on the state after the
 // registration (design-flow "单元的下一步", "任务的判定表"): at most one
-// advancing action, or the reason the object waits; an entry for an
-// architect's queue when the step gives one; and the work branch start when
-// the action needs one.
+// advancing action, or the reason the object waits, and the writes the step
+// makes. The line asks the precondition about Action only and applies what
+// Applied returns.
 type Next struct {
 	Object ObjectRef
 	// Action is the advancing action to record, nil when there is none.
 	Action *Action
 	// Wait is why the object waits, empty when Action is set.
 	Wait WaitReason
-	// Queue is the entry for the queue of the architect of the object, a
-	// unit's being its task's; nil when there is none.
-	Queue *QueueEntry
+	// Ledger are the ledger writes the engine registers in the step, in
+	// order, such as the start registered with ActionStartEngineer, a task's
+	// end or cancellation, or a plan version made current without collation.
+	Ledger []port.LedgerWrite
+	// Flow are the changes of flow's records the step makes, in order, such
+	// as an entry of the dispatcher queue.
+	Flow []FlowWrite
+	// Queue are the entries the step queues for an architect or withdraws.
+	// Holds, user pauses and an unfinished advancing action do not hold them
+	// back (design-flow "单元的下一步"); the rule checks the preconditions
+	// that do.
+	Queue []QueueWrite
 	// Start is the work branch start Action needs, nil when it needs none.
 	Start *BranchStart
 	// Row is the design row that gave the step, written like Plan.Row.
 	Row string
+}
+
+// Applied returns what the line applies of n, given whether the precondition
+// lets n.Action go ahead: all of n when it does or n has no action, whose
+// rule then checks its row's preconditions itself; otherwise only n's queue
+// writes, since the other writes and the branch start go with the action, as
+// a start is registered in the transaction that records the engineer's
+// start (design-flow "单元从开工到批准").
+func (n Next) Applied(allowed bool) Next {
+	if n.Action == nil || allowed {
+		return n
+	}
+	return Next{Object: n.Object, Queue: n.Queue, Row: n.Row}
 }
 
 // BranchStart is the commit a unit's work branch starts from and whose

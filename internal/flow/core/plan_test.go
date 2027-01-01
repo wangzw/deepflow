@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -107,6 +108,91 @@ func TestPlanValidate(t *testing.T) {
 				t.Fatalf("Validate: %v", err)
 			case !c.ok && !errors.Is(err, core.ErrInvalid):
 				t.Fatalf("Validate: err %v, want ErrInvalid", err)
+			}
+		})
+	}
+}
+
+// TestNextCells checks, for each listed step of design-flow "单元的下一步"
+// and "任务的判定表", that a Next expresses it and that the line applies its
+// writes: with the action when the precondition lets the action go ahead,
+// the queue writes alone when it does not, and a step without an action
+// whole.
+func TestNextCells(t *testing.T) {
+	unit := core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}
+	task := core.ObjectRef{Kind: core.ObjectTask, ID: planUnitB}
+	row := func(r string) string { return "design-flow#单元的下一步|" + r }
+	taskRow := func(r string) string { return "design-flow#任务的判定表|" + r }
+	start := unitAction(core.ActionStartEngineer, planUnitA)
+	newPlan := core.QueueEntry{No: 3, Origin: flow.OriginNewPlanAfterHalt, Units: []ids.ItemID{planUnitA}, Since: inputAt}
+	cases := []struct {
+		name string
+		next core.Next
+		// held is what the line applies when the precondition refuses the
+		// action.
+		held core.Next
+	}{
+		{
+			name: "plan pending, batch not collated: queue it for the dispatcher",
+			next: core.Next{Object: unit, Row: row("计划待生效/所在的一批还没有对照"), Flow: []core.FlowWrite{core.DispatcherWrite{
+				Entry: core.DispatcherEntry{No: 1, Kind: flow.DispatcherCollation, Batches: []int64{4}, Since: inputAt},
+			}}},
+		},
+		{
+			name: "plan pending, no collation needed: the version becomes current",
+			next: core.Next{Object: unit, Row: row("计划待生效/所在的一批还没有对照"), Ledger: []port.LedgerWrite{
+				port.RecordEvent{Item: planUnitA, Payload: port.PlanActivated{Version: 2}},
+			}},
+		},
+		{
+			name: "awaiting start, conditions met: register the start and start the engineer",
+			next: core.Next{Object: unit, Row: row("待开工/条件齐备，worktree 已备好或不需要"), Action: &start, Ledger: []port.LedgerWrite{
+				port.RecordEvent{Item: planUnitA, Payload: port.Started{}},
+			}},
+			held: core.Next{Object: unit, Row: row("待开工/条件齐备，worktree 已备好或不需要")},
+		},
+		{
+			name: "withdrawing, no open unit: register the task's cancellation",
+			next: core.Next{Object: task, Row: taskRow("撤回中/名下没有没结束的单元"), Ledger: []port.LedgerWrite{
+				port.RecordEvent{Item: planUnitB, Payload: port.Cancelled{}},
+			}},
+		},
+		{
+			name: "verifying, may end: register the task's end",
+			next: core.Next{Object: task, Row: taskRow("验收中/满足不需要验收就结束的条件"), Ledger: []port.LedgerWrite{
+				port.RecordEvent{Item: planUnitB, Payload: port.Completed{}},
+			}},
+		},
+		{
+			name: "halted for a new plan: queue writing it beside the row's action",
+			next: core.Next{Object: unit, Row: row("实施中/有要交给 engineer 的事"), Action: &start, Queue: []core.QueueWrite{
+				{Task: planUnitB, Entry: newPlan},
+			}},
+			held: core.Next{Object: unit, Row: row("实施中/有要交给 engineer 的事"), Queue: []core.QueueWrite{
+				{Task: planUnitB, Entry: newPlan},
+			}},
+		},
+		{
+			name: "halt no longer waiting: withdraw writing the new plan beside the row's action",
+			next: core.Next{Object: unit, Row: row("实施中/有要交给 engineer 的事"), Action: &start, Queue: []core.QueueWrite{
+				{Task: planUnitB, Entry: newPlan, Removed: true},
+			}},
+			held: core.Next{Object: unit, Row: row("实施中/有要交给 engineer 的事"), Queue: []core.QueueWrite{
+				{Task: planUnitB, Entry: newPlan, Removed: true},
+			}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.next.Applied(true); !reflect.DeepEqual(got, c.next) {
+				t.Errorf("Applied(true) = %+v, want the whole step %+v", got, c.next)
+			}
+			held := c.held
+			if c.next.Action == nil {
+				held = c.next
+			}
+			if got := c.next.Applied(false); !reflect.DeepEqual(got, held) {
+				t.Errorf("Applied(false) = %+v, want %+v", got, held)
 			}
 		})
 	}
