@@ -7,12 +7,17 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/vislake/speed/pkg/authn"
 	"github.com/vislake/speed/pkg/core"
+	speedhttp "github.com/vislake/speed/pkg/http"
+	"github.com/vislake/speed/pkg/tenant"
 
 	"github.com/wangzw/deepflow/internal/agent"
 	agentassembly "github.com/wangzw/deepflow/internal/agent/assembly"
@@ -86,6 +91,65 @@ func TestAgentWiringEntry(t *testing.T) {
 	bad.Sandbox.DefaultImage = ""
 	if _, err := entry.build(wireInput{cfg: bad}); err == nil || !strings.Contains(err.Error(), "DefaultImage") {
 		t.Errorf("build with no default image: %v, want an error naming DefaultImage", err)
+	}
+}
+
+// agentRouter is a Router whose endpoints record the names of the layers
+// used on them.
+type agentRouter struct {
+	mu   sync.Mutex
+	used map[string][]string
+}
+
+func (r *agentRouter) Endpoint(name string) (speedhttp.Endpoint, error) {
+	return agentEndpoint{r: r, name: name}, nil
+}
+
+func (r *agentRouter) Endpoints() []string { return []string{endpointTelemetry, endpointTools} }
+
+type agentEndpoint struct {
+	r    *agentRouter
+	name string
+}
+
+func (agentEndpoint) Route(string, string, ...gin.HandlerFunc) {}
+
+func (e agentEndpoint) Use(mw speedhttp.Middleware) {
+	e.r.mu.Lock()
+	defer e.r.mu.Unlock()
+	e.r.used[e.name] = append(e.r.used[e.name], mw.Name)
+}
+
+func (agentEndpoint) Accepting() bool { return false }
+
+// TestAgentTenancyLayers checks that host.agent-tenancy puts agent's tenant
+// layer once on the tools endpoint and once on the telemetry endpoint, and on
+// no other endpoint.
+func TestAgentTenancyLayers(t *testing.T) {
+	router := &agentRouter{used: map[string][]string{}}
+	glue := agentTenancy(asmConfig(t))
+	reg := core.New()
+	reg.Register(core.Module{
+		Name:     "agenttest.router",
+		Provides: []core.Provision{{Token: (*speedhttp.Router)(nil)}},
+		New:      func(context.Context, *core.Registry) (any, error) { return router, nil },
+	})
+	reg.Register(core.Module{
+		Name:     "agenttest.catalog",
+		Provides: []core.Provision{{Token: (*tenant.Catalog)(nil)}},
+		New:      func(context.Context, *core.Registry) (any, error) { return struct{ tenant.Catalog }{}, nil },
+	})
+	reg.Register(glue)
+	err := reg.Drive(t.Context(), core.Drive{Depth: core.StageInit, Participants: []string{"agenttest.router", "agenttest.catalog", glue.Name}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer := agentassembly.TenantLayer(nil).Name
+	want := map[string][]string{endpointTools: {layer}, endpointTelemetry: {layer}}
+	router.mu.Lock()
+	defer router.mu.Unlock()
+	if !reflect.DeepEqual(router.used, want) {
+		t.Errorf("layers used per endpoint %v, want %v", router.used, want)
 	}
 }
 
