@@ -107,7 +107,7 @@ require (
 	modernc.org/sqlite v1.64.0 // indirect
 )
 
-replace github.com/vislake/speed/pkg => github.com/wangzw/speed/pkg v0.0.0-20270101172355-4105e3f32fd3
+replace github.com/vislake/speed/pkg => github.com/wangzw/speed/pkg v0.0.0-20270101194718-a001201c8f87
 
 tool (
 	github.com/vislake/speed/pkg/credential/helper
