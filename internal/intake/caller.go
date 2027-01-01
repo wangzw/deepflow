@@ -53,12 +53,14 @@ var (
 	ErrNotAssistant = errors.New("intake: caller is not an assistant session")
 )
 
-// callerSource is the port to agent, whose layer identified the run that made
-// the request. The adapter belongs to the assembly.
-type callerSource interface {
-	// callerOf returns the caller of the request ctx belongs to, or
-	// ErrNoCaller when the request carries no recognised run.
-	callerOf(ctx context.Context) (Caller, error)
+// CallerSource is the port to agent, whose layer identified the run that made
+// the request. intake reads no header or token itself. The adapter belongs to
+// the assembly.
+type CallerSource interface {
+	// CallerOf returns the caller of the request ctx belongs to, or
+	// ErrNoCaller when the request carries no recognised run. Any other error
+	// is a failure.
+	CallerOf(ctx context.Context) (Caller, error)
 }
 
 // toolGuard admits tool calls and logs them. It is applied by newTool to every

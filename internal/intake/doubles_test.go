@@ -16,7 +16,7 @@ var (
 	_ dispatcher       = (*fakeDispatcher)(nil)
 	_ digester         = (*fakeDigester)(nil)
 	_ liveReplies      = (*fakeLiveReplies)(nil)
-	_ callerSource     = (*fakeCallerSource)(nil)
+	_ CallerSource     = (*fakeCallerSource)(nil)
 	_ toolGuard        = (*fakeGuard)(nil)
 	_ changeseq.Seq    = (*fakeSeq)(nil)
 	_ bumper           = (*fakeSeq)(nil)
@@ -151,7 +151,7 @@ type fakeCallerSource struct {
 	err    error
 }
 
-func (s *fakeCallerSource) callerOf(context.Context) (Caller, error) {
+func (s *fakeCallerSource) CallerOf(context.Context) (Caller, error) {
 	if s.err != nil {
 		return Caller{}, s.err
 	}
@@ -295,12 +295,12 @@ func TestInternalDoublesRecordWhatTheyReceive(t *testing.T) {
 	}
 
 	src := &fakeCallerSource{caller: Caller{Kind: SessionKindAssistant}}
-	if c, err := src.callerOf(ctx); err != nil || !c.Assistant() {
-		t.Fatalf("callerOf = %+v, %v", c, err)
+	if c, err := src.CallerOf(ctx); err != nil || !c.Assistant() {
+		t.Fatalf("CallerOf = %+v, %v", c, err)
 	}
 	src.err = ErrNoCaller
-	if _, err := src.callerOf(ctx); !errors.Is(err, ErrNoCaller) {
-		t.Fatalf("callerOf error = %v", err)
+	if _, err := src.CallerOf(ctx); !errors.Is(err, ErrNoCaller) {
+		t.Fatalf("CallerOf error = %v", err)
 	}
 
 	var seq fakeSeq
