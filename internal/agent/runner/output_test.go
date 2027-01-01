@@ -2,12 +2,14 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 func lineEvent(text string, offset int64) outputEvent {
@@ -110,5 +112,40 @@ func TestOutputReopensAfterReadError(t *testing.T) {
 	}
 	if logs := g.logs.String(); strings.Contains(logs, errBoom.Error()) {
 		t.Errorf("the log holds the error text:\n%s", logs)
+	}
+}
+
+// TestOutputUnknownCommandEnds checks that exec no longer knowing the command,
+// at a read or at the open, ends the output with the end event instead of
+// reopening the stream; a partial line is dropped.
+func TestOutputUnknownCommandEnds(t *testing.T) {
+	for _, atOpen := range []bool{false, true} {
+		t.Run(map[bool]string{false: "read", true: "open"}[atOpen], func(t *testing.T) {
+			g := newLineRig(t)
+			cmd := g.cmd
+			if atOpen {
+				cmd = ids.New[ids.CommandID]()
+			}
+			events := make(chan outputEvent)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				g.r.readOutput(g.ctx, g.run.Run, cmd, events)
+			}()
+			if !atOpen {
+				g.exec.appendOutput(t, g.cmd, agent.OutputStdout, `{"a":1}`+"\n"+`{"b"`)
+				if ev := receive(t, "the first line", events); !reflect.DeepEqual(ev, lineEvent(`{"a":1}`, 0)) {
+					t.Fatalf("first event %+v", ev)
+				}
+				g.exec.failRead(t, g.cmd, agent.OutputStdout, fmt.Errorf("exec: %w", port.ErrUnknownCommand))
+			}
+			if ev := receive(t, "the end", events); !reflect.DeepEqual(ev, outputEvent{end: true}) {
+				t.Errorf("event %+v, want the end", ev)
+			}
+			receive(t, "readOutput to return", done)
+			if n := len(g.exec.callsOf("OpenOutput")); n != 1 {
+				t.Errorf("%d OpenOutput calls, want 1", n)
+			}
+		})
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/agent/port"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -79,14 +80,20 @@ func (s *splitter) take() outputEvent {
 }
 
 // readOutput sends the events of cmd's stdout to out until the output ends
-// or ctx ends. A read error other than those reopens the stream where it
-// stopped after the retry interval.
+// or ctx ends. exec no longer knowing cmd ends the output there, without a
+// partial line. Another read error reopens the stream where it stopped after
+// the retry interval.
 func (r *Runner) readOutput(ctx context.Context, run ids.RunID, cmd ids.CommandID, out chan<- outputEvent) {
 	s := splitter{max: maxLineSize}
 	var pos int64
 	for {
 		err := r.readFrom(ctx, cmd, &pos, &s, out)
-		if err == nil || ctx.Err() != nil {
+		switch {
+		case err == nil || ctx.Err() != nil:
+			return
+		case errors.Is(err, port.ErrUnknownCommand):
+			r.log.WarnContext(ctx, "runner: exec does not know the command; its output ends here", "run", run, "offset", pos)
+			_ = sendEvents(ctx, out, []outputEvent{{end: true}})
 			return
 		}
 		r.log.WarnContext(ctx, "runner: reading output failed; reopening", "run", run, "offset", pos, "error", errorClass(err))

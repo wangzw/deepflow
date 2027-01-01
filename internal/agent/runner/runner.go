@@ -108,6 +108,7 @@ type Runner struct {
 	lines    map[runKey]*lineSlot
 	launches map[runKey]*launchSlot
 	wg       sync.WaitGroup
+	turns    sessionTurns
 }
 
 type runKey struct {
