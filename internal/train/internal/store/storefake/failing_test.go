@@ -1,0 +1,107 @@
+package storefake_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/train"
+	"github.com/wangzw/deepflow/internal/train/internal/store"
+	"github.com/wangzw/deepflow/internal/train/internal/store/storefake"
+	"github.com/wangzw/deepflow/internal/train/internal/store/storetest"
+)
+
+var errInjected = errors.New("injected")
+
+func open(t *testing.T) (*storefake.FailingRepository, context.Context) {
+	t.Helper()
+	s, err := store.New(store.Config{DB: storetest.Open(t), Seq: changeseq.New()})
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	return storefake.Failing(s), tenanttest.Enter(t, t.Context(), "tenant-one")
+}
+
+func TestFailingInjectsAndCounts(t *testing.T) {
+	r, ctx := open(t)
+	r.FailNext("Projects", errInjected, 2)
+	for i := range 2 {
+		if _, err := r.Projects(ctx, nil); !errors.Is(err, errInjected) {
+			t.Fatalf("call %d: %v, want the injected error", i, err)
+		}
+	}
+	if _, err := r.Projects(ctx, nil); err != nil {
+		t.Fatalf("call after the injected ones: %v", err)
+	}
+	if got := r.Calls("Projects"); got != 3 {
+		t.Errorf("Calls(Projects) = %d, want 3", got)
+	}
+
+	r.FailNext("Transact", errInjected, -1)
+	for i := range 3 {
+		err := r.Transact(ctx, func(context.Context, *gorm.DB) error { t.Error("fn ran"); return nil })
+		if !errors.Is(err, errInjected) {
+			t.Fatalf("always, call %d: %v", i, err)
+		}
+	}
+	r.FailNext("Transact", nil, 0)
+	if err := r.Transact(ctx, func(context.Context, *gorm.DB) error { return nil }); err != nil {
+		t.Errorf("after FailNext with zero times: %v", err)
+	}
+	if got := r.Calls("Transact"); got != 4 {
+		t.Errorf("Calls(Transact) = %d, want 4", got)
+	}
+}
+
+func TestFailingDelegates(t *testing.T) {
+	r, ctx := open(t)
+	r.FailNext("PutParams", errInjected, 1)
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var seen uint64
+	if err := r.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+		if err := r.PutParams(ctx, tx, "p", train.DefaultParams()); !errors.Is(err, errInjected) {
+			t.Errorf("PutParams: %v, want the injected error", err)
+		}
+		if err := r.SetPaused(ctx, tx, "p", at); err != nil {
+			t.Errorf("SetPaused, not failing: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("Transact: %v", err)
+	}
+	p, err := r.Project(ctx, nil, "p")
+	if err != nil || !p.PausedSince.Equal(at) {
+		t.Errorf("Project = %+v, %v; want the delegated SetPaused to be stored", p, err)
+	}
+	if seen = r.ChangeSeq(); seen == 0 {
+		t.Errorf("ChangeSeq = 0 after a committed write")
+	}
+	if got := r.Calls("PutParams"); got != 1 {
+		t.Errorf("Calls(PutParams) = %d, want 1", got)
+	}
+}
+
+func TestFailingUnknownMethod(t *testing.T) {
+	r, _ := open(t)
+	for _, name := range []string{"NoSuchMethod", "", "project"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("FailNext(%q) did not panic", name)
+				}
+			}()
+			r.FailNext(name, errInjected, 1)
+		}()
+	}
+	defer func() {
+		if recover() == nil {
+			t.Errorf("Calls of an unknown name did not panic")
+		}
+	}()
+	r.Calls("NoSuchMethod")
+}

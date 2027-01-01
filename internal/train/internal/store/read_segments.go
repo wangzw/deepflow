@@ -46,8 +46,8 @@ func (s *Store) Segments(ctx context.Context, tx *gorm.DB, f SegmentFilter) ([]S
 		if err := f.query(tx).Find(&rows).Error; err != nil || len(rows) == 0 {
 			return err
 		}
-		keys := f.query(tx.Model(&segmentRow{})).Select("project_id, number")
-		return tx.Where("(project_id, segment_number) IN (?)", keys).Order("ordinal").Find(&checks).Error
+		keys := f.query(tx.Model(&segmentRow{})).Select("tenant_id, project_id, number")
+		return tx.Where("(tenant_id, project_id, segment_number) IN (?)", keys).Order("ordinal").Find(&checks).Error
 	})
 	if err != nil {
 		return nil, err

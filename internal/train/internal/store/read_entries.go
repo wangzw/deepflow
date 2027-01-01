@@ -52,8 +52,8 @@ func (s *Store) Entries(ctx context.Context, tx *gorm.DB, f EntryFilter) ([]Entr
 		if err := f.query(tx).Find(&rows).Error; err != nil || len(rows) == 0 {
 			return err
 		}
-		keys := f.query(tx.Model(&entryRow{})).Select("project_id, seq")
-		return tx.Where("(project_id, entry_seq) IN (?)", keys).Order("unit_id").Find(&deps).Error
+		keys := f.query(tx.Model(&entryRow{})).Select("tenant_id, project_id, seq")
+		return tx.Where("(tenant_id, project_id, entry_seq) IN (?)", keys).Order("unit_id").Find(&deps).Error
 	})
 	if err != nil {
 		return nil, err
