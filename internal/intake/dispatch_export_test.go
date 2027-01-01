@@ -74,6 +74,34 @@ func DispatchNotStarted(ctx context.Context, d *Dispatcher, tx *gorm.DB, key ids
 	return d.applyNotStarted(ctx, tx, key, e)
 }
 
+// NewDispatcher calls newDispatcher.
+func NewDispatcher(c DispatchConfig) (*Dispatcher, error) { return newDispatcher(c) }
+
+// DispatchStart calls d's start.
+func DispatchStart(ctx context.Context, d *Dispatcher) error { return d.start(ctx) }
+
+// DispatchStop calls d's stop.
+func DispatchStop(ctx context.Context, d *Dispatcher) error { return d.stop(ctx) }
+
+// DispatchWake calls d's wake.
+func DispatchWake(d *Dispatcher, conv ids.ConversationID) { d.wake(conv) }
+
+// DispatchIdle reports whether no start pass of d is in flight and no line is
+// passing over its conversation.
+func DispatchIdle(d *Dispatcher) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.lines.restarting > 0 {
+		return false
+	}
+	for _, l := range d.lines.byKey {
+		if l.busy {
+			return false
+		}
+	}
+	return true
+}
+
 // SetDigesterTail changes the tail position the digester double answers.
 func SetDigesterTail(d *fakeDigester, tail string) {
 	d.mu.Lock()

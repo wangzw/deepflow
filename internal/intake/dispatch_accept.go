@@ -57,6 +57,8 @@ type assistantDispatcher struct {
 	// tenants holds, per conversation with dispatch work, the tenants it was
 	// seen in; a wake carries no tenant.
 	tenants map[ids.ConversationID]map[tenant.ID]struct{}
+	// lines is the state of the per-conversation processing.
+	lines dispatchLines
 }
 
 // accept implements dispatcher. It moves the conversation's active_at for
