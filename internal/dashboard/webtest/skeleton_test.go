@@ -59,6 +59,16 @@ func withProjects(n int, pending bool) func(map[string]any) {
 	}
 }
 
+// wantPillIcons fails the test unless the header shows n warning or critical
+// pills and each holds an icon hidden from assistive technology.
+func wantPillIcons(t *testing.T, s *Skeleton, n int) {
+	t.Helper()
+	const pills = "body > header :is(.pill-warn, .pill-critical)"
+	if got, icons := s.Count(pills), s.Count(pills+` > svg[aria-hidden="true"]`); got != n || icons != n {
+		t.Errorf("the header shows %d warning or critical pills, %d with an icon; want %d with one each", got, icons, n)
+	}
+}
+
 func waitViolations(t *testing.T, s *Skeleton, n int) []string {
 	t.Helper()
 	deadline := time.Now().Add(waitLimit)
@@ -139,6 +149,7 @@ func TestBrowserHeader(t *testing.T) {
 	if want := []string{"Sample|page|1", "Work||", "Usage||"}; !slices.Equal(tabs, want) {
 		t.Errorf("tabs %q, want %q", tabs, want)
 	}
+	wantPillIcons(t, s, 1)
 	if got, dots := s.Title(), s.Count("body > header > button > span:empty"); got != "(1) deepflow" || dots != 1 {
 		t.Errorf("title %q with %d dots on the conversation button, want (1) deepflow and 1", got, dots)
 	}
@@ -211,6 +222,7 @@ func TestBrowserConnectionBanner(t *testing.T) {
 	s.Stream.Refuse(1000, 503)
 	s.Stream.Drop()
 	s.Wait(`document.querySelector("body > header .pill-warn") !== null`)
+	wantPillIcons(t, s, 2)
 	s.Clock.Tick(3 * time.Minute)
 	if got := s.Text(status); got != "Cannot reach the service; the content is from 3 min ago" {
 		t.Errorf("disconnected for 3 minutes, the header reads %q", got)
