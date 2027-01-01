@@ -123,6 +123,31 @@ func TestHoldReplies(t *testing.T) {
 		h.apply(Release{Unit: "U"})
 		only[Replay](t, h.round())
 	})
+	t.Run("a released urgent build goes on while the recorded tip it builds on is unchanged", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		boardSubmits(t, h, submit("U"))
+		h.apply(submit("X", markUrgent))
+		breakTip(t, h)
+		fetch := wantUrgentBuild(t, h, h.round(), 2, "X", "T0", true)
+		h.fetched(fetch.Key())
+		h.apply(Hold{Unit: "X"})
+		if d := h.apply(Release{Unit: "X"}); d.Reply.Err != nil || len(d.Actions) != 0 {
+			t.Fatalf("release: %+v", d)
+		}
+		wantEntry(t, h.entry(2), EntryBuilding, 2)
+		find[Replay](t, h.round())
+	})
+	t.Run("a released urgent build queues again once the recorded tip has moved", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("X", markUrgent))
+		breakTip(t, h)
+		fetch := wantUrgentBuild(t, h, h.round(), 1, "X", "T0", true)
+		h.fetched(fetch.Key())
+		h.apply(Hold{Unit: "X"})
+		h.state.Branch.RecordedTip = "T1"
+		h.apply(Release{Unit: "X"})
+		wantEntry(t, h.entry(1), EntryQueued, 1)
+	})
 	t.Run("a replay conflict is still reported while held", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))

@@ -115,6 +115,7 @@ func quickScenarios() []namedScenario {
 			units: []scenarioUnit{urgentUnit("b", PriorityHigh)}, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 290,
 		}},
 		{"landing-refused", scenario{units: two, budget: budget{budgetLandingRefused: 1}, ceiling: 3348}},
+		{"pause", scenario{units: two, budget: budget{budgetPause: 1}, ceiling: 828}},
 	}
 }
 
@@ -215,6 +216,8 @@ const (
 	coverRejectedNotRetryable
 	coverRejectedWaiveIncomplete
 	coverAsRebuild
+	coverPause
+	coverResume
 	coverVariants
 )
 
@@ -259,6 +262,7 @@ var coverageNames = [coverVariants]string{
 	coverVoidDisplaced: "Voided displaced_by_urgent", coverVoidRebuildAsUrgent: "Voided rebuild_as_urgent",
 	coverVoidExternalChange: "Voided external_change", coverVoidBranchChanged: "Voided branch_changed",
 	coverVoidTargetMissing: "Voided target_missing",
+	coverPause:             "Pause", coverResume: "Resume",
 }
 
 var voidCoverage = map[VoidReason]int{
@@ -350,6 +354,10 @@ func coverage(s step) coverSet {
 		in = coverHold
 	case Release:
 		in = coverRelease
+	case Pause:
+		in = coverPause
+	case Resume:
+		in = coverResume
 	case Alight:
 		in = coverAlight
 	case FixAnswer:

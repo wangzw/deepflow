@@ -22,7 +22,8 @@ func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 
 // advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build. While the
 // target branch is broken, the urgent entries on the train are dealt with first, a build that is not urgent queues
-// again once its step has ended, and a held urgent build does so once another urgent entry can start.
+// again once its step has ended, and a held urgent build does so once another urgent entry can start. While the
+// project is paused no build moves on.
 func (d *decider) advanceBuilding() {
 	d.forgetRemovedCredentials()
 	broken := d.state.Branch.Broken
@@ -44,7 +45,9 @@ func (d *decider) advanceBuilding() {
 				return
 			}
 		case !e.Held:
-			d.advanceBuild(e)
+			if !d.state.Paused {
+				d.advanceBuild(e)
+			}
 			return
 		case broken:
 			if e.Build.StepKey != "" || d.state.urgentNext() == nil {
@@ -60,6 +63,23 @@ func (d *decider) advanceBuilding() {
 		return
 	}
 	d.startBuild()
+}
+
+// resumeBuild runs when the hold or the pause that kept e's build waiting is lifted. A build whose base has changed,
+// the recorded tip for an urgent build and the next base otherwise, is given up and the entry queues again; while
+// its step still runs the build goes on and boarding checks the base.
+func (d *decider) resumeBuild(e *BoardingEntry) {
+	b := e.Build
+	if e.Status != EntryBuilding || b == nil || b.StepKey != "" {
+		return
+	}
+	base := d.state.nextBase()
+	if b.Urgent {
+		base = d.state.Branch.RecordedTip
+	}
+	if b.Base != base {
+		d.requeueBuild(e)
+	}
 }
 
 // startBuild starts the next build: while the target branch is broken the urgent one, on the recorded tip;
@@ -170,14 +190,11 @@ func (d *decider) emitStep(e *BoardingEntry) {
 }
 
 // board puts the pushed segment on the train, or sends the entry back to the queue when what the build relied
-// on has changed; while the project is paused it leaves the entry building. An urgent segment waits while a segment
-// on the train has a landing intent, and voids every segment on the train as it boards.
+// on has changed. An urgent segment waits while a segment on the train has a landing intent, and voids every
+// segment on the train as it boards.
 func (d *decider) board(e *BoardingEntry) {
 	b := e.Build
 	s := &d.state
-	if s.Paused {
-		return
-	}
 	switch {
 	case b.Urgent && (b.Base != s.Branch.RecordedTip || !s.dependenciesLanded(e) || !s.Branch.Broken),
 		!b.Urgent && (b.Base != s.nextBase() || !s.dependenciesMet(e) || s.Branch.Broken):

@@ -282,10 +282,18 @@ type Release struct {
 	Unit UnitRef
 }
 
+// Pause pauses the project the state belongs to. It is an operation.
+type Pause struct{}
+
+// Resume lifts the project's pause. It is an operation.
+type Resume struct{}
+
 func (Submit) input()             {}
 func (Update) input()             {}
 func (Hold) input()               {}
 func (Release) input()            {}
+func (Pause) input()              {}
+func (Resume) input()             {}
 func (ReplayConflict) input()     {}
 func (CheckFailed) input()        {}
 func (Alight) input()             {}

@@ -52,9 +52,7 @@ func (d *decider) release(in Release) {
 	}
 	e.Held, e.HeldAt, e.BlockingSince = false, time.Time{}, time.Time{}
 	d.settle(e)
-	if e.Status == EntryBuilding && e.Build != nil && e.Build.Base != d.state.nextBase() {
-		d.requeueBuild(e)
-	}
+	d.resumeBuild(e)
 	d.markBlocking()
 }
 

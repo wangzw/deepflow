@@ -61,6 +61,10 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.hold(in)
 	case Release:
 		d.release(in)
+	case Pause:
+		d.pause()
+	case Resume:
+		d.resume()
 	case FixAnswer:
 		d.answer(in.Report, Answer{Kind: AnswerFix, Fix: &in.Fix})
 	case RebuildAnswer:

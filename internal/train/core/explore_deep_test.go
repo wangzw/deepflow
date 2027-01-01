@@ -17,6 +17,7 @@ func deepScenarios() []namedScenario {
 	credentials := quickParamsWith(func(p *TrainParams) { p.BuildCredentials = []string{"token"} })
 	twoFailures := quickParamsWith(func(p *TrainParams) { p.MaxStepFailures = 2 })
 	return []namedScenario{
+		{"pause-hold", scenario{units: two, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 3470}},
 		{"rollback-tip-push", scenario{units: two, budget: budget{budgetRollback: 1, budgetTipPush: 1}, ceiling: 8608}},
 		{"three-dependency", scenario{units: []scenarioUnit{
 			regularUnit("a"), priorityUnit("b"), regularUnit("c", Dependency{Unit: "a", Step: DependencyLanded}),

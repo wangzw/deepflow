@@ -20,8 +20,8 @@ const (
 	// markSettled: every boarding entry has landed or alighted.
 	markSettled
 	// markPriority: bit markPriority+2i while unit i's latest boarding entry is a priority entry that is unfinished,
-	// not held, not awaiting an answer and has every dependency landed, and the target branch is not broken; bit
-	// markPriority+2i+1 once it has landed.
+	// not held, not awaiting an answer and has every dependency landed, the target branch is not broken and the
+	// project is not paused; bit markPriority+2i+1 once it has landed.
 	markPriority
 )
 
@@ -50,6 +50,7 @@ var stepChecks = []stepCheck{
 	{2, checkLandsPassedHead},
 	{3, checkLandsAfterDependencies},
 	{4, checkHeldNotAdvanced},
+	{4, checkPausedNotAdvanced},
 	{5, checkBrokenStopsRegular},
 	{8, checkLandingNotVoided},
 	{10, checkReplies},
@@ -129,7 +130,7 @@ func (sc *scenario) marks(w world) uint64 {
 		if e.Status == EntryLanded {
 			m |= 1 << (markPriority + 2*i + 1)
 		}
-		if e.unfinished() && !e.Held && e.Status != EntryAwaitingAnswer && !s.Branch.Broken &&
+		if e.unfinished() && !e.Held && e.Status != EntryAwaitingAnswer && !s.Branch.Broken && !s.Paused &&
 			!slices.ContainsFunc(e.Dependencies, func(d Dependency) bool { return !hasLanded(s, d.Unit) }) {
 			m |= 1 << (markPriority + 2*i)
 		}
@@ -144,16 +145,16 @@ func property12(g *exploration[world, step]) error {
 }
 
 // property13 fails when a configuration cannot reach one where every boarding entry has landed or alighted, with
-// every transition except submitting a unit no entry depends on, hold, alight of an entry that is not held, and
-// the changes others make on the platform; the caller creating a deleted target branch again counts.
+// every transition except submitting a unit no entry depends on, hold, pause, alight of an entry that is not held,
+// and the changes others make on the platform; the caller creating a deleted target branch again counts.
 func property13(g *exploration[world, step]) error {
 	return g.cannotReach(-1, markSettled, kindsOf(kindSubmitDependency, kindRelease, kindAlightHeld, kindAnswer,
-		kindSuccess, kindFailure, kindPending, kindRound, kindTime, kindTargetRecreated), "property 13")
+		kindSuccess, kindFailure, kindPending, kindRound, kindTime, kindTargetRecreated, kindResume), "property 13")
 }
 
 // property14 fails when a priority entry that is not held, not awaiting an answer and has its dependencies landed
-// cannot land with successful results, rounds and time advances alone, unless the target branch is broken. A
-// regular unit's entry is a priority entry after an update that flips its priority.
+// cannot land with successful results, rounds and time advances alone, unless the target branch is broken or the
+// project is paused. A regular unit's entry is a priority entry after an update that flips its priority.
 func (sc *scenario) property14(g *exploration[world, step]) error {
 	for i, u := range sc.units {
 		if !slices.ContainsFunc(g.marks, func(m uint64) bool { return m&(1<<(markPriority+2*i)) != 0 }) {
@@ -509,6 +510,39 @@ func checkHeldNotAdvanced(_ *scenario, from *world, t *transition[world, step]) 
 	return nil
 }
 
+// checkPausedNotAdvanced checks property 4 for pause: while the project is paused, a transition other than the
+// resume starts no script step, no check and no landing, and voids segments only for a reason in pausedVoids.
+func checkPausedNotAdvanced(_ *scenario, from *world, t *transition[world, step]) error {
+	s := &from.State
+	if _, resumed := t.label.input.(Resume); !s.Paused || resumed {
+		return nil
+	}
+	for _, a := range t.label.actions {
+		switch a := a.(type) {
+		case StartCheck:
+			return fmt.Errorf("a check started on %s while paused", a.Branch)
+		case FastForward:
+			if g := segmentOn(s, func(g *Segment) bool { return g.Tip == a.To }); g == nil || g.Landing == "" {
+				return fmt.Errorf("a landing to %s started while paused", a.To)
+			}
+		default:
+			if loc, ok := stepLocation(a); ok {
+				return fmt.Errorf("%T started on %s while paused", a, loc)
+			}
+		}
+	}
+	for _, ev := range t.label.events {
+		if v, ok := ev.(Voided); ok && !slices.Contains(pausedVoids, v.Reason) {
+			return fmt.Errorf("segment %d of %s voided while paused, reason %s", v.Segment, v.Unit, v.Reason)
+		}
+	}
+	return nil
+}
+
+// pausedVoids are the reasons a segment may be voided for while the project is paused: a cascade, an alight, and a
+// change others made on the platform.
+var pausedVoids = []VoidReason{VoidCascaded, VoidAlight, VoidExternalChange, VoidBranchChanged, VoidTargetMissing}
+
 // checkBrokenStopsRegular checks property 5: while the target branch is broken, a transition starts no check for a
 // regular segment and no landing of a regular segment that had no landing intent.
 func checkBrokenStopsRegular(_ *scenario, from *world, t *transition[world, step]) error {
@@ -683,7 +717,7 @@ func checkGoneEvent(_ *scenario, from *world, t *transition[world, step]) error 
 
 func isOperation(in Input) bool {
 	switch in.(type) {
-	case Submit, Update, Hold, Release, Alight:
+	case Submit, Update, Hold, Release, Alight, Pause, Resume:
 		return true
 	}
 	_, _, answer := answerOf(in)
@@ -767,7 +801,8 @@ func (sc *scenario) sameState(a, b *State, w *world) bool {
 // not, "landing in progress" exactly when the entry's segment has a landing intent (for an update, one that changes
 // the dependencies), "build location not yet yielded" exactly when the caller has not read the yield that a release
 // or a submit after an alight waits for, the sequence number of the entry a submit meets or creates, an update's
-// values on the entry once it is accepted, and for an answer what answerReply checks.
+// values on the entry once it is accepted, and for an answer what answerReply checks. A pause or a resume is
+// accepted without an outcome.
 func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 	s, r := &from.State, t.label.reply
 	switch in := t.label.input.(type) {
@@ -811,6 +846,11 @@ func definedReply(sc *scenario, from *world, t *transition[world, step]) error {
 				return fmt.Errorf("alight of %s, landing in progress: %t, %s", in.Unit, landing, replyText(r))
 			}
 		}
+	case Pause, Resume:
+		if err := checkRejection(in, r); err != nil {
+			return err
+		}
+		return checkOutcome(in, nil, r)
 	default:
 		if n, a, ok := answerOf(in); ok {
 			return answerReply(s, n, a, in, r)
@@ -1204,6 +1244,10 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	brokenAwaiting := changed(brokenA, func(w *world) { w.State.Segments[0].Status = SegmentAwaitingCheck })
 	startA := []Action{StartCheck{keyed: keyed{"check/1"}, Branch: "train/1", Tip: "T0+a"}}
 	landA := []Action{FastForward{keyed: keyed{"ff/1"}, Target: "main", From: "T0", To: "T0+a"}}
+	pausedA := changed(valid, func(w *world) { w.State.Paused, w.State.PausedAt = true, epoch })
+	pausedAwaiting := changed(pausedA, func(w *world) { w.State.Segments[0].Status = SegmentAwaitingCheck })
+	replayB := []Action{Replay{keyed: keyed{"replay/2/2"}, Location: location("b"), Base: "T0+a"}}
+	deadlineVoid := []Event{Voided{Unit: "a", Segment: 1, Reason: VoidDeadline, Next: NextAwaitAnswer}}
 	holdPending := changed(valid, func(w *world) {
 		w.State.Entries[1].Held, w.State.Entries[1].HoldYieldPending = true, true
 	})
@@ -1336,6 +1380,21 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 			},
 			{"held entry's segment voided by an answer", 4, sc, heldA, at(kindAnswer, RebuildAnswer{Report: 1}, &Reply{},
 				[]Event{Voided{Unit: "a", Segment: 1, Reason: VoidAnswer, Next: NextRequeue}}, nil, heldA)},
+			{"landing started while paused", 4, sc, pausedA, at(kindRound, nil, nil, nil, landA, pausedA)},
+			{
+				"a landing intent from before the pause goes on", 0, sc,
+				changed(pausedA, func(w *world) { w.State.Segments[0].Landing = "ff/1" }),
+				at(kindSuccess, TipReadDone{Key: "tip/1", Tip: "T0"}, nil, nil, landA, pausedA),
+			},
+			{"check started while paused", 4, sc, pausedAwaiting, at(kindRound, nil, nil, nil, startA, pausedAwaiting)},
+			{"script step started while paused", 4, sc, pausedA, at(kindRound, nil, nil, nil, replayB, pausedA)},
+			{"segment voided by the deadline while paused", 4, sc, pausedA, at(kindTime, nil, nil, deadlineVoid, nil, pausedA)},
+			{"segment voided by an external change while paused", 0, sc, pausedA, at(kindSuccess, read("T0+X"), nil, externalVoid, nil, pausedA)},
+			{"the resume lifts the pause", 0, sc, pausedA, applied(sc, pausedA, kindResume, Resume{})},
+			{"pause accepted", 0, sc, valid, applied(sc, valid, kindPause, Pause{})},
+			{"pause rejected", 10, sc, valid, at(kindPause, Pause{}, &Reply{Err: ErrUnitNotSubmitted}, nil, nil, valid)},
+			{"resume replied an outcome", 10, sc, pausedA, at(kindResume, Resume{}, &Reply{Outcome: EntryLanded}, nil, nil, valid)},
+			{"repeated pause changes the state", 10, &everyHold, valid, applied(&everyHold, valid, kindPause, Pause{})},
 			{
 				"segment with a landing intent voided", 8, sc, changed(valid, func(w *world) { w.State.Segments[0].Landing = "ff/1" }),
 				at(kindRound, nil, nil, nil, nil, changed(valid, func(w *world) { w.State.Segments[0].Status = SegmentVoided })),
@@ -1431,6 +1490,7 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 		})
 		held := changed(queued, func(w *world) { w.State.Entries[0].Held = true })
 		broken := changed(queued, func(w *world) { w.State.Branch.Broken = true })
+		paused := changed(queued, func(w *world) { w.State.Paused, w.State.PausedAt = true, epoch })
 		prio := &scenario{units: []scenarioUnit{{unit: "a", priority: PriorityHigh}}, params: quickParams()}
 		updated := &scenario{units: []scenarioUnit{{unit: "a", priority: PriorityRegular}}, params: quickParams()}
 		for _, c := range []struct {
@@ -1446,6 +1506,10 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				toyEdge{0, 1, kindRound}, toyEdge{1, 1, kindRound}, toyEdge{1, 0, kindHold})},
 			{"only a hold leads on", 13, false, property13, worldGraph(sc, []world{queued, landed}, toyEdge{0, 1, kindHold})},
 			{"a release leads on", 13, true, property13, worldGraph(sc, []world{queued, landed}, toyEdge{0, 1, kindRelease})},
+			{"only a pause leads on", 13, false, property13, worldGraph(sc, []world{queued, landed}, toyEdge{0, 1, kindPause})},
+			{"a resume leads on", 13, true, property13, worldGraph(sc, []world{queued, landed}, toyEdge{0, 1, kindResume})},
+			{"a priority entry waits while the project is paused", 14, true, prio.property14, worldGraph(prio,
+				[]world{paused, landed}, toyEdge{0, 1, kindResume})},
 			{"a priority entry waits for a release", 14, false, prio.property14, worldGraph(prio, []world{queued, landed},
 				toyEdge{0, 1, kindRelease})},
 			{"a held priority entry waits for a release", 14, true, prio.property14, worldGraph(prio, []world{held, landed},

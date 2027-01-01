@@ -43,6 +43,8 @@ const (
 	// kindTargetRecreated creates the deleted target branch again at a commit of its former history; the caller
 	// does it.
 	kindTargetRecreated
+	kindPause
+	kindResume
 )
 
 var kindNames = [...]string{
@@ -51,6 +53,7 @@ var kindNames = [...]string{
 	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time", kindPending: "pending",
 	kindExternalPush: "external push", kindTipPush: "segment tip push", kindBranchDeleted: "branch deleted",
 	kindRollback: "rollback", kindTargetDeleted: "target deleted", kindTargetRecreated: "target recreated",
+	kindPause: "pause", kindResume: "resume",
 }
 
 // budgetClass is a class of events a scenario limits.
@@ -92,6 +95,7 @@ const (
 	budgetTipInfra
 	// budgetLandingRefused limits the fast-forwards the protection rules refuse.
 	budgetLandingRefused
+	budgetPause
 	budgetClasses
 	noBudget budgetClass = -1
 )
@@ -291,12 +295,14 @@ func (sc *scenario) unitIndex(u UnitRef) int {
 // location is the build location the caller gives with each submit of unit u.
 func location(u UnitRef) BuildLocationRef { return BuildLocationRef("loc-" + u) }
 
-// next emits, in this order: the caller's operations on each unit, the answers to each open report, the results
-// of each action in flight, a round, a time advance, and the changes others make on the platform.
+// next emits, in this order: the caller's operations on each unit, the pause and the resume of the project, the
+// answers to each open report, the results of each action in flight, a round, a time advance, and the changes
+// others make on the platform.
 func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 	for i := range sc.units {
 		sc.operate(w, i, emit)
 	}
+	sc.pauseOrResume(w, emit)
 	for _, n := range w.Open {
 		if err := sc.answer(w, n, emit); err != nil {
 			return err
@@ -545,6 +551,21 @@ func (sc *scenario) updates(w world, i int) []Update {
 		switched.Dependencies = u.deps
 	}
 	return []Update{flipped, switched}
+}
+
+// pauseOrResume emits the caller's pause and resume of the project in every configuration of a scenario with a pause
+// budget; a pause that pauses spends it. A scenario without one leaves both out: the resume could only repeat.
+func (sc *scenario) pauseOrResume(w world, emit func(transition[world, step])) {
+	if sc.budget[budgetPause] == 0 {
+		return
+	}
+	sc.operation(w, kindPause, Pause{}, emit, func(Decision, *world) budgetClass {
+		if w.State.Paused {
+			return noBudget
+		}
+		return budgetPause
+	})
+	sc.operation(w, kindResume, Resume{}, emit, func(Decision, *world) budgetClass { return noBudget })
 }
 
 // operation emits one operation. spend updates what the caller read and names the budget class the operation
