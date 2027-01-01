@@ -32,6 +32,11 @@ type handler func(ctx context.Context, r store.ActionRecord, started func()) res
 type result struct {
 	input core.Input
 	outcome
+	// reissue asks the settle to renew the record under a new platform key, after a retry the platform did not
+	// apply. It is ignored with an input or a failure.
+	reissue bool
+	// wake asks for a processing of the project once a result without an input is written.
+	wake bool
 }
 
 var (
@@ -199,8 +204,15 @@ func (e *Executor) settle(ctx context.Context, r store.ActionRecord, res result)
 	switch {
 	case res.input != nil:
 		err = e.line.Deliver(ctx, r.Project, r.Target, res.input, e.finish(r, res.outcome, now))
+	case res.failure == nil && res.reissue:
+		err = e.repo.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+			_, rerr := e.reissue(ctx, tx, r, now)
+			return rerr
+		})
 	case res.failure == nil:
-		err = e.repo.Transact(ctx, e.finish(r, res.outcome, now))
+		if err = e.repo.Transact(ctx, e.finish(r, res.outcome, now)); err == nil && res.wake {
+			e.line.Wake(ctx, r.Project)
+		}
 	default:
 		return e.keepTrying(ctx, r, res.outcome, now)
 	}
@@ -281,4 +293,21 @@ func (e *Executor) prune(ctx context.Context, project ids.ProjectID, now time.Ti
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelError, "finished action records not pruned",
 			slog.String("project", string(project)), slog.String("error_class", errorClass(err)))
 	}
+}
+
+// progress writes command and step into the unfinished record of r's try, in its own transaction, and keeps the
+// stored command when command is empty. It returns errStale when the record is finished or has another Seq.
+func (e *Executor) progress(ctx context.Context, r store.ActionRecord, command ids.CommandID, step string) error {
+	return e.repo.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+		stored, err := e.current(ctx, tx, r)
+		if err != nil {
+			return err
+		}
+		if command != "" {
+			stored.CommandID = command
+		}
+		stored.Step = step
+		_, err = e.repo.UpdateAction(ctx, tx, stored)
+		return err
+	})
 }

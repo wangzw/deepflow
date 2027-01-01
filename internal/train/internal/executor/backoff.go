@@ -32,6 +32,8 @@ type failure struct {
 	lastError string
 	// retryAt is when the platform allows the next try; zero when it gave no time.
 	retryAt time.Time
+	// call is the kind of the call that failed, when it is one of several the action makes; empty otherwise.
+	call train.ActionKind
 }
 
 // credentialsMissing fails a step whose build credentials, named by names, are unavailable.
@@ -110,10 +112,12 @@ type outcome struct {
 }
 
 // tried returns r after one more try that ended in o at now. A failure keeps the time of the first consecutive
-// failure, sets the blocked fields and the next try; a success clears them.
+// failure, sets the blocked fields and the next try; a success clears them. Step names the failing call of a failure
+// that names one and is empty otherwise.
 func (o outcome) tried(r store.ActionRecord, now time.Time) store.ActionRecord {
 	r.Attempts++
 	r.Result = o.result
+	r.Step = ""
 	f := o.failure
 	if f == nil {
 		r.NextTryAt, r.FirstFailedAt, r.LastError = time.Time{}, time.Time{}, ""
@@ -125,6 +129,7 @@ func (o outcome) tried(r store.ActionRecord, now time.Time) store.ActionRecord {
 	}
 	r.BlockedClass, r.BlockedDirectory, r.BlockedCredentials = f.class, f.directory, slices.Clone(f.credentials)
 	r.LastError = oneLine(f.lastError)
+	r.Step = string(f.call)
 	r.NextTryAt = now.Add(retryDelay(r.Attempts))
 	if f.retryAt.After(now) {
 		r.NextTryAt = f.retryAt
