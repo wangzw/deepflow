@@ -34,8 +34,8 @@ type file interface {
 // Store keeps the output streams under one root directory. It opens, creates
 // and syncs every file and directory through the root, so no path, not even
 // one through a symbolic link, leads outside it. A Store holds the root open
-// for its whole life and has no Close: a program keeps one Store per root for
-// as long as it uses the root.
+// until Close: a program keeps one Store per root for as long as it uses the
+// root.
 type Store struct {
 	root string
 	dir  *os.Root
@@ -89,6 +89,18 @@ func NewStore(root string) (*Store, error) {
 		wrap: func(f *os.File) file { return f },
 		live: make(map[string]*stream),
 	}, nil
+}
+
+// Close releases the root directory. Afterwards every call that opens a file
+// or directory of the store fails with an error matching os.ErrClosed: Writer,
+// Reader, and Info of a stream without a live Writer. Writers and Readers
+// opened before keep their files until their own Close. Close is safe to call
+// more than once.
+func (s *Store) Close() error {
+	if err := s.dir.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", s.root, err)
+	}
+	return nil
 }
 
 // Writer opens the stream of key for appending. It creates the file and its

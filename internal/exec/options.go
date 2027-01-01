@@ -24,7 +24,10 @@ type MountSource struct {
 // only one ReadSessionRecord and ListSessionRecords read below. SSHAgent is
 // the name under which host declares the SSH agent to the credential module,
 // empty when none is declared. KnownHosts may name a file that does not
-// exist.
+// exist. RunTokenPrefix is the variable-name prefix of the credentials
+// another module registers, agent's run tokens: names under it are looked up
+// in the credential module by name and never synced from the credential
+// directory; empty skips nothing.
 type Options struct {
 	DataDir          string
 	ProgramDir       string
@@ -35,6 +38,7 @@ type Options struct {
 	CredentialDir    string
 	KnownHosts       string
 	SSHAgent         string
+	RunTokenPrefix   string
 	MountSources     []MountSource
 }
 
@@ -63,6 +67,9 @@ func (o Options) Validate() error {
 	}
 	if o.KnownHosts != "" {
 		checkPath(add, "KnownHosts", o.KnownHosts)
+	}
+	if o.RunTokenPrefix != "" && CheckVariableName(o.RunTokenPrefix) != nil {
+		add("exec options: RunTokenPrefix %q is not a variable name", o.RunTokenPrefix)
 	}
 
 	names := make(map[string]bool, len(o.MountSources))

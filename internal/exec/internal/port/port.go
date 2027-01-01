@@ -129,7 +129,7 @@ type Project struct {
 	Root, Remote string
 }
 
-// Platform is a code hosting platform of registered projects.
+// Platform is a code hosting platform the service supports.
 type Platform struct {
 	Address string
 	// Credential is the platform token's credential id in the credential
@@ -148,7 +148,9 @@ type External interface {
 	// Project returns a registered project, or exec.ErrNoSuchProject.
 	Project(ctx context.Context, id ids.ProjectID) (Project, error)
 
-	// Platforms returns the platforms of registered projects. The token
-	// credential's fields are username and password, mapped by name.
+	// Platforms returns every platform the service supports, whatever
+	// projects are registered, each with its token credential or why there
+	// is none. The token credential's fields are username and password,
+	// mapped by name.
 	Platforms(ctx context.Context) ([]Platform, error)
 }

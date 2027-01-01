@@ -49,7 +49,7 @@ The full list is "架构不变量" in `docs/design/architecture.md`. The ones th
 - Script steps are subcommands of `cmd/deepflow-step`, contributed by the module that initiates them; they run git only through `internal/stepkit`'s `Git` and report outcomes only with its exit codes.
 - An upper module calls a lower one through an interface declared in its own package, whose signatures use only `internal/base` types and the module's own; the adapter to the lower module's capability lives in the upper module's assembly.
 - Query methods take the caller's transaction as `tx *gorm.DB`; nil means the method opens a read-only one with `dbtx.ReadOnly`.
-- Each module's root package `internal/<module>` holds its public contract and `ModuleName` (and may hold `Options`); `Module(Options) core.Module` lives in `internal/<module>/assembly`, which may import the module's implementation subpackages; the root package imports none of its own subpackages. Tables are named `<module>_<name>`.
+- Each module's root package `internal/<module>` holds its public contract and `ModuleName` (and may hold `Options`); the module provides `Module(Options) core.Module` in `internal/<module>/assembly`, or `Modules(Options) []core.Module` instead when one instance cannot serve all its descriptors (like `exec`); the assembly package may import the module's implementation subpackages; the root package imports none of its own subpackages. Tables are named `<module>_<name>`.
 
 When code and a document disagree, fix whichever is wrong in the same commit; a change to a rule in `flow` or `train` also updates the properties section of that module's document.
 
