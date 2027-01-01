@@ -8,17 +8,24 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // BackfillUsage is agent.TelemetrySupport's method. It runs in tx, bound to
-// ctx, and opens no transaction of its own. A model named more than once in
+// ctx, and opens no transaction of its own. A nil tx or one outside a
+// transaction gives an error wrapping dbtx.ErrNotTransaction and
+// agent.ErrInvalidRequest before any statement. A model named more than once in
 // u.Usage is added up. A refused call writes nothing and registers no bump; the
 // bump is registered with changeseq.BumpAfterCommit on ctx before the writes,
 // and its error comes back unchanged.
 func (s *Store) BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunID, u agent.UsageBackfill) error {
-	if tx == nil {
-		return fmt.Errorf("%w: backfill of run %s without a transaction", agent.ErrInvalidRequest, run)
+	inTx := false
+	if tx != nil {
+		_, inTx = tx.Statement.ConnPool.(gorm.TxCommitter)
+	}
+	if !inTx {
+		return fmt.Errorf("%w: %w: backfill of run %s outside a transaction", dbtx.ErrNotTransaction, agent.ErrInvalidRequest, run)
 	}
 	tx = tx.WithContext(ctx)
 	r, err := runByID(tx, run)

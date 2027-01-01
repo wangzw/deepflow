@@ -47,6 +47,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -639,7 +640,7 @@ func (f *Fake) BackfillUsage(_ context.Context, tx *gorm.DB, run ids.RunID, u ag
 	defer f.mu.Unlock()
 	f.record("BackfillUsage", run, u)
 	if tx == nil {
-		return fmt.Errorf("%w: tx is nil", agent.ErrInvalidRequest)
+		return fmt.Errorf("%w: %w: tx is nil", dbtx.ErrNotTransaction, agent.ErrInvalidRequest)
 	}
 	r, ok := f.runs[run]
 	if !ok {

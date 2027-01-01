@@ -12,6 +12,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -479,8 +480,8 @@ func TestFakeBackfill(t *testing.T) {
 		PossiblyLow: true,
 	}
 
-	if err := f.BackfillUsage(ctx, nil, st.Run, u); !errors.Is(err, agent.ErrInvalidRequest) {
-		t.Fatalf("nil tx: %v", err)
+	if err := f.BackfillUsage(ctx, nil, st.Run, u); !errors.Is(err, dbtx.ErrNotTransaction) || !errors.Is(err, agent.ErrInvalidRequest) {
+		t.Fatalf("nil tx: %v, want ErrNotTransaction and ErrInvalidRequest", err)
 	}
 	if err := f.BackfillUsage(ctx, tx, ids.New[ids.RunID](), u); !errors.Is(err, agent.ErrUnknownRun) {
 		t.Fatalf("unknown run: %v", err)

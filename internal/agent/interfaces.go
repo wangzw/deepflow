@@ -137,11 +137,13 @@ type TelemetrySupport interface {
 
 	// BackfillUsage writes, with source backfill, the usage of a run that has
 	// an outcome and no total, and changes no other run; a second backfill of
-	// the same run replaces the first. tx is the caller's write transaction and
-	// must not be nil. agent's change sequence rises after that transaction
-	// commits, so the caller opens it with speed's db.Transact; otherwise the
-	// error wraps speed's db.ErrNoAfterCommit. Errors: ErrInvalidRequest (nil
-	// tx), ErrUnknownRun, ErrNotBackfillable (a total or no outcome yet).
+	// the same run replaces the first. tx is the caller's write transaction;
+	// a nil tx or one outside a transaction is refused before any statement
+	// with an error wrapping dbtx.ErrNotTransaction and ErrInvalidRequest.
+	// agent's change sequence rises after that transaction commits, so the
+	// caller opens it with speed's db.Transact; otherwise the error wraps
+	// speed's db.ErrNoAfterCommit. Errors: ErrUnknownRun, ErrNotBackfillable
+	// (a total or no outcome yet).
 	BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunID, u UsageBackfill) error
 }
 

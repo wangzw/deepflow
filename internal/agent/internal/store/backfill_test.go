@@ -12,6 +12,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
+	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -99,8 +100,10 @@ func TestBackfillOnlyThisRun(t *testing.T) {
 	}
 }
 
-// TestBackfillRefusals checks the refusals of BackfillUsage and that a refused
-// call writes nothing and raises no sequence when the caller commits anyway.
+// TestBackfillRefusals checks the refusals of BackfillUsage, that a nil tx or
+// one outside a transaction is refused before any statement, and that a
+// refused call writes nothing and raises no sequence when the caller commits
+// anyway.
 func TestBackfillRefusals(t *testing.T) {
 	f := newWriteFixture(t)
 	session := ids.New[ids.SessionID]()
@@ -113,8 +116,30 @@ func TestBackfillRefusals(t *testing.T) {
 	before := []runSnapshot{f.snapshot(t, f.ctxA, total), f.snapshot(t, f.ctxA, open)}
 	seq := f.changes.ChangeSeq()
 
-	if err := f.store.BackfillUsage(f.ctxA, nil, total, fill); !errors.Is(err, agent.ErrInvalidRequest) {
-		t.Errorf("nil tx: err = %v", err)
+	statements := 0
+	count := func(*gorm.DB) { statements++ }
+	cb := f.handle.Callback()
+	for _, err := range []error{
+		cb.Query().Before("gorm:query").Register("test:count-query", count),
+		cb.Row().Before("gorm:row").Register("test:count-row", count),
+		cb.Raw().Before("gorm:raw").Register("test:count-raw", count),
+		cb.Create().Before("gorm:create").Register("test:count-create", count),
+		cb.Update().Before("gorm:update").Register("test:count-update", count),
+		cb.Delete().Before("gorm:delete").Register("test:count-delete", count),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tx := range map[string]*gorm.DB{"nil tx": nil, "handle outside a transaction": f.handle} {
+		statements = 0
+		err := f.store.BackfillUsage(f.ctxA, tx, total, fill)
+		if !errors.Is(err, dbtx.ErrNotTransaction) || !errors.Is(err, agent.ErrInvalidRequest) {
+			t.Errorf("%s: err = %v, want ErrNotTransaction and ErrInvalidRequest", name, err)
+		}
+		if statements != 0 {
+			t.Errorf("%s: %d statements before the refusal, want none", name, statements)
+		}
 	}
 	for _, c := range []struct {
 		name string
