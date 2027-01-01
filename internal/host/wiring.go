@@ -10,6 +10,7 @@ import (
 	"github.com/vislake/speed/pkg/core"
 	"github.com/vislake/speed/pkg/sandbox/docker"
 
+	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/intake"
@@ -41,6 +42,7 @@ var wiring = []wiringEntry{
 	{module: intake.ModuleName, build: wireIntake},
 	{module: stats.ModuleName, build: wireStats},
 	{module: telemetry.ModuleName, build: wireTelemetry},
+	{module: agent.ModuleName, build: wireAgent},
 	{module: exec.ModuleName, build: wireExec},
 	{module: external.ModuleName, build: wireExternal},
 }

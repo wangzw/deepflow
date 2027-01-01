@@ -77,7 +77,7 @@ func TestStatsWired(t *testing.T) {
 	for _, e := range wiring {
 		names = append(names, e.module)
 	}
-	if want := []string{intake.ModuleName, stats.ModuleName, telemetry.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
+	if want := []string{intake.ModuleName, stats.ModuleName, telemetry.ModuleName, agent.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
 		t.Errorf("wiring entries %v, want %v", names, want)
 	}
 	modules, err := wiring[at].build(wireInput{cfg: asmConfig(t)})

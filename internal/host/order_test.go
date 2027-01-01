@@ -296,6 +296,7 @@ func orderRun(t *testing.T, entries []wiringEntry) {
 // architecture's dependency graph.
 func TestStartupOrder(t *testing.T) {
 	t.Run("production wiring", func(t *testing.T) { orderRun(t, serveEntries(newAsmVerifier())) })
+	t.Run("production wiring with agent", func(t *testing.T) { orderRun(t, append(agentEntries(), asmToolWiring())) })
 	t.Run("business modules", func(t *testing.T) {
 		orderRun(t, append([]wiringEntry{asmVerifierWiring(newAsmVerifier()), asmToolWiring()}, orderBusinessEntries()...))
 	})

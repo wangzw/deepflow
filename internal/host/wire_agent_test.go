@@ -1,0 +1,177 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vislake/speed/pkg/authn"
+	"github.com/vislake/speed/pkg/core"
+
+	"github.com/wangzw/deepflow/internal/agent"
+	agentassembly "github.com/wangzw/deepflow/internal/agent/assembly"
+	"github.com/wangzw/deepflow/internal/base/querykind"
+	"github.com/wangzw/deepflow/internal/exec"
+	"github.com/wangzw/deepflow/internal/telemetry"
+)
+
+// agentEntries returns the production wiring list with agent's own entry and
+// no test verifier, extra, and the stand-ins asmStubs adds for the modules
+// that no entry wires.
+func agentEntries(extra ...wiringEntry) []wiringEntry {
+	return asmStubs(append(slices.Clone(wiring), extra...))
+}
+
+// agentEntry returns agent's production wiring entry.
+func agentEntry(t *testing.T) wiringEntry {
+	t.Helper()
+	at := slices.IndexFunc(wiring, func(e wiringEntry) bool { return e.module == agent.ModuleName })
+	if at < 0 {
+		t.Fatalf("no wiring entry is for module %s", agent.ModuleName)
+	}
+	return wiring[at]
+}
+
+// TestAgentWiringEntry checks agent's wiring entry: its place in the module
+// order, the modules it returns, the options it derives from the
+// configuration with an IPv6 address bracketed, and a bad value refused
+// naming the field.
+func TestAgentWiringEntry(t *testing.T) {
+	entry := agentEntry(t)
+	index := func(module string) int {
+		return slices.IndexFunc(wiring, func(e wiringEntry) bool { return e.module == module })
+	}
+	if at := index(agent.ModuleName); at <= index(telemetry.ModuleName) || at >= index(exec.ModuleName) {
+		t.Errorf("agent's entry is at %d, telemetry's at %d, exec's at %d; want it after telemetry and before exec",
+			at, index(telemetry.ModuleName), index(exec.ModuleName))
+	}
+
+	cfg := asmConfig(t)
+	cfg.Network.SandboxAddress = netip.MustParseAddrPort("[fd00::1]:17400")
+	cfg.Sandbox.DefaultImage = "registry.example/base:1"
+	cfg.Sessions.TranscriptRetentionDays = 30
+	modules, err := entry.build(wireInput{cfg: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{agent.ModuleName, agent.ModuleName + ".assistant", agent.ModuleName + ".verifier", agentTenancyModule}
+	if got := asmModuleNames(modules); !slices.Equal(got, want) {
+		t.Errorf("modules %v, want %v", got, want)
+	}
+	wantOptions := agentassembly.Options{
+		MCPURL:            "http://[fd00::1]:17400/mcp",
+		TelemetryURL:      "http://[fd00::1]:17400/otel/v1/logs",
+		ClaudeConfigDir:   cfg.Paths.ClaudeConfigDir,
+		ServiceDir:        cfg.Paths.ServiceDir,
+		ServiceMemoryDir:  filepath.Join(cfg.Paths.MemoryRoot, "service"),
+		DefaultImage:      "registry.example/base:1",
+		CleanupPeriodDays: 30,
+		ToolsEndpoint:     "tools",
+	}
+	if got := agentOptions(cfg); got != wantOptions {
+		t.Errorf("options %+v, want %+v", got, wantOptions)
+	}
+	cfg.Network.SandboxAddress = netip.MustParseAddrPort("192.0.2.7:17400")
+	if got := agentOptions(cfg); got.MCPURL != "http://192.0.2.7:17400/mcp" || got.TelemetryURL != "http://192.0.2.7:17400/otel/v1/logs" {
+		t.Errorf("URLs %q and %q for an IPv4 address", got.MCPURL, got.TelemetryURL)
+	}
+
+	bad := asmConfig(t)
+	bad.Sandbox.DefaultImage = ""
+	if _, err := entry.build(wireInput{cfg: bad}); err == nil || !strings.Contains(err.Error(), "DefaultImage") {
+		t.Errorf("build with no default image: %v, want an error naming DefaultImage", err)
+	}
+}
+
+// TestAgentWired checks a running service with agent's production entry: the
+// registry resolves agent's seven capabilities, the run scheme is guarded on
+// the endpoints sessions call, no OAuth discovery address is mounted, the
+// service memory directory exists with its mode, and the service log holds no
+// Warn or Error record.
+func TestAgentWired(t *testing.T) {
+	cfg := asmConfig(t)
+	type resolved struct {
+		kinds []string
+		err   error
+	}
+	got := make(chan resolved, 1)
+	probe := asmEntry("agenttest-probe", core.Module{
+		Name: "agenttest.probe",
+		Requires: []core.Requirement{
+			{Token: (*agent.Sessions)(nil)},
+			{Token: (*agent.AssistantSessions)(nil)},
+			{Token: (*agent.Reads)(nil)},
+			{Token: (*agent.TelemetrySupport)(nil)},
+			{Token: (*agent.Callers)(nil)},
+			{Token: (*querykind.Source)(nil)},
+			{Token: (*authn.Verifier)(nil)},
+		},
+		Start: func(_ context.Context, reg *core.Registry, _ any) error {
+			var r resolved
+			_, e1 := core.Resolve[agent.Sessions](reg)
+			_, e2 := core.Resolve[agent.AssistantSessions](reg)
+			_, e3 := core.Resolve[agent.Reads](reg)
+			_, e4 := core.Resolve[agent.TelemetrySupport](reg)
+			_, e5 := core.Resolve[agent.Callers](reg)
+			_, e6 := core.Resolve[authn.Verifier](reg)
+			r.err = errors.Join(e1, e2, e3, e4, e5, e6)
+			for _, s := range core.ResolveAll[querykind.Source](reg) {
+				for _, k := range s.Kinds() {
+					r.kinds = append(r.kinds, k.Descriptor().Name)
+				}
+			}
+			got <- r
+			return nil
+		},
+	})
+	watch := newServeWatch()
+	run := serveRunOf(t, cfg, watch, agentEntries(watch.entry(), probe))
+	open := run.waitOpen(t)
+
+	r := <-got
+	if r.err != nil {
+		t.Errorf("resolving agent's capabilities: %v", r.err)
+	}
+	if !slices.ContainsFunc(r.kinds, func(k string) bool { return strings.HasPrefix(k, agent.ModuleName+".") }) {
+		t.Errorf("query kinds %v, want agent's", r.kinds)
+	}
+
+	dir := filepath.Join(cfg.Paths.MemoryRoot, "service")
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Errorf("service memory directory %s: %v, %v; want a directory with mode 0700", dir, info, err)
+	}
+
+	token := "dfr_" + strings.Repeat("A", 43)
+	json := map[string]string{"Content-Type": "application/json"}
+	for _, req := range []struct {
+		name, path string
+		header     map[string]string
+	}{
+		{"MCP with an unknown token", mcpServerPath, map[string]string{"Content-Type": "application/json", "Authorization": asmRunScheme + " " + token}},
+		{"tool without a token", "/api/tools/agent/ask_question", json},
+		{"telemetry without a token", telemetry.ReceivePath, json},
+	} {
+		resp := serveDo(t, http.MethodPost, open.sessions, req.path, "", req.header, "{}")
+		scheme, _, _ := strings.Cut(resp.header.Get("WWW-Authenticate"), " ")
+		if resp.status != http.StatusUnauthorized || !strings.EqualFold(scheme, asmRunScheme) {
+			t.Errorf("%s: POST %s: status %d, WWW-Authenticate %q, want 401 asking for %s",
+				req.name, req.path, resp.status, resp.header.Get("WWW-Authenticate"), asmRunScheme)
+		}
+	}
+	for _, path := range []string{"/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/mcp"} {
+		if resp := serveDo(t, http.MethodGet, open.sessions, path, "", nil, ""); resp.status != http.StatusNotFound {
+			t.Errorf("GET %s on the sessions listener: status %d, want 404", path, resp.status)
+		}
+	}
+
+	if err := run.stop(t); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	asmHealthy(t, cfg)
+}

@@ -53,7 +53,7 @@ func TestAssemblyModules(t *testing.T) {
 	var want []core.Module
 	want = append(want, speedModules(nil, asmBackend(t))...)
 	want = append(want, core.Module{Name: ModuleName}, core.Module{Name: asmVerifierModule}, core.Module{Name: asmToolModule}, own, glue)
-	for _, e := range asmStubs(wiring) {
+	for _, e := range asmStubs(asmProduction()) {
 		built, err := e.build(wireInput{cfg: cfg})
 		if err != nil {
 			t.Fatal(err)

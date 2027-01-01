@@ -315,12 +315,20 @@ func asmBusinessModule(token core.Token) (string, bool) {
 	return "", false
 }
 
+// asmProduction returns the production wiring list without agent's entry.
+// Agent's modules provide the verifier of the run scheme the kit's test
+// verifier also claims, so only agent's own tests assemble its entry; every
+// other test leaves it out and gets the stand-in asmStubs adds for agent.
+func asmProduction() []wiringEntry {
+	return slices.DeleteFunc(slices.Clone(wiring), func(e wiringEntry) bool { return e.module == agent.ModuleName })
+}
+
 // asmAssemble builds the assembly of cfg with the stub backend, the test
-// verifier, the test tool, the production wiring list, entries and the
-// stand-ins asmStubs adds for them.
+// verifier, the test tool, the production wiring list without agent's entry,
+// entries and the stand-ins asmStubs adds for them.
 func asmAssemble(t *testing.T, cfg Config, entries ...wiringEntry) (*assembly, error) {
 	t.Helper()
-	all := append(slices.Clone(wiring), asmVerifierWiring(newAsmVerifier()), asmToolWiring())
+	all := append(asmProduction(), asmVerifierWiring(newAsmVerifier()), asmToolWiring())
 	return newAssembly(t.Context(), cfg, asmBackend(t), asmStubs(append(all, entries...)), io.Discard)
 }
 

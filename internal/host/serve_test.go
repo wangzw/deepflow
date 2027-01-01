@@ -40,10 +40,11 @@ func (v *asmVerifier) issue(run string) string {
 	return token
 }
 
-// serveEntries returns the production wiring list, the test verifier v, the
-// test tool, extra and the stand-ins asmStubs adds for them.
+// serveEntries returns the production wiring list without agent's entry, the
+// test verifier v, the test tool, extra and the stand-ins asmStubs adds for
+// them.
 func serveEntries(v *asmVerifier, extra ...wiringEntry) []wiringEntry {
-	return asmStubs(append(append(slices.Clone(wiring), asmVerifierWiring(v), asmToolWiring()), extra...))
+	return asmStubs(append(append(asmProduction(), asmVerifierWiring(v), asmToolWiring()), extra...))
 }
 
 // serveOpened is what serveWatch saw when the listeners-open signal arrived.
@@ -162,13 +163,20 @@ type serveRun struct {
 }
 
 // serveStart runs the service of cfg with the stub backend, the production
-// wiring list, v, the test tool, a serveWatch and extra until stop is called
-// or the test ends.
+// wiring list without agent's entry, v, the test tool, a serveWatch and extra
+// until stop is called or the test ends.
 func serveStart(t *testing.T, cfg Config, v *asmVerifier, extra ...wiringEntry) *serveRun {
 	t.Helper()
+	watch := newServeWatch()
+	return serveRunOf(t, cfg, watch, serveEntries(v, append([]wiringEntry{watch.entry()}, extra...)...))
+}
+
+// serveRunOf runs the service of cfg with the stub backend and entries, which
+// include watch's entry, until stop is called or the test ends.
+func serveRunOf(t *testing.T, cfg Config, watch *serveWatch, entries []wiringEntry) *serveRun {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &serveRun{watch: newServeWatch(), cancel: cancel, done: make(chan error, 1)}
-	entries := serveEntries(v, append([]wiringEntry{r.watch.entry()}, extra...)...)
+	r := &serveRun{watch: watch, cancel: cancel, done: make(chan error, 1)}
 	backend := asmBackend(t)
 	go func() { r.done <- serve(ctx, cfg, backend, entries, io.Discard) }()
 	t.Cleanup(func() { r.stop(t) })
