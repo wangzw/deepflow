@@ -39,7 +39,16 @@ type digestFakeSource[C any] struct {
 	pos     func(C) uint64
 	changes []C
 	err     error
+	page    int
 	log     []digestFakeCall
+}
+
+// shortPages makes the source return at most n changes per call, whatever the
+// limit, as the ports allow.
+func (s *digestFakeSource[C]) shortPages(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.page = n
 }
 
 func (s *digestFakeSource[C]) add(cs ...C) {
@@ -84,11 +93,15 @@ func (s *digestFakeSource[C]) between(call digestFakeCall, keep func(C) bool) ([
 	if call.Limit <= 0 {
 		return nil, fmt.Errorf("digest fake: limit %d is not positive", call.Limit)
 	}
+	limit := call.Limit
+	if s.page > 0 {
+		limit = min(limit, s.page)
+	}
 	var out []C
 	for _, c := range s.changes {
 		if p := s.pos(c); p > call.After && p <= call.UpTo && keep(c) {
 			out = append(out, c)
-			if len(out) == call.Limit {
+			if len(out) == limit {
 				break
 			}
 		}

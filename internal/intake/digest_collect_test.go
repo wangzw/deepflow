@@ -108,9 +108,12 @@ func TestDigestScopeFiltering(t *testing.T) {
 	digestWantIDs(t, "global own controls", got.OwnControls, "c_glob:k6")
 	digestWantIDs(t, "global answers", got.Answers, digestEntryID(globAnswer))
 
-	calls := r.ledger.calls()
-	if len(calls) != 2 || calls[0].Project != p1 || calls[1].Project != "" {
-		t.Errorf("ledger calls = %+v, want the project conversation's project, then none", calls)
+	var projects []ids.ProjectID
+	for _, c := range r.ledger.calls() {
+		projects = append(projects, c.Project)
+	}
+	if got := slices.Compact(projects); !slices.Equal(got, []ids.ProjectID{p1, ""}) {
+		t.Errorf("ledger call projects = %q, want the project conversation's project, then none", got)
 	}
 }
 
@@ -270,6 +273,32 @@ func TestDigestCollectTenantScoped(t *testing.T) {
 	}
 	if err := digestCollectErr(context.Background(), h, r, req); !errors.Is(err, tenant.ErrNoTenantInContext) {
 		t.Errorf("collect without a tenant: error %v, want %v", err, tenant.ErrNoTenantInContext)
+	}
+}
+
+// TestDigestCollectKeepsReadingShortPages checks that a source whose pages are
+// shorter than the limit, as the ports allow, is read until an empty page, so
+// every change in the range is seen exactly once.
+func TestDigestCollectKeepsReadingShortPages(t *testing.T) {
+	h := openIntakeDB(t)
+	ctx := inTenant(t, tenantA)
+	r := newDigestTailRig(t)
+	var wantPending, wantAnomalies []string
+	for i := uint64(1); i <= 10; i++ {
+		n := strconv.FormatUint(i, 10)
+		r.ledger.add(intake.PendingChange{Pos: i, Kind: intake.PendingRaised, Pending: "pd" + n})
+		r.anomalies.add(intake.AnomalyChange{Pos: i, Kind: intake.AnomalyAppeared, Key: "an" + n})
+		wantPending = append(wantPending, "pd"+n)
+		wantAnomalies = append(wantAnomalies, "an"+n)
+	}
+	r.ledger.shortPages(3)
+	r.anomalies.shortPages(1)
+
+	got := digestCollectIn(t, ctx, h, r, intake.DigestRequest{Conversation: "c_me", To: digestPos(10, 10, 0, 0)})
+	digestWantIDs(t, "pending over short pages", got.Pending, wantPending...)
+	digestWantIDs(t, "anomalies over short pages", got.Anomalies, wantAnomalies...)
+	if got.Pending.Capped || got.Anomalies.Capped {
+		t.Errorf("capped %t, %t; want neither", got.Pending.Capped, got.Anomalies.Capped)
 	}
 }
 

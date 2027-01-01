@@ -150,8 +150,9 @@ func digestRange(req digestRequest) (digestVector, digestVector, error) {
 
 // readDigestPages reads the changes of one source positioned in (after, upTo]
 // in pages, at most digestSourceCap of them, and reports whether it read that
-// many. A read error, or a change out of order or outside the range, fails it
-// with an error naming the source.
+// many. A page may be shorter than its limit, so it reads on until a page is
+// empty or its last change is upTo. A read error, or a change out of order or
+// outside the range, fails it with an error naming the source.
 func readDigestPages[C any](source string, after, upTo uint64, pos func(C) uint64, read func(after uint64, limit int) ([]C, error)) ([]C, bool, error) {
 	var out []C
 	for len(out) < digestSourceCap && after < upTo {
@@ -171,7 +172,7 @@ func readDigestPages[C any](source string, after, upTo uint64, pos func(C) uint6
 			after = p
 		}
 		out = append(out, page...)
-		if len(page) < limit {
+		if len(page) == 0 {
 			break
 		}
 	}
