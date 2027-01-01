@@ -10,8 +10,8 @@ import (
 	"github.com/wangzw/deepflow/internal/stepkit"
 )
 
-// registered are the steps Subcommands lists; train-replay is not one of them.
-var registered = []Name{BasicCheck, Drop, Fetch, Hold, Push, Restore, Sweep}
+// registered are the steps Subcommands lists.
+var registered = []Name{BasicCheck, Drop, Fetch, Hold, Push, Replay, Restore, Sweep}
 
 func mainWith(args ...string) stepRun {
 	var stdout, stderr bytes.Buffer
@@ -67,11 +67,4 @@ func TestSubcommandsRegistered(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("replay is not registered", func(t *testing.T) {
-		run := mainWith(string(Replay))
-		if run.code != int(stepkit.ExitStepError) || run.stdout != "" {
-			t.Errorf("exit %d, stdout %q, want %d and no document", run.code, run.stdout, stepkit.ExitStepError)
-		}
-	})
 }

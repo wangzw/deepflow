@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/stepkit"
 	"github.com/wangzw/deepflow/internal/train/steps"
@@ -93,7 +94,7 @@ func TestStepBinaryListsSubcommands(t *testing.T) {
 		name, _, _ := strings.Cut(line, "\t")
 		names = append(names, name)
 	}
-	want := []string{"train-basic-check", "train-drop", "train-fetch", "train-hold", "train-push", "train-restore", "train-sweep"}
+	want := []string{"train-basic-check", "train-drop", "train-fetch", "train-hold", "train-push", "train-replay", "train-restore", "train-sweep"}
 	if code != int(stepkit.ExitOK) || !slices.Equal(names, want) {
 		t.Errorf("list: code %d, names %v, stderr %q; want 0 and %v", code, names, stderr, want)
 	}
@@ -165,7 +166,7 @@ func TestStepProgramRunsTrainSteps(t *testing.T) {
 	commit(mainClone, "base.txt")
 	git(mainClone, "push", "-q", url, "main")
 	git(mainClone, "worktree", "add", "-q", "-b", "unit", loc, "main")
-	tip := commit(loc, "unit.txt")
+	unit := commit(loc, "unit.txt")
 
 	state := func() string {
 		refs := git(mainClone, "for-each-ref", "--format=%(refname) %(objectname)")
@@ -212,6 +213,19 @@ func TestStepProgramRunsTrainSteps(t *testing.T) {
 		t.Errorf("fetch: %+v", doc)
 	}
 
+	base := doc.Fetch.Commit
+	doc = run(steps.Replay, steps.ReplayRequest{
+		Repo: mainClone, Location: loc, Build: "b1", Base: base, Start: base, End: unit,
+		CommitterName: "Train", CommitterEmail: "train@example.com", CommitterTime: time.Unix(1700000000, 0),
+	}.Args(), ok)
+	if doc.Replay == nil || doc.Replay.Tip == "" || doc.Replay.Tip == unit || doc.Replay.ReplayedTotal != 1 {
+		t.Fatalf("replay: %+v", doc)
+	}
+	tip := doc.Replay.Tip
+	if got := git(mainClone, "rev-parse", steps.BuildRef("b1")); got != tip {
+		t.Errorf("build ref at %s, want %s", got, tip)
+	}
+
 	doc = run(steps.BasicCheck, steps.BasicCheckRequest{Location: loc, Build: "b1", Commit: tip, Command: "test -f unit.txt"}.Args(), ok)
 	if doc.BasicCheck == nil || doc.BasicCheck.CommandExit != 0 {
 		t.Errorf("basic check: %+v", doc)
@@ -233,7 +247,6 @@ func TestStepProgramRunsTrainSteps(t *testing.T) {
 		t.Errorf("remote branch at %s, want %s", got, tip)
 	}
 
-	git(mainClone, "update-ref", steps.BuildRef("b1"), tip)
 	doc = run(steps.Hold, steps.HoldRequest{Repo: mainClone, Entry: "e1", Commit: tip}.Args(), ok)
 	if doc.Refs == nil || doc.Refs.Ref == nil || doc.Refs.Ref.New != tip {
 		t.Errorf("hold: %+v", doc)
