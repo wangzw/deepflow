@@ -227,7 +227,7 @@ func TestCapacityAcrossTargets(t *testing.T) {
 	}
 
 	docs := capBranch("docs", 0)
-	env.reread(t, 8, main, release, docs)
+	env.reread(t, 10, main, release, docs)
 	read := env.clk.Now()
 	env.addStart(t, "check/90", train.ActionStartCheck, "release", read.Add(-2*time.Minute), read.Add(-time.Minute))
 	env.addStart(t, "check/91", train.ActionStartCheck, "release", read.Add(-2*time.Minute), time.Time{})
