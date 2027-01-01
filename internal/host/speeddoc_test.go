@@ -243,6 +243,7 @@ func TestSpeedDocument(t *testing.T) {
 					"host-agent": map[string]any{"socket": base.Paths.SSHAgent.Socket, "tenants": []any{"deepflow"}},
 				}}}},
 			},
+			"audit": map[string]any{"journal": map[string]any{"statements": false}},
 		})
 	}
 	cases := []struct {

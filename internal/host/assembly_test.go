@@ -12,7 +12,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/vislake/speed/pkg/authn"
 	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/credential"
 	"github.com/vislake/speed/pkg/db"
 	"github.com/vislake/speed/pkg/settings"
 	"github.com/vislake/speed/pkg/tenant"
@@ -373,4 +375,79 @@ func TestStopRecordedOnlyWithMarker(t *testing.T) {
 		}
 		asmHealthy(t, cfg)
 	}
+}
+
+// asmMark is the model of the rows a test module writes through the database.
+type asmMark struct {
+	ID   uint `gorm:"primaryKey"`
+	What string
+}
+
+func (asmMark) TableName() string { return "asmtest_marks" }
+
+// TestAuditStatementCaptureOff checks that the assembled audit journal
+// records no statement for the writes modules make through a model, while
+// the record the credential module writes when it removes a departed
+// member's credential is written.
+func TestAuditStatementCaptureOff(t *testing.T) {
+	cfg := asmConfig(t)
+	probe := core.Module{
+		Name: "asmtest-writer",
+		Requires: []core.Requirement{
+			{Token: (*db.Database)(nil)},
+			{Token: (*tenant.Catalog)(nil)},
+			{Token: (*credential.Credentials)(nil)},
+		},
+		Resources: []any{db.Migrations{FS: fstest.MapFS{"sqlite/0001_marks.sql": {Data: []byte("CREATE TABLE asmtest_marks (id INTEGER PRIMARY KEY, what TEXT NOT NULL);\n")}}}},
+		Start: func(ctx context.Context, reg *core.Registry, _ any) error {
+			database, err := core.Resolve[db.Database](reg)
+			if err != nil {
+				return err
+			}
+			if err = database.DB().WithContext(tenant.CrossTenant(ctx)).Create(&asmMark{What: "model"}).Error; err != nil {
+				return err
+			}
+			roster, err := core.Resolve[tenant.Catalog](reg)
+			if err != nil {
+				return err
+			}
+			scoped, err := roster.Enter(ctx, singleTenantID)
+			if err != nil {
+				return err
+			}
+			store, err := core.Resolve[credential.Credentials](reg)
+			if err != nil {
+				return err
+			}
+			_, err = store.Create(scoped, credential.Spec{
+				Name: "asmtest", Kind: "static", Owner: credential.Owner{User: "asmtest-user"},
+				Fields: map[string][]byte{"value": []byte("asmtest")},
+			})
+			if err != nil {
+				return err
+			}
+			var errs []error
+			for _, hook := range core.ResolveAll[authn.MembershipLifecycle](reg) {
+				errs = append(errs, hook.MembershipRemoved(ctx, "asmtest-user", singleTenantID))
+			}
+			return errors.Join(errs...)
+		},
+	}
+	err := asmStart(t, cfg, func(_ context.Context, a *assembly) error {
+		a.markStopping()
+		return nil
+	}, asmEntry("asmtest-writer", probe))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dbQuery(t, asmDatabase(cfg), "SELECT what FROM asmtest_marks"); !slices.Equal(got, []string{"model"}) {
+		t.Fatalf("the module's rows %v, want the one it wrote through the model", got)
+	}
+	if got := dbQuery(t, asmDatabase(cfg), "SELECT action FROM audit_entries WHERE source = 'statement'"); len(got) != 0 {
+		t.Errorf("statement audit rows %v, want none", got)
+	}
+	if got := dbQuery(t, asmDatabase(cfg), "SELECT action FROM audit_entries WHERE source = 'seam'"); !slices.Equal(got, []string{"credential.manager.credential.removed"}) {
+		t.Errorf("seam audit rows %v, want the credential module's removal record", got)
+	}
+	asmHealthy(t, cfg)
 }

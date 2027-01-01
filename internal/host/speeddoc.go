@@ -101,6 +101,7 @@ func speedDocument(cfg Config, setup *DatabaseSetup, logFile string, withDocker 
 		"mcp":        map[string]any{"servers": map[string]any{mcpServerName: map[string]any{"endpoint": endpointMCP, "path": mcpServerPath}}},
 		"sandbox":    sandbox,
 		"credential": speedCredential(cfg),
+		"audit":      map[string]any{"journal": map[string]any{"statements": false}},
 	}
 	data, err := json.Marshal(doc)
 	if err != nil {
