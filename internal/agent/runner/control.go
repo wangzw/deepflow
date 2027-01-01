@@ -84,8 +84,8 @@ func (r *Runner) RequestStop(ctx context.Context, run ids.RunID) error {
 
 // Interrupt returns the run's outcome when it has one. A run without a
 // command only gets the interrupt recorded; otherwise the run's processing
-// line records it and writes the request, and agent.ErrNotDelivered means it
-// could not.
+// line records it and writes the request. agent.ErrNotDelivered means the
+// request was not written, whether or not the interrupt was recorded.
 func (r *Runner) Interrupt(ctx context.Context, run ids.RunID) (*agent.Outcome, error) {
 	rec, err := r.run(ctx, run)
 	if err != nil || rec.Outcome != nil {

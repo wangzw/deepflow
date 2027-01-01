@@ -33,9 +33,11 @@ var (
 	ErrUsageDecreased = errors.New("usage decreased")
 	// ErrNotStarted is matched by *NotStartedError.
 	ErrNotStarted = errors.New("command not started")
-	// ErrNotDelivered means an interrupt request could not be written to the
-	// run: its stdin is closed, or a write whose result is unknown is still
-	// unconfirmed.
+	// ErrNotDelivered means an interrupt request was not written to the run:
+	// its stdin is closed, a write whose result is unknown is still
+	// unconfirmed, no processing line follows the run, or exec did not write
+	// it. The interrupt may already be recorded; calling Interrupt again
+	// tries the write again.
 	ErrNotDelivered = errors.New("interrupt request not delivered")
 )
 

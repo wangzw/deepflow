@@ -360,9 +360,11 @@ func (l *line) stop(ctx context.Context) {
 }
 
 // interrupt records an interrupt and writes its request, queued after the
-// first input. It returns agent.ErrNotDelivered, recording nothing, when
-// stdin is closed or an uncertain write is unconfirmed, and also when exec
-// certainly did not write the request.
+// first input while that waits for its retry. With stdin closed or an
+// uncertain write unconfirmed it returns agent.ErrNotDelivered and records
+// nothing. When exec did not write the request it returns
+// agent.ErrNotDelivered with the interrupt recorded, and a later call writes
+// the request again, as it does after a queued request exec did not write.
 func (l *line) interrupt(ctx context.Context) error {
 	if l.stdinDone || !l.f.CanWrite() {
 		return agent.ErrNotDelivered

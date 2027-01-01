@@ -63,7 +63,9 @@ type Sessions interface {
 	RequestStop(ctx context.Context, run ids.RunID) error
 
 	// Interrupt returns the outcome when the run has already ended, nil when
-	// the request was made. Error: ErrUnknownRun.
+	// the request was made. Errors: ErrUnknownRun, ErrNotDelivered (the
+	// request was not written; the interrupt may already be recorded, and
+	// calling again tries the write again).
 	Interrupt(ctx context.Context, run ids.RunID) (*Outcome, error)
 
 	// Terminate returns the outcome when the run has already ended, nil when
