@@ -351,7 +351,12 @@ func (l *line) stop(ctx context.Context) {
 		l.logError(ctx, "register the stop message", err)
 		return
 	}
-	l.queue = append(l.queue, func(ctx context.Context) { _, _ = l.writeMessage(ctx, m) })
+	l.queue = append(l.queue, func(ctx context.Context) {
+		if res, err := l.writeMessage(ctx, m); err == nil && res == port.InputNotWritten {
+			l.r.log.WarnContext(ctx, "runner: the stop message was not written",
+				"run", l.spec.Run, "message", m.ID, "result", string(res))
+		}
+	})
 }
 
 // interrupt records an interrupt and writes its request, queued after the
@@ -370,7 +375,13 @@ func (l *line) interrupt(ctx context.Context) error {
 		return nil
 	case l.firstPending:
 		l.interrupted = true
-		l.queue = append(l.queue, func(ctx context.Context) { l.writeInterrupt(ctx) })
+		l.queue = append(l.queue, func(ctx context.Context) {
+			if res := l.writeInterrupt(ctx); res == port.InputNotWritten {
+				l.interrupted = false
+				l.r.log.WarnContext(ctx, "runner: the queued interrupt request was not written",
+					"run", l.spec.Run, "result", string(res))
+			}
+		})
 		return nil
 	}
 	if l.writeInterrupt(ctx) == port.InputNotWritten {

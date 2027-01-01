@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -277,6 +278,110 @@ func TestInterruptUncertainClosesStdin(t *testing.T) {
 	}
 	g.end(t)
 	g.closeRunner(t)
+}
+
+// TestInterruptNotWrittenWritesAgain checks that an interrupt request exec
+// did not write gives agent.ErrNotDelivered with the interrupt recorded, and
+// that the next Interrupt writes the request again.
+func TestInterruptNotWrittenWritesAgain(t *testing.T) {
+	g := liveRig(t)
+	g.exec.scriptWrites(t, g.cmd, inputResult{result: port.InputNotWritten})
+	if o, err := g.r.Interrupt(g.ctx, g.run.Run); o != nil || !errors.Is(err, agent.ErrNotDelivered) {
+		t.Fatalf("Interrupt = %+v, %v; want ErrNotDelivered", o, err)
+	}
+	if r, _ := g.store.runOf(g.run.Run); !r.rec.Interrupted {
+		t.Error("the interrupt is not recorded")
+	}
+	if o, err := g.r.Interrupt(g.ctx, g.run.Run); o != nil || err != nil {
+		t.Fatalf("second Interrupt = %+v, %v", o, err)
+	}
+	in := g.exec.stdinOf(t, g.cmd)
+	if len(in) != 3 || in[1].Result != port.InputNotWritten || in[2].Result != port.InputWritten {
+		t.Fatalf("stdin %+v, want the first input, the interrupt request not written and written again", in)
+	}
+	checkInterrupt(t, in[1].Data)
+	checkInterrupt(t, in[2].Data)
+	g.end(t)
+	g.closeRunner(t)
+}
+
+// TestQueuedInterruptNotWrittenWritesAgain checks that an interrupt request
+// queued behind a first input that waits for its retry, and then not written
+// by exec, is logged and written again by the next Interrupt.
+func TestQueuedInterruptNotWrittenWritesAgain(t *testing.T) {
+	g := newLineRig(t)
+	notWritten := inputResult{result: port.InputNotWritten}
+	g.exec.scriptWrites(t, g.cmd, notWritten, inputResult{result: port.InputWritten}, notWritten)
+	g.start(t)
+	g.stdin(t, 1)
+	g.timers(t, 1)
+	if o, err := g.r.Interrupt(g.ctx, g.run.Run); o != nil || err != nil {
+		t.Fatalf("Interrupt while the first input waits = %+v, %v", o, err)
+	}
+	g.clock.Advance(g.r.cfg.Settings.RetryInterval)
+	in := g.stdin(t, 3)
+	if in[1].Result != port.InputWritten || in[2].Result != port.InputNotWritten {
+		t.Fatalf("stdin %+v, want the first input written on its retry and the queued interrupt request not written", in)
+	}
+	checkInterrupt(t, in[2].Data)
+	g.sync(t)
+	if line := logLine(g, "interrupt request was not written"); !strings.Contains(line, "run="+string(g.run.Run)) {
+		t.Errorf("log line %q does not name the run", line)
+	}
+	if o, err := g.r.Interrupt(g.ctx, g.run.Run); o != nil || err != nil {
+		t.Fatalf("second Interrupt = %+v, %v", o, err)
+	}
+	in = g.exec.stdinOf(t, g.cmd)
+	if len(in) != 4 || in[3].Result != port.InputWritten {
+		t.Fatalf("stdin has %d calls, want the second Interrupt to write the request again", len(in))
+	}
+	checkInterrupt(t, in[3].Data)
+	g.end(t)
+	g.closeRunner(t)
+}
+
+// TestRequestStopNotWrittenLogged checks that a queued stop message exec did
+// not write is logged by run, message and result, without its text.
+func TestRequestStopNotWrittenLogged(t *testing.T) {
+	g := newLineRig(t)
+	notWritten := inputResult{result: port.InputNotWritten}
+	g.exec.scriptWrites(t, g.cmd, notWritten, inputResult{result: port.InputWritten}, notWritten)
+	g.start(t)
+	g.stdin(t, 1)
+	g.timers(t, 1)
+	if err := g.r.RequestStop(g.ctx, g.run.Run); err != nil {
+		t.Fatalf("RequestStop: %v", err)
+	}
+	stops := registered(g, g.run.Run, agent.PurposeStop)
+	if len(stops) != 1 {
+		t.Fatalf("stop messages registered %+v", stops)
+	}
+	g.clock.Advance(g.r.cfg.Settings.RetryInterval)
+	if in := g.stdin(t, 3); in[2].Result != port.InputNotWritten {
+		t.Fatalf("stdin %+v, want the stop message not written", in)
+	}
+	g.sync(t)
+	line := logLine(g, "stop message was not written")
+	for _, want := range []string{"run=" + string(g.run.Run), "message=" + string(stops[0].ID), "result=" + string(port.InputNotWritten)} {
+		if !strings.Contains(line, want) {
+			t.Errorf("log line %q lacks %s", line, want)
+		}
+	}
+	if strings.Contains(g.logs.String(), stopMessage) {
+		t.Error("the log carries the stop message's text")
+	}
+	g.end(t)
+	g.closeRunner(t)
+}
+
+// logLine returns the first log line that contains msg, or "" when none does.
+func logLine(g *lineRig, msg string) string {
+	for l := range strings.Lines(g.logs.String()) {
+		if strings.Contains(l, msg) {
+			return l
+		}
+	}
+	return ""
 }
 
 // TestTerminateUsesCancel checks that termination is recorded and cancels
