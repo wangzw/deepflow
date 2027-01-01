@@ -71,10 +71,11 @@ type StallNote struct {
 // missing for VerdictStall or set for another verdict; when a discard or
 // stall plan carries a write, a bound write or an action; when a write is
 // nil; when a TimerWrite's Payload is set and is not one JSON value; when a
-// bound write sets both or neither of its functions, names a ledger write
-// the plan does not have or is listed after a bound write with a larger
-// After; when an action fails Action.Validate; or when two advancing actions
-// are about one object of one project.
+// StallWrite fails StallWrite.Validate; when a bound write sets both or
+// neither of its functions, names a ledger write the plan does not have or
+// is listed after a bound write with a larger After; when an action fails
+// Action.Validate; or when two advancing actions are about one object of one
+// project.
 func (p Plan) Validate() error {
 	if err := validRow(p.Row); err != nil {
 		return err
@@ -125,8 +126,15 @@ func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
 		return invalid("nil write")
 	}
 	for i, w := range flow {
-		if t, ok := w.(TimerWrite); ok && len(t.Payload) > 0 && !json.Valid(t.Payload) {
-			return invalid("payload of timer write %d, key %s, is not JSON", i, t.Key)
+		switch w := w.(type) {
+		case TimerWrite:
+			if len(w.Payload) > 0 && !json.Valid(w.Payload) {
+				return invalid("payload of timer write %d, key %s, is not JSON", i, w.Key)
+			}
+		case StallWrite:
+			if err := w.Validate(); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -311,8 +319,8 @@ type TimerWrite struct {
 type StallWrite struct {
 	Kind   flow.StallKind
 	Object ObjectRef
-	// Run and Session are the run and the session the record is about, empty
-	// when none.
+	// Run is the run the record is about, empty when none. Session stays
+	// empty (Validate).
 	Run     ids.RunID
 	Session ids.SessionID
 	// StopsDispatch says the record is a reason why the project stops
@@ -325,6 +333,16 @@ type StallWrite struct {
 	Affected []ObjectRef
 	Detail   string
 	Cleared  bool
+}
+
+// Validate returns ErrInvalid when Session is set. A stall record is told
+// apart by its kind, object, run and dispatch-stop reason; the stall of an
+// assistant session puts the session in Object, as ObjectSession.
+func (w StallWrite) Validate() error {
+	if w.Session != "" {
+		return invalid("stall write %s names session %s outside its object", w.Kind, w.Session)
+	}
+	return nil
 }
 
 // BatchWrite puts a plan batch, or with Settled removes it (row 计划的批).
@@ -430,9 +448,10 @@ func (n Next) Applied(allowed bool) Next {
 // like Plan.Row; when Action fails Action.Validate or does not advance its
 // object; when an entry of Actions fails Action.Validate or advances its
 // object; when Start is set without Action; when a write is nil; when a
-// TimerWrite's Payload is set and is not one JSON value; or when a bound
-// write sets both or neither of its functions, names a ledger write n does
-// not have or is listed after a bound write with a larger After.
+// TimerWrite's Payload is set and is not one JSON value; when a StallWrite
+// fails StallWrite.Validate; or when a bound write sets both or neither of
+// its functions, names a ledger write n does not have or is listed after a
+// bound write with a larger After.
 func (n Next) Validate() error {
 	if err := validRow(n.Row); err != nil {
 		return err

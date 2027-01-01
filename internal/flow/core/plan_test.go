@@ -101,6 +101,12 @@ func TestPlanValidate(t *testing.T) {
 			p.Flow = []core.FlowWrite{core.TimerWrite{Key: "deferred", Kind: core.InputTimerDeferredInputRetry, At: inputAt, Payload: json.RawMessage(`{"attempts":`)}}
 		}), false},
 		{"nil ledger write", with(apply(), func(p *core.Plan) { p.Ledger = []port.LedgerWrite{nil} }), false},
+		{"stall write about an assistant session", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: core.ObjectRef{Kind: core.ObjectSession, ID: testSession}, Run: testRun}}
+		}), true},
+		{"stall write naming a session", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}, Run: testRun, Session: testSession}}
+		}), false},
 		{"bare discard", core.Plan{Row: planRow, Verdict: core.VerdictDiscard}, true},
 		{"discard with a flow write", with(apply(), func(p *core.Plan) {
 			p.Verdict, p.Flow = core.VerdictDiscard, []core.FlowWrite{core.PolicyWrite{}}

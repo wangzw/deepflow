@@ -340,6 +340,9 @@ func TestNextValidate(t *testing.T) {
 		{"timer payload not JSON", with(func(n *core.Next) {
 			n.Flow = []core.FlowWrite{core.TimerWrite{Key: "revisit", Kind: core.InputTimerRevisit, Object: unitObject, At: inputAt, Payload: json.RawMessage(`{`)}}
 		}), false},
+		{"stall write naming a session", with(func(n *core.Next) {
+			n.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: unitObject, Session: testSession}}
+		}), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
