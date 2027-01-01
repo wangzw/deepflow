@@ -32,8 +32,14 @@ var born = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 // speed's tenant isolation plugin installed.
 func openIntakeDB(t *testing.T) *gorm.DB {
 	t.Helper()
+	return openIntakeDBWith(t, sqlitetest.Options{DeclarationsOnly: true})
+}
+
+// openIntakeDBWith is openIntakeDB with the caller's options.
+func openIntakeDBWith(t *testing.T, opts sqlitetest.Options) *gorm.DB {
+	t.Helper()
 	declared := core.Module{Name: intake.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), declared).DB()
+	return sqlitetest.OpenWith(t, opts, catalog.Module(), declared).DB()
 }
 
 func inTenant(t *testing.T, id tenant.ID) context.Context {
@@ -89,7 +95,7 @@ func countRows(t *testing.T, ctx context.Context, h *gorm.DB, model any) int64 {
 // four tables keyed by tenant first, with keys unique per tenant, and that the
 // isolation plugin refuses a write without a tenant.
 func TestMigrationsCreateTenantKeyedTables(t *testing.T) {
-	h := openIntakeDB(t)
+	h := openIntakeDBWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t})
 
 	keys := map[string][]string{
 		"intake_conversations": {"tenant_id", "id"},
