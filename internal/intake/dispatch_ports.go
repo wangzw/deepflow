@@ -227,7 +227,7 @@ type TenantRoster interface {
 }
 
 // relayedReplies registers the reply to words relayed from another
-// conversation. Implemented by the tell tool unit.
+// conversation. tellAnswers implements it.
 type relayedReplies interface {
 	// relayed is called inside the transaction that applies a valid result,
 	// once per relayed user entry the run received. An error rolls the
@@ -246,6 +246,8 @@ type relayedReply struct {
 	Run     ids.RunID
 	// Text is the reply addressed to Words, or the whole reply when none is.
 	Text string
+	// At is when the reply was registered in the target conversation.
+	At time.Time
 }
 
 // defaultRetryAfter is the interval before a run that did not start, or a
