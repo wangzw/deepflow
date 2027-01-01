@@ -214,7 +214,7 @@ sequenceDiagram
 | 服务的程序目录 | `paths.program-dir` | `exec` | | [自带程序](design-exec.md#自带程序)和 CA 证书所在的目录，以只读方式挂载进每个沙箱。它在沙箱里的挂载路径是固定的，不随这项设置改变 |
 | 存放项目的目录 | `paths.project-roots` | `exec` | | 部署者声明的[挂载源](../../glossary.md)，可以有几个，要登记的项目都在其中。写成从挂载源的名字到目录的映射，名字的写法见[挂载源](#挂载源) |
 | 服务一级的固定目录 | `paths.service-dir` | `intake`、`agent`、`exec` | | 全局的助理会话的起始目录 |
-| 记忆目录的上级目录 | `paths.memory-root` | `external`、`agent` | | 各项目的和服务一级的[记忆目录](../../glossary.md)都建在它下面，位于各项目的仓库之外 |
+| 记忆目录的上级目录 | `paths.memory-root` | `external`、`agent`、`exec` | | 各项目的和服务一级的[记忆目录](../../glossary.md)都建在它下面，位于各项目的仓库之外。`exec` 核对目录时，不让要登记的项目目录落在它里面或包含它 |
 | Claude Code 的配置目录 | `paths.claude-config-dir` | `agent`、`exec` | 主目录下的 `.claude` | 运行服务的用户的默认位置 |
 | 凭证目录 | `paths.credentials-dir` | `exec` | | 存放用户按名字备好的凭证，`exec` 核对凭证时从它同步进凭据模块 |
 | 主机上的 `known_hosts` | `paths.known-hosts` | `exec` | 主目录下的 `.ssh/known_hosts` | 建立和恢复沙箱时读取，内容以文件[投放](../../glossary.md)进沙箱，不挂载 |
