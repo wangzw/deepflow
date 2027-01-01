@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
@@ -30,8 +31,6 @@ const (
 	tenantA tenant.ID = "tenant-a"
 	tenantB tenant.ID = "tenant-b"
 	tenantC tenant.ID = "tenant-c"
-
-	waitLimit = 10 * time.Second
 )
 
 var sentinels = []error{
@@ -206,9 +205,7 @@ func newObsRig(t *testing.T) *obsRig {
 	}
 	r.obs = obs
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
-		defer cancel()
-		if err := obs.Stop(ctx); err != nil {
+		if err := obs.Stop(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
@@ -279,12 +276,16 @@ func (r *obsRig) start() {
 	}
 }
 
+// nextRound, noRound, armed, activeRounds and quiescent call synctest.Wait, so
+// only tests running in a synctest bubble use them.
+
 func (r *obsRig) nextRound() roundEvent {
 	r.t.Helper()
+	synctest.Wait()
 	select {
 	case ev := <-r.events:
 		return ev
-	case <-time.After(waitLimit):
+	default:
 		r.t.Fatal("no round recorded")
 		return roundEvent{}
 	}
@@ -301,6 +302,7 @@ func (r *obsRig) roundAt(id ids.ProjectID, started time.Time) roundEvent {
 
 func (r *obsRig) noRound() {
 	r.t.Helper()
+	synctest.Wait()
 	select {
 	case ev := <-r.events:
 		r.t.Fatalf("unexpected round %+v", ev)
@@ -308,24 +310,14 @@ func (r *obsRig) noRound() {
 	}
 }
 
-func (r *obsRig) waitFor(what string, cond func() bool) {
-	r.t.Helper()
-	deadline := time.Now().Add(waitLimit)
-	for !cond() {
-		if time.Now().After(deadline) {
-			r.t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
-
-// armed waits until the clock's armed deadlines are exactly want, in firing
+// armed checks that the clock's armed deadlines are exactly want, in firing
 // order.
 func (r *obsRig) armed(want ...time.Time) {
 	r.t.Helper()
-	r.waitFor("deadlines "+fmtTimes(want), func() bool {
-		return slices.EqualFunc(r.clock.Deadlines(), want, time.Time.Equal)
-	})
+	synctest.Wait()
+	if got := r.clock.Deadlines(); !slices.EqualFunc(got, want, time.Time.Equal) {
+		r.t.Fatalf("deadlines = %s, want %s", fmtTimes(got), fmtTimes(want))
+	}
 }
 
 func fmtTimes(ts []time.Time) string {
@@ -338,13 +330,23 @@ func fmtTimes(ts []time.Time) string {
 
 func (r *obsRig) activeRounds(n int) {
 	r.t.Helper()
-	r.waitFor("rounds in progress", func() bool {
-		active, _ := r.tokens.counts()
-		return active == n
-	})
+	synctest.Wait()
+	if active, _ := r.tokens.counts(); active != n {
+		r.t.Fatalf("%d rounds in progress, want %d", active, n)
+	}
 }
 
-// loopSettled waits until the loop of a tenant-a project runs no round and
+// quiescent checks that the loop named what runs nothing and has nothing
+// pending.
+func (r *obsRig) quiescent(what string, l interface{ Quiescent() bool }) {
+	r.t.Helper()
+	synctest.Wait()
+	if !l.Quiescent() {
+		r.t.Fatalf("%s is not quiescent", what)
+	}
+}
+
+// loopSettled checks that the loop of a tenant-a project runs no round and
 // has no wake pending.
 func (r *obsRig) loopSettled(project ids.ProjectID) {
 	r.t.Helper()
@@ -354,7 +356,7 @@ func (r *obsRig) loopSettled(project ids.ProjectID) {
 	if p == nil {
 		r.t.Fatalf("%s is not observed", project)
 	}
-	r.waitFor("the loop of "+string(project)+" to settle", p.loop.Quiescent)
+	r.quiescent("the loop of "+string(project), p.loop)
 }
 
 func (r *obsRig) observed(id tenant.ID, project ids.ProjectID) bool {
@@ -445,135 +447,145 @@ func TestChangesAppendedIsGivenSequence(t *testing.T) {
 // due time is not joined by a second one, and that the round due meanwhile
 // follows as soon as it ends.
 func TestOneRoundPerProject(t *testing.T) {
-	r := newObsRig(t)
-	p := r.addProject("one")
-	s := r.clock.Now()
-	r.start()
-	r.roundAt(p, s)
-	r.armed(s.Add(time.Minute))
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		p := r.addProject("one")
+		s := r.clock.Now()
+		r.start()
+		r.roundAt(p, s)
+		r.armed(s.Add(time.Minute))
 
-	release := r.tokens.holdRounds(false)
-	r.clock.Advance(time.Minute)
-	r.activeRounds(1)
-	r.clock.Advance(3 * time.Minute)
-	if err := r.obs.Reschedule(r.ctx, p); err != nil {
-		t.Fatal(err)
-	}
-	r.armed()
-	release()
+		release := r.tokens.holdRounds(false)
+		r.clock.Advance(time.Minute)
+		r.activeRounds(1)
+		r.clock.Advance(3 * time.Minute)
+		if err := r.obs.Reschedule(r.ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		r.armed()
+		release()
 
-	r.roundAt(p, s.Add(time.Minute))
-	r.roundAt(p, s.Add(4*time.Minute))
-	r.armed(s.Add(5 * time.Minute))
-	if _, peak := r.tokens.counts(); peak != 1 {
-		t.Fatalf("%d rounds ran at once, want 1", peak)
-	}
+		r.roundAt(p, s.Add(time.Minute))
+		r.roundAt(p, s.Add(4*time.Minute))
+		r.armed(s.Add(5 * time.Minute))
+		if _, peak := r.tokens.counts(); peak != 1 {
+			t.Fatalf("%d rounds ran at once, want 1", peak)
+		}
+	})
 }
 
 // TestProjectsObservedInParallel checks that the rounds of two projects run
 // at the same time.
 func TestProjectsObservedInParallel(t *testing.T) {
-	r := newObsRig(t)
-	one, two := r.addProject("one"), r.addProject("two")
-	release := r.tokens.holdRounds(false)
-	s := r.clock.Now()
-	r.start()
-	r.activeRounds(2)
-	release()
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		one, two := r.addProject("one"), r.addProject("two")
+		release := r.tokens.holdRounds(false)
+		s := r.clock.Now()
+		r.start()
+		r.activeRounds(2)
+		release()
 
-	got := map[ids.ProjectID]time.Time{}
-	for range 2 {
-		ev := r.nextRound()
-		got[ev.project] = ev.round.Started
-	}
-	if len(got) != 2 || !got[one].Equal(s) || !got[two].Equal(s) {
-		t.Fatalf("rounds = %v, want one of each project at %v", got, s)
-	}
-	r.armed(s.Add(time.Minute), s.Add(time.Minute))
+		got := map[ids.ProjectID]time.Time{}
+		for range 2 {
+			ev := r.nextRound()
+			got[ev.project] = ev.round.Started
+		}
+		if len(got) != 2 || !got[one].Equal(s) || !got[two].Equal(s) {
+			t.Fatalf("rounds = %v, want one of each project at %v", got, s)
+		}
+		r.armed(s.Add(time.Minute), s.Add(time.Minute))
+	})
 }
 
 // TestNewProjectObservedAfterConfirm checks that a project confirmed while
 // the observer runs is observed at once.
 func TestNewProjectObservedAfterConfirm(t *testing.T) {
-	r := newObsRig(t)
-	one := r.addProject("one")
-	s := r.clock.Now()
-	r.start()
-	r.roundAt(one, s)
-	r.armed(s.Add(time.Minute))
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		one := r.addProject("one")
+		s := r.clock.Now()
+		r.start()
+		r.roundAt(one, s)
+		r.armed(s.Add(time.Minute))
 
-	two := r.register("two")
-	r.clock.Advance(10 * time.Second)
-	r.confirm(two)
-	r.roundAt(two, s.Add(10*time.Second))
-	r.armed(s.Add(time.Minute), s.Add(70*time.Second))
+		two := r.register("two")
+		r.clock.Advance(10 * time.Second)
+		r.confirm(two)
+		r.roundAt(two, s.Add(10*time.Second))
+		r.armed(s.Add(time.Minute), s.Add(70*time.Second))
+	})
 }
 
 // TestPendingProjectNotObserved checks that a first registration not yet
 // confirmed is never observed, at start or when other projects change.
 func TestPendingProjectNotObserved(t *testing.T) {
-	r := newObsRig(t)
-	one := r.addProject("one")
-	pending := r.register("two")
-	s := r.clock.Now()
-	r.start()
-	r.roundAt(one, s)
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		one := r.addProject("one")
+		pending := r.register("two")
+		s := r.clock.Now()
+		r.start()
+		r.roundAt(one, s)
 
-	three := r.register("three")
-	r.confirm(three)
-	r.roundAt(three, s)
-	r.waitFor("discovery to settle", r.obs.discovery.Quiescent)
+		three := r.register("three")
+		r.confirm(three)
+		r.roundAt(three, s)
+		r.quiescent("discovery", r.obs.discovery)
 
-	if r.observed(tenantA, pending) {
-		t.Fatal("the pending project is observed")
-	}
-	for _, c := range r.store.Calls() {
-		if c.Project == pending {
-			t.Fatalf("store call %+v for the pending project", c)
+		if r.observed(tenantA, pending) {
+			t.Fatal("the pending project is observed")
 		}
-	}
-	for _, c := range r.projects.Calls() {
-		if c.Project == pending && c.Method == externaltest.MethodRemoteURL {
-			t.Fatalf("remote of the pending project read: %+v", c)
+		for _, c := range r.store.Calls() {
+			if c.Project == pending {
+				t.Fatalf("store call %+v for the pending project", c)
+			}
 		}
-	}
+		for _, c := range r.projects.Calls() {
+			if c.Project == pending && c.Method == externaltest.MethodRemoteURL {
+				t.Fatalf("remote of the pending project read: %+v", c)
+			}
+		}
+	})
 }
 
 // TestEveryTenantObserved checks that the projects of every tenant are
 // observed in that tenant and a tenant that cannot be entered is skipped and
 // logged.
 func TestEveryTenantObserved(t *testing.T) {
-	r := newObsRig(t)
-	r.tenants.ids = []tenant.ID{tenantA, tenantC, tenantB}
-	r.tenants.refused = map[tenant.ID]bool{tenantC: true}
-	p := r.addProject("one", tenantA, tenantB)
-	s := r.clock.Now()
-	r.start()
+	synctest.Test(t, func(t *testing.T) {
+		r := newObsRig(t)
+		r.tenants.ids = []tenant.ID{tenantA, tenantC, tenantB}
+		r.tenants.refused = map[tenant.ID]bool{tenantC: true}
+		p := r.addProject("one", tenantA, tenantB)
+		s := r.clock.Now()
+		r.start()
 
-	seen := map[tenant.ID]bool{}
-	for range 2 {
-		ev := r.nextRound()
-		if ev.project != p || !ev.round.Started.Equal(s) {
-			t.Fatalf("round %+v, want %s at %v", ev, p, s)
+		seen := map[tenant.ID]bool{}
+		for range 2 {
+			ev := r.nextRound()
+			if ev.project != p || !ev.round.Started.Equal(s) {
+				t.Fatalf("round %+v, want %s at %v", ev, p, s)
+			}
+			seen[ev.tenant] = true
 		}
-		seen[ev.tenant] = true
-	}
-	if !seen[tenantA] || !seen[tenantB] {
-		t.Fatalf("rounds recorded in %v, want %s and %s", seen, tenantA, tenantB)
-	}
-	r.waitFor("discovery to settle", r.obs.discovery.Quiescent)
-	r.noRound()
-	for _, id := range []tenant.ID{tenantA, tenantB} {
-		if st, err := r.store.State(r.in(id), nil, p); err != nil || !st.LastRound.Started.Equal(s) {
-			t.Fatalf("state in %s = %+v, %v", id, st, err)
+		if !seen[tenantA] || !seen[tenantB] {
+			t.Fatalf("rounds recorded in %v, want %s and %s", seen, tenantA, tenantB)
 		}
-	}
-	if r.observed(tenantC, p) {
-		t.Fatalf("project observed in %s", tenantC)
-	}
-	if logs := r.logs.String(); !strings.Contains(logs, "cannot enter") || !strings.Contains(logs, string(tenantC)) {
-		t.Fatalf("logs = %q, want the skipped tenant", logs)
-	}
+		r.quiescent("discovery", r.obs.discovery)
+		r.noRound()
+		for _, id := range []tenant.ID{tenantA, tenantB} {
+			if st, err := r.store.State(r.in(id), nil, p); err != nil || !st.LastRound.Started.Equal(s) {
+				t.Fatalf("state in %s = %+v, %v", id, st, err)
+			}
+		}
+		if r.observed(tenantC, p) {
+			t.Fatalf("project observed in %s", tenantC)
+		}
+		if logs := r.logs.String(); !strings.Contains(logs, "cannot enter") || !strings.Contains(logs, string(tenantC)) {
+			t.Fatalf("logs = %q, want the skipped tenant", logs)
+		}
+	})
 }
 
 // TestStopEndsEveryLoop checks that Stop cancels rounds in progress, disarms
@@ -581,65 +593,67 @@ func TestEveryTenantObserved(t *testing.T) {
 // loop still running when its context ends.
 func TestStopEndsEveryLoop(t *testing.T) {
 	t.Run("ends everything", func(t *testing.T) {
-		r := newObsRig(t)
-		r.addProject("one")
-		two := r.addProject("two")
-		r.setInterval(two, 5*time.Minute)
-		s := r.clock.Now()
-		r.start()
-		r.nextRound()
-		r.nextRound()
-		r.armed(s.Add(time.Minute), s.Add(5*time.Minute))
-		r.tokens.holdRounds(false)
-		r.clock.Advance(time.Minute)
-		r.activeRounds(1)
-		r.armed(s.Add(5 * time.Minute))
+		synctest.Test(t, func(t *testing.T) {
+			r := newObsRig(t)
+			r.addProject("one")
+			two := r.addProject("two")
+			r.setInterval(two, 5*time.Minute)
+			s := r.clock.Now()
+			r.start()
+			r.nextRound()
+			r.nextRound()
+			r.armed(s.Add(time.Minute), s.Add(5*time.Minute))
+			r.tokens.holdRounds(false)
+			r.clock.Advance(time.Minute)
+			r.activeRounds(1)
+			r.armed(s.Add(5 * time.Minute))
 
-		ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
-		defer cancel()
-		if err := r.obs.Stop(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if active, _ := r.tokens.counts(); active != 0 {
-			t.Fatalf("%d rounds still in progress", active)
-		}
-		r.noRound()
-		r.armed()
-		three := r.register("three")
-		r.confirm(three)
-		r.clock.Advance(10 * time.Minute)
-		r.armed()
-		r.noRound()
-		if r.observed(tenantA, three) {
-			t.Fatal("a project confirmed after Stop is observed")
-		}
-		if err := r.obs.Start(r.base); err == nil {
-			t.Fatal("Start after Stop succeeded")
-		}
+			if err := r.obs.Stop(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if active, _ := r.tokens.counts(); active != 0 {
+				t.Fatalf("%d rounds still in progress", active)
+			}
+			r.noRound()
+			r.armed()
+			three := r.register("three")
+			r.confirm(three)
+			r.clock.Advance(10 * time.Minute)
+			r.armed()
+			r.noRound()
+			if r.observed(tenantA, three) {
+				t.Fatal("a project confirmed after Stop is observed")
+			}
+			if err := r.obs.Start(r.base); err == nil {
+				t.Fatal("Start after Stop succeeded")
+			}
+		})
 	})
 	t.Run("reports a loop that does not stop in time", func(t *testing.T) {
-		r := newObsRig(t)
-		p := r.addProject("one")
-		s := r.clock.Now()
-		r.start()
-		r.roundAt(p, s)
-		r.armed(s.Add(time.Minute))
-		release := r.tokens.holdRounds(true)
-		r.clock.Advance(time.Minute)
-		r.activeRounds(1)
+		synctest.Test(t, func(t *testing.T) {
+			r := newObsRig(t)
+			p := r.addProject("one")
+			s := r.clock.Now()
+			r.start()
+			r.roundAt(p, s)
+			r.armed(s.Add(time.Minute))
+			release := r.tokens.holdRounds(true)
+			r.clock.Advance(time.Minute)
+			r.activeRounds(1)
 
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		if err := r.obs.Stop(ctx); !errors.Is(err, context.Canceled) {
-			t.Fatalf("Stop = %v, want context.Canceled", err)
-		}
-		release()
-		if err := r.obs.Stop(context.Background()); err != nil {
-			t.Fatalf("second Stop = %v", err)
-		}
-		if active, _ := r.tokens.counts(); active != 0 {
-			t.Fatalf("%d rounds still in progress", active)
-		}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if err := r.obs.Stop(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatalf("Stop = %v, want context.Canceled", err)
+			}
+			release()
+			if err := r.obs.Stop(context.Background()); err != nil {
+				t.Fatalf("second Stop = %v", err)
+			}
+			if active, _ := r.tokens.counts(); active != 0 {
+				t.Fatalf("%d rounds still in progress", active)
+			}
+		})
 	})
 }
 
