@@ -2,6 +2,14 @@
 // keeps the ledger's records in memory and derives from them the values of
 // units and tasks that flow reads, as the ledger does (design-ledger
 // "从事件推导状态"). It is test support and does no I/O.
+//
+// It applies the writes that flow's rules produce and does not make the
+// checks of form that the ledger makes at registration (design-ledger
+// "登记时的检查"). The records of its changes differ from the ledger's:
+// approved and returned changes lack the submission, constraint changes
+// and wait-started changes carry the constraint record, and the constraint
+// changes of one write follow registration order where the ledger sorts
+// them.
 package ledgermodel
 
 import (

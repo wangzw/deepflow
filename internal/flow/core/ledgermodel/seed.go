@@ -18,8 +18,18 @@ var _ modelcheck.LedgerModel = (*Ledger)(nil)
 // Seed replaces the records of l with events that give the ledger values of
 // the units and tasks of s. Items that values name but s lacks (the units of
 // a task, the counterparts of a constraint, the open work items of a unit)
-// are added with the events their values need. It fails when the events
-// cannot give a value, and then l is unchanged.
+// are added with the events their values need. The events are then derived
+// again and compared with the status, its time, the plan versions, the
+// current version, the issue, the train state, the valid submission and
+// approval, the open review issues, the values of dependencies and waits,
+// the open work items, and for a task also the units, the no-more-units
+// declaration and the number of verifications; a difference makes Seed
+// fail. The other values (StartableAt, Returns, the content of
+// Verifications, ArrangedAt, the registrations of Submissions) are not
+// compared: they are computed from the events, which Seed writes from s.
+// Seed adds a submission for a valid submission or open review issues that
+// s does not list, and a return for open review issues without one. l is
+// unchanged on failure.
 func (l *Ledger) Seed(s *core.Snapshot) error {
 	d := &seeder{l: New(), s: s, events: map[ids.EventID]bool{}}
 	if err := d.run(); err != nil {
@@ -29,7 +39,8 @@ func (l *Ledger) Seed(s *core.Snapshot) error {
 	return nil
 }
 
-// Clone returns a copy of l that shares no mutable state with it.
+// Clone returns a copy of l that copies on write: the records are immutable
+// values that l and the copy share.
 func (l *Ledger) Clone() modelcheck.LedgerModel { return l.fork() }
 
 // Fill sets the ledger values of every unit and task l holds in s, adding a
