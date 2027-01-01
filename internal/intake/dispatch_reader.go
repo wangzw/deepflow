@@ -8,12 +8,14 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vislake/speed/pkg/clock"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/loop"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/dbtx"
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // assistantChangesSource names the position of agent's assistant stream in
@@ -26,20 +28,15 @@ const (
 	// readInterval is the period of the reads that catch a change whose wake
 	// was missed.
 	readInterval = 5 * time.Minute
-	// readMinBackoff is the delay before the read after a failed one; it
+	// readMinBackoff is the delay before the read after a failed one, or
+	// after one that left a change waiting for its run to be recorded; it
 	// doubles up to the retry interval.
 	readMinBackoff = time.Second
 )
 
-var (
-	// errPositionMoved means the stored position changed between reading a
-	// batch and applying it.
-	errPositionMoved = errors.New("intake: the position of agent's assistant stream moved")
-	// errRunNotRecorded means a change names a run no row records while a
-	// start or resume of the tenant is marked and not recorded, so the run
-	// may be that one's.
-	errRunNotRecorded = errors.New("intake: a change of agent's assistant stream names a run not recorded yet")
-)
+// errPositionMoved means the stored position changed between reading a batch
+// and applying it.
+var errPositionMoved = errors.New("intake: the position of agent's assistant stream moved")
 
 // dispatchReader is the reading of agent's assistant stream, guarded by the
 // dispatcher's mu.
@@ -47,6 +44,20 @@ type dispatchReader struct {
 	loop *loop.Loop
 	// cancel ends the wait for agent's changes.
 	cancel context.CancelFunc
+	// wait is the timer of the read made again while changes wait for their
+	// runs to be recorded, nil when none waits.
+	wait clock.Timer
+	// waitDelay is the delay wait was armed with.
+	waitDelay time.Duration
+	// waiting holds the runs whose changes wait, each logged once.
+	waiting map[ids.RunID]struct{}
+}
+
+// runWait is a change that waits for its run to be recorded, with the context
+// of its tenant.
+type runWait struct {
+	ctx context.Context
+	ch  AssistantChange
 }
 
 // startReaderLocked starts reading agent's assistant stream at once, whenever
@@ -100,33 +111,78 @@ func (r dispatchReader) stop(ctx context.Context) error {
 }
 
 // read applies, for every tenant of the roster that can be entered, the
-// changes of agent's assistant stream after the tenant's position. It fails
-// when the roster or a tenant's changes cannot be read or applied.
+// changes of agent's assistant stream after the tenant's position, and has
+// the read made again after a backoff while a change waits for its run to be
+// recorded. It fails when the roster or a tenant's changes cannot be read or
+// applied.
 func (d *assistantDispatcher) read(ctx context.Context) error {
 	tenants, err := d.c.Tenants.List(ctx)
 	if err != nil {
 		return fmt.Errorf("intake: list the tenants to read agent's assistant stream for: %w", err)
 	}
-	var errs []error
+	var (
+		errs  []error
+		waits []runWait
+	)
 	for _, t := range tenants {
 		tctx, enterErr := d.c.Tenants.EnterRegistered(ctx, t.ID)
 		if enterErr != nil {
 			continue
 		}
-		if err = d.readTenant(tctx, t.ID); err != nil {
-			errs = append(errs, fmt.Errorf("tenant %s: %w", t.ID, err))
+		w, readErr := d.readTenant(tctx, t.ID)
+		if readErr != nil {
+			errs = append(errs, fmt.Errorf("tenant %s: %w", t.ID, readErr))
+		}
+		if w != nil {
+			waits = append(waits, *w)
 		}
 	}
+	d.waitForRecords(waits)
 	return errors.Join(errs...)
 }
 
+// waitForRecords arms the read made again while waits is not empty, with a
+// delay from readMinBackoff doubling up to the retry interval, and logs once
+// at info level each run whose changes start to wait. An empty waits ends the
+// backoff.
+func (d *assistantDispatcher) waitForRecords(waits []runWait) {
+	d.mu.Lock()
+	r := &d.reader
+	if r.wait != nil {
+		r.wait.Stop()
+		r.wait = nil
+	}
+	if len(waits) == 0 || d.lines.life != lifeRunning {
+		r.waitDelay, r.waiting = 0, nil
+		d.mu.Unlock()
+		return
+	}
+	r.waitDelay = min(max(2*r.waitDelay, readMinBackoff), d.retryAfter())
+	r.wait = d.c.Clock.AfterFunc(r.waitDelay, d.wakeReader)
+	var fresh []runWait
+	waiting := make(map[ids.RunID]struct{}, len(waits))
+	for _, w := range waits {
+		if _, seen := r.waiting[w.ch.Run]; !seen {
+			fresh = append(fresh, w)
+		}
+		waiting[w.ch.Run] = struct{}{}
+	}
+	r.waiting = waiting
+	d.mu.Unlock()
+	for _, w := range fresh {
+		log.FromContext(w.ctx).LogAttrs(w.ctx, slog.LevelInfo, "intake: a change of agent's assistant stream waits for its run to be recorded",
+			slog.Uint64("seq", w.ch.Seq), slog.String("kind", string(w.ch.Kind)), slog.String("run", string(w.ch.Run)))
+	}
+}
+
 // readTenant applies the changes after the position of tenant id, the tenant
-// of ctx, one batch per transaction until none is left.
-func (d *assistantDispatcher) readTenant(ctx context.Context, id tenant.ID) error {
+// of ctx, one batch per transaction until none is left or a change waits for
+// its run to be recorded, which it returns.
+func (d *assistantDispatcher) readTenant(ctx context.Context, id tenant.ID) (*runWait, error) {
 	for {
-		n, err := d.readBatch(ctx, id)
-		if err != nil || n < readBatch {
-			return err
+		n, w, err := d.readBatch(ctx, id)
+		if err != nil || w != nil || n < readBatch {
+			return w, err
 		}
 	}
 }
@@ -136,12 +192,12 @@ func (d *assistantDispatcher) readTenant(ctx context.Context, id tenant.ID) erro
 // in one transaction, bumps once after the commit and then does what the
 // changes left. A change naming a run no row records is logged and passed
 // over, unless a start or resume of the tenant is marked and not recorded:
-// then the batch ends before that change and readBatch fails with
-// errRunNotRecorded, so the change is read again. An outcome that is missing
+// then the batch ends before that change, which readBatch returns as waiting
+// for its run to be recorded. An outcome that is missing
 // or of a kind intake does not know is logged as a defect and passed over.
 // Any other failure rolls the batch back. It returns how many changes it
-// applied or passed over.
-func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int, error) {
+// applied or passed over and the change that waits, nil when none does.
+func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int, *runWait, error) {
 	var (
 		after   uint64
 		changes []AssistantChange
@@ -155,10 +211,10 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 		return err
 	})
 	if err != nil {
-		return 0, fmt.Errorf("intake: read agent's assistant stream: %w", err)
+		return 0, nil, fmt.Errorf("intake: read agent's assistant stream: %w", err)
 	}
 	if len(changes) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
 	var (
 		done    []applied
@@ -196,7 +252,7 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 		return true, d.endBatch(ctx, tx, changes, nil)
 	})
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	for _, ch := range skipped {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "intake: passed over a change of agent's assistant stream naming a run intake has no row for",
@@ -210,10 +266,9 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 		d.afterApply(ctx, id, a)
 	}
 	if n < len(changes) {
-		ch := changes[n]
-		return n, fmt.Errorf("%w: change %d names run %s", errRunNotRecorded, ch.Seq, ch.Run)
+		return n, &runWait{ctx: ctx, ch: changes[n]}, nil
 	}
-	return n, nil
+	return n, nil, nil
 }
 
 // skippedDefect is a change passed over as a defect and why.

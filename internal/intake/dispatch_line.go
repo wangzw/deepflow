@@ -161,6 +161,10 @@ func (d *assistantDispatcher) stop(ctx context.Context) error {
 		d.lines.restart.Stop()
 		d.lines.restart = nil
 	}
+	if d.reader.wait != nil {
+		d.reader.wait.Stop()
+		d.reader.wait = nil
+	}
 	cancel := d.lines.cancel
 	reader := d.reader
 	d.mu.Unlock()

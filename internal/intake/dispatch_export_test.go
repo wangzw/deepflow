@@ -50,7 +50,8 @@ const (
 // position of the tenant of ctx, as one read of d's reader does.
 func DispatchRead(ctx context.Context, d *Dispatcher) error {
 	id, _ := tenant.FromContext(ctx)
-	return d.readTenant(ctx, id)
+	_, err := d.readTenant(ctx, id)
+	return err
 }
 
 // DispatchReaderIdle reports whether d's reader neither reads nor has a read

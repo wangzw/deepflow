@@ -246,8 +246,9 @@ func TestReaderSkipsUnknownOutcomeKind(t *testing.T) {
 
 // TestReaderWaitsForRunRecord checks that changes naming the run of a start
 // that is marked and not yet recorded are applied once the run is recorded,
-// not passed over: while the start is in flight, and when a new dispatcher
-// sends it again at start.
+// not passed over, while the start is in flight and when a new dispatcher
+// sends it again at start, and that the wait logs one informational record
+// and no warning however often the read is made again.
 func TestReaderWaitsForRunRecord(t *testing.T) {
 	check := func(t *testing.T, r *dispatchRig, ctx context.Context, conv ids.ConversationID, words intake.EntryNo, last uint64) {
 		t.Helper()
@@ -261,10 +262,31 @@ func TestReaderWaitsForRunRecord(t *testing.T) {
 		if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-1" {
 			t.Errorf("replies = %+v, want one of run-1", replies)
 		}
+		t.Logf("dispatcher log:\n%s", r.logs)
+		if warns := r.logs.Records(slog.LevelWarn); len(warns) != 0 {
+			t.Errorf("warnings = %q, want none", warns)
+		}
+		if infos := r.logs.Records(slog.LevelInfo, `"run":"run-1"`); len(infos) != 1 {
+			t.Errorf("informational records of run-1 = %q, want one", infos)
+		}
+	}
+	// readAgain lets the read after a wait come three times while the start
+	// is held.
+	readAgain := func(t *testing.T, r *dispatchRig, ctx context.Context, pos string) {
+		t.Helper()
+		for range 3 {
+			r.clock.Advance(intake.DefaultRetryAfter)
+			synctest.Wait()
+		}
+		if got := dispatchPosition(t, ctx, r.h); got != pos {
+			t.Errorf("position after reading again = %q, want %q", got, pos)
+		}
 	}
 	t.Run("start in flight", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			r := newDispatchLineRig(t)
+			r := newDispatchRig(t)
+			r.logs = &dispatchLogs{}
+			r.d = r.startDispatcher(t)
 			h := r.hold(t, "start")
 			ctx := inTenant(t, tenantA)
 			conv := ids.New[ids.ConversationID]()
@@ -286,6 +308,7 @@ func TestReaderWaitsForRunRecord(t *testing.T) {
 			if replies := dispatchReplies(t, ctx, r.h, other); len(replies) != 1 {
 				t.Errorf("replies of the recorded run = %+v, want one", replies)
 			}
+			readAgain(t, r, ctx, "1")
 			h.open()
 			check(t, r, ctx, conv, words, last)
 		})
@@ -301,8 +324,10 @@ func TestReaderWaitsForRunRecord(t *testing.T) {
 			r.agent.Publish(tenantA, dispatchConfirmed("run-1", ""))
 			last := r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid()))
 			h := r.hold(t, "start")
+			r.logs = &dispatchLogs{}
 			r.d = r.startDispatcher(t)
 			h.next(t)
+			readAgain(t, r, ctx, "")
 			h.open()
 			check(t, r, ctx, conv, words, last)
 		})
