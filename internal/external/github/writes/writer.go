@@ -4,10 +4,12 @@ package writes
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 
 	"github.com/vislake/speed/pkg/clock"
 
+	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/forge"
 )
 
@@ -41,4 +43,86 @@ type Writer struct {
 // New returns a Writer that sends through t, reads through r and waits on c.
 func New(t Transport, r forge.Reader, c clock.Clock) *Writer {
 	return &Writer{transport: t, reader: r, clock: c}
+}
+
+var _ forge.Writer = (*Writer)(nil)
+
+// Apply sends op once. The operation and the repository path are checked
+// first; an invalid one gives an error wrapping external.ErrInvalid and
+// sends nothing.
+func (w *Writer) Apply(ctx context.Context, repo forge.Repo, op forge.Op) (forge.Outcome, error) {
+	if err := checkOp(repo, op); err != nil {
+		return forge.Outcome{}, err
+	}
+	switch op.Kind {
+	case forge.OpOpenIssue:
+		return w.applyOpenIssue(ctx, repo, op)
+	case forge.OpCloseIssue:
+		return w.applyCloseIssue(ctx, repo, op)
+	case forge.OpReopenIssue:
+		return w.applyReopenIssue(ctx, repo, op)
+	case forge.OpLinkSubIssue:
+		return w.applyLinkSubIssue(ctx, repo, op)
+	case forge.OpUnlinkSubIssue:
+		return w.applyUnlinkSubIssue(ctx, repo, op)
+	case forge.OpStartCheck:
+		return w.applyStartCheck(ctx, repo, op)
+	case forge.OpRetryCheck:
+		return w.applyRetryCheck(ctx, repo, op)
+	case forge.OpCancelCheck:
+		return w.applyCancelCheck(ctx, repo, op)
+	case forge.OpCloseCheckRequest:
+		return w.applyCloseCheckRequest(ctx, repo, op)
+	case forge.OpFastForward:
+		return w.applyFastForward(ctx, repo, op)
+	case forge.OpDeleteBranch:
+		return w.applyDeleteBranch(ctx, repo, op)
+	}
+	return forge.Outcome{}, unknownKind(op.Kind)
+}
+
+// Verify looks at GitHub to see whether op took effect, as forge.Writer
+// describes. The operation and the repository path are checked first, as in
+// Apply.
+func (w *Writer) Verify(ctx context.Context, repo forge.Repo, op forge.Op, sent *forge.Sent) (forge.Verdict, error) {
+	if err := checkOp(repo, op); err != nil {
+		return forge.Verdict{}, err
+	}
+	switch op.Kind {
+	case forge.OpOpenIssue:
+		return w.verifyOpenIssue(ctx, repo, op, sent)
+	case forge.OpCloseIssue:
+		return w.verifyCloseIssue(ctx, repo, op)
+	case forge.OpReopenIssue:
+		return w.verifyReopenIssue(ctx, repo, op)
+	case forge.OpLinkSubIssue:
+		return w.verifyLinkSubIssue(ctx, repo, op)
+	case forge.OpUnlinkSubIssue:
+		return w.verifyUnlinkSubIssue(ctx, repo, op)
+	case forge.OpStartCheck:
+		return w.verifyStartCheck(ctx, repo, op)
+	case forge.OpRetryCheck:
+		return w.verifyRetryCheck(ctx, repo, op, sent)
+	case forge.OpCancelCheck:
+		return w.verifyCancelCheck(ctx, repo, op)
+	case forge.OpCloseCheckRequest:
+		return w.verifyCloseCheckRequest(ctx, repo, op)
+	case forge.OpFastForward:
+		return w.verifyFastForward(ctx, repo, op)
+	case forge.OpDeleteBranch:
+		return w.verifyDeleteBranch(ctx, repo, op)
+	}
+	return forge.Verdict{}, unknownKind(op.Kind)
+}
+
+func checkOp(repo forge.Repo, op forge.Op) error {
+	if err := op.Validate(); err != nil {
+		return err
+	}
+	_, err := parseRepo(repo)
+	return err
+}
+
+func unknownKind(k forge.OpKind) error {
+	return fmt.Errorf("%w: operation kind %q is not handled", external.ErrInvalid, string(k))
 }
