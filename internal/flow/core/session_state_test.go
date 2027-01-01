@@ -131,6 +131,7 @@ func TestCountInvalidRuns(t *testing.T) {
 		}
 	}
 	never := func(o *port.Outcome) { o.NeverConfirmedStarted = true }
+	withResult := func(o *port.Outcome) { o.Result = &port.Result{Kind: "engineer.submit"} }
 	bad := port.OutcomeInvalidResult
 	for _, tc := range []struct {
 		name        string
@@ -145,6 +146,7 @@ func TestCountInvalidRuns(t *testing.T) {
 		{"lost never confirmed does not count", []port.RunInfo{run(1, port.OutcomeLost, never), run(2, bad)}, time.Time{}, nil, 1},
 		{"server error neither counts nor ends", []port.RunInfo{run(1, bad), run(2, port.OutcomeServerError), run(3, bad)}, time.Time{}, nil, 2},
 		{"stopped neither counts nor ends", []port.RunInfo{run(1, bad), run(2, port.OutcomeStopped), run(3, bad)}, time.Time{}, nil, 2},
+		{"stopped with a valid result ends", []port.RunInfo{run(1, bad), run(2, port.OutcomeStopped, withResult), run(3, bad)}, time.Time{}, nil, 1},
 		{"login expired neither counts nor ends", []port.RunInfo{run(1, bad), run(2, port.OutcomeLoginExpired), run(3, bad)}, time.Time{}, nil, 2},
 		{"rate limited neither counts nor ends", []port.RunInfo{run(1, bad), run(2, port.OutcomeRateLimited), run(3, bad)}, time.Time{}, nil, 2},
 		{"not started neither counts nor ends", []port.RunInfo{run(1, bad), run(2, port.OutcomeNotStarted), run(3, bad)}, time.Time{}, nil, 2},

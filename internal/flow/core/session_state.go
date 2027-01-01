@@ -76,10 +76,11 @@ func (s *Snapshot) RunsOf(o ObjectRef) []RunView {
 // row, going back from the newest run ended after since (design-flow
 // "启动、恢复和结束会话", the outcome table). No result, an invalid result and
 // a lost run count; a lost run that never confirmed its start, a server error,
-// a stop, an expired login, a rate limit and a run that did not start neither
-// count nor end the count; a valid result ends it unless unconcluded holds its
-// run, which then counts. Runs not ended are skipped and the order of runs does
-// not matter.
+// a stop without a result, an expired login, a rate limit and a run that did
+// not start neither count nor end the count; a valid result, whether the run
+// ended with it or was stopped after writing it, ends the count unless
+// unconcluded holds its run, which then counts. Runs not ended are skipped and
+// the order of runs does not matter.
 func CountInvalidRuns(runs []port.RunInfo, since time.Time, unconcluded map[ids.RunID]bool) int {
 	ended := make([]port.RunInfo, 0, len(runs))
 	for _, r := range runs {
@@ -102,7 +103,10 @@ func CountInvalidRuns(runs []port.RunInfo, since time.Time, unconcluded map[ids.
 			if !r.Outcome.NeverConfirmedStarted {
 				n++
 			}
-		case port.OutcomeValidResult:
+		case port.OutcomeValidResult, port.OutcomeStopped:
+			if r.Outcome.Kind == port.OutcomeStopped && r.Outcome.Result == nil {
+				continue
+			}
 			if !unconcluded[r.ID] {
 				return n
 			}
