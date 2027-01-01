@@ -17,7 +17,11 @@ var (
 	// there.
 	ErrNotFound = errors.New("ledger store: row not found")
 	// ErrConflict is matched by the error for a write that a row already
-	// there excludes: a second live dependency or wait of one key, a second
-	// size of a landed event or a second deletion of an event.
+	// there excludes: a new row whose key a row already has (an identifier
+	// used twice, a second event of one item and sequence number, a second
+	// plan version of one item and number, a second live dependency or wait
+	// of one key), a second size of a landed event, a second deletion of an
+	// event, a second release of a hold, and a second answer or a second
+	// withdrawal of a pending item.
 	ErrConflict = errors.New("ledger store: conflicting row")
 )
