@@ -1,6 +1,7 @@
 package reconcile_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,7 @@ func TestJudgeRunSilent(t *testing.T) {
 		if len(r.Propose) != 1 || !r.Propose[0].Since.Equal(timedRunAt(12, 0)) {
 			t.Fatalf("12:31: %+v", r)
 		}
-		record := reconciletest.WithStall(reconcile.StallFact{Key: silentKey})
+		record := reconciletest.WithStall(reconcile.StallFact{Key: silentKey, Since: timedRunAt(12, 31)})
 		if r := judge(timedRunAt(12, 32), record); len(r.Propose) != 0 || len(r.Clear) != 0 {
 			t.Fatalf("12:32: %+v", r)
 		}
@@ -243,13 +244,18 @@ func TestRunStallProposeAndClear(t *testing.T) {
 	over := reconcile.RunFact{ID: "run-1", Project: "p", StartedAt: start}
 	under := reconcile.RunFact{ID: "run-1", Project: "p", StartedAt: start, LastOutputAt: &fresh}
 	limits := reconciletest.WithLimits("p", timedRunLimits(time.Hour, time.Hour))
+	// flow wrote the record of the silence of run-1 at 10:01.
+	silentRecord := reconcile.StallFact{Key: silent, Since: timedRunAt(10, 1)}
 
-	judge := func(run reconcile.RunFact, stalls ...reconcile.StallFact) reconcile.TimedResult {
-		s := reconciletest.NewSnapshot(now, limits, reconciletest.WithRun(run))
+	judgeAt := func(at time.Time, run reconcile.RunFact, periods []reconcile.Period, stalls ...reconcile.StallFact) (reconcile.TimedResult, error) {
+		s := reconciletest.NewSnapshot(at, limits, reconciletest.WithRun(run))
 		for _, st := range stalls {
 			reconciletest.WithStall(st)(&s)
 		}
-		res, err := reconcile.TimedJudgeRuns(s, reconciletest.NewFakeElapsed(now))
+		return reconcile.TimedJudgeRuns(s, reconciletest.NewFakeElapsed(at, periods...))
+	}
+	judge := func(run reconcile.RunFact, stalls ...reconcile.StallFact) reconcile.TimedResult {
+		res, err := judgeAt(now, run, nil, stalls...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,10 +265,10 @@ func TestRunStallProposeAndClear(t *testing.T) {
 	if r := judge(over); len(r.Propose) != 1 || len(r.Clear) != 0 {
 		t.Fatalf("no record: %+v", r)
 	}
-	if r := judge(over, reconcile.StallFact{Key: silent}); len(r.Propose) != 0 || len(r.Clear) != 0 {
+	if r := judge(over, silentRecord); len(r.Propose) != 0 || len(r.Clear) != 0 {
 		t.Fatalf("record and over: %+v", r)
 	}
-	if r := judge(under, reconcile.StallFact{Key: silent}); len(r.Propose) != 0 || len(r.Clear) != 1 || r.Clear[0].Situation != reconcile.SituationNoOutput {
+	if r := judge(under, silentRecord); len(r.Propose) != 0 || len(r.Clear) != 1 || r.Clear[0].Situation != reconcile.SituationNoOutput {
 		t.Fatalf("record and not over: %+v", r)
 	}
 	if r := judge(under, reconcile.StallFact{Key: gone}); len(r.Propose) != 0 || len(r.Clear) != 0 {
@@ -276,9 +282,41 @@ func TestRunStallProposeAndClear(t *testing.T) {
 		stop := timedRunAt(10, 0)
 		both := over
 		both.StopSentAt = &stop
-		r := judge(both, reconcile.StallFact{Key: silent})
+		r := judge(both, silentRecord)
 		if len(r.Propose) != 1 || r.Propose[0].Situation != reconcile.SituationNotStopping || len(r.Clear) != 0 {
 			t.Fatalf("%+v", r)
+		}
+	})
+
+	t.Run("a restart of the count without new output keeps the record", func(t *testing.T) {
+		at := timedRunAt(12, 10)
+		for _, kind := range []reconcile.PeriodKind{reconcile.PeriodServiceNotRunning, reconcile.PeriodSandboxBackendUnreachable} {
+			// The silence restarts at 12:00 and is not over at 12:10, but the
+			// run has had no output since flow wrote the record.
+			down := []reconcile.Period{timedRunDown(timedRunAt(11, 20), timedRunAt(12, 0), kind)}
+			r, err := judgeAt(at, over, down, silentRecord)
+			if err != nil || len(r.Propose) != 0 || len(r.Clear) != 0 {
+				t.Fatalf("%v: %+v, %v; want neither a proposal nor a clear", kind, r, err)
+			}
+
+			out := timedRunAt(12, 5)
+			spoke := over
+			spoke.LastOutputAt = &out
+			r, err = judgeAt(at, spoke, down, silentRecord)
+			if err != nil || len(r.Propose) != 0 || len(r.Clear) != 1 || r.Clear[0].Key != silent {
+				t.Fatalf("%v with output at 12:05: %+v, %v; want the record cleared", kind, r, err)
+			}
+		}
+	})
+
+	t.Run("a silent record without its time is a bad fact", func(t *testing.T) {
+		r, err := judgeAt(now, under, nil, reconcile.StallFact{Key: silent})
+		if !errors.Is(err, reconcile.ErrInvalidCauseKey) || !strings.Contains(err.Error(), string(silent)) ||
+			!strings.Contains(err.Error(), "Since") {
+			t.Fatalf("err = %v, want an ErrInvalidCauseKey error naming the record and its Since", err)
+		}
+		if len(r.Propose)+len(r.Clear) != 0 {
+			t.Fatalf("result with an error = %+v, want empty", r)
 		}
 	})
 }

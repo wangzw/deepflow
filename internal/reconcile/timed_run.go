@@ -12,9 +12,12 @@ func timedJudgeRuns(s Snapshot, el Elapsed) (TimedResult, error) {
 	var res TimedResult
 	var errs []error
 
-	recorded := make(map[CauseKey]bool, len(s.Flow.Stalls))
+	// Of two records with one key, the later one counts.
+	recorded := make(map[CauseKey]StallFact, len(s.Flow.Stalls))
 	for _, st := range s.Flow.Stalls {
-		recorded[st.Key] = true
+		if prev, ok := recorded[st.Key]; !ok || st.Since.After(prev.Since) {
+			recorded[st.Key] = st
+		}
 	}
 
 	for _, r := range s.Agent.Runs {
@@ -36,20 +39,23 @@ func timedJudgeRuns(s Snapshot, el Elapsed) (TimedResult, error) {
 }
 
 // timedRunVerdict proposes st when it is over its limit and flow has no
-// record of it, and clears the record when it is not over and flow has one.
-func timedRunVerdict(res *TimedResult, recorded map[CauseKey]bool, st RunStall, over bool) {
+// record of it, and clears the record when flow has one, st is not over and
+// the situation has passed.
+func timedRunVerdict(res *TimedResult, st RunStall, recorded, over, passed bool) {
 	switch {
-	case over && !recorded[st.Key]:
+	case over && !recorded:
 		res.Propose = append(res.Propose, st)
-	case !over && recorded[st.Key]:
+	case !over && recorded && passed:
 		res.Clear = append(res.Clear, st)
 	}
 }
 
 // timedJudgeSilent judges the silence of r: it starts at the last output, or
 // at the start of the run, and restarts after a period in which the service
-// or the sandbox backend was down.
-func timedJudgeSilent(res *TimedResult, s Snapshot, el Elapsed, recorded map[CauseKey]bool, r RunFact) error {
+// or the sandbox backend was down. The restart ends the count, not the
+// situation: a record of flow is cleared only once the run has had output
+// after the record was written.
+func timedJudgeSilent(res *TimedResult, s Snapshot, el Elapsed, recorded map[CauseKey]StallFact, r RunFact) error {
 	limit, err := timedLimit(s.Limits, r.Project, timedLimitSilentFor)
 	if err != nil {
 		return err
@@ -58,21 +64,26 @@ func timedJudgeSilent(res *TimedResult, s Snapshot, el Elapsed, recorded map[Cau
 	if err != nil {
 		return err
 	}
+	rec, isRecorded := recorded[key]
+	if isRecorded && rec.Since.IsZero() {
+		return invalidKey("stall record %q of run %q has a zero Since", key, r.ID)
+	}
 	ex := timedExclusion(r.Project, "", "", PeriodSandboxBackendUnreachable)
 	last := r.StartedAt
 	if r.LastOutputAt != nil {
 		last = *r.LastOutputAt
 	}
 	since := el.SilentSince(last, ex)
-	timedRunVerdict(res, recorded, RunStall{
+	passed := r.LastOutputAt != nil && r.LastOutputAt.After(rec.Since)
+	timedRunVerdict(res, RunStall{
 		Run: r.ID, Project: r.Project, Situation: SituationNoOutput, Key: key, Since: since,
-	}, el.Waited(since, ex) > limit)
+	}, isRecorded, el.Waited(since, ex) > limit, passed)
 	return nil
 }
 
 // timedJudgeNotStopping judges how long r has taken to exit since it was
 // told to stop; r.StopSentAt is set.
-func timedJudgeNotStopping(res *TimedResult, s Snapshot, el Elapsed, recorded map[CauseKey]bool, r RunFact) error {
+func timedJudgeNotStopping(res *TimedResult, s Snapshot, el Elapsed, recorded map[CauseKey]StallFact, r RunFact) error {
 	limit, err := timedLimit(s.Limits, r.Project, timedLimitStopGrace)
 	if err != nil {
 		return err
@@ -81,9 +92,10 @@ func timedJudgeNotStopping(res *TimedResult, s Snapshot, el Elapsed, recorded ma
 	if err != nil {
 		return err
 	}
+	_, isRecorded := recorded[key]
 	ex := timedExclusion(r.Project, "", "", PeriodSandboxBackendUnreachable)
-	timedRunVerdict(res, recorded, RunStall{
+	timedRunVerdict(res, RunStall{
 		Run: r.ID, Project: r.Project, Situation: SituationNotStopping, Key: key, Since: *r.StopSentAt,
-	}, el.Waited(*r.StopSentAt, ex) > limit)
+	}, isRecorded, el.Waited(*r.StopSentAt, ex) > limit, true)
 	return nil
 }

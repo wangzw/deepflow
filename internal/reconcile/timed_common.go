@@ -23,7 +23,8 @@ type TimedResult struct {
 	// no record with the run's key for that situation.
 	Propose []RunStall
 	// Clear holds the records of stalled runs whose run is still in progress
-	// and no longer over the limit of that situation.
+	// and no longer over the limit of that situation; a record of a run
+	// without output also needs output after the record's Since.
 	Clear []RunStall
 }
 
