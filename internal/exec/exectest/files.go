@@ -32,11 +32,22 @@ func covered(marks map[string]bool, r exec.FileRef) bool {
 	return false
 }
 
-// checkRef validates the reference, the project and the path marks; the caller holds f.mu.
-func (f *Fake) checkRef(r exec.FileRef) error {
-	if err := r.Validate(); err != nil {
-		return err
+// validate checks a request like the host implementation, where needPath refuses the empty path
+// that names the root. An invalid request is logged as a call of m and leaves the injected failures
+// of m queued. The caller holds f.mu.
+func (f *Fake) validate(m Method, r exec.FileRef, needPath bool) error {
+	err := r.Validate()
+	if err == nil && needPath && r.Path == "" {
+		err = fmt.Errorf("%w: %s needs a path", exec.ErrInvalidRequest, m)
 	}
+	if err != nil {
+		f.calls = append(f.calls, m)
+	}
+	return err
+}
+
+// checkRef checks the project and the path marks of a valid reference; the caller holds f.mu.
+func (f *Fake) checkRef(r exec.FileRef) error {
 	if r.Project != "" && !f.projects[r.Project] {
 		return fmt.Errorf("%w: %s", exec.ErrNoSuchProject, r.Project)
 	}
@@ -66,6 +77,15 @@ func (f *Fake) SeedSessionRecord(rel string, data []byte) {
 	f.sessionRecords[rel] = &fileRec{data: bytes.Clone(data), modTime: f.now()}
 }
 
+// SetSessionRecordDirMissing sets whether the session record directory itself is missing. While it
+// is, ReadSessionRecord and ListSessionRecords of a valid rel, the empty rel included, report
+// exec.ErrFileNotFound; the seeded records are kept and come back when it is set to false.
+func (f *Fake) SetSessionRecordDirMissing(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sessionDirMissing = v
+}
+
 // SetSymlink marks the path, and everything below it, as a symbolic link or not.
 func (f *Fake) SetSymlink(r exec.FileRef, v bool) {
 	f.mu.Lock()
@@ -88,7 +108,8 @@ func (f *Fake) SetNotAllowed(r exec.FileRef, v bool) {
 	}
 }
 
-// SetDirectoryVerdict makes CheckDirectory return err for dir; a nil err makes it return nil.
+// SetDirectoryVerdict makes CheckDirectory return err for dir; a nil err makes it return nil. A dir
+// that is not a clean absolute path is refused with exec.DirInvalid whatever its verdict.
 func (f *Fake) SetDirectoryVerdict(dir string, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -112,13 +133,8 @@ func (v filesView) WriteFile(_ context.Context, r exec.FileRef, data []byte) err
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := r.Validate(); err != nil {
-		f.calls = append(f.calls, MethodWriteFile)
+	if err := f.validate(MethodWriteFile, r, true); err != nil {
 		return err
-	}
-	if r.Path == "" {
-		f.calls = append(f.calls, MethodWriteFile)
-		return fmt.Errorf("%w: WriteFile needs a path", exec.ErrInvalidRequest)
 	}
 	if err := f.enter(MethodWriteFile); err != nil {
 		return err
@@ -134,9 +150,8 @@ func (v filesView) ReadFile(_ context.Context, r exec.FileRef) ([]byte, error) {
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r.Path == "" {
-		f.calls = append(f.calls, MethodReadFile)
-		return nil, fmt.Errorf("%w: ReadFile needs a path", exec.ErrInvalidRequest)
+	if err := f.validate(MethodReadFile, r, true); err != nil {
+		return nil, err
 	}
 	if err := f.enter(MethodReadFile); err != nil {
 		return nil, err
@@ -146,6 +161,11 @@ func (v filesView) ReadFile(_ context.Context, r exec.FileRef) ([]byte, error) {
 	}
 	rec, ok := f.files[refKey(r)]
 	if !ok {
+		for k := range f.files {
+			if strings.HasPrefix(k, refKey(r)+"/") {
+				return nil, fmt.Errorf("%w: %s is a directory", exec.ErrInvalidRequest, r.Path)
+			}
+		}
 		return nil, fmt.Errorf("%w: %s", exec.ErrFileNotFound, r.Path)
 	}
 	return bytes.Clone(rec.data), nil
@@ -155,6 +175,9 @@ func (v filesView) ListDir(_ context.Context, r exec.FileRef) ([]exec.DirEntry, 
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.validate(MethodListDir, r, false); err != nil {
+		return nil, err
+	}
 	if err := f.enter(MethodListDir); err != nil {
 		return nil, err
 	}
@@ -179,6 +202,9 @@ func (v filesView) ListDir(_ context.Context, r exec.FileRef) ([]exec.DirEntry, 
 		}
 	}
 	if len(entries) == 0 && r.Path != "" {
+		if _, ok := f.files[refKey(r)]; ok {
+			return nil, fmt.Errorf("%w: %s is not a directory", exec.ErrInvalidRequest, r.Path)
+		}
 		return nil, fmt.Errorf("%w: %s", exec.ErrFileNotFound, r.Path)
 	}
 	out := make([]exec.DirEntry, 0, len(entries))
@@ -194,19 +220,22 @@ func (v filesView) ReadSessionRecord(_ context.Context, rel string) (io.ReadClos
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.validate(MethodReadSessionRecord, exec.FileRef{Path: rel}, true); err != nil {
+		return nil, err
+	}
 	if err := f.enter(MethodReadSessionRecord); err != nil {
 		return nil, err
 	}
-	switch {
-	case rel == "" || strings.ContainsRune(rel, 0) || rel == ".":
-		return nil, fmt.Errorf("%w: session record path %q", exec.ErrInvalidRequest, rel)
-	case path.IsAbs(rel) || slices.Contains(strings.Split(rel, "/"), ".."):
-		return nil, fmt.Errorf("%w: %q is outside the session record directory", exec.ErrPathNotAllowed, rel)
-	case path.Clean(rel) != rel:
-		return nil, fmt.Errorf("%w: session record path %q is not clean", exec.ErrInvalidRequest, rel)
+	if f.sessionDirMissing {
+		return nil, fmt.Errorf("%w: the session record directory is missing", exec.ErrFileNotFound)
 	}
 	rec, ok := f.sessionRecords[rel]
 	if !ok {
+		for p := range f.sessionRecords {
+			if strings.HasPrefix(p, rel+"/") {
+				return nil, fmt.Errorf("%w: session record %s is a directory", exec.ErrInvalidRequest, rel)
+			}
+		}
 		return nil, fmt.Errorf("%w: %s", exec.ErrFileNotFound, rel)
 	}
 	return io.NopCloser(bytes.NewReader(bytes.Clone(rec.data))), nil
@@ -216,12 +245,14 @@ func (v filesView) ListSessionRecords(_ context.Context, rel string) ([]exec.Dir
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := (exec.FileRef{Path: rel}).Validate(); err != nil {
-		f.calls = append(f.calls, MethodListSessionRecords)
+	if err := f.validate(MethodListSessionRecords, exec.FileRef{Path: rel}, false); err != nil {
 		return nil, err
 	}
 	if err := f.enter(MethodListSessionRecords); err != nil {
 		return nil, err
+	}
+	if f.sessionDirMissing {
+		return nil, fmt.Errorf("%w: the session record directory is missing", exec.ErrFileNotFound)
 	}
 	prefix := ""
 	if rel != "" {
@@ -260,14 +291,12 @@ func (v filesView) CheckDirectory(_ context.Context, dir string) error {
 	f := v.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !path.IsAbs(dir) || path.Clean(dir) != dir {
+		f.calls = append(f.calls, MethodCheckDirectory)
+		return &exec.DirNotAllowedError{Dir: dir, Reason: exec.DirInvalid}
+	}
 	if err := f.enter(MethodCheckDirectory); err != nil {
 		return err
 	}
-	if verdict, ok := f.dirVerdicts[dir]; ok {
-		return verdict
-	}
-	if !path.IsAbs(dir) || path.Clean(dir) != dir {
-		return &exec.DirNotAllowedError{Dir: dir, Reason: exec.DirInvalid}
-	}
-	return nil
+	return f.dirVerdicts[dir]
 }

@@ -84,11 +84,12 @@ type Fake struct {
 	foreign   []exec.ListedSandbox
 	commands  []*commandRec
 
-	files          map[string]*fileRec
-	sessionRecords map[string]*fileRec
-	symlinks       map[string]bool
-	notAllowed     map[string]bool
-	dirVerdicts    map[string]error
+	files             map[string]*fileRec
+	sessionRecords    map[string]*fileRec
+	sessionDirMissing bool
+	symlinks          map[string]bool
+	notAllowed        map[string]bool
+	dirVerdicts       map[string]error
 
 	credentialReasons map[string]exec.MissingReason
 	declared          map[string]declaration

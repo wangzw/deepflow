@@ -646,7 +646,7 @@ func TestFakeFilesAndCredentials(t *testing.T) {
 	_, err = files.ReadSessionRecord(ctx, "missing")
 	wantIs(t, err, exec.ErrFileNotFound)
 	_, err = files.ReadSessionRecord(ctx, "../secret")
-	wantIs(t, err, exec.ErrPathNotAllowed)
+	wantIs(t, err, exec.ErrInvalidRequest)
 	_, err = files.ReadSessionRecord(ctx, "")
 	wantIs(t, err, exec.ErrInvalidRequest)
 
@@ -901,6 +901,39 @@ func TestFakeListSessionRecords(t *testing.T) {
 	}
 }
 
+// TestFakeFilesFailNextAfterValidation checks that an invalid request to a
+// file operation is refused before the injected failure, which stays for the
+// next valid call.
+func TestFakeFilesFailNextAfterValidation(t *testing.T) {
+	f := New()
+	view := f.Files()
+	boom := errors.New("boom")
+	for _, c := range []struct {
+		m       Method
+		call    func(p string) error
+		invalid []string
+		refusal error
+		valid   string
+	}{
+		{MethodWriteFile, func(p string) error { return view.WriteFile(ctx, exec.FileRef{Path: p}, nil) }, []string{"", "../x", "/x"}, exec.ErrInvalidRequest, "x"},
+		{MethodReadFile, func(p string) error { _, err := view.ReadFile(ctx, exec.FileRef{Path: p}); return err }, []string{"", "../x", "/x"}, exec.ErrInvalidRequest, "x"},
+		{MethodListDir, func(p string) error { _, err := view.ListDir(ctx, exec.FileRef{Path: p}); return err }, []string{".", "../x", "/x"}, exec.ErrInvalidRequest, ""},
+		{MethodReadSessionRecord, func(p string) error { _, err := view.ReadSessionRecord(ctx, p); return err }, []string{"", "../x", "/x"}, exec.ErrInvalidRequest, "x"},
+		{MethodListSessionRecords, func(p string) error { _, err := view.ListSessionRecords(ctx, p); return err }, []string{".", "../x", "/x"}, exec.ErrInvalidRequest, ""},
+		{MethodCheckDirectory, func(p string) error { return view.CheckDirectory(ctx, p) }, []string{"", "work", "/work/"}, exec.ErrDirNotAllowed, "/work"},
+	} {
+		f.FailNext(c.m, boom)
+		for _, p := range c.invalid {
+			if err := c.call(p); !errors.Is(err, c.refusal) {
+				t.Errorf("%s(%q) = %v, want %v", c.m, p, err, c.refusal)
+			}
+		}
+		if err := c.call(c.valid); !errors.Is(err, boom) {
+			t.Errorf("%s(%q) after invalid requests = %v, want the injected error", c.m, c.valid, err)
+		}
+	}
+}
+
 // sentinel returns the file-operation sentinel err matches, or nil.
 func sentinel(err error) error {
 	for _, s := range []error{exec.ErrInvalidRequest, exec.ErrFileNotFound, exec.ErrPathNotAllowed, exec.ErrSymlink} {
@@ -911,10 +944,37 @@ func sentinel(err error) error {
 	return nil
 }
 
-// TestFakeListSessionRecordsMatchesFiles checks that the Fake and the host
-// implementation give the same entries, or the same sentinel, for the same
-// session records and the same rel.
-func TestFakeListSessionRecordsMatchesFiles(t *testing.T) {
+// sameListing reports whether two results of a listing agree: the same
+// sentinel or none, and entries with the same names, kinds, link marks and
+// file sizes.
+func sameListing(want []exec.DirEntry, werr error, got []exec.DirEntry, gerr error) bool {
+	same := errors.Is(gerr, sentinel(werr)) && errors.Is(werr, sentinel(gerr)) && slices.Equal(recordNames(want), recordNames(got)) && (want == nil) == (got == nil)
+	for i := 0; same && i < len(want); i++ {
+		same = want[i].Dir == got[i].Dir && want[i].Symlink == got[i].Symlink && (want[i].Dir || want[i].Size == got[i].Size)
+	}
+	return same
+}
+
+// sameRead reports whether two results of a read agree: the same sentinel or
+// none, and the same content.
+func sameRead(want []byte, werr error, got []byte, gerr error) bool {
+	return errors.Is(gerr, sentinel(werr)) && errors.Is(werr, sentinel(gerr)) && string(want) == string(got)
+}
+
+// readAll reads and closes the reader a read returned.
+func readAll(rc io.ReadCloser, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	return io.ReadAll(rc)
+}
+
+// TestFakeSessionRecordsMatchFiles checks that the Fake and the host
+// implementation give the same entries or content, or the same sentinel, for
+// the same session records and the same rel, also while the session record
+// directory is missing.
+func TestFakeSessionRecordsMatchFiles(t *testing.T) {
 	dir := t.TempDir()
 	config := filepath.Join(dir, "claude")
 	o := exec.Options{
@@ -925,27 +985,34 @@ func TestFakeListSessionRecordsMatchesFiles(t *testing.T) {
 	host := files.New(o, nil)
 	tctx := tenanttest.Enter(t, context.Background(), "tenant-a")
 	f := New()
-	if err := os.MkdirAll(o.SessionRecordDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	view := f.Files()
 
 	rels := []string{
-		"", "-work-p", "-work-p/s1", "-work-p/s1/subagents", "none", "-work-p/none", "-work-p/s1.jsonl",
-		"-work-p/s1.jsonl/x", "/etc", o.SessionRecordDir, "..", "../secret", "-work-p/../..", ".", "-work-p/", "a//b", "a\x00b",
+		"", "-work-p", "-work-p/s1", "-work-p/s1/subagents", "-work-p/s1/subagents/a1.jsonl", "none", "-work-p/none",
+		"-work-p/s1.jsonl", "-work-p/s1.jsonl/x", "/etc", o.SessionRecordDir, "..", "../secret", "-work-p/../..", ".",
+		"-work-p/", "a//b", "a\x00b",
 	}
 	compare := func(stage string) {
 		t.Helper()
 		for _, rel := range rels {
 			want, werr := host.ListSessionRecords(tctx, rel)
-			got, gerr := f.Files().ListSessionRecords(ctx, rel)
-			same := errors.Is(gerr, sentinel(werr)) && errors.Is(werr, sentinel(gerr)) && slices.Equal(recordNames(want), recordNames(got)) && (want == nil) == (got == nil)
-			for i := 0; same && i < len(want); i++ {
-				same = want[i].Dir == got[i].Dir && want[i].Symlink == got[i].Symlink && (want[i].Dir || want[i].Size == got[i].Size)
-			}
-			if !same {
+			got, gerr := view.ListSessionRecords(ctx, rel)
+			if !sameListing(want, werr, got, gerr) {
 				t.Errorf("%s: ListSessionRecords(%q): host %+v, %v; fake %+v, %v", stage, rel, want, werr, got, gerr)
 			}
+			wdata, werr := readAll(host.ReadSessionRecord(tctx, rel))
+			gdata, gerr := readAll(view.ReadSessionRecord(ctx, rel))
+			if !sameRead(wdata, werr, gdata, gerr) {
+				t.Errorf("%s: ReadSessionRecord(%q): host %q, %v; fake %q, %v", stage, rel, wdata, werr, gdata, gerr)
+			}
 		}
+	}
+	f.SetSessionRecordDirMissing(true)
+	compare("record directory missing")
+
+	f.SetSessionRecordDirMissing(false)
+	if err := os.MkdirAll(o.SessionRecordDir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	compare("no records")
 
@@ -964,4 +1031,48 @@ func TestFakeListSessionRecordsMatchesFiles(t *testing.T) {
 		f.SeedSessionRecord(rel, []byte(data))
 	}
 	compare("records")
+
+	if err := os.Rename(o.SessionRecordDir, o.SessionRecordDir+".gone"); err != nil {
+		t.Fatal(err)
+	}
+	f.SetSessionRecordDirMissing(true)
+	compare("record directory removed")
+}
+
+// TestFakeServiceFilesMatchFiles checks that the Fake and the host
+// implementation give the same entries or content, or the same sentinel, for
+// the same files in the service-level fixed directory and the same path.
+func TestFakeServiceFilesMatchFiles(t *testing.T) {
+	o := exec.Options{ServiceDir: filepath.Join(t.TempDir(), "service")}
+	host := files.New(o, nil)
+	tctx := tenanttest.Enter(t, context.Background(), "tenant-a")
+	f := New()
+	view := f.Files()
+	for rel, data := range map[string]string{"a.txt": "aa", "dir/b.txt": "bbb", "dir/sub/c.txt": "c"} {
+		p := filepath.Join(o.ServiceDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f.SeedFile(exec.FileRef{Path: rel}, []byte(data))
+	}
+
+	for _, p := range []string{
+		"", "a.txt", "dir", "dir/b.txt", "dir/sub", "dir/sub/c.txt", "none", "dir/none", "a.txt/x",
+		"/etc", o.ServiceDir, "..", "../x", "dir/../..", ".", "dir/", "a//b", "a\x00b",
+	} {
+		ref := exec.FileRef{Path: p}
+		want, werr := host.ListDir(tctx, ref)
+		got, gerr := view.ListDir(ctx, ref)
+		if !sameListing(want, werr, got, gerr) {
+			t.Errorf("ListDir(%q): host %+v, %v; fake %+v, %v", p, want, werr, got, gerr)
+		}
+		wdata, werr := host.ReadFile(tctx, ref)
+		gdata, gerr := view.ReadFile(ctx, ref)
+		if !sameRead(wdata, werr, gdata, gerr) {
+			t.Errorf("ReadFile(%q): host %q, %v; fake %q, %v", p, wdata, werr, gdata, gerr)
+		}
+	}
 }
