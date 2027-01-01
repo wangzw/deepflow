@@ -403,6 +403,23 @@ func TestRecoverGapUndecidedKeepsRunning(t *testing.T) {
 	}
 }
 
+// TestRecoverGapTranscriptErrorKeepsOpen checks that a transcript read that
+// fails after a gap is no evidence that the turn ended: stdin stays open.
+func TestRecoverGapTranscriptErrorKeepsOpen(t *testing.T) {
+	g := newRestartRig(t, agent.KindEngineer)
+	g.out(t, outInit, outEcho(g.uuid("first-input")), outAssistant)
+	g.exec.appendGap(t, g.cmd, agent.OutputStdout, 100)
+	g.store.mu.Lock()
+	g.store.sessions[g.run.Session].launch.WorkDir = "relative/work"
+	g.store.mu.Unlock()
+	g.recover(t)
+	g.settle(t)
+	checkStdin(t, g.stdin(t))
+	if logs := g.logs.String(); !strings.Contains(logs, "failed to read the transcript") {
+		t.Errorf("no log line of the failed transcript read:\n%s", logs)
+	}
+}
+
 // sessionsHook runs after, when set, once Sessions has listed.
 type sessionsHook struct {
 	Store

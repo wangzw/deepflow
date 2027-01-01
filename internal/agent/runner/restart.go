@@ -245,9 +245,9 @@ func (r *Runner) readSaved(ctx context.Context, cmd ids.CommandID, f *claudecode
 }
 
 // gapEvidence confirms on f the pending messages of rs's run that the
-// session's transcript shows read, and ends f's turn when the transcript's
-// last turn is not open or the result file passes the check. It returns the
-// messages it confirmed.
+// session's transcript shows read, and ends f's turn when the transcript
+// shows its last turn over or the result file passes the check. It returns
+// the messages it confirmed.
 func (r *Runner) gapEvidence(ctx context.Context, rs port.RunState, f *claudecode.Follower) []agent.MessageID {
 	run := rs.Run.ID
 	tr := r.readTranscript(ctx, rs, firstInput(rs).Text)
@@ -276,10 +276,16 @@ func (r *Runner) gapEvidence(ctx context.Context, rs port.RunState, f *claudecod
 			confirm(laterIDs[i])
 		}
 	}
-	if tr.Turn.End != transcript.TurnOpen || r.resultValid(ctx, rs) {
+	if turnOver(tr.Turn.End) || r.resultValid(ctx, rs) {
 		f.EndTurn()
 	}
 	return confirmed
+}
+
+// turnOver reports whether end says that the transcript's last turn is over;
+// a transcript that could not be read says nothing.
+func turnOver(end transcript.TurnEnd) bool {
+	return end == transcript.TurnEnded || end == transcript.TurnInterrupted || end == transcript.TurnAPIError
 }
 
 // resultValid reports whether rs's run has a result file that passes the
