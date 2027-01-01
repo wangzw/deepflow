@@ -245,6 +245,13 @@ type BoardingEntry struct {
 	LandAsLandedBase CommitRef
 	// Build is the build in progress; nil when none.
 	Build *Build
+	// StepFailures counts the consecutive local script step failures of the entry's build: a replay or basic
+	// check that ended without a result, and a restore that failed where the build was to go on. It starts from
+	// zero when a build starts from the queue or boards, not when a step succeeds.
+	StepFailures int
+	// RestorePending tells that the build location may be mid-way, left by a lost step or by a basic check that
+	// did not switch it back, and no restore has succeeded since.
+	RestorePending bool
 	// GoneReported tells, for a landed entry, that its content was reported as no longer on the target branch.
 	GoneReported bool
 }
@@ -279,10 +286,13 @@ type Build struct {
 	Segment SegmentID
 	// Base is the base of the build.
 	Base CommitRef
-	// Step is the step reached.
+	// Step is the step reached; empty before the first.
 	Step BuildStep
-	// StepKey is the key of the script step in flight; empty when no step runs on the build location.
+	// StepKey is the key of the script step in flight, a restore of the build location included; empty when no step
+	// runs on the build location.
 	StepKey ActionKey
+	// Redo tells that the fetch or push named by Step failed and is to be done again as it was.
+	Redo bool
 	// Tip is the tip the build produced; empty before it has one.
 	Tip CommitRef
 	// Branch is the branch the build pushed to; empty before the push.
@@ -389,6 +399,8 @@ type Evidence struct {
 	Waivable bool
 	// UnlandedInBase tells, for content already on the base, whether the base holds segments not yet landed.
 	UnlandedInBase bool
+	// NotRestored tells that the build location is handed over without the restore it needs.
+	NotRestored bool
 }
 
 // CheckFailure is one failed item of a check.

@@ -53,19 +53,32 @@ func (d *decider) startBuild() {
 	if e == nil || e.Held {
 		return
 	}
-	b := &Build{Segment: d.state.NextSegment, Base: d.state.nextBase(), Step: StepFetch}
+	e.Status, e.Since, e.StepFailures = EntryBuilding, d.now, 0
+	d.newBuild(e)
+	d.advanceBuild(e)
+}
+
+func (d *decider) newBuild(e *BoardingEntry) {
+	e.Build = &Build{Segment: d.state.NextSegment, Base: d.state.nextBase()}
 	d.state.NextSegment++
-	b.StepKey = stepKey(StepFetch, e, b)
-	e.Status, e.Since, e.Build = EntryBuilding, d.now, b
-	d.actions = append(d.actions, Fetch{keyed: keyed{b.StepKey}, Location: e.Location, Target: d.state.Branch.Name})
 }
 
 func (d *decider) advanceBuild(e *BoardingEntry) {
 	b := e.Build
-	if b.StepKey != "" {
+	switch {
+	case b.StepKey != "":
+		return
+	case e.RestorePending:
+		d.restore(e)
+		return
+	case b.Redo:
+		b.Redo = false
+		d.emitStep(e)
 		return
 	}
 	switch b.Step {
+	case "":
+		b.Step = StepFetch
 	case StepFetch:
 		if e.Fix != nil && e.Fix.Base == b.Base {
 			b.Step, b.Tip = StepReplay, e.Fix.Tip
@@ -73,27 +86,37 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 			return
 		}
 		b.Step = StepReplay
-		b.StepKey = stepKey(b.Step, e, b)
-		d.actions = append(d.actions, Replay{
-			keyed: keyed{b.StepKey}, Location: e.Location, Base: b.Base, Commits: e.Commits,
-			Fix: clonePtr(e.Fix, FixedSegment.clone),
-		})
 	case StepReplay:
 		b.Step = StepBasicCheck
-		b.StepKey = stepKey(b.Step, e, b)
-		d.actions = append(d.actions, RunBasicCheck{
-			keyed: keyed{b.StepKey}, Location: e.Location, Tip: b.Tip,
-			Command: d.state.Params.BasicCheckCommand, Credentials: slices.Clone(d.state.Params.BuildCredentials),
-		})
 	case StepBasicCheck:
 		b.Step = StepPush
-		b.StepKey = stepKey(b.Step, e, b)
-		d.actions = append(d.actions, Push{
-			keyed: keyed{b.StepKey}, Location: e.Location, Tip: b.Tip,
-			Branch: segmentBranch(d.state.Branch.Name, b.Segment),
-		})
 	case StepPush:
 		d.board(e)
+		return
+	}
+	d.emitStep(e)
+}
+
+func (d *decider) emitStep(e *BoardingEntry) {
+	b := e.Build
+	b.StepKey = stepKey(b.Step, e, b)
+	k := keyed{b.StepKey}
+	switch b.Step {
+	case StepFetch:
+		d.actions = append(d.actions, Fetch{keyed: k, Location: e.Location, Target: d.state.Branch.Name})
+	case StepReplay:
+		d.actions = append(d.actions, Replay{
+			keyed: k, Location: e.Location, Base: b.Base, Commits: e.Commits, Fix: clonePtr(e.Fix, FixedSegment.clone),
+		})
+	case StepBasicCheck:
+		d.actions = append(d.actions, RunBasicCheck{
+			keyed: k, Location: e.Location, Tip: b.Tip,
+			Command: d.state.Params.BasicCheckCommand, Credentials: slices.Clone(d.state.Params.BuildCredentials),
+		})
+	case StepPush:
+		d.actions = append(d.actions, Push{
+			keyed: k, Location: e.Location, Tip: b.Tip, Branch: segmentBranch(d.state.Branch.Name, b.Segment),
+		})
 	}
 }
 
@@ -120,7 +143,7 @@ func (d *decider) board(e *BoardingEntry) {
 		Urgent:   e.Urgent,
 	})
 	d.setSegmentStatus(&s.Segments[len(s.Segments)-1], SegmentAwaitingCheck)
-	e.Status, e.Since, e.Build = EntryOnTrain, d.now, nil
+	e.Status, e.Since, e.Build, e.StepFailures = EntryOnTrain, d.now, nil, 0
 	d.events = append(d.events, Boarded{
 		Unit: e.Unit, Approval: e.Approval, Segment: b.Segment, Base: b.Base, Tip: b.Tip, Branch: b.Branch,
 	})

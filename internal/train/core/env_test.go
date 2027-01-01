@@ -336,6 +336,8 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, nil)
 	case ReadTip:
 		success(TipReadDone{Key: a.Key(), Tip: w.Tip}, nil)
+	case Restore:
+		success(RestoreDone{Key: a.Key(), Restored: true}, nil)
 	default:
 		return fmt.Errorf("the environment has no result for %T", a)
 	}
@@ -595,6 +597,7 @@ func (k *keyWriter) segment(id SegmentID) {
 // segment identifier. Keys of actions no input answers never reach the key.
 var actionKeyForms = []string{
 	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepPush), "check", "conclude", "ff", "tip",
+	"restore",
 }
 
 func (k *keyWriter) actionKey(a ActionKey) {
@@ -771,7 +774,10 @@ func (k *keyWriter) entry(e *BoardingEntry) {
 		k.actionKey(b.StepKey)
 		k.str(string(b.Tip))
 		k.name(string(b.Branch))
+		k.bool(b.Redo)
 	}
+	k.int(int64(e.StepFailures))
+	k.bool(e.RestorePending)
 	k.bool(e.GoneReported)
 }
 
@@ -854,6 +860,7 @@ func (k *keyWriter) report(r *TrainReport) {
 	k.bool(ev.Retryable)
 	k.bool(ev.Waivable)
 	k.bool(ev.UnlandedInBase)
+	k.bool(ev.NotRestored)
 	k.bool(r.Answer != nil)
 	if a := r.Answer; a != nil {
 		k.str(string(a.Kind))
@@ -903,6 +910,9 @@ func (k *keyWriter) action(a Action) {
 	case ReadTip:
 		k.buf = append(k.buf, 8)
 		k.name(string(a.Target))
+	case Restore:
+		k.buf = append(k.buf, 9)
+		k.str(string(a.Location))
 	default:
 		panic(fmt.Sprintf("canonical key: no encoding for action %T", a))
 	}
@@ -924,6 +934,7 @@ func keyFixture(t *testing.T) world {
 		ReadConclusion{keyed: keyed{"conclude/7"}, Request: "req/train/main/7"},
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
 		ReadTip{keyed: keyed{"tip/7"}, Target: "main"},
+		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
 	}
 	return w
 }

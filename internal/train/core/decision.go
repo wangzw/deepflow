@@ -83,11 +83,13 @@ const (
 )
 
 // Yielded is appended when no script step of the train runs on the build location any more after a
-// boarding entry alighted or was put on hold; after an alight it is the entry's last event.
+// boarding entry alighted or was put on hold; after an alight it is the entry's last event. NotRestored tells that
+// the location is handed over without the restore it needs.
 type Yielded struct {
-	Unit     UnitRef
-	Approval ApprovalRef
-	Cause    YieldCause
+	Unit        UnitRef
+	Approval    ApprovalRef
+	Cause       YieldCause
+	NotRestored bool
 }
 
 func (Boarded) event()         {}
@@ -132,6 +134,12 @@ type RunBasicCheck struct {
 	Tip         CommitRef
 	Command     string
 	Credentials []string
+}
+
+// Restore returns the build location to where the interrupted script step on it began.
+type Restore struct {
+	keyed
+	Location BuildLocationRef
 }
 
 // Push pushes Tip to Branch.

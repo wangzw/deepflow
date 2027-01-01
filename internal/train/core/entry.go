@@ -16,7 +16,11 @@ func Apply(s State, in Input, now time.Time) Decision {
 	case ReplayDone:
 		d.stepDone(in.Key, func(b *Build) { b.Tip = in.Tip })
 	case BasicCheckDone:
-		d.stepDone(in.Key, func(*Build) {})
+		d.basicCheckDone(in)
+	case StepFailed:
+		d.stepFailed(in)
+	case RestoreDone:
+		d.restoreDone(in)
 	case PushDone:
 		d.pushDone(in)
 	case CheckStartDone:

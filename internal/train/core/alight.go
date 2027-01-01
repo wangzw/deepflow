@@ -58,5 +58,6 @@ func (d *decider) finishAlight(e *BoardingEntry) {
 		}
 		e.Build = nil
 	}
-	d.events = append(d.events, Yielded{Unit: e.Unit, Approval: e.Approval, Cause: YieldAlight})
+	d.events = append(d.events, yieldEvent(e, YieldAlight))
+	e.RestorePending, e.StepFailures = false, 0
 }

@@ -36,9 +36,24 @@ type ReplayDone struct {
 	Tip CommitRef
 }
 
-// BasicCheckDone is the success of a RunBasicCheck action.
+// BasicCheckDone is the success of a RunBasicCheck action. NotSwitchedBack tells that the step did not switch the
+// build location back to where it began.
 type BasicCheckDone struct {
-	Key ActionKey
+	Key             ActionKey
+	NotSwitchedBack bool
+}
+
+// StepFailed is the result of a script step that ended without a result: lost, terminated at its timeout, or
+// exited in error. NeverStarted tells that the step was never confirmed to have started.
+type StepFailed struct {
+	Key          ActionKey
+	NeverStarted bool
+}
+
+// RestoreDone is the result of a Restore action; Restored is false when the build location could not be restored.
+type RestoreDone struct {
+	Key      ActionKey
+	Restored bool
 }
 
 // PushDone is the success of a Push action; Branch is the branch that was pushed.
@@ -145,6 +160,8 @@ func (RebuildAnswer) input()   {}
 func (FetchDone) input()       {}
 func (ReplayDone) input()      {}
 func (BasicCheckDone) input()  {}
+func (StepFailed) input()      {}
+func (RestoreDone) input()     {}
 func (PushDone) input()        {}
 func (CheckStartDone) input()  {}
 func (CheckConcluded) input()  {}

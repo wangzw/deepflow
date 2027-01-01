@@ -26,7 +26,7 @@ func (d *decider) hold(in Hold) {
 	if e.Build != nil && e.Build.StepKey != "" {
 		e.HoldYieldPending = true
 	} else {
-		d.events = append(d.events, Yielded{Unit: e.Unit, Approval: e.Approval, Cause: YieldHold})
+		d.events = append(d.events, yieldEvent(e, YieldHold))
 	}
 	d.markBlocking()
 }
@@ -90,8 +90,12 @@ func (d *decider) stepEnded(e *BoardingEntry) {
 		d.finishAlight(e)
 	case e.HoldYieldPending:
 		e.HoldYieldPending = false
-		d.events = append(d.events, Yielded{Unit: e.Unit, Approval: e.Approval, Cause: YieldHold})
+		d.events = append(d.events, yieldEvent(e, YieldHold))
 	}
+}
+
+func yieldEvent(e *BoardingEntry, cause YieldCause) Yielded {
+	return Yielded{Unit: e.Unit, Approval: e.Approval, Cause: cause, NotRestored: e.RestorePending}
 }
 
 // requeueBuild gives up the build in progress: the entry queues again and a pushed branch is deleted.
