@@ -1,0 +1,26 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/probe-owner/probe-repo/blob/1782ec833afa44d365b93ccea65a256b052137e3/.github",
+    "start_line": 7,
+    "start_column": null,
+    "end_line": 7,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  },
+  {
+    "path": "probe/state.txt",
+    "blob_href": "https://github.com/probe-owner/probe-repo/blob/1782ec833afa44d365b93ccea65a256b052137e3/probe/state.txt",
+    "start_line": 1,
+    "start_column": null,
+    "end_line": 1,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "probe annotation",
+    "raw_details": ""
+  }
+]
