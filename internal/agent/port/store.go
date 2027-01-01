@@ -32,11 +32,13 @@ type Store interface {
 	BackfillUsage(ctx context.Context, tx *gorm.DB, run ids.RunID, u agent.UsageBackfill) error
 
 	// BeginRun looks up in.Key. A known key returns the recorded run with
-	// Existing set, its stored message and command line. Otherwise it creates
-	// the session when in.New is set, registers the run with its message,
-	// command line, allowed kinds, credential names and first-input message,
-	// and sets the session running. Errors: agent.ErrSessionRunning,
-	// agent.ErrSessionEnded, agent.ErrUnknownSession, agent.ErrKeyConflict.
+	// Existing set, its stored message, command line, command and unknown
+	// reason, and leaves the stored token digest as it is. Otherwise it
+	// creates the session when in.New is set, registers the run with its
+	// message, command line, allowed kinds, credential names, token digest and
+	// first-input message, and sets the session running. Errors:
+	// agent.ErrSessionRunning, agent.ErrSessionEnded, agent.ErrUnknownSession,
+	// agent.ErrKeyConflict.
 	BeginRun(ctx context.Context, in BeginRun) (BegunRun, error)
 
 	// RecordCommand records the command started for the run, or the reason
@@ -140,6 +142,9 @@ type BeginRun struct {
 	FirstInput      agent.MessageID
 	FreshTranscript bool
 	EndedArchitect  agent.EndedArchitectMode
+	// TokenDigest is the digest of the run's token, stored with the run; the
+	// token itself is never given to the store.
+	TokenDigest string
 }
 
 // NewSession describes a session to create.
@@ -172,6 +177,9 @@ type BegunRun struct {
 	Message     string
 	CommandLine []string
 	CommandID   ids.CommandID
+	// UnknownReason is the reason RecordCommand gave for not knowing whether
+	// the command started, empty when it is known.
+	UnknownReason string
 }
 
 // Message is a message handed to a running session.
@@ -244,4 +252,7 @@ type RunState struct {
 	// the run's first input, registered with empty text.
 	Messages        []MessageState
 	FreshTranscript bool
+	// EndedArchitect is the mode of a run that resumes an ended architect,
+	// empty for any other run.
+	EndedArchitect agent.EndedArchitectMode
 }

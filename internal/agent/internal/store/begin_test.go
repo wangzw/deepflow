@@ -181,7 +181,10 @@ func TestBeginRunNewAndExisting(t *testing.T) {
 	retry := startInput(key, agent.KindEngineer, owner)
 	retry.Message = "other"
 	got = f.begin(t, f.ctxA, retry)
-	want = port.BegunRun{Session: in.Session, Run: in.Run, Existing: true, Message: in.Message, CommandLine: in.CommandLine, CommandID: "cmd-1"}
+	want = port.BegunRun{
+		Session: in.Session, Run: in.Run, Existing: true, Message: in.Message, CommandLine: in.CommandLine,
+		CommandID: "cmd-1", UnknownReason: "backend unreachable",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("retried start = %+v, want %+v", got, want)
 	}
@@ -217,6 +220,74 @@ func TestBeginRunNewAndExisting(t *testing.T) {
 	}
 	if rec.State != agent.SessionRunning || !slices.Equal(rec.Runs, []ids.RunID{in.Run, resume.Run}) {
 		t.Errorf("session record %+v", rec)
+	}
+}
+
+// TestBeginRunTokenDigest checks that BeginRun stores the token digest with
+// the run, so that IdentifyToken finds the run without SetRunToken, and that a
+// repeated call keeps the digest stored first.
+func TestBeginRunTokenDigest(t *testing.T) {
+	f := newWriteFixture(t)
+	in := startInput(newKey(), agent.KindEngineer, engineerOwner())
+	in.TokenDigest = "digest-1"
+	f.begin(t, f.ctxA, in)
+	got, err := f.store.IdentifyToken(context.Background(), "digest-1")
+	if err != nil || got.Run != in.Run || got.Tenant != tenantA || !got.Live {
+		t.Fatalf("IdentifyToken after BeginRun = %+v, %v; want the live run %s of tenant A", got, err, in.Run)
+	}
+	again := in
+	again.TokenDigest = "digest-2"
+	if rerun := f.begin(t, f.ctxA, again); !rerun.Existing || rerun.Run != in.Run {
+		t.Errorf("repeated BeginRun = %+v, want the recorded run", rerun)
+	}
+	if r := f.runRow(t, f.ctxA, in.Run); r.TokenDigest != "digest-1" {
+		t.Errorf("digest after the repeated call %q, want digest-1", r.TokenDigest)
+	}
+	if _, err := f.store.IdentifyToken(f.ctxA, "digest-2"); !errors.Is(err, agent.ErrUnknownRun) {
+		t.Errorf("the repeated call's digest: err = %v, want ErrUnknownRun", err)
+	}
+}
+
+// TestRunStateEndedArchitect checks that RunState and OpenRuns give the mode
+// of a run resuming an ended architect, and no mode for another run.
+func TestRunStateEndedArchitect(t *testing.T) {
+	f := newWriteFixture(t)
+	arch := startInput(newKey(), agent.KindArchitect, engineerOwner())
+	f.begin(t, f.ctxA, arch)
+	f.finish(t, f.ctxA, arch.Run, arch.Session)
+	if _, err := f.store.EndSession(f.ctxA, arch.Session, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Advance(time.Minute)
+	reply := resumeInput(newKey(), arch.Session)
+	reply.EndedArchitect = agent.EndedReplyOnly
+	f.begin(t, f.ctxA, reply)
+	f.clock.Advance(time.Minute)
+	other := startInput(newKey(), agent.KindEngineer, engineerOwner())
+	other.EndedArchitect = agent.EndedReopen
+	f.begin(t, f.ctxA, other)
+
+	want := map[ids.RunID]agent.EndedArchitectMode{reply.Run: agent.EndedReplyOnly, other.Run: ""}
+	for run, mode := range want {
+		state, err := f.store.RunState(f.ctxA, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.EndedArchitect != mode {
+			t.Errorf("RunState of run %s: EndedArchitect %q, want %q", run, state.EndedArchitect, mode)
+		}
+	}
+	open, err := f.store.OpenRuns(f.ctxA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != len(want) {
+		t.Fatalf("OpenRuns returned %d runs, want %d", len(open), len(want))
+	}
+	for _, state := range open {
+		if mode, ok := want[state.Run.ID]; !ok || state.EndedArchitect != mode {
+			t.Errorf("OpenRuns, run %s: EndedArchitect %q, want %q", state.Run.ID, state.EndedArchitect, mode)
+		}
 	}
 }
 

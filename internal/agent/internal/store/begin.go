@@ -20,8 +20,9 @@ import (
 // registers on the session that key created, whatever in.Session says.
 // in.EndedArchitect is kept only for an ended architect, whose end time is
 // cleared while it runs; an ended architect without it gives an error wrapping
-// agent.ErrSessionEnded and agent.ErrInvalidRequest. When in.FirstInput is set,
-// the first-input message is registered with empty text.
+// agent.ErrSessionEnded and agent.ErrInvalidRequest. in.TokenDigest is written
+// with the run row. When in.FirstInput is set, the first-input message is
+// registered with empty text.
 func (s *Store) BeginRun(ctx context.Context, in port.BeginRun) (port.BegunRun, error) {
 	var out port.BegunRun
 	err := s.write(ctx, func(_ context.Context, tx *gorm.DB) error {
@@ -78,7 +79,7 @@ func (s *Store) beginRun(tx *gorm.DB, in port.BeginRun) (port.BegunRun, error) {
 	run := RunRow{
 		ID: in.Run, SessionID: session.ID, IdempotencyKey: in.Key, Message: in.Message,
 		CommandLine: in.CommandLine, AllowedKinds: in.AllowedKinds, Credentials: in.Credentials,
-		FreshTranscript: in.FreshTranscript, EndedArchitect: mode, StartedAt: now,
+		FreshTranscript: in.FreshTranscript, EndedArchitect: mode, TokenDigest: in.TokenDigest, StartedAt: now,
 	}
 	if err := tx.Create(&run).Error; err != nil {
 		return port.BegunRun{}, err
@@ -110,7 +111,7 @@ func existingRun(tx *gorm.DB, in port.BeginRun, run RunRow) (port.BegunRun, erro
 	}
 	return port.BegunRun{
 		Session: run.SessionID, Run: run.ID, Existing: true,
-		Message: run.Message, CommandLine: run.CommandLine, CommandID: run.CommandID,
+		Message: run.Message, CommandLine: run.CommandLine, CommandID: run.CommandID, UnknownReason: run.UnknownReason,
 	}, nil
 }
 

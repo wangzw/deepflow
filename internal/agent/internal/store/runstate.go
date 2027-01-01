@@ -93,6 +93,7 @@ func (s *Store) runStates(ctx context.Context, tx *gorm.DB, rows []RunRow) ([]po
 		out[i] = port.RunState{
 			Run: records[i], Session: bySession[r.SessionID], BriefVersion: ss.BriefVersion,
 			Message: r.Message, CommandLine: r.CommandLine, Messages: messages[r.ID], FreshTranscript: r.FreshTranscript,
+			EndedArchitect: r.EndedArchitect,
 		}
 		if ss.Launch != nil {
 			out[i].Launch = *ss.Launch
