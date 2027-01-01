@@ -134,7 +134,7 @@ func (v usesView) List(_ context.Context, sandbox ids.SandboxID, q exec.UseQuery
 	}
 	var all []exec.CredentialUse
 	for _, u := range f.uses[sandbox] {
-		if (!q.Since.IsZero() && u.At.Before(q.Since)) || (!q.Until.IsZero() && u.At.After(q.Until)) {
+		if (!q.Since.IsZero() && u.At.Before(q.Since)) || (!q.Until.IsZero() && !u.At.Before(q.Until)) {
 			continue
 		}
 		all = append(all, u)

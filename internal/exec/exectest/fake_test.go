@@ -756,8 +756,18 @@ func TestFakeCredentialUses(t *testing.T) {
 	}
 	page, err = uses.List(ctx, sb, exec.UseQuery{Since: base.Add(time.Minute), Until: base.Add(3 * time.Minute)})
 	mustNoErr(t, err)
-	if len(page.Uses) != 3 || page.Uses[0].Platform != "p3" || page.Uses[2].Platform != "p1" {
+	if len(page.Uses) != 2 || page.Uses[0].Platform != "p2" || page.Uses[1].Platform != "p1" {
 		t.Fatalf("time window = %+v", page)
+	}
+	page, err = uses.List(ctx, sb, exec.UseQuery{Until: base.Add(4 * time.Minute)})
+	mustNoErr(t, err)
+	if len(page.Uses) != 4 || page.Uses[0].Platform != "p3" || page.Uses[3].Platform != "p0" {
+		t.Fatalf("a use at Until = %+v", page)
+	}
+	page, err = uses.List(ctx, sb, exec.UseQuery{Since: base.Add(2 * time.Minute), Until: base.Add(2 * time.Minute)})
+	mustNoErr(t, err)
+	if len(page.Uses) != 0 {
+		t.Fatalf("a window with Since equal to Until = %+v", page)
 	}
 	_, err = uses.List(ctx, ids.New[ids.SandboxID](), exec.UseQuery{})
 	wantIs(t, err, exec.ErrNoSuchSandbox)
