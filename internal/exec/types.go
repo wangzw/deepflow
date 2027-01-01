@@ -319,14 +319,14 @@ type CredentialUse struct {
 	HostName string
 }
 
-// UseQuery selects credential uses, oldest first; zero times do not bound, zero Limit is the default page size.
+// UseQuery selects credential uses, read newest first; zero times do not bound, zero Limit is the default page size.
 type UseQuery struct {
 	Since, Until time.Time
 	Limit        int
 	Cursor       string
 }
 
-// UsePage is one page of credential uses; Next is empty on the last page.
+// UsePage is one page of credential uses, newest first; Next is empty on the last page.
 type UsePage struct {
 	Uses []CredentialUse
 	Next string

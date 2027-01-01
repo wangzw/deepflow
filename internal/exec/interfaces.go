@@ -150,7 +150,7 @@ type Credentials interface {
 // CredentialUses reads the audit of credential uses from inside sandboxes.
 type CredentialUses interface {
 	// List returns the platform-token uses and SSH signatures the credential module audited for the
-	// sandbox, under every backend id it had, oldest first. It is best effort: the audit may miss rows.
+	// sandbox, under every backend id it had, newest first. It is best effort: the audit may miss rows.
 	// Errors: ErrInvalidRequest, ErrNoSuchSandbox.
 	List(ctx context.Context, sandbox ids.SandboxID, q UseQuery) (UsePage, error)
 }

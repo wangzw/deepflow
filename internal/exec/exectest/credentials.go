@@ -139,7 +139,8 @@ func (v usesView) List(_ context.Context, sandbox ids.SandboxID, q exec.UseQuery
 		}
 		all = append(all, u)
 	}
-	slices.SortStableFunc(all, func(a, b exec.CredentialUse) int { return a.At.Compare(b.At) })
+	slices.Reverse(all)
+	slices.SortStableFunc(all, func(a, b exec.CredentialUse) int { return b.At.Compare(a.At) })
 	limit := q.Limit
 	if limit == 0 {
 		limit = defaultUsePageSize

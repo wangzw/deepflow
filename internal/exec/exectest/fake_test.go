@@ -714,6 +714,22 @@ func TestFakeFilesAndCredentials(t *testing.T) {
 	mustNoErr(t, creds.CheckName(ctx, "CLAUDE_HOME"))
 }
 
+// TestFakeCredentialUsesTies checks that uses at the same time come back
+// newest first, the later seeded one before the earlier one.
+func TestFakeCredentialUsesTies(t *testing.T) {
+	base := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	f := New(WithClock(func() time.Time { return base }))
+	sb := newSandbox(t, f, "k")
+	for _, p := range []string{"first", "second"} {
+		f.SeedUse(sb, exec.CredentialUse{Kind: exec.UseToken, At: base, Platform: p, Outcome: exec.UseSucceeded})
+	}
+	page, err := f.CredentialUses().List(ctx, sb, exec.UseQuery{})
+	mustNoErr(t, err)
+	if len(page.Uses) != 2 || page.Uses[0].Platform != "second" || page.Uses[1].Platform != "first" {
+		t.Fatalf("uses at one time = %+v", page.Uses)
+	}
+}
+
 func TestFakeCredentialUses(t *testing.T) {
 	base := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	f := New(WithClock(func() time.Time { return base }))
@@ -725,22 +741,22 @@ func TestFakeCredentialUses(t *testing.T) {
 
 	page, err := uses.List(ctx, sb, exec.UseQuery{Limit: 2})
 	mustNoErr(t, err)
-	if len(page.Uses) != 2 || page.Uses[0].Platform != "p0" || page.Uses[1].Platform != "p1" || page.Next == "" {
+	if len(page.Uses) != 2 || page.Uses[0].Platform != "p4" || page.Uses[1].Platform != "p3" || page.Next == "" {
 		t.Fatalf("page 1 = %+v", page)
 	}
 	page, err = uses.List(ctx, sb, exec.UseQuery{Limit: 2, Cursor: page.Next})
 	mustNoErr(t, err)
-	if len(page.Uses) != 2 || page.Uses[0].Platform != "p2" || page.Next == "" {
+	if len(page.Uses) != 2 || page.Uses[0].Platform != "p2" || page.Uses[1].Platform != "p1" || page.Next == "" {
 		t.Fatalf("page 2 = %+v", page)
 	}
 	page, err = uses.List(ctx, sb, exec.UseQuery{Limit: 2, Cursor: page.Next})
 	mustNoErr(t, err)
-	if len(page.Uses) != 1 || page.Uses[0].Platform != "p4" || page.Next != "" {
+	if len(page.Uses) != 1 || page.Uses[0].Platform != "p0" || page.Next != "" {
 		t.Fatalf("last page = %+v", page)
 	}
 	page, err = uses.List(ctx, sb, exec.UseQuery{Since: base.Add(time.Minute), Until: base.Add(3 * time.Minute)})
 	mustNoErr(t, err)
-	if len(page.Uses) != 3 || page.Uses[0].Platform != "p1" {
+	if len(page.Uses) != 3 || page.Uses[0].Platform != "p3" || page.Uses[2].Platform != "p1" {
 		t.Fatalf("time window = %+v", page)
 	}
 	_, err = uses.List(ctx, ids.New[ids.SandboxID](), exec.UseQuery{})
