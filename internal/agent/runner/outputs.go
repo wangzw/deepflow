@@ -176,35 +176,69 @@ func (l *liveReader) position() livePos {
 type livePos struct{ items, offset int64 }
 
 // liveCache holds the position of each run whose live output is being read
-// and has not been read to the end.
+// and has not been read to the end, until the run ends.
 type liveCache struct {
 	mu  sync.Mutex
-	pos map[runKey]livePos
+	pos map[runKey]*liveEntry
 }
 
-// at returns the position cached for key when it lies at or before item
-// from, otherwise the start.
+// liveEntry is a run's cached position and the number of reads of it under
+// way; a dropped entry goes once they have ended.
+type liveEntry struct {
+	at      livePos
+	readers int
+	dropped bool
+}
+
+// at begins a read of key, which keep ends, and returns the position cached
+// for key when it lies at or before item from, otherwise the start.
 func (c *liveCache) at(key runKey, from int64) livePos {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p := c.pos[key]; p.items <= from {
-		return p
+	if c.pos == nil {
+		c.pos = map[runKey]*liveEntry{}
+	}
+	e := c.pos[key]
+	if e == nil {
+		e = &liveEntry{}
+		c.pos[key] = e
+	}
+	e.readers++
+	if e.at.items <= from {
+		return e.at
 	}
 	return livePos{}
 }
 
-// keep caches p for key unless a later position is cached; ended drops key.
+// keep ends a read of key and caches p unless a later position is cached;
+// ended drops key.
 func (c *liveCache) keep(key runKey, p livePos, ended bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	switch {
-	case ended:
+	e := c.pos[key]
+	e.readers--
+	e.dropped = e.dropped || ended
+	if p.offset > e.at.offset {
+		e.at = p
+	}
+	c.release(key, e)
+}
+
+// drop forgets key's position, after the reads of it under way.
+func (c *liveCache) drop(key runKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e := c.pos[key]; e != nil {
+		e.dropped = true
+		c.release(key, e)
+	}
+}
+
+// release deletes e, the entry of key, when no read of it is under way and
+// it is dropped or holds no position.
+func (c *liveCache) release(key runKey, e *liveEntry) {
+	if e.readers == 0 && (e.dropped || e.at == livePos{}) {
 		delete(c.pos, key)
-	case p.offset > c.pos[key].offset:
-		if c.pos == nil {
-			c.pos = map[runKey]livePos{}
-		}
-		c.pos[key] = p
 	}
 }
 

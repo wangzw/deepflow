@@ -248,6 +248,76 @@ func TestLiveOutputFromCache(t *testing.T) {
 	checkEqual(t, "reader offsets", opensOf(g, cmd), []int64{0, int64(len(whole)), 0, end, 0})
 }
 
+// cacheLive reads run's live output without waiting, which leaves its
+// position cached while the command runs.
+func cacheLive(t *testing.T, g *rig, run ids.RunID) {
+	t.Helper()
+	if _, err := g.r.LiveOutput(g.ctx, run, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if !cached(g, run) {
+		t.Fatal("no live output position cached while the command runs")
+	}
+}
+
+// cached reports whether a live output position of run is cached.
+func cached(g *rig, run ids.RunID) bool {
+	g.r.live.mu.Lock()
+	defer g.r.live.mu.Unlock()
+	_, ok := g.r.live.pos[keyOf(g.ctx, run)]
+	return ok
+}
+
+// TestLiveOutputDroppedWhenRunEnds checks that the end procedure leaves no
+// cached live output position of its run, for a run ended through its line
+// and for runs a restart judges lost, and that a read under way when the run
+// ends does not cache its position afterwards.
+func TestLiveOutputDroppedWhenRunEnds(t *testing.T) {
+	t.Run("read under way", func(t *testing.T) {
+		var c liveCache
+		key := runKey{run: ids.New[ids.RunID]()}
+		c.at(key, 0)
+		c.drop(key)
+		c.keep(key, livePos{items: 1, offset: 10}, false)
+		if len(c.pos) != 0 {
+			t.Errorf("cached entries %d after the run ended during the read, want 0", len(c.pos))
+		}
+	})
+	t.Run("ended", func(t *testing.T) {
+		g := newOutcomeRig(t, agent.KindAssistant)
+		g.start(t)
+		g.out(t, outInit, liveHello)
+		cacheLive(t, g.rig, g.run.Run)
+		g.exit(t, port.EndExited, exitCode(0))
+		if cached(g.rig, g.run.Run) {
+			t.Error("a live output position is cached after the run ended")
+		}
+	})
+	for name, lose := range map[string]func(t *testing.T, g *restartRig){
+		"lost at restart": func(t *testing.T, g *restartRig) { g.exec.endCommand(t, g.cmd, port.EndLost, nil) },
+		"unknown at restart": func(_ *testing.T, g *restartRig) {
+			g.exec.mu.Lock()
+			defer g.exec.mu.Unlock()
+			delete(g.exec.commands, g.cmd)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRestartRig(t, agent.KindAssistant)
+			g.out(t, outInit, liveHello)
+			cacheLive(t, g.rig, g.run.Run)
+			lose(t, g)
+			g.recover(t)
+			if o := recorded(t, g.rig, g.run.Run); o.Outcome.Kind != agent.OutcomeLost {
+				t.Errorf("outcome %+v; want lost", o.Outcome)
+			}
+			_ = g.r.Close() // waits for the end procedure to return
+			if cached(g.rig, g.run.Run) {
+				t.Error("a live output position is cached after the run was judged lost")
+			}
+		})
+	}
+}
+
 // TestLiveOutputGapDropsPartialLine checks that a gap drops the line it cuts.
 func TestLiveOutputGapDropsPartialLine(t *testing.T) {
 	g := newRig(t)

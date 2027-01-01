@@ -33,8 +33,10 @@ func runFile(project ids.ProjectID, session ids.SessionID, run ids.RunID, name s
 // ended, with the run's Follower, or with f nil for a run stopped before its
 // command or whose command exec does not know; first is the text of the
 // run's first input. Failed steps are retried at the retry interval until
-// ctx ends; an outcome not recorded by then stays unrecorded.
+// ctx ends; an outcome not recorded by then stays unrecorded. The run's
+// cached live output position is dropped on return.
 func (r *Runner) endRun(ctx context.Context, run ids.RunID, first string, f *claudecode.Follower) {
+	defer r.live.drop(keyOf(ctx, run))
 	var rs port.RunState
 	if !r.retry(ctx, run, "read the run's state", func() (err error) {
 		rs, err = r.cfg.Store.RunState(ctx, run)
