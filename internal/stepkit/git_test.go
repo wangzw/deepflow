@@ -126,11 +126,25 @@ func (fx *fixture) program(marker, body string) string {
 func (fx *fixture) programAt(path, marker, body string) string {
 	fx.t.Helper()
 	script := fmt.Sprintf("#!/bin/sh\necho \"$(basename \"$0\") $*\" >> '%s'\n%s\n", fx.path(marker+".ran"), body)
-	fx.write(path, script)
-	if err := os.Chmod(path, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		fx.t.Fatal(err)
+	}
+	if err := writeProgram(path, script); err != nil {
 		fx.t.Fatal(err)
 	}
 	return path
+}
+
+// writeProgram writes an executable file holding syscall.ForkLock for reading: a process
+// forked while the file is open for writing keeps the descriptor until it executes, and
+// an exec of the file in that window fails with ETXTBSY.
+func writeProgram(path, content string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o755)
 }
 
 func (fx *fixture) ran(marker string) bool {
