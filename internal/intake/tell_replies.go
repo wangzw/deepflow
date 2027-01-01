@@ -232,11 +232,12 @@ func tellReadSource[T any](ctx context.Context, tx *gorm.DB, source string, batc
 
 // tellRegisterReply appends rep as a settled answer in the conversation its
 // key names, with the number and the words of the tell answered, and settles
-// that tell. For a tell that is not registered it returns the error of
-// tellRegistering.check with since when this process may still register the
-// tell; otherwise the answer goes to the settled entry tellKeep opens with
-// flow's copy of the words, and a reply whose conversation is not in the
-// tenant is skipped with a log line. It reports whether an entry was written.
+// that tell unless it is an entry kept with no target yet. For a tell that is
+// not registered it returns the error of tellRegistering.check with since when
+// this process may still register the tell; otherwise the answer goes to the
+// entry tellKeep opens with flow's copy of the words, and a reply whose
+// conversation is not in the tenant is skipped with a log line. It reports
+// whether an entry was written.
 func tellRegisterReply(ctx context.Context, tx *gorm.DB, rep TellReply, now time.Time, since uint64) (bool, error) {
 	conv, key, ok := tellSplitKey(rep.Key)
 	if !ok {
@@ -250,7 +251,7 @@ func tellRegisterReply(ctx context.Context, tx *gorm.DB, rep TellReply, now time
 	kept := false
 	if !found {
 		tell, kept, err = tellKeep(ctx, tx, tellRepliesSource, rep.Key, newEntry{
-			Conversation: conv, Kind: EntryTell, Time: now, Text: rep.Words, Key: key, Settled: true,
+			Conversation: conv, Kind: EntryTell, Time: now, Text: rep.Words, Key: key,
 		}, since)
 		if err != nil || !kept {
 			return false, err
@@ -263,7 +264,7 @@ func tellRegisterReply(ctx context.Context, tx *gorm.DB, rep TellReply, now time
 	if err != nil || !created {
 		return kept, err
 	}
-	if !tell.Settled {
+	if !tell.Settled && tell.Tell.Session != "" {
 		settled := true
 		if _, err := updateEntry(ctx, tx, conv, tell.No, entryChange{Settled: &settled}); err != nil {
 			return false, err
@@ -272,12 +273,12 @@ func tellRegisterReply(ctx context.Context, tx *gorm.DB, rep TellReply, now time
 	return true, nil
 }
 
-// tellKeep appends e, the settled tell entry under which flow's reports on a
-// tell of e.Conversation that is not registered are kept until a retry with
-// the same key registers the tell on it (tellFlowTarget). It returns the
-// error of tellRegistering.check for scoped with since when this process may
-// still register the tell, and false, with a log line for source, when the
-// conversation is not in the tenant.
+// tellKeep appends e, the tell entry with no target under which flow's
+// reports on a tell of e.Conversation that is not registered are kept, not
+// settled, until a retry with the same key registers the tell on it
+// (tellFlowTarget). It returns the error of tellRegistering.check for scoped
+// with since when this process may still register the tell, and false, with
+// a log line for source, when the conversation is not in the tenant.
 func tellKeep(ctx context.Context, tx *gorm.DB, source string, scoped ids.IdempotencyKey, e newEntry, since uint64) (Entry, bool, error) {
 	if err := tellRegistering.check(scoped, since); err != nil {
 		return Entry{}, false, err
@@ -296,11 +297,12 @@ func tellKeep(ctx context.Context, tx *gorm.DB, source string, scoped ids.Idempo
 }
 
 // tellRegisterChange sets the outcome and the reason of the tell ch names
-// and settles it. For a tell that is not registered it returns the error of
-// tellRegistering.check with since when this process may still register the
-// tell, and otherwise keeps the change in the entry tellKeep opens; a change
-// whose conversation is not in the tenant, or whose outcome is not one of the
-// three, is skipped with a log line. It reports whether an entry was written.
+// and settles it unless it is an entry kept with no target yet. For a tell
+// that is not registered it returns the error of tellRegistering.check with
+// since when this process may still register the tell, and otherwise keeps
+// the change in the entry tellKeep opens; a change whose conversation is not
+// in the tenant, or whose outcome is not one of the three, is skipped with a
+// log line. It reports whether an entry was written.
 func tellRegisterChange(ctx context.Context, tx *gorm.DB, ch TellResultChange, now time.Time, since uint64) (bool, error) {
 	conv, key, ok := tellSplitKey(ch.Key)
 	if !ok {
@@ -319,12 +321,16 @@ func tellRegisterChange(ctx context.Context, tx *gorm.DB, ch TellResultChange, n
 	}
 	if !found {
 		_, kept, keepErr := tellKeep(ctx, tx, tellResultsSource, ch.Key, newEntry{
-			Conversation: conv, Kind: EntryTell, Time: now, Key: key, Outcome: string(ch.Outcome), Reason: ch.Reason, Settled: true,
+			Conversation: conv, Kind: EntryTell, Time: now, Key: key, Outcome: string(ch.Outcome), Reason: ch.Reason,
 		}, since)
 		return kept, keepErr
 	}
 	outcome, settled := string(ch.Outcome), true
-	_, err = updateEntry(ctx, tx, conv, tell.No, entryChange{Outcome: &outcome, Reason: &ch.Reason, Settled: &settled})
+	change := entryChange{Outcome: &outcome, Reason: &ch.Reason}
+	if tell.Tell.Session != "" {
+		change.Settled = &settled
+	}
+	_, err = updateEntry(ctx, tx, conv, tell.No, change)
 	return err == nil, err
 }
 

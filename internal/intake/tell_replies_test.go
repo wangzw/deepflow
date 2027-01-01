@@ -148,8 +148,8 @@ func tellAnswerViewOf(r intake.EntryRow) tellAnswerView {
 // TestReplyRegisteredWithoutRun checks that flow's reply lands as a settled
 // answer in the asking conversation with the tell's number and words, that
 // the tell is settled, and that no run starts and one bump follows the
-// commit; a reply to an unregistered tell answers the settled entry kept
-// under its key with flow's copy of the words.
+// commit; a reply to an unregistered tell answers the entry kept, not
+// settled, under its key with flow's copy of the words.
 func TestReplyRegisteredWithoutRun(t *testing.T) {
 	e := newTellReplyEnv(t)
 	conv := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
@@ -175,8 +175,8 @@ func TestReplyRegisteredWithoutRun(t *testing.T) {
 		t.Errorf("tell = %+v, want delivered and settled", tell)
 	}
 	if kept := rows[2]; kept.Kind != string(intake.EntryTell) || kept.Key != "k-lost" || kept.Text != "words never registered" ||
-		kept.SessionID != "" || kept.Outcome != "" || !kept.Settled || !kept.CreatedAt.Equal(tellReplyAt) {
-		t.Errorf("entry 3 = %+v, want a settled tell kept under k-lost with flow's copy of the words", kept)
+		kept.SessionID != "" || kept.Outcome != "" || kept.Settled || !kept.CreatedAt.Equal(tellReplyAt) {
+		t.Errorf("entry 3 = %+v, want a tell kept under k-lost, not settled, with flow's copy of the words", kept)
 	}
 	want := map[int]tellAnswerView{
 		1: {"reply-1", "unit 7", "which unit is next?", string(answering), string(item), int64(tellNo), true},
@@ -210,7 +210,7 @@ func TestReplyRegisteredWithoutRun(t *testing.T) {
 
 // TestTellResultChangeUpdatesEntry checks that a delivered tell changed to
 // handed-to-engine is updated and settled, that a change naming no registered
-// tell is kept, settled, under its key, and that changes naming no
+// tell is kept, not settled, under its key, and that changes naming no
 // conversation or an unknown outcome are skipped with a log line.
 func TestTellResultChangeUpdatesEntry(t *testing.T) {
 	e := newTellReplyEnv(t)
@@ -233,8 +233,8 @@ func TestTellResultChangeUpdatesEntry(t *testing.T) {
 		t.Fatalf("%d entries, %d bumps; want 2 and 1", len(rows), e.bumps.count())
 	}
 	if kept := rows[1]; kept.Kind != string(intake.EntryTell) || kept.Key != "k-gone" || kept.Text != "" || kept.SessionID != "" ||
-		kept.Outcome != string(intake.TellEnded) || !kept.Settled || !kept.CreatedAt.Equal(tellReplyAt) {
-		t.Errorf("entry 2 = %+v, want a settled tell kept under k-gone, ended", kept)
+		kept.Outcome != string(intake.TellEnded) || kept.Settled || !kept.CreatedAt.Equal(tellReplyAt) {
+		t.Errorf("entry 2 = %+v, want a tell kept under k-gone, ended, not settled", kept)
 	}
 	if p, q := tellPosition(t, e.ctx, e.h, "flow-replies"), tellPosition(t, e.ctx, e.h, "flow-tell-results"); p != "" || q != "4" {
 		t.Errorf("positions = %q, %q; want none and 4", p, q)
@@ -306,7 +306,7 @@ func TestTellChangeAndReplyBeforeRegistration(t *testing.T) {
 // that the session's retry with the same key registers the tell on them: the
 // tell shows the change, settled, with the caller's words and target, and the
 // reply answers it, with nothing skipped. A tell kept for a reply alone takes
-// flow's outcome at the retry and stays settled.
+// flow's outcome at the retry and is settled, being answered.
 func TestTellReportsKeptAfterFailedRegistration(t *testing.T) {
 	e := newTellReplyEnv(t)
 	caller := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
@@ -374,6 +374,66 @@ func TestTellReportsKeptAfterFailedRegistration(t *testing.T) {
 	}
 	if logged := tellLogged(e.logs); len(logged) != 0 {
 		t.Errorf("logged %q, want nothing", logged)
+	}
+}
+
+// TestTellKeptUnsettledUntilRegistered checks that a tell entry kept for
+// flow's reports is not settled while it has no target, whichever report
+// opened it and whatever reached it after, and that the retry registering it
+// settles it unless it is delivered with no answer.
+func TestTellKeptUnsettledUntilRegistered(t *testing.T) {
+	e := newTellReplyEnv(t)
+	caller := tellConv(t, e.ctx, e.h, ids.New[ids.SessionID](), nil)
+	target, item := ids.New[ids.SessionID](), ids.New[ids.ItemID]()
+	reply := func(id, key string) {
+		e.flow.QueueReply(intake.TellReply{ID: id, Key: tellScoped(caller, key), Session: target, Item: item, Text: "done", Words: "please rebase"})
+	}
+	change := func(key string, outcome intake.TellOutcome) {
+		e.flow.QueueChange(intake.TellResultChange{Key: tellScoped(caller, key), Outcome: outcome})
+	}
+	reply("reply-1", "k-answered")
+	reply("reply-2", "k-ended")
+	change("k-handed", intake.TellHandedToEngine)
+	change("k-delivered", intake.TellDelivered)
+	change("k-ended", intake.TellEnded)
+	if _, err := e.reader().Pass(e.ctx); err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	cases := []struct {
+		key     string
+		settled bool
+	}{{"k-answered", true}, {"k-ended", true}, {"k-handed", true}, {"k-delivered", false}}
+	kept := map[string]intake.EntryRow{}
+	for _, r := range tellRows(t, e.ctx, e.h, caller) {
+		if r.Kind == string(intake.EntryTell) {
+			kept[r.Key] = r
+		}
+	}
+	for _, c := range cases {
+		if r, ok := kept[c.key]; !ok || r.SessionID != "" || r.Settled {
+			t.Errorf("kept tell %s = %+v, found %v; want one with no target, not settled", c.key, r, ok)
+		}
+	}
+
+	for _, c := range cases {
+		got, err := intake.TellFlowTarget(e.ctx, e.h, e.flow, &tellBumps{}, intake.TellFlowTargetRequest{
+			From: caller, Run: ids.New[ids.RunID](), Key: c.key, Target: target, Text: "please rebase", At: born,
+		})
+		if err != nil || got.Tell == nil {
+			t.Fatalf("retried tell %s = %+v, %v", c.key, got, err)
+		}
+		if r := storedRow(t, e.ctx, e.h, caller, got.No); r.SessionID != string(target) || r.Settled != c.settled || got.Settled != c.settled {
+			t.Errorf("retried tell %s: stored to %q settled %v, returned settled %v; want to %s, settled %v",
+				c.key, r.SessionID, r.Settled, got.Settled, target, c.settled)
+		}
+	}
+
+	reply("reply-3", "k-delivered")
+	if _, err := e.reader().Pass(e.ctx); err != nil {
+		t.Fatalf("pass after the retries: %v", err)
+	}
+	if r := storedRow(t, e.ctx, e.h, caller, intake.EntryNo(kept["k-delivered"].No)); !r.Settled {
+		t.Errorf("tell k-delivered after its answer = %+v, want settled", r)
 	}
 }
 

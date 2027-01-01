@@ -39,9 +39,10 @@ type tellFlowRequest struct {
 // without calling flow. An entry the reply reader keeps under req.Key for
 // what flow reported after a registration was lost (tellKeep) is where the
 // tell is registered: it takes req's target and text, and flow's outcome and
-// reason unless a reported change set them. From before flow is called until
-// the registration has ended, the key is in tellRegistering, so the reply
-// reader does not move past what flow reports for it in between.
+// reason unless a reported change set them, and is settled unless that
+// outcome is TellDelivered and no answer has come. From before flow is
+// called until the registration has ended, the key is in tellRegistering, so
+// the reply reader does not move past what flow reports for it in between.
 // ErrTellUnknownSession becomes an error wrapping ErrInvalidRequest; any
 // other failure of flow wraps errTellFlowFailed. On an error nothing is
 // registered.
@@ -104,10 +105,19 @@ func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, 
 			return regErr
 		}
 		ch := entryChange{Text: &req.Text, Session: &req.Target}
-		if tell.Tell.Outcome == "" {
-			outcome := string(res.Outcome)
-			ch.Outcome, ch.Reason = &outcome, &res.Reason
+		outcome := tell.Tell.Outcome
+		if outcome == "" {
+			outcome = res.Outcome
+			stored := string(outcome)
+			ch.Outcome, ch.Reason = &stored, &res.Reason
 		}
+		settled := outcome != TellDelivered
+		if !settled {
+			if settled, regErr = tellAnswered(ctx, tx, req.From, tell.No); regErr != nil {
+				return regErr
+			}
+		}
+		ch.Settled = &settled
 		tell, regErr = updateEntry(ctx, tx, req.From, tell.No, ch)
 		wrote = regErr == nil
 		return regErr
@@ -119,6 +129,19 @@ func tellFlowTarget(ctx context.Context, h *gorm.DB, flow TellFlow, seq bumper, 
 		seq.Bump()
 	}
 	return tell, nil
+}
+
+// tellAnswered reports whether conv holds an answer to its entry no, read in
+// the caller's transaction tx.
+func tellAnswered(ctx context.Context, tx *gorm.DB, conv ids.ConversationID, no EntryNo) (bool, error) {
+	var n int64
+	err := tx.WithContext(ctx).Model(&entryRow{}).
+		Where("conversation_id = ? AND kind = ? AND answers_no = ?", string(conv), string(EntryAnswer), int64(no)).
+		Count(&n).Error
+	if err != nil {
+		return false, fmt.Errorf("intake: look up answers to entry %d of %s: %w", no, conv, err)
+	}
+	return n > 0, nil
 }
 
 // tellRunWords returns, read in the caller's transaction tx, the texts of the
