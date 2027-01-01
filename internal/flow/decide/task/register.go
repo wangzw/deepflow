@@ -42,5 +42,5 @@ func Register(r *core.Rules) error {
 			return err
 		}
 	}
-	return nil
+	return registerInputs(r)
 }

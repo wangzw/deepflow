@@ -21,6 +21,7 @@ var allowedImports = []string{
 	"github.com/wangzw/deepflow/internal/flow",
 	"github.com/wangzw/deepflow/internal/flow/core",
 	"github.com/wangzw/deepflow/internal/flow/port",
+	"github.com/wangzw/deepflow/internal/flow/decide/loops",
 }
 
 var clockCalls = []string{"Now", "Since", "Until", "Sleep", "After", "AfterFunc", "Tick", "NewTicker", "NewTimer", "LoadLocation"}
