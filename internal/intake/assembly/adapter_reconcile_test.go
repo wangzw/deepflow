@@ -102,7 +102,27 @@ func TestReconcileMarkKnownAdapter(t *testing.T) {
 	}
 }
 
-// TestDigestAnomaliesAdapter checks the tail read over several pages, the
+// TestAnomalyTailAdapter checks that the tail is reconcile's last position,
+// read once in the caller's transaction without reading any record change,
+// and that a failure of the read is classed.
+func TestAnomalyTailAdapter(t *testing.T) {
+	ctx := tenanttest.Enter(t, context.Background(), "t_alpha")
+	tx := &gorm.DB{}
+	svc := &reconciletest.FakeService{LastPositionResult: 7, RecordsSinceErr: errors.New("RecordsSince must not be read")}
+	tail, err := newDigestAnomalies(svc).AnomalyTail(ctx, tx)
+	if tail != 7 || err != nil {
+		t.Errorf("AnomalyTail = %d, %v; want 7", tail, err)
+	}
+	if calls := svc.Calls(); len(calls) != 1 || calls[0].Method != "LastPosition" || calls[0].TxNil {
+		t.Errorf("reconcile got %+v; want one LastPosition in the caller's transaction", calls)
+	}
+
+	cause := errors.New("reconcile: store: disk I/O error at /var/lib/deepflow")
+	_, err = newDigestAnomalies(&reconciletest.FakeService{LastPositionErr: cause}).AnomalyTail(ctx, tx)
+	wantFailure(t, "AnomalyTail", err, cause, "intake: reconcile: read last position")
+}
+
+// TestDigestAnomaliesAdapter checks the range and the limit of the changes
 // range and the limit of the changes, and what each change shows.
 func TestDigestAnomaliesAdapter(t *testing.T) {
 	ctx := tenanttest.Enter(t, context.Background(), "t_alpha")
@@ -127,15 +147,6 @@ func TestDigestAnomaliesAdapter(t *testing.T) {
 	}
 	src := &pagedRecords{FakeService: &reconciletest.FakeService{}, changes: changes, page: 2}
 	a := newDigestAnomalies(src)
-
-	tail, err := a.AnomalyTail(ctx, tx)
-	if tail != 7 || err != nil || src.calls < 4 {
-		t.Errorf("AnomalyTail = %d, %v after %d reads; want 7 over several pages", tail, err, src.calls)
-	}
-	empty := newDigestAnomalies(&pagedRecords{FakeService: &reconciletest.FakeService{}, page: 2})
-	if tail, err = empty.AnomalyTail(ctx, tx); tail != 0 || err != nil {
-		t.Errorf("AnomalyTail of no changes = %d, %v; want 0", tail, err)
-	}
 
 	positions := func(cs []intake.AnomalyChange) []uint64 {
 		var out []uint64
@@ -172,8 +183,6 @@ func TestDigestAnomaliesAdapter(t *testing.T) {
 
 	cause := errors.New("reconcile: store: disk I/O error at /var/lib/deepflow")
 	failing := newDigestAnomalies(&reconciletest.FakeService{RecordsSinceErr: cause})
-	_, err = failing.AnomalyTail(ctx, tx)
-	wantFailure(t, "AnomalyTail", err, cause, "intake: reconcile: read record changes")
 	_, err = failing.AnomalyChanges(ctx, tx, 0, 7, 3)
 	wantFailure(t, "AnomalyChanges", err, cause, "intake: reconcile: read record changes")
 }

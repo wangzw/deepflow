@@ -21,8 +21,6 @@ const (
 	anomalyNotPresent = "no present anomaly has this key"
 	// invalidReason is the text of a reason reconcile refuses.
 	invalidReason = "intake: invalid request: reason: blank, or longer than 2,000 bytes"
-	// anomalyTailPage is the size of the pages AnomalyTail reads.
-	anomalyTailPage = 1000
 )
 
 // reconcileAdapter implements intake's ports over reconcile.Service.
@@ -57,20 +55,12 @@ func (a reconcileAdapter) MarkKnown(ctx context.Context, anomaly, reason string)
 	return intake.ControlReply{}, failure("reconcile", "mark known", fmt.Errorf("outcome %s", res.Outcome))
 }
 
-// AnomalyTail reads every record change, since reconcile.Service has no read
-// of the last position.
 func (a reconcileAdapter) AnomalyTail(ctx context.Context, tx *gorm.DB) (uint64, error) {
-	var last reconcile.Position
-	for {
-		page, err := a.svc.RecordsSince(ctx, tx, last, anomalyTailPage)
-		if err != nil {
-			return 0, failure("reconcile", "read record changes", err)
-		}
-		if page.Last <= last {
-			return uint64(last), nil
-		}
-		last = page.Last
+	last, err := a.svc.LastPosition(ctx, tx)
+	if err != nil {
+		return 0, failure("reconcile", "read last position", err)
 	}
+	return uint64(last), nil
 }
 
 func (a reconcileAdapter) AnomalyChanges(ctx context.Context, tx *gorm.DB, after, upTo uint64, limit int) ([]intake.AnomalyChange, error) {
