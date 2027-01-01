@@ -472,21 +472,31 @@ func decodeConfig(ctx context.Context, data []byte) (Config, []ConfigProblem, ma
 	}
 	reader, err := loadDocument(ctx, data)
 	if err != nil {
-		return Config{}, []ConfigProblem{errorProblem(tree, err)}, nil
+		return Config{}, errorProblems(tree, err), nil
 	}
 	d := &configDecoder{tree: tree, reader: reader, bad: map[string]bool{}}
 	carrier := defaultCarrier()
 	if err := reader.Decode("", &carrier); err != nil {
-		var joined interface{ Unwrap() []error }
-		members := []error{err}
-		if errors.As(err, &joined) {
-			members = joined.Unwrap()
-		}
-		for _, member := range members {
-			d.add(errorProblem(tree, member))
+		for _, p := range errorProblems(tree, err) {
+			d.add(p)
 		}
 	}
 	return d.build(&carrier), d.problems, d.bad
+}
+
+// errorProblems gives one problem for each failure of err, which speed returns
+// either alone or as an errors.Join of several.
+func errorProblems(tree map[string]any, err error) []ConfigProblem {
+	members := []error{err}
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		members = joined.Unwrap()
+	}
+	problems := make([]ConfigProblem, 0, len(members))
+	for _, member := range members {
+		problems = append(problems, errorProblem(tree, member))
+	}
+	return problems
 }
 
 // errorProblem turns a failure speed reports into a problem; a *config.KeyError

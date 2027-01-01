@@ -486,6 +486,51 @@ func TestConfigListsAllProblems(t *testing.T) {
 	}
 }
 
+// TestConfigListsAllKeyProblems checks that every key-level problem of one
+// document is listed at once, each by its path, in key order.
+func TestConfigListsAllKeyProblems(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("HOME", t.TempDir())
+
+	t.Run("two unknown keys", func(t *testing.T) {
+		tree := requiredSettings()
+		tree["extra"] = 1
+		setting(tree, "paths.extra", "/x")
+		_, err := DecodeConfig(ctx, document(t, tree))
+		ce := configError(t, err)
+		want := []ConfigProblem{
+			{Key: "extra", Value: "1", Requirement: requireUnknownKey},
+			{Key: "paths.extra", Value: "/x", Requirement: requireUnknownKey},
+		}
+		if !sameProblems(ce.Problems, want) {
+			t.Fatalf("problems = %+v, want %+v", ce.Problems, want)
+		}
+		wantText := "invalid configuration:\nextra: 1: " + requireUnknownKey + "\npaths.extra: /x: " + requireUnknownKey
+		if err.Error() != wantText {
+			t.Fatalf("error text = %q, want %q", err.Error(), wantText)
+		}
+	})
+
+	t.Run("every kind of key problem", func(t *testing.T) {
+		tree := requiredSettings()
+		tree["extra"] = 1
+		tree["network"] = 5
+		tree["paths.data-dir"] = "/srv/other"
+		setting(tree, "paths.extra", "/x")
+		_, err := DecodeConfig(ctx, document(t, tree))
+		ce := configError(t, err)
+		want := []ConfigProblem{
+			{Key: "extra", Value: "1", Requirement: requireUnknownKey},
+			{Key: "network", Value: "5", Requirement: requireSection},
+			{Key: keyDataDir, Value: "/srv/other", Requirement: `given once, but the document gives it as ["paths" "data-dir"] and as ["paths.data-dir"]`},
+			{Key: "paths.extra", Value: "/x", Requirement: requireUnknownKey},
+		}
+		if !sameProblems(ce.Problems, want) {
+			t.Fatalf("problems = %+v, want %+v", ce.Problems, want)
+		}
+	})
+}
+
 // TestConfigIgnoresEnvironment checks that no environment variable named after
 // a key, under an empty or any prefix, nor a locator variable changes the
 // configuration, and that HOME changes only the two home-derived defaults.
