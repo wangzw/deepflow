@@ -751,7 +751,7 @@ func (d *configDecoder) buildNetwork(c *networkCarrier) NetworkConfig {
 func (d *configDecoder) browserAddress(text string, listen netip.AddrPort) netip.AddrPort {
 	address, err := netip.ParseAddrPort(text)
 	d.check(keyBrowserListenAddress,
-		err == nil && address.Port() != 0 && address.Addr().IsLoopback() && address != listen,
+		err == nil && address.Port() != 0 && address.Addr().IsLoopback() && (d.bad[keyListenAddress] || address != listen),
 		requireBrowserAddress)
 	return address
 }

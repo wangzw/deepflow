@@ -399,7 +399,7 @@ func TestConfigListsAllProblems(t *testing.T) {
 		setting(tree, keyLogLevel, "verbose")
 		setting(tree, keyHelperRetry, "1h")
 		setting(tree, keyListenAddress, "127.0.0.1:7400")
-		setting(tree, keyBrowserListenAddress, "127.0.0.1:7400")
+		setting(tree, keyBrowserListenAddress, "192.168.1.10:7401")
 		setting(tree, keyDataDir, "data")
 		setting(tree, keyServiceDir, "/opt/deepflow/bin/service")
 		path := writeConfig(t, document(t, tree))
@@ -412,7 +412,7 @@ func TestConfigListsAllProblems(t *testing.T) {
 		want := []struct{ key, value string }{
 			{keyLogLevel, "verbose"},
 			{keyLogMaxFiles, "many"},
-			{keyBrowserListenAddress, "127.0.0.1:7400"},
+			{keyBrowserListenAddress, "192.168.1.10:7401"},
 			{keyListenAddress, "127.0.0.1:7400"},
 			{keyDataDir, "data"},
 			{keyMemoryRoot, "(not set)"},
@@ -434,6 +434,16 @@ func TestConfigListsAllProblems(t *testing.T) {
 			if wantLine := w.key + ": " + w.value + ": " + p.Requirement; lines[i+1] != wantLine {
 				t.Errorf("line %d = %q, want %q", i+1, lines[i+1], wantLine)
 			}
+		}
+	})
+
+	t.Run("invalid sessions address is not compared with the browser address", func(t *testing.T) {
+		tree := requiredSettings()
+		setting(tree, keyListenAddress, "127.0.0.1:7401")
+		_, err := DecodeConfig(ctx, document(t, tree))
+		ce := configError(t, err)
+		if len(ce.Problems) != 1 || ce.Problems[0].Key != keyListenAddress || ce.Problems[0].Value != "127.0.0.1:7401" {
+			t.Fatalf("problems = %+v, want exactly one, for %s", ce.Problems, keyListenAddress)
 		}
 	})
 
