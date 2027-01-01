@@ -16,6 +16,8 @@ import (
 // Edge kinds of the core's exploration.
 const (
 	kindSubmit edgeKind = iota
+	// kindSubmitDependency submits a unit that an unfinished boarding entry depends on and that has none itself.
+	kindSubmitDependency
 	kindHold
 	kindRelease
 	kindAlight
@@ -28,8 +30,9 @@ const (
 )
 
 var kindNames = [...]string{
-	kindSubmit: "submit", kindHold: "hold", kindRelease: "release", kindAlight: "alight", kindAlightHeld: "alight held",
-	kindAnswer: "answer", kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time",
+	kindSubmit: "submit", kindSubmitDependency: "submit dependency", kindHold: "hold", kindRelease: "release",
+	kindAlight: "alight", kindAlightHeld: "alight held", kindAnswer: "answer", kindSuccess: "result",
+	kindFailure: "failure", kindRound: "round", kindTime: "time",
 }
 
 // budgetClass is a class of events a scenario limits.
@@ -94,10 +97,13 @@ type pushedBranch struct {
 }
 
 // unitView tells whether the caller has read that the train yielded the unit's build location after the current
-// hold and after the last alight.
+// hold and after the last alight, and who holds the location by what the caller has read.
 type unitView struct {
 	HoldYielded   bool
 	AlightYielded bool
+	// TrainOwns tells that the location is the train's by the replies and events of "构建位置的归属"; the caller's
+	// otherwise.
+	TrainOwns bool
 }
 
 // step labels a transition of the exploration: the input (none for a round or a time advance) and the decision.
@@ -174,6 +180,9 @@ func (sc *scenario) unitIndex(u UnitRef) int {
 	return slices.IndexFunc(sc.units, func(x scenarioUnit) bool { return x.unit == u })
 }
 
+// location is the build location the caller gives with each submit of unit u.
+func location(u UnitRef) BuildLocationRef { return BuildLocationRef("loc-" + u) }
+
 // next emits, in this order: the caller's operations on each unit, the answers to each open report, the results
 // of each action in flight, a round, and a time advance.
 func (sc *scenario) next(w world, emit func(transition[world, step])) error {
@@ -192,7 +201,7 @@ func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 	}
 	d := sc.roundIn(w.State, w.Now)
 	emit(transition[world, step]{
-		kind: kindRound, label: step{kind: kindRound, events: d.Events, actions: d.Actions}, to: sc.absorb(w, d, -1, nil),
+		kind: kindRound, label: step{kind: kindRound, events: d.Events, actions: d.Actions}, to: sc.absorb(w, nil, d, -1, nil),
 	})
 	later := w
 	later.Now = w.Now.Add(sc.tick())
@@ -201,22 +210,28 @@ func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 }
 
 // operate emits the caller's operations on unit i. Each is attempted in every configuration, those the core
-// rejects included; one that changes the state beyond the budget of its class is left out.
+// rejects included; one that changes the state beyond the budget of its class is left out. A unit that has landed
+// is not submitted again: the core has no rule for that submit.
 func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) {
 	u := sc.units[i]
 	latest := w.State.latestEntry(u.unit)
 	submit := Submit{
 		Unit: u.unit, Approval: ApprovalRef("ap-" + u.unit), Priority: u.priority,
-		Commits: CommitRange{From: "T0", To: CommitRef(u.unit)}, Dependencies: u.deps,
-		Location: BuildLocationRef("loc-" + u.unit),
+		Commits: CommitRange{From: "T0", To: CommitRef(u.unit)}, Dependencies: u.deps, Location: location(u.unit),
 	}
-	sc.operation(w, kindSubmit, submit, emit, func(d Decision, n *world) budgetClass {
-		if latest == nil || len(d.State.Entries) == len(w.State.Entries) {
-			return noBudget
-		}
-		n.setView(i, func(v *unitView) { v.AlightYielded = false })
-		return budgetResubmit
-	})
+	kind := kindSubmit
+	if dependedOn(&w.State, u.unit) {
+		kind = kindSubmitDependency
+	}
+	if latest == nil || latest.Status != EntryLanded {
+		sc.operation(w, kind, submit, emit, func(d Decision, n *world) budgetClass {
+			if latest == nil || len(d.State.Entries) == len(w.State.Entries) {
+				return noBudget
+			}
+			n.setView(i, func(v *unitView) { v.AlightYielded = false })
+			return budgetResubmit
+		})
+	}
 	sc.operation(w, kindHold, Hold{Unit: u.unit}, emit, func(d Decision, n *world) budgetClass {
 		if latest == nil || latest.Held || !d.State.latestEntry(u.unit).Held {
 			return noBudget
@@ -230,12 +245,12 @@ func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) 
 		}
 		return noBudget
 	})
-	kind := kindAlight
+	kind = kindAlight
 	if latest != nil && latest.Held {
 		kind = kindAlightHeld
 	}
 	sc.operation(w, kind, Alight{Unit: u.unit}, emit, func(d Decision, _ *world) budgetClass {
-		if latest == nil || !latest.unfinished() || d.Reply.Err != nil {
+		if latest == nil || !latest.unfinished() || d.Reply == nil || d.Reply.Err != nil {
 			return noBudget
 		}
 		return budgetAlight
@@ -248,7 +263,7 @@ func (sc *scenario) operation(w world, kind edgeKind, in Input, emit func(transi
 	spend func(Decision, *world) budgetClass,
 ) {
 	d := sc.applyIn(w.State, in, w.Now)
-	n := sc.absorb(w, d, -1, nil)
+	n := sc.absorb(w, in, d, -1, nil)
 	if c := spend(d, &n); c != noBudget {
 		if n.Budget[c] == 0 {
 			return
@@ -272,8 +287,8 @@ func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, 
 	fix := FixedSegment{Base: r.Evidence.Base, Tip: r.Evidence.Base + "+" + fixed, Fixes: []CommitRef{fixed}}
 	for _, in := range []Input{FixAnswer{Report: n, Fix: fix}, RebuildAnswer{Report: n}} {
 		d := sc.applyIn(w.State, in, w.Now)
-		next := sc.absorb(w, d, -1, nil)
-		if d.Reply.Err == nil {
+		next := sc.absorb(w, in, d, -1, nil)
+		if d.Reply != nil && d.Reply.Err == nil {
 			next.Open = slices.DeleteFunc(slices.Clone(next.Open), func(m ReportNumber) bool { return m == n })
 		}
 		emit(transition[world, step]{kind: kindAnswer, label: step{kindAnswer, in, d.Reply, d.Events, d.Actions}, to: next})
@@ -334,18 +349,18 @@ func (sc *scenario) result(w world, i int, kind edgeKind, c budgetClass, in Inpu
 		return
 	}
 	d := sc.applyIn(w.State, in, w.Now)
-	n := sc.absorb(w, d, i, effect)
+	n := sc.absorb(w, in, d, i, effect)
 	if c != noBudget {
 		n.Budget[c]--
 	}
 	emit(transition[world, step]{kind: kind, label: step{kind, in, d.Reply, d.Events, d.Actions}, to: n})
 }
 
-// absorb returns the configuration after decision d: flight done answered (none when negative), the platform
-// changed by effect, the new actions in flight and the events read by the caller. Cleanup and CancelCheck take
-// effect at once: no input answers them, so when they run does not reach the core. Configurations share slices;
-// a slice is copied before it changes.
-func (sc *scenario) absorb(w world, d Decision, done int, effect func(*world)) world {
+// absorb returns the configuration after decision d on input in (nil for a round): flight done answered (none
+// when negative), the platform changed by effect, the new actions in flight, and what the caller read in the reply
+// and the events. Cleanup and CancelCheck take effect at once: no input answers them, so when they run does not
+// reach the core. Configurations share slices; a slice is copied before it changes.
+func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(*world)) world {
 	n := w
 	n.State = d.State
 	if done >= 0 || len(d.Actions) > 0 {
@@ -368,29 +383,89 @@ func (sc *scenario) absorb(w world, d Decision, done int, effect func(*world)) w
 			n.Flights = append(n.Flights, a)
 		}
 	}
+	sc.ownByReply(w, in, d, &n)
 	for _, ev := range d.Events {
 		switch ev := ev.(type) {
 		case AuthorNeeded:
 			n.Open = append(slices.Clip(n.Open), ev.Number)
+			n.setView(sc.unitIndex(ev.Unit), func(v *unitView) { v.TrainOwns = false })
 		case JudgementNeeded:
 			n.Open = append(slices.Clip(n.Open), ev.Number)
+			n.setView(sc.unitIndex(ev.Unit), func(v *unitView) { v.TrainOwns = false })
 		case Yielded:
-			n.Views = slices.Clone(n.Views)
-			v := &n.Views[sc.unitIndex(ev.Unit)]
-			if ev.Cause == YieldHold {
-				v.HoldYielded = true
-			} else {
-				v.AlightYielded = true
-			}
+			n.setView(sc.unitIndex(ev.Unit), func(v *unitView) {
+				if ev.Cause == YieldHold {
+					v.HoldYielded = true
+				} else {
+					v.AlightYielded = true
+				}
+				v.TrainOwns = false
+			})
+		case Landed:
+			n.setView(sc.unitIndex(ev.Unit), func(v *unitView) { v.TrainOwns = false })
 		}
 	}
 	return n
 }
 
-// setView changes what the caller read about unit i.
+// ownByReply hands a unit's build location to the train when the reply to in accepts what "构建位置的归属" lists:
+// a submit that creates a boarding entry; an answer, unless the entry is held; a release, unless the caller still
+// has to answer a report of the entry.
+func (sc *scenario) ownByReply(w world, in Input, d Decision, n *world) {
+	if d.Reply == nil || d.Reply.Err != nil {
+		return
+	}
+	var report ReportNumber
+	switch in := in.(type) {
+	case Submit:
+		if len(d.State.Entries) > len(w.State.Entries) {
+			n.setView(sc.unitIndex(in.Unit), func(v *unitView) { v.TrainOwns = true })
+		}
+		return
+	case Release:
+		e := w.State.latestEntry(in.Unit)
+		if e == nil || !e.Held || d.State.latestEntry(in.Unit).Held {
+			return
+		}
+		answering := slices.ContainsFunc(w.Open, func(m ReportNumber) bool {
+			r := w.State.reportByNumber(m)
+			return r != nil && r.Entry == e.Sequence
+		})
+		n.setView(sc.unitIndex(in.Unit), func(v *unitView) { v.TrainOwns = !answering })
+		return
+	case FixAnswer:
+		report = in.Report
+	case RebuildAnswer:
+		report = in.Report
+	default:
+		return
+	}
+	before, after := w.State.reportByNumber(report), d.State.reportByNumber(report)
+	if before == nil || before.Answer != nil || after == nil || after.Answer == nil {
+		return
+	}
+	if e := w.State.entryBySequence(before.Entry); e != nil {
+		n.setView(sc.unitIndex(e.Unit), func(v *unitView) { v.TrainOwns = !e.Held })
+	}
+}
+
+// setView changes what the caller read about unit i; an event for a unit outside the scenario changes nothing.
 func (n *world) setView(i int, change func(*unitView)) {
+	if i < 0 {
+		return
+	}
 	n.Views = slices.Clone(n.Views)
 	change(&n.Views[i])
+}
+
+// dependedOn tells whether an unfinished boarding entry depends on unit u while u has no unfinished entry.
+func dependedOn(s *State, u UnitRef) bool {
+	if s.unfinishedEntry(u) != nil {
+		return false
+	}
+	return slices.ContainsFunc(s.Entries, func(e BoardingEntry) bool {
+		return e.unfinished() && slices.ContainsFunc(e.Dependencies, func(d Dependency) bool { return d.Unit == u })
+	})
 }
 
 func yieldedIn(events []Event, cause YieldCause) bool {
@@ -605,6 +680,7 @@ func (k *keyWriter) world(w *world) {
 	for _, v := range w.Views {
 		k.bool(v.HoldYielded)
 		k.bool(v.AlightYielded)
+		k.bool(v.TrainOwns)
 	}
 	for _, n := range w.Budget {
 		k.int(int64(n))
