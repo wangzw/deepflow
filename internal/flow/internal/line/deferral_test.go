@@ -167,6 +167,58 @@ func TestDeferredInputRetried(t *testing.T) {
 	})
 }
 
+// retryOf is the input of a retry timer of project due at stepAt whose
+// payload is payload.
+func retryOf(payload json.RawMessage) core.Input {
+	in := coretest.Timer(core.InputTimerDeferredInputRetry, project, stepAt, "deferred-input-retry/own/9", projectRef)
+	p := in.Payload.(core.TimerInput)
+	p.Payload = payload
+	in.Payload = p
+	return in
+}
+
+// TestDeferredRetryBounded checks that a retry that cannot be handled does
+// not hold the line: one whose payload names no deferred input is passed
+// with a stall record about it and no retry of its own, and one naming no
+// entry the line reads, with no delay, is re-armed no sooner than the first
+// retry delay.
+func TestDeferredRetryBounded(t *testing.T) {
+	t.Run("empty payload", func(t *testing.T) {
+		r := newLinesRig(t)
+		r.addPolicy(t, project)
+		in := retryOf(nil)
+		r.addInputs(t, in)
+		r.start(t)
+		r.await(t, "the line to pass the retry", func() bool { return r.own(t, project) == 1 })
+		want := &store.InputRef{Source: string(flow.SourceOwn), Project: project, Position: 1, Identity: in.Identity}
+		if st := r.stalls(t, true); len(st) != 1 || st[0].Kind != string(flow.StallDeferredInput) || !reflect.DeepEqual(st[0].Deferred, want) {
+			t.Errorf("stalls %+v, want one about the retry %+v", st, want)
+		}
+		if x := r.timer(t, retryKey); x != nil {
+			t.Errorf("retry timer %+v for a retry that names no deferred input", x)
+		}
+	})
+	t.Run("no delay", func(t *testing.T) {
+		r := newLinesRig(t)
+		r.addPolicy(t, project)
+		r.addInputs(t, retryOf(json.RawMessage(`{"source":"","position":0,"attempts":3,"delay":0}`)))
+		r.start(t)
+		r.await(t, "the failed retry", func() bool { return r.own(t, project) == 1 })
+		const key = "deferred-input-retry//0"
+		x := r.timer(t, key)
+		if x == nil {
+			t.Fatalf("no timer %s", key)
+		}
+		var p retry
+		if err := json.Unmarshal(x.Payload, &p); err != nil {
+			t.Fatalf("payload %s: %v", x.Payload, err)
+		}
+		if earliest := stepAt.Add(time.Minute); x.DueAt.Before(earliest) || p.Attempts != 4 {
+			t.Errorf("retry re-armed due at %v with %+v, want due no sooner than %v with 4 attempts", x.DueAt, p, earliest)
+		}
+	})
+}
+
 // TestActionRecordsExpire checks that the start-up pass arms a project's
 // retention timer when it has none, and that the timer's input has the
 // action recorder prune the finished action records older than the policy's

@@ -36,7 +36,9 @@ func (ln *line) failed(ctx context.Context, e entry, err error) error {
 	if ln.failures[at]++; ln.failures[at] < ln.opts.DeferAfter {
 		return classified("flow line: handling an input failed", err)
 	}
-	if err := ln.deferEntry(ctx, e, ln.failures[at], class); err != nil {
+	n := ln.failures[at]
+	first := &retryPayload{Source: e.Source, Position: e.Position, Attempts: n, Delay: ln.opts.RetryDelay}
+	if err := ln.deferEntry(ctx, e, fmt.Sprintf("handling failed %d times in a row, class %s", n, class), first); err != nil {
 		return classified("flow line: deferring an input failed", err)
 	}
 	delete(ln.failures, at)
@@ -44,20 +46,22 @@ func (ln *line) failed(ctx context.Context, e entry, err error) error {
 	return nil
 }
 
-// deferEntry writes e's stall and first retry timer in a transaction that moves past e.
-func (ln *line) deferEntry(ctx context.Context, e entry, attempts int, class string) error {
+// deferEntry writes e's stall with detail in a transaction that moves past e and, unless
+// first is nil, arms e's first retry, which first describes.
+func (ln *line) deferEntry(ctx context.Context, e entry, detail string, first *retryPayload) error {
 	p := ln.proc
 	return ln.commit(ctx, &e, func(ctx context.Context, tx *gorm.DB, now time.Time, out *applied) error {
 		w := core.StallWrite{
 			Kind: flow.StallDeferredInput, Object: ln.object(),
-			Deferred: &flow.DeferredInput{
-				Source: e.Source, Input: strconv.FormatInt(e.Position, 10), Attempts: attempts, RetryAt: now.Add(ln.opts.RetryDelay),
-			},
-			Detail: fmt.Sprintf("handling failed %d times in a row, class %s", attempts, class),
+			Deferred: &flow.DeferredInput{Source: e.Source, Input: strconv.FormatInt(e.Position, 10)},
+			Detail:   detail,
 		}
-		if e.Input != nil {
-			if routes, err := p.Router.Route(ctx, tx, *e.Input); err == nil {
-				w.Affected = itemsOf(routes)
+		if first != nil {
+			w.Deferred.Attempts, w.Deferred.RetryAt = first.Attempts, now.Add(first.Delay)
+			if e.Input != nil {
+				if routes, err := p.Router.Route(ctx, tx, *e.Input); err == nil {
+					w.Affected = itemsOf(routes)
+				}
 			}
 		}
 		st, err := stallRecord(p.project, w, now)
@@ -67,21 +71,27 @@ func (ln *line) deferEntry(ctx context.Context, e entry, attempts int, class str
 		if e.Input != nil {
 			st.Deferred.Identity = e.Input.Identity
 		}
-		if _, _, err := p.Store.AddStall(ctx, tx, st); err != nil {
+		if _, _, err := p.Store.AddStall(ctx, tx, st); err != nil || first == nil {
 			return err
 		}
-		return ln.arm(ctx, tx, retryPayload{Source: e.Source, Position: e.Position, Attempts: attempts, Delay: ln.opts.RetryDelay}, now, out)
+		return ln.arm(ctx, tx, *first, now, out)
 	})
 }
 
 // retry handles the deferred input e names again, prepared first, in the transaction that
 // moves past e and clears its stall; when that fails, a transaction moves past e and re-arms
-// the retry with one attempt more and the delay doubled up to Options.MaxRetryDelay.
+// the retry with one attempt more and the delay doubled up to Options.MaxRetryDelay, never
+// below Options.RetryDelay. A retry whose payload names no deferred input can never be
+// handled: a transaction moves past it with a stall record about it and arms nothing.
 func (ln *line) retry(ctx context.Context, e entry) error {
 	p := ln.proc
 	var rp retryPayload
 	if t, ok := e.Input.Payload.(core.TimerInput); !ok || json.Unmarshal(t.Payload, &rp) != nil {
-		return fmt.Errorf("%w: retry %s names no deferred input", core.ErrInvalid, e.Input.Identity)
+		if err := ln.deferEntry(ctx, e, "the retry names no deferred input", nil); err != nil {
+			return err
+		}
+		log.FromContext(ctx).Warn("flow line passed a retry that names no deferred input", "project", p.project, "source", e.Source, "position", e.Position)
+		return nil
 	}
 	d, ok, err := p.sources.at(ctx, nil, rp.Source, rp.Position)
 	if err == nil && !ok {
@@ -112,7 +122,7 @@ func (ln *line) retry(ctx context.Context, e entry) error {
 			return nil
 		}
 	}
-	rp.Attempts, rp.Delay = rp.Attempts+1, min(2*rp.Delay, ln.opts.MaxRetryDelay)
+	rp.Attempts, rp.Delay = rp.Attempts+1, max(min(2*rp.Delay, ln.opts.MaxRetryDelay), ln.opts.RetryDelay)
 	if rerr := ln.commit(ctx, &e, func(ctx context.Context, tx *gorm.DB, now time.Time, out *applied) error {
 		return ln.arm(ctx, tx, rp, now, out)
 	}); rerr != nil {
