@@ -188,8 +188,10 @@ func deciding(s *core.Snapshot, u *core.UnitView) (core.Batch, port.PlanVersion,
 	return core.Batch{}, port.PlanVersion{}, false
 }
 
+// noteOf returns the dispatcher's conclusion on unit; a note that holds only
+// the unit's depth is not one.
 func noteOf(b core.Batch, unit ids.ItemID) (core.MemberNote, bool) {
-	i := slices.IndexFunc(b.Notes, func(n core.MemberNote) bool { return n.Unit == unit })
+	i := slices.IndexFunc(b.Notes, func(n core.MemberNote) bool { return n.Unit == unit && n.Conclusion != "" })
 	if i < 0 {
 		return core.MemberNote{}, false
 	}
