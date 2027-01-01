@@ -3,6 +3,7 @@ package sandboxfake
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -812,4 +813,81 @@ func TestFakeReadStartsAtOffsetMinusN(t *testing.T) {
 			t.Fatalf("end: %q %v, Offset %d; want io.EOF at 10", data, err, r.Offset())
 		}
 	})
+}
+
+func TestFakeWriteInputPartial(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	c := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"cat"}, Stdin: true})
+	broken := fmt.Errorf("sandboxfake test: connection broken: %w", sandbox.ErrRuntimeUnavailable)
+	f.BreakNextWrite(2, broken)
+	f.BreakNextWrite(10, sandbox.ErrSupervisorUnavailable)
+	n, err := f.WriteInput(ctx, c.ID, strings.NewReader("abcd"), true)
+	if n != 2 || !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("first broken write: %d %v; want 2 bytes and ErrRuntimeUnavailable", n, err)
+	}
+	if data, closed, _ := f.Input(c.ID); string(data) != "ab" || closed {
+		t.Fatalf("input %q closed=%v after the first broken write; want \"ab\", open", data, closed)
+	}
+	if n, err = f.WriteInput(ctx, c.ID, strings.NewReader("ef"), false); n != 2 || !errors.Is(err, sandbox.ErrSupervisorUnavailable) {
+		t.Fatalf("second broken write: %d %v; want all 2 bytes and ErrSupervisorUnavailable", n, err)
+	}
+	if n, err = f.WriteInput(ctx, c.ID, strings.NewReader("g"), false); n != 1 || err != nil {
+		t.Fatalf("write after the breaks: %d %v", n, err)
+	}
+
+	// A write its checks refuse leaves the break queued for the next one.
+	f.BreakNextWrite(0, broken)
+	noIn := mustRun(t, f, sb.ID, sandbox.CommandSpec{Argv: []string{"x"}})
+	if _, err = f.WriteInput(ctx, noIn.ID, strings.NewReader("x"), false); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("no stdin: %v", err)
+	}
+	if n, err = f.WriteInput(ctx, c.ID, strings.NewReader("h"), false); n != 0 || !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("write broken before any byte: %d %v", n, err)
+	}
+	if data, closed, _ := f.Input(c.ID); string(data) != "abefg" || closed {
+		t.Fatalf("input %q closed=%v; want \"abefg\", open", data, closed)
+	}
+}
+
+func TestFakeCancelNeedsRunningSandbox(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	running := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "r", Argv: []string{"x"}})
+	done := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "d", Argv: []string{"x"}})
+	if err := f.Exit(done.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SuspendLeavingCommands(sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Get(ctx, sb.ID); err != nil || got.State != sandbox.StateSuspended {
+		t.Fatalf("sandbox %+v, %v; want suspended", got, err)
+	}
+	if got, _ := f.Command(ctx, running.ID); got.State != sandbox.CommandRunning {
+		t.Fatalf("command %+v; want running in the suspended sandbox", got)
+	}
+	if err := f.Cancel(ctx, running.ID); !errors.Is(err, sandbox.ErrStateConflict) {
+		t.Fatalf("Cancel in a suspended sandbox: %v; want ErrStateConflict", err)
+	}
+	if got, _ := f.Command(ctx, running.ID); got.State != sandbox.CommandRunning {
+		t.Fatalf("a refused Cancel ended the command: %+v", got)
+	}
+	if err := f.Cancel(ctx, done.ID); err != nil {
+		t.Fatalf("Cancel of a finished command in a suspended sandbox: %v", err)
+	}
+	if err := f.Resume(ctx, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Cancel(ctx, running.ID); err != nil {
+		t.Fatalf("Cancel after Resume: %v", err)
+	}
+	if got, _ := f.Command(ctx, running.ID); got.Reason != sandbox.ReasonCancelled {
+		t.Fatalf("command %+v; want cancelled", got)
+	}
+	if err := f.SuspendLeavingCommands("nope"); !errors.Is(err, sandbox.ErrSandboxNotFound) {
+		t.Fatalf("unknown sandbox: %v", err)
+	}
 }

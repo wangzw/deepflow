@@ -210,9 +210,26 @@ func (f *Fake) Commands(_ context.Context, id string, q sandbox.CommandQuery) ([
 	return out, nil
 }
 
+// writeBreak is a WriteInput that stops after a number of bytes with an error.
+type writeBreak struct {
+	after int64
+	err   error
+}
+
+// BreakNextWrite makes the next WriteInput that its checks let through write
+// at most the first n bytes of its data, leave the input open and return the
+// number of bytes written with err, as speed answers when the write breaks off
+// part way. Several breaks queue up in order.
+func (f *Fake) BreakNextWrite(n int64, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.breaks = append(f.breaks, writeBreak{after: n, err: err})
+}
+
 // WriteInput appends the bytes of r to the command's standard input. A
 // command that is finished, has no standard input or whose input is closed is
-// an ErrStateConflict. It returns when ctx ends even if r blocks.
+// an ErrStateConflict. It returns when ctx ends even if r blocks. A break
+// queued by BreakNextWrite applies once these checks pass.
 func (f *Fake) WriteInput(ctx context.Context, commandID string, r io.Reader, closeAfter bool) (int64, error) {
 	f.mu.Lock()
 	if err := f.enter(MethodWriteInput); err != nil {
@@ -261,6 +278,13 @@ func (f *Fake) WriteInput(ctx context.Context, commandID string, r io.Reader, cl
 	if c.cmd.State != sandbox.CommandRunning || c.stdinClosed {
 		return 0, fmt.Errorf("sandboxfake: command %s does not take input: %w", commandID, sandbox.ErrStateConflict)
 	}
+	if len(f.breaks) > 0 {
+		b := f.breaks[0]
+		f.breaks = f.breaks[1:]
+		n := min(b.after, int64(len(data)))
+		c.stdin.Write(data[:n])
+		return n, b.err
+	}
 	c.stdin.Write(data)
 	if closeAfter {
 		c.stdinClosed = true
@@ -269,8 +293,10 @@ func (f *Fake) WriteInput(ctx context.Context, commandID string, r io.Reader, cl
 }
 
 // Cancel ends a running command as cancelled at once. It does nothing for a
-// finished one, and a command that never started ends cancelled even while
-// the backend is unreachable.
+// finished one, whatever the state of its sandbox; an unfinished one in a
+// sandbox that is not running is an ErrStateConflict, as speed answers. A
+// command that never started ends cancelled even while the backend is
+// unreachable.
 func (f *Fake) Cancel(_ context.Context, commandID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -283,6 +309,9 @@ func (f *Fake) Cancel(_ context.Context, commandID string) error {
 	}
 	if c.cmd.State == sandbox.CommandFinished {
 		return nil
+	}
+	if c.sandbox.sb.State != sandbox.StateRunning {
+		return fmt.Errorf("sandboxfake: sandbox %s is %s: %w", c.sandbox.sb.ID, c.sandbox.sb.State, sandbox.ErrStateConflict)
 	}
 	if c.started {
 		if err := f.backendErr(); err != nil {

@@ -69,6 +69,7 @@ type Fake struct {
 	order       []string
 	commands    map[string]*command
 	failNext    map[Method][]error
+	breaks      []writeBreak
 	calls       map[Method]int
 }
 
@@ -178,6 +179,23 @@ func (f *Fake) LoseInstance(id string) error {
 	return nil
 }
 
+// SuspendLeavingCommands marks a running sandbox suspended without ending its
+// commands: speed's records stand so while a forced Suspend releases the
+// compute instance, and after a release that failed. Resume makes the sandbox
+// run again.
+func (f *Fake) SuspendLeavingCommands(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b := f.live(id)
+	if b == nil {
+		return sandbox.ErrSandboxNotFound
+	}
+	if b.sb.State == sandbox.StateRunning {
+		f.markSuspended(b, sandbox.SuspendForced)
+	}
+	return nil
+}
+
 // live returns the undestroyed sandbox id or nil. The caller holds f.mu.
 func (f *Fake) live(id string) *box {
 	b, ok := f.sandboxes[id]
@@ -190,17 +208,22 @@ func (f *Fake) live(id string) *box {
 // suspend suspends b and ends its running commands lost. The caller holds
 // f.mu.
 func (f *Fake) suspend(b *box, reason sandbox.SuspendReason) {
+	f.markSuspended(b, reason)
+	for _, cid := range b.cmdIDs {
+		if c := f.commands[cid]; c.cmd.State == sandbox.CommandRunning {
+			f.finish(c, sandbox.ReasonLost, 0)
+		}
+	}
+}
+
+// markSuspended records b as suspended for reason. The caller holds f.mu.
+func (f *Fake) markSuspended(b *box, reason sandbox.SuspendReason) {
 	now := f.now()
 	b.sb.State = sandbox.StateSuspended
 	b.sb.SuspendReason = reason
 	b.sb.SuspendedAt = &now
 	b.sb.Published = nil
 	b.sb.UpdatedAt = now
-	for _, cid := range b.cmdIDs {
-		if c := f.commands[cid]; c.cmd.State == sandbox.CommandRunning {
-			f.finish(c, sandbox.ReasonLost, 0)
-		}
-	}
 }
 
 // Create creates a sandbox, or returns the one under the same key: a
