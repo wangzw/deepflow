@@ -5,6 +5,8 @@
 package ledgermodel
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -32,6 +34,8 @@ type Ledger struct {
 	// across items, which the time cannot do for records registered at the
 	// same instant.
 	seq int64
+	// changes is the number of the latest change appended.
+	changes int64
 }
 
 // New returns an empty ledger.
@@ -58,6 +62,8 @@ type item struct {
 	Project ids.ProjectID
 	Parent  ids.ItemID
 	Title   string
+	// Number is a work item's number in its unit's plan.
+	Number string
 
 	Origin                                        port.Origin
 	Scope, DoneCriteria, TargetBranch, Interfaces string
@@ -80,6 +86,9 @@ type event struct {
 	Submission ids.SubmissionID
 	Approval   ids.ApprovalID
 	Deleted    bool
+	// Reason and Cause are the correctable fields of the event.
+	Reason string
+	Cause  port.Cause
 }
 
 // constraint is a dependency or a wait. RemovedSeq is 0 while it is live;
@@ -95,6 +104,36 @@ type constraint struct {
 
 // decision is a decision; Item is empty for one about its project only.
 type decision struct {
+	ID             ids.DecisionID
+	Project        ids.ProjectID
 	Item           ids.ItemID
+	Source         port.DecisionSource
+	Question       string
+	Options        []string
+	Choice         string
+	Rationale      string
+	Undo           string
+	Basis          *port.Basis
 	RejectedIssues []string
+}
+
+// fork returns a copy of l that can be written without changing l: records
+// are replaced, never changed in place, so the copy shares their contents.
+func (l *Ledger) fork() *Ledger {
+	c := *l
+	c.items = maps.Clone(l.items)
+	c.events = make(map[ids.ItemID][]event, len(l.events))
+	for id, es := range l.events {
+		c.events[id] = slices.Clone(es)
+	}
+	c.constraints = slices.Clone(l.constraints)
+	c.holds = slices.Clone(l.holds)
+	c.versions = make(map[ids.ItemID][]port.PlanVersion, len(l.versions))
+	for id, vs := range l.versions {
+		c.versions[id] = slices.Clone(vs)
+	}
+	c.submissions = maps.Clone(l.submissions)
+	c.decisions = slices.Clone(l.decisions)
+	c.pendings = slices.Clone(l.pendings)
+	return &c
 }
