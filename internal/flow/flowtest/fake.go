@@ -99,7 +99,7 @@ type Fake struct {
 func (f *Fake) Calls() []Call {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.calls)
+	return clone(f.calls)
 }
 
 // FailMethod makes every later call of the named method, such as "Items" or
@@ -202,7 +202,7 @@ func (f *Fake) SetError(k flow.ControlKind, err error) {
 
 func (f *Fake) replyFor(k flow.ControlKind) flow.ControlReply {
 	if r, ok := f.replies[k]; ok {
-		return r
+		return clone(r)
 	}
 	r := flow.ControlReply{Outcome: flow.OutcomeApplied}
 	if k == flow.ControlTellSession {
@@ -252,7 +252,7 @@ func (f *Fake) Call(_ context.Context, req flow.ControlRequest) (flow.ControlRep
 		if c.kind != kind || c.target != target {
 			return flow.ControlReply{}, flow.ErrIDConflict
 		}
-		return c.first, nil
+		return clone(c.first), nil
 	}
 	if err := f.errs[kind]; err != nil {
 		return flow.ControlReply{}, err
@@ -270,7 +270,7 @@ func (f *Fake) Call(_ context.Context, req flow.ControlRequest) (flow.ControlRep
 		f.controls = map[ids.IdempotencyKey]*control{}
 	}
 	f.controls[req.ID] = c
-	return reply, nil
+	return clone(reply), nil
 }
 
 func (f *Fake) stallKey(run ids.RunID, s flow.Situation) ActiveStall {
@@ -342,7 +342,7 @@ func (f *Fake) ClearStall(_ context.Context, run ids.RunID, s flow.Situation) er
 func (f *Fake) ActiveStalls() []ActiveStall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.stalls)
+	return clone(f.stalls)
 }
 
 func set[T any](f *Fake, dst *T, v T) {
@@ -428,7 +428,7 @@ func (f *Fake) Items(_ context.Context, tx *gorm.DB, q flow.ItemQuery) ([]flow.I
 			out = append(out, v)
 		}
 	}
-	return out, nil
+	return clone(out), nil
 }
 
 // Actions returns a page of the actions set that q selects. A cursor is the
@@ -459,7 +459,7 @@ func (f *Fake) Actions(_ context.Context, tx *gorm.DB, q flow.ActionQuery) (flow
 		start = n
 	}
 	end := min(start+q.Limit, len(selected))
-	page := flow.ActionPage{Actions: selected[start:end]}
+	page := flow.ActionPage{Actions: clone(selected[start:end])}
 	if end < len(selected) {
 		page.Next = strconv.Itoa(end)
 	}
@@ -482,7 +482,7 @@ func (f *Fake) Stalls(_ context.Context, tx *gorm.DB, q flow.StallQuery) ([]flow
 			out = append(out, r)
 		}
 	}
-	return out, nil
+	return clone(out), nil
 }
 
 // Projects returns the projects set, or the one named.
@@ -501,7 +501,7 @@ func (f *Fake) Projects(_ context.Context, tx *gorm.DB, project ids.ProjectID) (
 			out = append(out, v)
 		}
 	}
-	return out, nil
+	return clone(out), nil
 }
 
 // Positions returns the positions set.
@@ -511,7 +511,7 @@ func (f *Fake) Positions(_ context.Context, tx *gorm.DB) (flow.Positions, error)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.positions, nil
+	return clone(f.positions), nil
 }
 
 // Queues returns the queues set for project, or for an empty project those of
@@ -542,7 +542,7 @@ func (f *Fake) Queues(_ context.Context, tx *gorm.DB, project ids.ProjectID) (fl
 		out.Dispatcher = append(out.Dispatcher, v.Dispatcher...)
 		out.Batches = append(out.Batches, v.Batches...)
 	}
-	return out, nil
+	return clone(out), nil
 }
 
 // SessionWaits returns the session waits set for project, or for every
@@ -562,7 +562,7 @@ func (f *Fake) SessionWaits(_ context.Context, tx *gorm.DB, project ids.ProjectI
 			out = append(out, w)
 		}
 	}
-	return out, nil
+	return clone(out), nil
 }
 
 // AssistantPolicy returns the policy set for project: an empty project is

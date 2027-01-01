@@ -3,6 +3,7 @@ package flowtest_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -414,9 +415,163 @@ func TestFakeWaiter(t *testing.T) {
 	if f.ChangeSeq() <= seen {
 		t.Error("a setter did not raise the sequence")
 	}
-	expired, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer stop()
-	if _, err := f.WaitChange(expired, f.ChangeSeq()); !errors.Is(err, context.DeadlineExceeded) {
+	ended, end := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	go func() {
+		_, err := f.WaitChange(ended, f.ChangeSeq())
+		errc <- err
+	}()
+	end()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
 		t.Errorf("WaitChange at the sequence: err = %v, want the context's", err)
+	}
+}
+
+// wreck changes everything reachable from v that a caller could write to: the
+// elements of slices, the entries of maps and the targets of pointers.
+func wreck(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Slice:
+		for i := range v.Len() {
+			wreck(v.Index(i))
+		}
+		for i := range v.Len() {
+			v.Index(i).SetZero()
+		}
+	case reflect.Map:
+		for _, k := range v.MapKeys() {
+			inner := reflect.New(v.Type().Elem()).Elem()
+			inner.Set(v.MapIndex(k))
+			wreck(inner)
+			v.SetMapIndex(k, reflect.Value{})
+		}
+	case reflect.Pointer:
+		if !v.IsNil() {
+			wreck(v.Elem())
+			v.Elem().SetZero()
+		}
+	case reflect.Interface:
+		if !v.IsNil() {
+			inner := reflect.New(v.Elem().Type()).Elem()
+			inner.Set(v.Elem())
+			wreck(inner)
+			v.Set(inner)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Field(i).CanSet() {
+				wreck(v.Field(i))
+			}
+		}
+	}
+}
+
+var stamp = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
+
+func populated(t *testing.T) *flowtest.Fake {
+	t.Helper()
+	at := stamp
+	f := &flowtest.Fake{Now: func() time.Time { return at }}
+	obj := flow.ObjectRef{Kind: flow.ObjectUnit, Project: project, ID: string(unitA)}
+	other := unitB
+	dep := &flow.DependencyRef{Project: project, Waiting: unitA, Counterpart: unitB}
+	wait := flow.WaitRecord{Counterpart: string(unitB), Since: at, Dependency: dep}
+	f.SetItems([]flow.ItemView{{
+		Object: obj, UnitState: flow.UnitImplementing,
+		Holds:  []flow.HoldView{{At: at, Counterpart: &other}},
+		Waits:  []flow.WaitRecord{wait},
+		Behind: []ids.ItemID{unitB}, NextLook: &at, Advancing: &flow.ActionRef{},
+	}})
+	f.SetActions([]flow.ActionRecord{{Key: key("a0"), Project: project, Object: obj, FirstFailureAt: &at, DoneAt: &at}})
+	f.SetStalls([]flow.StallRecord{{
+		ID: "s", Project: project, Object: obj, Affected: []flow.ObjectRef{obj},
+		Deferred: &flow.DeferredInput{Input: "x", RetryAt: at},
+	}})
+	f.SetProjects([]flow.ProjectView{{
+		Project: project, Policy: flow.Policy{BuildCredentials: []string{"token"}},
+		Pauses:        []flow.Period{{Start: at, End: &at}},
+		DispatchStops: []flow.DispatchStopView{{Since: at, End: &at, RetryAt: &at}},
+		Unmeetable:    []flow.UnmeetableView{{Ref: *dep, Since: at}},
+	}})
+	f.SetPositions(flow.Positions{
+		Projects:  map[ids.ProjectID]map[flow.InputSource]uint64{project: {flow.InputSource("ledger"): 3}},
+		Assistant: 1,
+	})
+	f.SetQueues(project, flow.QueueView{
+		Architect:  []flow.QueueEntry{{Project: project, Units: []ids.ItemID{unitA}, HeldBack: &flow.HeldBack{}, Dependency: dep}},
+		Mailbox:    []flow.MailboxEntry{{Project: project, Units: []ids.ItemID{unitA}}},
+		Deliveries: []flow.PendingDelivery{{}},
+		Dispatcher: []flow.DispatcherEntry{{Project: project, Batches: []string{"b"}}},
+		Batches:    []flow.PlanBatch{{Project: project, Units: []flow.BatchUnit{{Unit: unitA}}, Failed: []ids.ItemID{unitB}}},
+	})
+	f.SetSessionWaits([]flow.SessionWait{{Session: sessionID, Owner: obj, Waits: []flow.WaitRecord{wait}}})
+	grant := flow.GiveGrantDetail{Grant: "g", MissingCredentials: []string{"token"}}
+	if err := f.SetReply(flow.ControlGiveGrant, flow.ControlReply{Outcome: flow.OutcomeApplied, Detail: grant}); err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, f, giveGrant("g1", at))
+	f.ProposeStall(context.Background(), runA, flow.SituationAssistantInvalid)
+	return f
+}
+
+func giveGrant(name string, until time.Time) flow.ControlRequest {
+	terms := flow.GrantTerms{Scope: "publish", Until: &until, Credentials: []string{"token"}}
+	return flow.ControlRequest{ID: key(name), Conversation: convID, Control: flow.GiveGrant{Project: project, Terms: terms}}
+}
+
+// A result of the Fake is a copy: a caller that changes it, at any depth,
+// changes nothing the Fake holds.
+func TestFakeResultsAreCopies(t *testing.T) {
+	ctx := context.Background()
+	reads := map[string]func(f *flowtest.Fake) any{
+		"Calls":          func(f *flowtest.Fake) any { return f.Calls() },
+		"ActiveStalls":   func(f *flowtest.Fake) any { return f.ActiveStalls() },
+		"Call":           func(f *flowtest.Fake) any { r, _ := f.Call(ctx, giveGrant("g1", stamp)); return r },
+		"Control":        func(f *flowtest.Fake) any { v, _ := f.Control(ctx, nil, key("g1")); return v },
+		"ControlRecords": func(f *flowtest.Fake) any { v, _ := f.ControlRecords(ctx, nil, 0, 10); return v },
+		"Items":          func(f *flowtest.Fake) any { v, _ := f.Items(ctx, nil, flow.ItemQuery{}); return v },
+		"Actions":        func(f *flowtest.Fake) any { v, _ := f.Actions(ctx, nil, flow.ActionQuery{Limit: 5}); return v },
+		"Stalls":         func(f *flowtest.Fake) any { v, _ := f.Stalls(ctx, nil, flow.StallQuery{}); return v },
+		"Projects":       func(f *flowtest.Fake) any { v, _ := f.Projects(ctx, nil, ""); return v },
+		"Positions":      func(f *flowtest.Fake) any { v, _ := f.Positions(ctx, nil); return v },
+		"Queues":         func(f *flowtest.Fake) any { v, _ := f.Queues(ctx, nil, ""); return v },
+		"QueuesOne":      func(f *flowtest.Fake) any { v, _ := f.Queues(ctx, nil, project); return v },
+		"SessionWaits":   func(f *flowtest.Fake) any { v, _ := f.SessionWaits(ctx, nil, ""); return v },
+	}
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			f, pristine := populated(t), populated(t)
+			got := reflect.New(reflect.TypeOf(read(f))).Elem()
+			got.Set(reflect.ValueOf(read(f)))
+			read(pristine)
+			read(pristine)
+			wreck(got)
+			if after, want := read(f), read(pristine); !reflect.DeepEqual(after, want) {
+				t.Errorf("after the caller changed a result, a read gives\n%+v\nwant\n%+v", after, want)
+			}
+		})
+	}
+}
+
+// The record Result returns is a copy as well.
+func TestFakeResultIsACopy(t *testing.T) {
+	ctx := context.Background()
+	f, pristine := populated(t), populated(t)
+	reply := func() flow.ControlReply {
+		return flow.ControlReply{Outcome: flow.OutcomeApplied, Detail: flow.GiveGrantDetail{Grant: "g", MissingCredentials: []string{"a"}}}
+	}
+	got, err := f.Result(key("g1"), reply())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pristine.Result(key("g1"), reply()); err != nil {
+		t.Fatal(err)
+	}
+	r := reflect.ValueOf(&got).Elem()
+	wreck(r)
+	after, _ := f.ControlRecords(ctx, nil, 0, 10)
+	want, _ := pristine.ControlRecords(ctx, nil, 0, 10)
+	if !reflect.DeepEqual(after, want) {
+		t.Errorf("after the caller changed the record Result returned, the stream reads\n%+v\nwant\n%+v", after, want)
 	}
 }

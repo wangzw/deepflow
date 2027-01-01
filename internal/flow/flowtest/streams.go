@@ -53,7 +53,7 @@ func (f *Fake) Result(id ids.IdempotencyKey, reply flow.ControlReply) (flow.Cont
 		*c = before
 		return flow.ControlRecord{}, err
 	}
-	return f.records[len(f.records)-1], nil
+	return clone(f.records[len(f.records)-1]), nil
 }
 
 // AddReply appends r to the reply stream at the next position, whatever Pos
@@ -87,7 +87,7 @@ func page[T any](entries []T, after uint64, limit int) ([]T, uint64, error) {
 		return nil, 0, flow.ErrInvalidPosition
 	}
 	end := min(after+uint64(limit), uint64(len(entries)))
-	return append([]T(nil), entries[after:end]...), max(after, end), nil
+	return clone(entries[after:end]), max(after, end), nil
 }
 
 // Control returns the control identified by id as flow keeps it.
@@ -101,11 +101,11 @@ func (f *Fake) Control(_ context.Context, tx *gorm.DB, id ids.IdempotencyKey) (f
 	if !ok {
 		return flow.ControlView{}, flow.ErrUnknownControl
 	}
-	return flow.ControlView{
+	return clone(flow.ControlView{
 		Request: c.request, Project: c.project, Target: c.target, Step: c.step,
 		Outcome: c.reply.Outcome, Reason: c.reply.Reason, Detail: c.reply.Detail,
 		RecordedAt: c.recorded, ResultAt: c.resulted,
-	}, nil
+	}), nil
 }
 
 // ControlRecords reads the control-record stream.
