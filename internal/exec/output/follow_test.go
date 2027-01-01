@@ -134,6 +134,8 @@ func TestFollowCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	res1 := nextAsync(ctx, cancelled)
 	res2 := nextAsync(context.Background(), other)
+	// Give the follower time to block, so the cancellation wakes it.
+	time.Sleep(50 * time.Millisecond)
 	cancel()
 	if r := receive(t, res1); !errors.Is(r.err, context.Canceled) {
 		t.Fatalf("cancelled follower: %v", r.err)
@@ -203,6 +205,10 @@ func TestFollowNoWriterEndsAtOnce(t *testing.T) {
 	}
 }
 
+// TestFollowNoLostWakeup runs rounds in which the follower has read
+// everything saved and calls Next while exactly one Append, or Finish in the
+// last round, runs concurrently; a lost wake-up leaves Next blocked until its
+// context ends.
 func TestFollowNoLostWakeup(t *testing.T) {
 	s := newTestStore(t)
 	w, err := s.Writer(testKey)
@@ -210,40 +216,30 @@ func TestFollowNoLostWakeup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = w.Close() }()
-	const n = 200
-	done := make(chan error, 1)
-	go func() {
-		for i := range n {
-			if err := w.Append(int64(i), []byte{byte(i)}); err != nil {
-				done <- err
-				return
-			}
-		}
-		done <- w.Finish()
-	}()
 	r := openFollower(t, s, 0)
-	var got []byte
-	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
-	defer cancel()
-	for {
-		it, err := r.Next(ctx)
-		if errors.Is(err, io.EOF) {
-			break
+	const rounds = 1000
+	for i := range rounds + 1 {
+		ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+		pending := nextAsync(ctx, r)
+		if i < rounds {
+			err = w.Append(int64(i), []byte{byte(i)})
+		} else {
+			err = w.Finish()
 		}
 		if err != nil {
-			t.Fatalf("after %d bytes: %v", len(got), err)
+			cancel()
+			t.Fatalf("round %d: %v", i, err)
 		}
-		got = append(got, it.Chunk.Data...)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != n {
-		t.Fatalf("got %d bytes, want %d", len(got), n)
-	}
-	for i, b := range got {
-		if b != byte(i) {
-			t.Fatalf("byte %d = %d", i, b)
+		res := <-pending
+		cancel()
+		if i == rounds {
+			if !errors.Is(res.err, io.EOF) {
+				t.Fatalf("after Finish: %v, want EOF", res.err)
+			}
+			break
+		}
+		if res.err != nil || res.item.Gap != nil || res.item.Chunk.Offset != int64(i) || !bytes.Equal(res.item.Chunk.Data, []byte{byte(i)}) {
+			t.Fatalf("round %d: got %+v, %v", i, res.item, res.err)
 		}
 	}
 }
