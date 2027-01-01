@@ -508,6 +508,9 @@ func TestControlSkeletonRefusesInvalidReply(t *testing.T) {
 	t.Run("pending reply to register a project", func(t *testing.T) {
 		refused(t, controlRegister, intake.ControlReply{Outcome: intake.ControlPending})
 	})
+	t.Run("pending reply to mark an anomaly as known", func(t *testing.T) {
+		refused(t, "control_mark_known", intake.ControlReply{Outcome: intake.ControlPending})
+	})
 }
 
 // TestControlSkeletonRefusesDiscardedConversation checks that a conversation

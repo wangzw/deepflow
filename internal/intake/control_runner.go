@@ -116,7 +116,7 @@ func (s *controlSkeleton) register(ctx context.Context, c Caller, call controlCa
 // controlReplyValid refuses a reply to control that the provider's contract
 // does not allow: an outcome other than ControlApplied, ControlNotApplied and
 // ControlPending, ControlNotApplied without a reason, and ControlPending from
-// register-project, which returns its final outcome.
+// register-project and mark-known, which return their final outcome.
 func controlReplyValid(control string, reply ControlReply) error {
 	switch reply.Outcome {
 	case ControlApplied:
@@ -125,7 +125,7 @@ func controlReplyValid(control string, reply ControlReply) error {
 			return fmt.Errorf("intake: invalid reply to %s: not applied without a reason", control)
 		}
 	case ControlPending:
-		if control == controlIDRegisterProject {
+		if control == controlIDRegisterProject || control == controlIDMarkKnown {
 			return fmt.Errorf("intake: invalid reply to %s: pending, but the control returns its final outcome", control)
 		}
 	default:
