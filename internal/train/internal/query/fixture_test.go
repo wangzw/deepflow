@@ -41,6 +41,7 @@ func approvalOf(seq int64) ids.ApprovalID {
 // sequence and the queries on it, and contexts of two tenants.
 type fixture struct {
 	t       *testing.T
+	db      *gorm.DB
 	store   *store.Store
 	seq     changeseq.Seq
 	queries *Queries
@@ -51,7 +52,8 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	seq := changeseq.New()
-	s, err := store.New(store.Config{DB: storetest.Open(t), Seq: seq})
+	db := storetest.Open(t)
+	s, err := store.New(store.Config{DB: db, Seq: seq})
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
@@ -60,7 +62,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("New: %v", err)
 	}
 	return &fixture{
-		t: t, store: s, seq: seq, queries: q,
+		t: t, db: db, store: s, seq: seq, queries: q,
 		first:  tenanttest.Enter(t, t.Context(), "tenant-one"),
 		second: tenanttest.Enter(t, t.Context(), "tenant-two"),
 	}
