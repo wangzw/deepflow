@@ -246,3 +246,58 @@ func TestUnitSideWritesValidate(t *testing.T) {
 	}
 	checkSeq(t, "after the refused writes", s, 0)
 }
+
+// TestTrainReportKeepsInapplicableAnswers checks that PutTrainReport refuses
+// with ErrConflict a report that drops or changes an inapplicable answer the
+// stored report has, leaving the row and the change sequence alone, and that
+// it accepts the same list again and a longer list.
+func TestTrainReportKeepsInapplicableAnswers(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	first := InapplicableAnswer{At: at(2), Reason: "stale", Answer: json.RawMessage(`{"rebase":true}`)}
+	second := InapplicableAnswer{At: at(3), Reason: "segment gone"}
+	third := InapplicableAnswer{At: at(4), Reason: "unit ended"}
+	report := TrainReport{
+		Project: projectA, Unit: "unit-c", No: 7, Step: "answered", ReceivedAt: at(1),
+		Inapplicable: []InapplicableAnswer{first, second},
+	}
+	if err := putIn(tn.first, s, s.PutTrainReport, report); err != nil {
+		t.Fatalf("PutTrainReport: %v", err)
+	}
+	with := func(answers ...InapplicableAnswer) TrainReport {
+		r := report
+		r.Step, r.Inapplicable = "changed", answers
+		return r
+	}
+	reworded := first
+	reworded.Reason = "other"
+	for name, r := range map[string]TrainReport{
+		"none":                  with(),
+		"the first only":        with(first),
+		"the second only":       with(second),
+		"a changed first":       with(reworded, second),
+		"a changed answer body": with(first, InapplicableAnswer{At: second.At, Reason: second.Reason, Answer: json.RawMessage(`{}`)}),
+	} {
+		err := putIn(tn.first, s, s.PutTrainReport, r)
+		if !errors.Is(err, ErrConflict) {
+			t.Errorf("PutTrainReport with %s: %v, want ErrConflict", name, err)
+		}
+	}
+	got, err := s.TrainReports(tn.first, nil, UnitFilter{})
+	if err != nil || !sameRecord(got, []TrainReport{report}) {
+		t.Errorf("TrainReports after the refused writes: %+v, %v; want %+v", got, err, report)
+	}
+	checkSeq(t, "after the refused writes", s, 1)
+	again := report
+	again.Inapplicable = slices.Clone(report.Inapplicable)
+	longer := with(first, second, third)
+	for _, want := range []TrainReport{again, longer} {
+		if err := putIn(tn.first, s, s.PutTrainReport, want); err != nil {
+			t.Fatalf("PutTrainReport with %d answers: %v", len(want.Inapplicable), err)
+		}
+		got, err := s.TrainReports(tn.first, nil, UnitFilter{})
+		if err != nil || !sameRecord(got, []TrainReport{want}) {
+			t.Fatalf("TrainReports with %d answers: %+v, %v; want %+v", len(want.Inapplicable), got, err, want)
+		}
+	}
+}

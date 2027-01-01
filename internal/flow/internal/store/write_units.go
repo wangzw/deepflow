@@ -1,8 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -16,14 +19,32 @@ func (s *Store) PutTrainUnit(ctx context.Context, tx *gorm.DB, u TrainUnit) erro
 }
 
 // PutTrainReport inserts r or replaces report r.No of r's project with r. It
-// returns ErrInvalid when r has no Project, Unit or No, or Payload, Answer or
-// an inapplicable answer's Answer is not JSON.
+// returns ErrConflict when r drops or changes an inapplicable answer the
+// stored report has, and ErrInvalid when r has no Project, Unit or No, or
+// Payload, Answer or an inapplicable answer's Answer is not JSON.
 func (s *Store) PutTrainReport(ctx context.Context, tx *gorm.DB, r TrainReport) error {
 	errs := []error{need(r, "Project", "Unit", "No"), needJSON(r, "Payload", "Answer")}
 	for _, a := range r.Inapplicable {
 		errs = append(errs, needJSON(a, "Answer"))
 	}
-	return s.putValid(ctx, tx, "train report", firstErr(errs...), &trainReportRow{TrainReport: r})
+	return s.write(ctx, tx, "train report", func(tx *gorm.DB) error {
+		if err := firstErr(errs...); err != nil {
+			return err
+		}
+		var stored trainReportRow
+		if _, err := first(tx, &stored, "project_id = ? AND no = ?", r.Project, r.No); err != nil {
+			return err
+		}
+		for _, old := range stored.Inapplicable {
+			if !slices.ContainsFunc(r.Inapplicable, func(a InapplicableAnswer) bool {
+				return a.At.Equal(old.At) && a.Reason == old.Reason && bytes.Equal(a.Answer, old.Answer)
+			}) {
+				return fmt.Errorf("%w: train report %d of project %q cannot drop or change the inapplicable answer of %s",
+					ErrConflict, r.No, r.Project, old.At.Format(time.RFC3339))
+			}
+		}
+		return put(tx, &trainReportRow{TrainReport: r})
+	})
 }
 
 // PutWorktree inserts w or replaces the worktree of w's unit with w. It
