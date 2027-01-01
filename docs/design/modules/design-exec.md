@@ -758,7 +758,7 @@ sequenceDiagram
 | 自带程序和它们所需的环境 | 部分实现 | `internal/exec/internal/tools`、`tools/bundle.sh`：声明里的用户条目、符号链接和证书的变量，自带程序的静态构建；建立沙箱时带上它们在沙箱生命周期中接上 |
 | 脚本步骤的程序入口和 git 调用的安全规矩 | 已实现 | `cmd/deepflow-step` 的 `main`；`internal/stepkit` 的 `Main`、`Git` |
 | 投放计划的准备、应用、同步和撤掉 | 已实现 | `internal/exec/internal/cred` |
-| `git` 和平台的命令行工具使用平台的令牌 | 部分实现 | `internal/exec/cliwrap`、`cmd/deepflow-cli-wrapper`：平台的命令行工具的包装；助手程序和包装的配置在投放计划的拼装中投放 |
+| `git` 和平台的命令行工具使用平台的令牌 | 已实现 | `internal/exec/internal/cred`：`git` 的凭证助手、每家平台给包装用的助手程序和包装的配置；`internal/exec/cliwrap`、`cmd/deepflow-cli-wrapper`：平台的命令行工具的包装 |
 | 启动和看护签名的助手程序 | 部分实现 | `internal/exec/internal/lifecycle`：建立和恢复之后启动，挂起之前取消并等它结束，不在运行时重新启动；启动调用方的命令之前看它在不在，随命令的启动接上 |
 | 核对凭证、同步凭证目录和启动之前取值 | 已实现 | `internal/exec/internal/cred` |
 | 汇总自设的变量和检查凭证的名字 | 已实现 | `internal/exec/internal/cred` |
