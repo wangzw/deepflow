@@ -130,6 +130,11 @@ func signatureEntry(backend, key string) audit.Entry {
 	return signatureRow{backend: backend, outcome: "success", result: "ok", key: key}.entry()
 }
 
+// objectSignatureEntry is signatureEntry's row naming the sandbox as its object.
+func objectSignatureEntry(backend, key string) audit.Entry {
+	return signatureRow{backend: backend, outcome: "success", result: "ok", key: key, byObject: true}.entry()
+}
+
 func wantToken(backend, host string) exec.CredentialUse {
 	return exec.CredentialUse{Kind: exec.UseToken, BackendID: backend, Host: host, Outcome: exec.UseSucceeded}
 }
@@ -237,10 +242,41 @@ func TestListUsesBackendIDs(t *testing.T) {
 	})
 }
 
-// TestListUsesManyBackendIDs checks that the token rows of more backend ids than one query can name
-// are read through Objects, at most journal.MaxObjects ids to a query and each id in one query of a
-// read, that signatures are still selected by their holder detail, and that rows of every batch come
-// in one newest-first list, paged or not.
+// TestNoSignatureTwice checks that a rebuilt sandbox whose rows hold signatures with and without an
+// object and token uses lists each use once, newest first, paged or not.
+func TestNoSignatureTwice(t *testing.T) {
+	f := openList(t, "")
+	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
+	sandbox := f.sandbox(t, ctx, "sb-old", "sb-new")
+	f.audit.record(t, ctx,
+		signatureEntry("sb-old", "k1"),
+		tokenEntry("sb-old", "h1"),
+		objectSignatureEntry("sb-old", "k2"),
+		signatureEntry("sb-new", "k3"),
+		objectSignatureEntry("sb-new", "k4"),
+		tokenEntry("sb-new", "h2"),
+		objectSignatureEntry("sb-new", "k5"),
+	)
+	want := []exec.CredentialUse{
+		wantSignature("sb-new", "k5"),
+		wantToken("sb-new", "h2"),
+		wantSignature("sb-new", "k4"),
+		wantSignature("sb-new", "k3"),
+		wantSignature("sb-old", "k2"),
+		wantToken("sb-old", "h1"),
+		wantSignature("sb-old", "k1"),
+	}
+	checkUses(t, withoutTimes(t, f.list(t, ctx, sandbox, exec.UseQuery{}).Uses), want)
+	for _, limit := range []int{1, 2, 3} {
+		checkUses(t, withoutTimes(t, f.listAll(t, ctx, sandbox, exec.UseQuery{Limit: limit})), want)
+	}
+}
+
+// TestListUsesManyBackendIDs checks that the rows of more backend ids than one query can name are
+// read through Objects, at most journal.MaxObjects ids to a query and each id in one query of a read,
+// the credential helper's answers and the signatures naming a sandbox as their object in one query,
+// that signatures without an object are selected by their holder detail, and that rows of every
+// batch come in one newest-first list, paged or not.
 func TestListUsesManyBackendIDs(t *testing.T) {
 	f := openList(t, "")
 	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
@@ -256,12 +292,16 @@ func TestListUsesManyBackendIDs(t *testing.T) {
 		tokenEntry("sb-149", "h149"),
 		signatureEntry("sb-120", "k120"),
 		tokenEntry("sb-other", "h-other"),
+		objectSignatureEntry("sb-010", "k10"),
 		tokenEntry("sb-099", "h99"),
+		objectSignatureEntry("sb-130", "k130"),
 		tokenEntry("sb-100", "h100"),
 	)
 	want := []exec.CredentialUse{
 		wantToken("sb-100", "h100"),
+		wantSignature("sb-130", "k130"),
 		wantToken("sb-099", "h99"),
+		wantSignature("sb-010", "k10"),
 		wantSignature("sb-120", "k120"),
 		wantToken("sb-149", "h149"),
 		wantToken("sb-000", "h0"),
@@ -282,26 +322,26 @@ func TestListUsesManyBackendIDs(t *testing.T) {
 	checkUses(t, withoutTimes(t, page.Uses), want)
 
 	var named []string
-	tokenQueries := 0
+	objectQueries := 0
 	for _, q := range reader.queries {
 		switch {
-		case slices.Equal(q.Actions, []string{actionHelperAnswered}):
-			if q.Object != "" || len(q.Objects) == 0 || len(q.Objects) > journal.MaxObjects {
-				t.Fatalf("a token query with Object %q and %d Objects, want Objects only, at most %d", q.Object, len(q.Objects), journal.MaxObjects)
+		case slices.Equal(q.Actions, []string{actionHelperAnswered, actionSignatureMade}):
+			if q.Object != "" || len(q.Objects) == 0 || len(q.Objects) > journal.MaxObjects || len(q.Detail) != 0 {
+				t.Fatalf("a query by object with Object %q, %d Objects and Detail %v, want Objects only, at most %d", q.Object, len(q.Objects), q.Detail, journal.MaxObjects)
 			}
-			tokenQueries++
+			objectQueries++
 			named = append(named, q.Objects...)
 		case slices.Equal(q.Actions, []string{actionSignatureMade}):
-			if q.Object != "" || len(q.Objects) != 0 || q.Detail[detailHolderKind] != sandboxKind || !slices.Contains(backends, q.Detail[detailHolderID]) {
-				t.Fatalf("a signature query %+v, want one selecting a backend id of the sandbox by its holder detail", q)
+			if q.Object != "" || !slices.Equal(q.Objects, []string{""}) || q.Detail[detailHolderKind] != sandboxKind || !slices.Contains(backends, q.Detail[detailHolderID]) {
+				t.Fatalf("a signature query %+v, want one selecting rows without an object of a backend id of the sandbox by its holder detail", q)
 			}
 		default:
 			t.Fatalf("a query for actions %v", q.Actions)
 		}
 	}
 	slices.Sort(named)
-	if tokenQueries != 2 || !slices.Equal(named, objects) {
-		t.Fatalf("%d token queries naming %d objects, want 2 naming each of the %d backend ids once", tokenQueries, len(named), len(objects))
+	if objectQueries != 2 || !slices.Equal(named, objects) {
+		t.Fatalf("%d queries by object naming %d objects, want 2 naming each of the %d backend ids once", objectQueries, len(named), len(objects))
 	}
 
 	checkUses(t, withoutTimes(t, f.listAll(t, ctx, sandbox, exec.UseQuery{Limit: 1})), want)
@@ -384,28 +424,34 @@ func (r *recordingReader) Query(ctx context.Context, q journal.Query) ([]journal
 }
 
 // TestListUsesPaging checks that paging with any Limit reads every use once in the order of one big
-// page, that a page as long as what remains is the last, and that a zero Limit and a Limit above the
-// reader's maximum give pages of the reader's default and maximum size, with every read after a
-// stream's first page passing the cursor the reader handed out for that stream.
+// page, signatures with and without an object mixed, that a page as long as what remains is the last,
+// and that a zero Limit and a Limit above the reader's maximum give pages of the reader's default and
+// maximum size, with every read after a stream's first page passing the cursor the reader handed out
+// for that stream.
 func TestListUsesPaging(t *testing.T) {
 	f := openList(t, "")
 	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
 	sandbox := f.sandbox(t, ctx, "sb-1", "sb-2")
-	f.audit.record(t, ctx,
+	entries := []audit.Entry{
 		tokenEntry("sb-1", "h1"),
 		signatureEntry("sb-1", "k1"),
 		tokenEntry("sb-2", "h2"),
 		signatureEntry("sb-2", "k2"),
+		objectSignatureEntry("sb-1", "k5"),
 		signatureEntry("sb-2", "k3"),
+		objectSignatureEntry("sb-2", "k6"),
 		tokenEntry("sb-1", "h3"),
 		signatureEntry("sb-1", "k4"),
-	)
-
-	big := f.list(t, ctx, sandbox, exec.UseQuery{Limit: 7})
-	if len(big.Uses) != 7 || big.Next != "" {
-		t.Fatalf("a page of all 7 uses: got %d uses, Next %q", len(big.Uses), big.Next)
+		objectSignatureEntry("sb-2", "k7"),
 	}
-	for _, limit := range []int{1, 2, 3, 6} {
+	f.audit.record(t, ctx, entries...)
+	total := len(entries)
+
+	big := f.list(t, ctx, sandbox, exec.UseQuery{Limit: total})
+	if len(big.Uses) != total || big.Next != "" {
+		t.Fatalf("a page of all %d uses: got %d uses, Next %q", total, len(big.Uses), big.Next)
+	}
+	for _, limit := range []int{1, 2, 3, 6, 9} {
 		var sizes []int
 		q := exec.UseQuery{Limit: limit}
 		var got []exec.CredentialUse
@@ -420,7 +466,7 @@ func TestListUsesPaging(t *testing.T) {
 		}
 		checkUses(t, got, big.Uses)
 		for i, n := range sizes {
-			if want := min(limit, 7-i*limit); n != want {
+			if want := min(limit, total-i*limit); n != want {
 				t.Fatalf("Limit %d: page sizes %v", limit, sizes)
 			}
 		}
@@ -518,6 +564,12 @@ func TestListUsesBadCursor(t *testing.T) {
 	checkUses(t, withoutTimes(t, f.list(t, ctx, sandbox, exec.UseQuery{Cursor: handed}).Uses), []exec.CredentialUse{wantToken("sb-1", "h1")})
 
 	bad := []string{"abc", "-1", "0", "+1", "0" + handed, " " + handed, handed + " ", "1.5", "18446744073709551616", "1,2"}
+	// Well-formed positions keying a stream "t" or "s", which List does not hand out.
+	bad = append(bad,
+		position{Last: 2, After: map[string][]byte{"t0": []byte("3")}}.cursor(),
+		position{Last: 2, Done: map[string]bool{"t0": true}}.cursor(),
+		position{Last: 2, Done: map[string]bool{"s0": true}}.cursor(),
+	)
 	for _, sb := range []ids.SandboxID{sandbox, ids.New[ids.SandboxID]()} {
 		for _, cursor := range bad {
 			_, err := f.uses.List(ctx, sb, exec.UseQuery{Cursor: cursor})

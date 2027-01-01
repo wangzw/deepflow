@@ -21,7 +21,7 @@ const (
 	actionSignatureMade  = "credential.manager.signature.made"
 
 	// sandboxKind is a sandbox's environment kind in a token row's object and its holder kind in a
-	// signature row's detail.
+	// signature row's object and detail.
 	sandboxKind = "sandbox"
 
 	outcomeNoCredential = "no-credential" //nolint:gosec // G101: an audit outcome name, not a credential
@@ -44,13 +44,14 @@ const (
 	resultOK = "ok"
 )
 
-// stream is what one audit read selects. The exec.UseToken stream selects the credential helper's
-// answers written for the sandbox backend ids, at most journal.MaxObjects of them named in one query's
-// Objects: platform-token uses, and SSH signing requests that ended at the helper, which are mapped to
-// signatures. The exec.UseSignature stream selects the signatures the credential manager handled for
-// one backend id, by their holder detail because a signature row has no object.
+// stream is what one audit read selects. A stream by object selects the rows whose object names one
+// of the sandbox backend ids, at most journal.MaxObjects of them named in one query's Objects: the
+// credential helper's answers, platform-token uses and SSH signing requests that ended at the helper,
+// which are mapped to signatures, and the signatures the credential manager handled, whose row names
+// the holder as its object. A stream by detail selects the signatures of one backend id whose row has
+// no object, as an older speed wrote them, by their holder detail.
 type stream struct {
-	kind       exec.UseKind
+	byDetail   bool
 	backendIDs []string
 }
 
@@ -78,24 +79,20 @@ func readStream(ctx context.Context, reader journal.Reader, s stream, since, unt
 		return streamPage{}, nil
 	}
 	q := journal.Query{Since: since, Until: until, After: after, Limit: limit}
-	var mapRow func(journal.Row) exec.CredentialUse
-	switch s.kind {
-	case exec.UseToken:
-		q.Actions = []string{actionHelperAnswered}
+	if s.byDetail {
+		if len(ids) != 1 {
+			return streamPage{}, fmt.Errorf("read audit rows: a stream by detail reads one backend id, not %d", len(ids))
+		}
+		q.Actions = []string{actionSignatureMade}
+		// A signature row that names its holder as its object is the stream by object's.
+		q.Objects = []string{""}
+		q.Detail = map[string]string{detailHolderKind: sandboxKind, detailHolderID: ids[0]}
+	} else {
+		q.Actions = []string{actionHelperAnswered, actionSignatureMade}
 		q.Objects = make([]string, len(ids))
 		for i, id := range ids {
 			q.Objects[i] = sandboxKind + ":" + id
 		}
-		mapRow = helperUse
-	case exec.UseSignature:
-		if len(ids) != 1 {
-			return streamPage{}, fmt.Errorf("read audit rows: a signature stream reads one backend id, not %d", len(ids))
-		}
-		q.Actions = []string{actionSignatureMade}
-		q.Detail = map[string]string{detailHolderKind: sandboxKind, detailHolderID: ids[0]}
-		mapRow = signatureUse
-	default:
-		return streamPage{}, fmt.Errorf("read audit rows: no audit stream for use kind %q", s.kind)
 	}
 	rows, next, err := reader.Query(ctx, q)
 	if err != nil {
@@ -103,6 +100,10 @@ func readStream(ctx context.Context, reader journal.Reader, s stream, since, unt
 	}
 	page := streamPage{uses: make([]auditUse, 0, len(rows)), next: next}
 	for _, r := range rows {
+		mapRow := helperUse
+		if r.Action == actionSignatureMade {
+			mapRow = signatureUse
+		}
 		page.uses = append(page.uses, auditUse{id: r.ID, use: mapRow(r)})
 	}
 	return page, nil

@@ -111,9 +111,9 @@ type keyedStream struct {
 }
 
 // streamsOf returns the streams of a sandbox's backend ids, each id once in the order the sandbox was
-// given them: the credential helper's answers of each run of up to journal.MaxObjects ids under "t"
-// and the run's index, and the signatures of each id under "s" and the id's index. A sandbox only
-// gains ids, so the keys of a listing's streams stay the same from page to page.
+// given them: the stream by object of each run of up to journal.MaxObjects ids under "o" and the
+// run's index, and the stream by detail of each id under "d" and the id's index. A sandbox only gains
+// ids, so the keys of a listing's streams stay the same from page to page.
 func streamsOf(backends []store.Backend) []keyedStream {
 	var backendIDs []string
 	seen := make(map[string]bool, len(backends))
@@ -127,11 +127,11 @@ func streamsOf(backends []store.Backend) []keyedStream {
 	var streams []keyedStream
 	run := 0
 	for batch := range slices.Chunk(backendIDs, journal.MaxObjects) {
-		streams = append(streams, keyedStream{key: "t" + strconv.Itoa(run), stream: stream{kind: exec.UseToken, backendIDs: batch}})
+		streams = append(streams, keyedStream{key: "o" + strconv.Itoa(run), stream: stream{backendIDs: batch}})
 		run++
 	}
 	for i, id := range backendIDs {
-		streams = append(streams, keyedStream{key: "s" + strconv.Itoa(i), stream: stream{kind: exec.UseSignature, backendIDs: []string{id}}})
+		streams = append(streams, keyedStream{key: "d" + strconv.Itoa(i), stream: stream{byDetail: true, backendIDs: []string{id}}})
 	}
 	return streams
 }
@@ -269,7 +269,7 @@ func (p position) valid() bool {
 }
 
 func validStreamKey(key string) bool {
-	if len(key) < 2 || (key[0] != 't' && key[0] != 's') {
+	if len(key) < 2 || (key[0] != 'o' && key[0] != 'd') {
 		return false
 	}
 	index, err := strconv.Atoi(key[1:])

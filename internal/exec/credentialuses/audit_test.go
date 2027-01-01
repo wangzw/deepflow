@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,12 +17,12 @@ import (
 	"github.com/wangzw/deepflow/internal/exec"
 )
 
-func tokenStream(backendIDs ...string) stream {
-	return stream{kind: exec.UseToken, backendIDs: backendIDs}
+func objectStream(backendIDs ...string) stream {
+	return stream{backendIDs: backendIDs}
 }
 
-func signatureStream(backendID string) stream {
-	return stream{kind: exec.UseSignature, backendIDs: []string{backendID}}
+func detailStream(backendID string) stream {
+	return stream{byDetail: true, backendIDs: []string{backendID}}
 }
 
 // readAll reads every row of s in [since, until) two at a time, following the reader's cursor, checks
@@ -83,7 +84,7 @@ func TestAuditTokenRows(t *testing.T) {
 	)
 	after := time.Now().UTC()
 
-	got, times := readAll(t, ctx, f.reader, tokenStream("sb-1"), time.Time{}, time.Time{})
+	got, times := readAll(t, ctx, f.reader, objectStream("sb-1"), time.Time{}, time.Time{})
 	checkUses(t, got, []exec.CredentialUse{
 		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "deploy,mirror", Outcome: exec.UseFailed, Cause: "error,upstream"},
 		{Kind: exec.UseToken, BackendID: "sb-1", Host: "other.example", Credential: "deploy", Outcome: exec.UseNoCredential},
@@ -109,11 +110,58 @@ func TestAuditSignatureRows(t *testing.T) {
 		signatureRow{backend: "sb-1", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:k1", hostKey: "SHA256:h2"}.entry(),
 	)
 
-	got, _ := readAll(t, ctx, f.reader, signatureStream("sb-1"), time.Time{}, time.Time{})
+	got, _ := readAll(t, ctx, f.reader, detailStream("sb-1"), time.Time{}, time.Time{})
 	checkUses(t, got, []exec.CredentialUse{
 		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-1", Outcome: exec.UseSucceeded, KeyFingerprint: "SHA256:k1", HostKeyFingerprint: "SHA256:h2"},
 		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-2", Outcome: exec.UseFailed, Cause: "unknown-key", KeyFingerprint: "SHA256:k2"},
 		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-1", Outcome: exec.UseSucceeded, KeyFingerprint: "SHA256:k1", HostKeyFingerprint: "SHA256:h1"},
+	})
+}
+
+// TestSignaturesByObject checks that a stream by object reads the signatures whose row names the
+// sandbox as its object in the same query as the credential helper's answers, newest first and
+// mapped field by field, and none of another holder kind or backend id.
+func TestSignaturesByObject(t *testing.T) {
+	f := openAudit(t)
+	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
+	f.record(t, ctx,
+		signatureRow{backend: "sb-1", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:k1", hostKey: "SHA256:h1", byObject: true}.entry(),
+		tokenRow{backend: "sb-1", outcome: "success", host: "git.example"}.entry(),
+		signatureRow{holderKind: "session", backend: "sb-1", outcome: "success", result: "ok", id: "cred-9", key: "SHA256:k9", byObject: true}.entry(),
+		signatureRow{backend: "sb-2", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:k-other", byObject: true}.entry(),
+		signatureRow{backend: "sb-1", outcome: "failed", result: "unknown-key", id: "cred-2", key: "SHA256:k2", byObject: true}.entry(),
+	)
+
+	reader := &recordingReader{reader: f.reader}
+	got, _ := readAll(t, ctx, reader, objectStream("sb-1"), time.Time{}, time.Time{})
+	checkUses(t, got, []exec.CredentialUse{
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-2", Outcome: exec.UseFailed, Cause: "unknown-key", KeyFingerprint: "SHA256:k2"},
+		{Kind: exec.UseToken, BackendID: "sb-1", Host: "git.example", Outcome: exec.UseSucceeded},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-1", Outcome: exec.UseSucceeded, KeyFingerprint: "SHA256:k1", HostKeyFingerprint: "SHA256:h1"},
+	})
+	for _, q := range reader.queries {
+		if !slices.Equal(q.Actions, []string{actionHelperAnswered, actionSignatureMade}) {
+			t.Fatalf("a query for actions %v, want the helper's answers and the signatures in one", q.Actions)
+		}
+	}
+}
+
+// TestSignaturesWithoutObject checks that a stream by detail reads, by their holder detail, the
+// signatures whose row has no object, and none whose row names the holder as its object.
+func TestSignaturesWithoutObject(t *testing.T) {
+	f := openAudit(t)
+	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
+	f.record(t, ctx,
+		signatureRow{backend: "sb-1", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:old1"}.entry(),
+		signatureRow{backend: "sb-1", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:new1", byObject: true}.entry(),
+		signatureRow{backend: "sb-1", outcome: "failed", result: "upstream", id: "cred-2", key: "SHA256:old2"}.entry(),
+		signatureRow{backend: "sb-1", outcome: "success", result: "ok", id: "cred-1", key: "SHA256:new2", byObject: true}.entry(),
+	)
+
+	got, _ := readAll(t, ctx, f.reader, detailStream("sb-1"), time.Time{}, time.Time{})
+	checkUses(t, got, []exec.CredentialUse{
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-2", Outcome: exec.UseFailed, Cause: "upstream", KeyFingerprint: "SHA256:old2"},
+		{Kind: exec.UseSignature, BackendID: "sb-1", Credential: "cred-1", Outcome: exec.UseSucceeded, KeyFingerprint: "SHA256:old1"},
 	})
 }
 
@@ -144,7 +192,7 @@ func TestAuditOutcomes(t *testing.T) {
 	delete(sparse.Detail, "credential_id")
 	f.record(t, ctx, sparse)
 
-	tokens, _ := readAll(t, ctx, f.reader, tokenStream("sb-1"), time.Time{}, time.Time{})
+	tokens, _ := readAll(t, ctx, f.reader, objectStream("sb-1"), time.Time{}, time.Time{})
 	checkUses(t, tokens, []exec.CredentialUse{
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseSucceeded},
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseFailed},
@@ -153,7 +201,7 @@ func TestAuditOutcomes(t *testing.T) {
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseNoCredential},
 		{Kind: exec.UseToken, BackendID: "sb-1", Outcome: exec.UseSucceeded},
 	})
-	signatures, _ := readAll(t, ctx, f.reader, signatureStream("sb-1"), time.Time{}, time.Time{})
+	signatures, _ := readAll(t, ctx, f.reader, detailStream("sb-1"), time.Time{}, time.Time{})
 	checkUses(t, signatures, []exec.CredentialUse{
 		{Kind: exec.UseSignature, BackendID: "sb-1", Outcome: exec.UseSucceeded},
 		{Kind: exec.UseSignature, BackendID: "sb-1", Outcome: exec.UseFailed, Cause: "unavailable"},
@@ -167,19 +215,18 @@ func TestAuditOutcomes(t *testing.T) {
 func TestAuditTimeBounds(t *testing.T) {
 	f := openAudit(t)
 	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
-	for _, kind := range []exec.UseKind{exec.UseToken, exec.UseSignature} {
-		backend := "sb-" + string(kind)
+	for _, s := range []stream{objectStream("sb-object"), detailStream("sb-detail")} {
+		backend := s.backendIDs[0]
 		for _, mark := range []string{"1", "2", "3"} {
-			if kind == exec.UseToken {
-				f.record(t, ctx, tokenRow{backend: backend, outcome: "success", host: mark}.entry())
-			} else {
+			if s.byDetail {
 				f.record(t, ctx, signatureRow{backend: backend, outcome: "success", result: "ok", key: mark}.entry())
+			} else {
+				f.record(t, ctx, tokenRow{backend: backend, outcome: "success", host: mark}.entry())
 			}
 		}
-		s := stream{kind: kind, backendIDs: []string{backend}}
 		_, times := readAll(t, ctx, f.reader, s, time.Time{}, time.Time{})
 		if len(times) != 3 || !times[0].After(times[1]) || !times[1].After(times[2]) {
-			t.Fatalf("%s: times %v, want three strictly descending", kind, times)
+			t.Fatalf("%s: times %v, want three strictly descending", backend, times)
 		}
 		t3, t2, t1 := times[0], times[1], times[2]
 		cases := []struct {
@@ -195,7 +242,7 @@ func TestAuditTimeBounds(t *testing.T) {
 		for _, c := range cases {
 			_, got := readAll(t, ctx, f.reader, s, c.since, c.until)
 			if !reflect.DeepEqual(got, c.want) {
-				t.Fatalf("%s, %s: times %v, want %v", kind, c.name, got, c.want)
+				t.Fatalf("%s, %s: times %v, want %v", backend, c.name, got, c.want)
 			}
 		}
 	}
@@ -216,9 +263,9 @@ func TestAuditTenants(t *testing.T) {
 		)
 	}
 	for name, ctx := range contexts {
-		tokens, _ := readAll(t, ctx, f.reader, tokenStream("sb-1"), time.Time{}, time.Time{})
+		tokens, _ := readAll(t, ctx, f.reader, objectStream("sb-1"), time.Time{}, time.Time{})
 		checkUses(t, tokens, []exec.CredentialUse{{Kind: exec.UseToken, BackendID: "sb-1", Host: name, Outcome: exec.UseSucceeded}})
-		signatures, _ := readAll(t, ctx, f.reader, signatureStream("sb-1"), time.Time{}, time.Time{})
+		signatures, _ := readAll(t, ctx, f.reader, detailStream("sb-1"), time.Time{}, time.Time{})
 		checkUses(t, signatures, []exec.CredentialUse{{Kind: exec.UseSignature, BackendID: "sb-1", KeyFingerprint: name, Outcome: exec.UseSucceeded}})
 	}
 }
@@ -243,21 +290,21 @@ func TestAuditTokenObjects(t *testing.T) {
 	want := func(backend, host string) exec.CredentialUse {
 		return exec.CredentialUse{Kind: exec.UseToken, BackendID: backend, Host: host, Outcome: exec.UseSucceeded}
 	}
-	got, _ := readAll(t, ctx, f.reader, tokenStream("sb-1", "sb-2"), time.Time{}, time.Time{})
+	got, _ := readAll(t, ctx, f.reader, objectStream("sb-1", "sb-2"), time.Time{}, time.Time{})
 	checkUses(t, got, []exec.CredentialUse{want("sb-2", "h4"), want("sb-1", "h3"), want("sb-2", "h2"), want("sb-1", "h1")})
 
 	many := make([]string, journal.MaxObjects+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("sb-%d", i)
 	}
-	if _, err := readStream(ctx, f.reader, tokenStream(many...), time.Time{}, time.Time{}, "", 0); !errors.Is(err, journal.ErrInvalidQuery) {
+	if _, err := readStream(ctx, f.reader, objectStream(many...), time.Time{}, time.Time{}, "", 0); !errors.Is(err, journal.ErrInvalidQuery) {
 		t.Fatalf("a token stream of %d backend ids: error %v, want one wrapping journal.ErrInvalidQuery", len(many), err)
 	}
 }
 
 // TestAuditBackendIsolation checks that a backend id reads its own token and signature rows and none
 // of another backend id, one being a prefix of the other, that an empty backend id reads none, and
-// that a signature stream reads one backend id.
+// that a stream by detail reads one backend id.
 func TestAuditBackendIsolation(t *testing.T) {
 	f := openAudit(t)
 	ctx := tenanttest.Enter(t, t.Context(), "tenant-one")
@@ -268,23 +315,23 @@ func TestAuditBackendIsolation(t *testing.T) {
 		)
 	}
 	for _, backend := range []string{"sb-1", "sb-10"} {
-		tokens, _ := readAll(t, ctx, f.reader, tokenStream(backend), time.Time{}, time.Time{})
+		tokens, _ := readAll(t, ctx, f.reader, objectStream(backend), time.Time{}, time.Time{})
 		checkUses(t, tokens, []exec.CredentialUse{{Kind: exec.UseToken, BackendID: backend, Host: "h" + backend, Outcome: exec.UseSucceeded}})
-		signatures, _ := readAll(t, ctx, f.reader, signatureStream(backend), time.Time{}, time.Time{})
+		signatures, _ := readAll(t, ctx, f.reader, detailStream(backend), time.Time{}, time.Time{})
 		checkUses(t, signatures, []exec.CredentialUse{{Kind: exec.UseSignature, BackendID: backend, KeyFingerprint: "k" + backend, Outcome: exec.UseSucceeded}})
 	}
-	for _, kind := range []exec.UseKind{exec.UseToken, exec.UseSignature} {
+	for _, byDetail := range []bool{false, true} {
 		for _, backendIDs := range [][]string{nil, {""}} {
-			uses, _ := readAll(t, ctx, f.reader, stream{kind: kind, backendIDs: backendIDs}, time.Time{}, time.Time{})
+			uses, _ := readAll(t, ctx, f.reader, stream{byDetail: byDetail, backendIDs: backendIDs}, time.Time{}, time.Time{})
 			checkUses(t, uses, nil)
 		}
 	}
-	uses, _ := readAll(t, ctx, f.reader, tokenStream("", "sb-1"), time.Time{}, time.Time{})
+	uses, _ := readAll(t, ctx, f.reader, objectStream("", "sb-1"), time.Time{}, time.Time{})
 	checkUses(t, uses, []exec.CredentialUse{{Kind: exec.UseToken, BackendID: "sb-1", Host: "hsb-1", Outcome: exec.UseSucceeded}})
 
-	two := stream{kind: exec.UseSignature, backendIDs: []string{"sb-1", "sb-10"}}
+	two := stream{byDetail: true, backendIDs: []string{"sb-1", "sb-10"}}
 	if _, err := readStream(ctx, f.reader, two, time.Time{}, time.Time{}, "", 0); err == nil {
-		t.Fatal("a signature stream of two backend ids read rows, want an error")
+		t.Fatal("a stream by detail of two backend ids read rows, want an error")
 	}
 }
 
@@ -301,13 +348,13 @@ func (failingReader) Query(context.Context, journal.Query) ([]journal.Row, strin
 // TestAuditReadFailure checks that a reader's error is returned with journal.ErrReadFailed still
 // matchable and a fixed text that holds none of the reader's.
 func TestAuditReadFailure(t *testing.T) {
-	for _, kind := range []exec.UseKind{exec.UseToken, exec.UseSignature} {
-		_, err := readStream(t.Context(), failingReader{}, stream{kind: kind, backendIDs: []string{"sb-1"}}, time.Time{}, time.Time{}, "", 0)
+	for _, s := range []stream{objectStream("sb-1"), detailStream("sb-1")} {
+		_, err := readStream(t.Context(), failingReader{}, s, time.Time{}, time.Time{}, "", 0)
 		if !errors.Is(err, journal.ErrReadFailed) {
-			t.Fatalf("%s: error %v, want one wrapping journal.ErrReadFailed", kind, err)
+			t.Fatalf("%+v: error %v, want one wrapping journal.ErrReadFailed", s, err)
 		}
 		if strings.Contains(err.Error(), driverText) || err.Error() != "audit read of credential uses failed" {
-			t.Fatalf("%s: error text %q, want the fixed text", kind, err.Error())
+			t.Fatalf("%+v: error text %q, want the fixed text", s, err.Error())
 		}
 	}
 }
