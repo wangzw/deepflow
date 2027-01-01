@@ -52,29 +52,6 @@ func (d *decider) replayConflict(in ReplayConflict) {
 	d.stepEnded(e)
 }
 
-// checkFailed applies rows 4 and 5 of the table of "合并段失败": a failed item in a file the segment changes needs
-// the author, anything else needs a judgement.
-func (d *decider) checkFailed(in CheckFailed) {
-	g := d.state.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.CheckKey })
-	if g == nil || g.Status != SegmentChecking || g.CheckRequest == "" {
-		return
-	}
-	g.CheckKey = ""
-	d.setSegmentStatus(g, SegmentFailed)
-	e := d.state.entryBySequence(g.Entry)
-	if e == nil || e.Status != EntryOnTrain {
-		return
-	}
-	reason, basis := ReasonCheckFailedUnclear, "no failed item is in a file the segment changes"
-	for _, f := range in.Failures {
-		if slices.ContainsFunc(f.Files, func(file string) bool { return slices.Contains(in.ChangedFiles, file) }) {
-			reason, basis = ReasonCheckFailedInChange, "a failed item is in a file the segment changes"
-			break
-		}
-	}
-	d.issueReport(e, reason, Evidence{Base: g.Base, Failures: in.Failures, ChangedFiles: in.ChangedFiles, Basis: basis})
-}
-
 // expireFailures is the end of step 3 of a round: a failed segment on the train whose report is unanswered past
 // the failure deadline is voided with the segments behind it; its entry keeps waiting and the report stays valid.
 func (d *decider) expireFailures() {

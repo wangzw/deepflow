@@ -61,10 +61,14 @@ func twoOnTrain(t *testing.T) *harness {
 	return h
 }
 
+// failAt fails the check of segment id with a retryable failure of test or code in files.
 func failAt(h *harness, id SegmentID, files ...string) Decision {
 	return h.apply(CheckFailed{
-		Key:          h.segment(id).CheckKey,
-		Failures:     []CheckFailure{{Check: "unit", Test: "TestX", Link: "https://example.test/log", Files: files}},
+		Key: h.segment(id).CheckKey,
+		Failures: []CheckFailure{{
+			Check: "unit", Test: "TestX", Link: "https://example.test/log", Class: FailureTestOrCode, Retryable: true,
+			Files: files, FilesKnown: true,
+		}},
 		ChangedFiles: []string{"a.go", "b.go"},
 	})
 }

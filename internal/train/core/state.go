@@ -127,6 +127,17 @@ const (
 	AnswerLandAsLanded AnswerKind = "land_as_landed"
 )
 
+// FailureClass is the class of a failed item of a check; an item of no class is one the evidence does not classify.
+type FailureClass string
+
+// Failure classes.
+const (
+	FailureTestOrCode FailureClass = "test_or_code"
+	FailureCancelled  FailureClass = "cancelled"
+	FailureTimeout    FailureClass = "timeout"
+	FailureNotStarted FailureClass = "not_started"
+)
+
 // Priority is the priority of a unit.
 type Priority string
 
@@ -214,6 +225,8 @@ type TargetBranch struct {
 	// CheckUsage is the number of checks in the latest check request of the branch whose conclusion was taken over;
 	// zero before any.
 	CheckUsage int
+	// TipFailedChecks names the checks failing on the recorded tip by the latest conclusion read for it.
+	TipFailedChecks []string
 	// TipRead is the key of the tip read in flight; empty when none.
 	TipRead ActionKey
 	// FetchedTip is the tip a fetch found for the branch when it differed from the recorded tip, then
@@ -384,8 +397,13 @@ type Segment struct {
 	Checks []Check
 	// PolledAt is when a read of the conclusion last found it pending; zero when none has.
 	PolledAt time.Time
-	// Retries counts the check retries of this segment.
+	// FailedChecks names the checks failing on the segment by its latest conclusion, sorted; empty when that
+	// conclusion passed or none has been taken over.
+	FailedChecks []string
+	// Retries counts the check retries of this segment that started.
 	Retries int
+	// RetryDue tells that the failed segment's check is to be retried when capacity allows.
+	RetryDue bool
 	// Waiver is the waive of this segment; nil when not waived.
 	Waiver *Waiver
 	// WaitingForAhead tells whether the segment waits for the segments ahead before it retries.
@@ -454,9 +472,10 @@ type Evidence struct {
 	ChangedFiles []string
 	// Basis is the basis of the train's classification of the failure.
 	Basis string
-	// Retryable tells whether the failed check can be retried.
+	// Retryable tells whether there is a failed item and every failed item can be retried.
 	Retryable bool
-	// Waivable tells whether the segment can be waived.
+	// Waivable tells whether the segment can be waived: it has a failed conclusion and the branch still accepts
+	// waives.
 	Waivable bool
 	// UnlandedInBase tells, for content already on the base, whether the base holds segments not yet landed.
 	UnlandedInBase bool
@@ -472,8 +491,14 @@ type CheckFailure struct {
 	Test string
 	// Link is the link to the log.
 	Link string
+	// Class is the class of the failure.
+	Class FailureClass
+	// Retryable tells whether the platform can retry the failed check.
+	Retryable bool
 	// Files are the files the failure points at.
 	Files []string
+	// FilesKnown tells whether the platform could tell the files of a failed test or code.
+	FilesKnown bool
 }
 
 // Answer is the answer to a train report.
@@ -518,6 +543,7 @@ type SandboxCondition struct {
 // Clone returns a deep copy of s: no slice, map or pointer of the copy is shared with s.
 func (s State) Clone() State {
 	c := s
+	c.Branch.TipFailedChecks = slices.Clone(s.Branch.TipFailedChecks)
 	c.Entries = cloneEach(s.Entries, BoardingEntry.clone)
 	c.Segments = cloneEach(s.Segments, Segment.clone)
 	c.Reports = cloneEach(s.Reports, TrainReport.clone)
@@ -549,6 +575,7 @@ func (f FixedSegment) clone() FixedSegment {
 func (g Segment) clone() Segment {
 	g.ChangedFiles = slices.Clone(g.ChangedFiles)
 	g.Checks = slices.Clone(g.Checks)
+	g.FailedChecks = slices.Clone(g.FailedChecks)
 	g.Waiver = clonePtr(g.Waiver, identity[Waiver])
 	g.StatusTimes = maps.Clone(g.StatusTimes)
 	return g

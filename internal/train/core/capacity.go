@@ -25,18 +25,21 @@ type CapacityClaim struct {
 	Sequence SequenceNumber
 	// Usage is the estimated capacity its check uses, at least 1.
 	Usage int
+	// Retry tells that the claim retries the failed check of the segment instead of starting its first.
+	Retry bool
 }
 
 // CapacityClaims returns the claims of the target branch of s in the order capacity is given to them: urgent
-// segments first, then high priority before regular, then by sequence number. A segment whose boarding entry is
-// held, every segment while the project is paused, and a segment that is not urgent while the branch is broken
-// make no claim.
+// segments first, then high priority before regular, then by sequence number. The segments awaiting check and the
+// failed ones whose retry is due claim. A segment whose boarding entry is held, every segment while the project is
+// paused, and a segment that is not urgent while the branch is broken make no claim.
 func CapacityClaims(s State) []CapacityClaim {
 	usage := max(s.Branch.CheckUsage, 1)
 	var claims []CapacityClaim
 	for i := range s.Segments {
 		g := &s.Segments[i]
-		if g.Status != SegmentAwaitingCheck {
+		retry := g.Status == SegmentFailed && g.RetryDue
+		if g.Status != SegmentAwaitingCheck && !retry {
 			continue
 		}
 		e := s.entryBySequence(g.Entry)
@@ -44,7 +47,7 @@ func CapacityClaims(s State) []CapacityClaim {
 			continue
 		}
 		claims = append(claims, CapacityClaim{
-			Segment: g.ID, Urgent: g.Urgent, Priority: e.Priority, Sequence: e.Sequence, Usage: usage,
+			Segment: g.ID, Urgent: g.Urgent, Priority: e.Priority, Sequence: e.Sequence, Usage: usage, Retry: retry,
 		})
 	}
 	slices.SortStableFunc(claims, func(a, b CapacityClaim) int {

@@ -172,12 +172,21 @@ type ReplayConflict struct {
 	Files   []string
 }
 
-// CheckFailed is the result of a ReadConclusion action that found the check failed. Failures are the failed
-// items with their files; ChangedFiles are the files the segment changes.
+// CheckFailed is the result of a ReadConclusion action that found the check failed, or the check request closed by
+// someone other than the train. Failures are the failed items with their files; ChangedFiles are the files the
+// segment changes; Checks are the checks of the check request. RequestClosed tells that the request was closed
+// outside the train; the failure is then not classified.
 type CheckFailed struct {
-	Key          ActionKey
-	Failures     []CheckFailure
-	ChangedFiles []string
+	Key           ActionKey
+	Failures      []CheckFailure
+	ChangedFiles  []string
+	Checks        []Check
+	RequestClosed bool
+}
+
+// CheckRetried is the success of a RetryCheck action.
+type CheckRetried struct {
+	Key ActionKey
 }
 
 // Alight makes the unit's boarding entry leave the train. It is an operation.
@@ -226,6 +235,7 @@ func (RestoreDone) input()      {}
 func (PushDone) input()         {}
 func (CheckStartDone) input()   {}
 func (CheckConcluded) input()   {}
+func (CheckRetried) input()     {}
 func (FastForwardDone) input()  {}
 func (TipReadDone) input()      {}
 
