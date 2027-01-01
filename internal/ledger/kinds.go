@@ -263,8 +263,8 @@ func (v ConstraintValue) Valid() bool { return slices.Contains(constraintValues,
 func (ConstraintValue) Values() []ConstraintValue { return slices.Clone(constraintValues) }
 
 // Priority is the priority of a unit. An empty priority given when a unit is
-// created means PriorityNormal. The texts equal agent's result kinds and
-// train's priorities.
+// created means PriorityHigh for a fix unit and PriorityNormal for any other.
+// The texts equal agent's result kinds and train's priorities.
 type Priority string
 
 // The priorities.

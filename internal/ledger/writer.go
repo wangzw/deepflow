@@ -163,7 +163,7 @@ type NewTask struct {
 }
 
 // NewUnit is a unit to create under Task. An empty Priority means
-// PriorityNormal.
+// PriorityHigh for a fix unit and PriorityNormal for any other.
 type NewUnit struct {
 	Ref          string
 	Task         ItemRef
