@@ -15,7 +15,7 @@ const designFlow = "../../../docs/design/modules/design-flow.md"
 
 // complete lists the headings of the decision tables of design-flow whose
 // every cell and row has a rule in decide.Rules.
-var complete = []string{}
+var complete = []string{"评审中"}
 
 // TestRulesValid checks that the assembled rule set is built without error
 // and holds the precondition of the stop rules: it lets the dispatcher's

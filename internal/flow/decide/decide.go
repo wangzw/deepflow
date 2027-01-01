@@ -2,6 +2,7 @@ package decide
 
 import (
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/review"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
 )
 
@@ -15,6 +16,7 @@ func Rules() (*core.Rules, error) {
 	r := &core.Rules{}
 	for _, register := range []func(*core.Rules) error{
 		stop.Register,
+		review.Register,
 	} {
 		if err := register(r); err != nil {
 			return nil, err
