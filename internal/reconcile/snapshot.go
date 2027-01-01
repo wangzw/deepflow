@@ -29,8 +29,10 @@ type Snapshot struct {
 	LastAlive time.Time
 	// Limits are the time limits per project and the service default.
 	Limits LimitSet
-	// Unprocessed lists, per project, the items whose ledger, agent or train
-	// changes lie after the engine's processing position.
+	// Unprocessed lists, per project, the items and the train entries whose
+	// ledger, agent or train changes lie after the engine's processing
+	// position, each under its own Object: an entry is listed as the entry,
+	// not as its unit.
 	Unprocessed map[ids.ProjectID][]Object
 }
 
@@ -60,7 +62,8 @@ type ProcessingPositions struct {
 	Train  Positions
 }
 
-// FlowFacts are the facts read from flow.
+// FlowFacts are the facts read from flow. Actions holds the actions flow
+// recorded and has not done.
 type FlowFacts struct {
 	Items         []FlowItem
 	SessionWaits  []SessionWaitFact
@@ -72,6 +75,10 @@ type FlowFacts struct {
 	Positions     ProcessingPositions
 	// Limits are the policy limits of each project that sets its own.
 	Limits map[ids.ProjectID]Limits
+	// Unmeetable are the unmeetable dependencies and waits of flow's current
+	// state: those the engine put into an architect's queue and whose
+	// conclusion it still awaits.
+	Unmeetable []UnmeetableFact
 }
 
 // ItemKind is the kind of an item. The zero value is ItemKindUnknown, which
@@ -150,10 +157,9 @@ type QueueEntryFact struct {
 	Item    ids.ItemID
 	// Origin says where the entry came from, as text.
 	Origin string
-	// Answers names the dependency or wait the entry answers, the zero
-	// Object when none. Provisional until the table of what an entry waits
-	// for is final.
-	Answers Object
+	// Answers is the dependency or wait the entry is about, as flow's queue
+	// names it; the zero DependencyRef when the entry names none.
+	Answers DependencyRef
 	Since   time.Time
 }
 
@@ -165,6 +171,9 @@ type StallFact struct {
 	Since         time.Time
 	StopsDispatch bool
 	Affected      []Affected
+	// DeferredInput reports whether flow's record is of a deferred input;
+	// Affected then lists the items the input concerns, as flow names them.
+	DeferredInput bool
 }
 
 // DispatchStopFact is a stop of dispatch.
@@ -199,6 +208,8 @@ type OpenItemFact struct {
 	Object Object
 	State  string
 	Since  time.Time
+	// Type is the item's kind, from the ledger.
+	Type ItemKind
 }
 
 // DependencyValue is the value of a dependency or wait. The zero value is
@@ -256,8 +267,11 @@ type PendingFact struct {
 	Project ids.ProjectID
 	ID      ids.PendingID
 	// Items are the items the pending item concerns.
-	Items      []ids.ItemID
+	Items []ids.ItemID
+	// Unanswered means the pending item was neither answered nor withdrawn.
 	Unanswered bool
+	// Since is the time the pending item was raised, from the ledger.
+	Since time.Time
 }
 
 // AgentFacts are the facts read from agent.
@@ -292,6 +306,8 @@ type RunFact struct {
 
 // TrainFacts are the facts read from the merge train.
 type TrainFacts struct {
+	// Entries holds the entries that have not ended, and an ended entry only
+	// while a step of it still runs; its Waits then name that action.
 	Entries  []TrainEntryFact
 	Segments []SegmentFact
 	Blocked  []BlockedActionFact
