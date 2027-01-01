@@ -28,9 +28,11 @@ type Step interface {
 type Request struct {
 	// Project is the project whose sandbox runs the step.
 	Project ids.ProjectID
-	// Key is the key of this execution as the caller got it from the executor. The step's
-	// exec key is Key/<step name>: the same Key finds the command it started before, a new
-	// Key runs the step again.
+	// Key is the key of this execution as the caller got it from the executor. One
+	// execution runs each step at most once: the step's exec key is Key/<step name>, so a
+	// second run of the same step under the same Key finds the command the first one
+	// started, or makes Run return an error when its arguments differ; a new Key runs the
+	// step again.
 	Key ids.IdempotencyKey
 	// Origin identifies the action, or for registration the control, that runs the step.
 	Origin string
