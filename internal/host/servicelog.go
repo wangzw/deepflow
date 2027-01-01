@@ -3,7 +3,6 @@ package host
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
 )
 
@@ -26,7 +26,6 @@ const (
 	serviceLogDirName      = "logs"
 	serviceLogBase         = "deepflow"
 	serviceLogExt          = ".log"
-	serviceLogStamp        = "20060102-150405"
 	serviceLogScanLimit    = 32 << 20
 	serviceLogKeySpan      = 4096
 	serviceLogKeyBytes     = 16
@@ -110,10 +109,10 @@ type LogItem struct {
 // other names are ignored and no file outside the log directory is opened.
 // It is safe for concurrent use while speed writes, rotates and prunes.
 //
-// Files are read in write order: archives by modification time, equal times
-// by the stamp and then the number n in their names, then the active file.
-// An archive copied without keeping its modification time is outside this
-// order.
+// Files are read in the write order speed's log.ArchivesInWriteOrder gives:
+// archives by modification time, equal times by the stamp and then the number
+// n in their names, then the active file. An archive copied without keeping
+// its modification time is outside this order.
 //
 // One Read scans at most 32 MiB of records, matching or not; a single record
 // longer than that is passed over, since its tenant cannot be checked.
@@ -203,13 +202,9 @@ func (l *ServiceLog) Read(ctx context.Context, req LogRequest) (LogPage, error) 
 // serviceLogFile is one file of the service log, opened and measured once per
 // Read; reads never go past size.
 type serviceLogFile struct {
-	name   string
-	f      *os.File
-	size   int64
-	mod    time.Time
-	active bool
-	stamp  time.Time
-	seq    int
+	name string
+	f    *os.File
+	size int64
 	// key is empty while the file holds no complete first line.
 	key string
 }
@@ -227,7 +222,7 @@ func (l *ServiceLog) open() ([]serviceLogFile, error) {
 	}
 	defer func() { _ = root.Close() }()
 	for range serviceLogListAttempts {
-		names, err := l.list(root)
+		names, err := l.list()
 		if err != nil {
 			return nil, err
 		}
@@ -235,18 +230,8 @@ func (l *ServiceLog) open() ([]serviceLogFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		again, err := l.list(root)
+		again, err := l.list()
 		if err == nil && files != nil && slices.Equal(names, again) {
-			slices.SortFunc(files, func(a, b serviceLogFile) int {
-				if a.active != b.active {
-					if a.active {
-						return 1
-					}
-					return -1
-				}
-				return cmp.Or(a.mod.Compare(b.mod), a.stamp.Compare(b.stamp), cmp.Compare(a.seq, b.seq),
-					strings.Compare(a.name, b.name))
-			})
 			return files, nil
 		}
 		closeServiceLogFiles(files)
@@ -257,18 +242,19 @@ func (l *ServiceLog) open() ([]serviceLogFile, error) {
 	return nil, errors.New("host: service log directory kept changing while it was listed")
 }
 
-// list returns the sorted names of the regular files in the log directory
-// that are the active file or an archive.
-func (l *ServiceLog) list(root *os.Root) ([]string, error) {
-	entries, err := fs.ReadDir(root.FS(), ".")
+// list returns the base names of the archives and the active file of the log
+// directory in write order; a directory removed meanwhile lists nothing.
+func (l *ServiceLog) list() ([]string, error) {
+	paths, err := log.ArchivesInWriteOrder(filepath.Join(l.dir, serviceLogBase+serviceLogExt))
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("host: listing service log directory: %w", baseNameError(err))
 	}
-	var names []string
-	for _, entry := range entries {
-		if _, ok := parseServiceLogName(entry.Name()); ok && entry.Type().IsRegular() {
-			names = append(names, entry.Name())
-		}
+	names := make([]string, len(paths))
+	for i, path := range paths {
+		names[i] = filepath.Base(path)
 	}
 	return names, nil
 }
@@ -278,8 +264,7 @@ func (l *ServiceLog) list(root *os.Root) ([]string, error) {
 func (l *ServiceLog) openAll(root *os.Root, names []string) ([]serviceLogFile, error) {
 	files := make([]serviceLogFile, 0, len(names))
 	for _, name := range names {
-		file, _ := parseServiceLogName(name)
-		file.name = name
+		file := serviceLogFile{name: name}
 		f, err := root.Open(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			closeServiceLogFiles(files)
@@ -304,7 +289,7 @@ func (f *serviceLogFile) measure() error {
 	if err != nil {
 		return err
 	}
-	f.size, f.mod = info.Size(), info.ModTime()
+	f.size = info.Size()
 	head := make([]byte, min(f.size, serviceLogKeySpan))
 	if _, err := f.f.ReadAt(head, 0); err != nil {
 		return err
@@ -343,26 +328,6 @@ func closeServiceLogFiles(files []serviceLogFile) {
 			_ = file.f.Close()
 		}
 	}
-}
-
-// parseServiceLogName reports whether name is the active file or an archive,
-// and for an archive the stamp and number in its name.
-func parseServiceLogName(name string) (serviceLogFile, bool) {
-	if name == serviceLogBase+serviceLogExt {
-		return serviceLogFile{active: true}, true
-	}
-	middle, prefixed := strings.CutPrefix(name, serviceLogBase+"-")
-	middle, suffixed := strings.CutSuffix(middle, serviceLogExt)
-	parts := strings.Split(middle, "-")
-	if !prefixed || !suffixed || len(parts) != 2 && len(parts) != 3 {
-		return serviceLogFile{}, false
-	}
-	stamp, err := time.Parse(serviceLogStamp, parts[0]+"-"+parts[1])
-	seq := 0
-	if err == nil && len(parts) == 3 {
-		seq, err = strconv.Atoi(parts[2])
-	}
-	return serviceLogFile{stamp: stamp, seq: seq}, err == nil && seq >= 0
 }
 
 type serviceLogPosition struct {

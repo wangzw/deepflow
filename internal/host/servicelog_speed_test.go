@@ -97,15 +97,13 @@ func TestServiceLogFollowsSpeedRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var archives []string
-	for _, entry := range entries {
-		parsed, ok := parseServiceLogName(entry.Name())
-		switch {
-		case !ok:
-			t.Errorf("speed left %s, which is neither the active file nor an archive", entry.Name())
-		case !parsed.active:
-			archives = append(archives, entry.Name())
-		}
+	listed, err := log.ArchivesInWriteOrder(ServiceLogFile(dataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	archives := listed[:max(0, len(listed)-1)]
+	if len(listed) != len(entries) {
+		t.Errorf("speed left %d entries, %d of them archives or the active file", len(entries), len(listed))
 	}
 	if len(archives) != 2 || len(entries) != 3 {
 		t.Fatalf("log directory holds %d entries with archives %v, want the active file and 2 archives", len(entries), archives)

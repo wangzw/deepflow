@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 )
@@ -595,4 +596,52 @@ func TestServiceLogErrorsNameFilesByBaseName(t *testing.T) {
 			t.Errorf("error %q does not name deepflow.log", err)
 		}
 	})
+}
+
+// TestServiceLogListsArchivesInWriteOrder checks that the files are listed in
+// the order speed's log.ArchivesInWriteOrder gives and read in that order,
+// where the names alone would give another: the clock was set back between the
+// first two archives, and the numbers run past 9.
+func TestServiceLogListsArchivesInWriteOrder(t *testing.T) {
+	dataDir, logDir := serviceLogSetup(t)
+	archives := []struct {
+		name string
+		mod  time.Duration
+	}{
+		{"deepflow-20270101-130000.log", 0},
+		{"deepflow-20270101-120500.log", time.Second},
+		{"deepflow-20270101-120500-2.log", 2 * time.Second},
+		{"deepflow-20270101-120500-10.log", 3 * time.Second},
+		{"deepflow-20270101-120500-1.log", 4 * time.Second},
+	}
+	for i, a := range archives {
+		serviceLogWrite(t, logDir, a.name, serviceLogBase0.Add(a.mod), serviceLogRecord(i+1, ""))
+	}
+	serviceLogWrite(t, logDir, "deepflow.log", time.Time{}, serviceLogRecord(len(archives)+1, ""))
+
+	paths, err := log.ArchivesInWriteOrder(ServiceLogFile(dataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]string, 0, len(archives)+1)
+	for _, a := range archives {
+		want = append(want, a.name)
+	}
+	want = append(want, "deepflow.log")
+	names, err := NewServiceLog(dataDir).list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names, want) {
+		t.Errorf("listed %v, want %v", names, want)
+	}
+	for i, path := range paths {
+		if filepath.Base(path) != want[i] {
+			t.Errorf("speed lists %s at %d, want %s", filepath.Base(path), i, want[i])
+		}
+	}
+	items, _ := serviceLogReadAll(t, serviceLogContext(t), NewServiceLog(dataDir), LogRequest{Limit: 1 << 20})
+	if got, want := serviceLogNumbers(t, items), []int{1, 2, 3, 4, 5, 6}; !slices.Equal(got, want) {
+		t.Errorf("records = %v, want %v", got, want)
+	}
 }
