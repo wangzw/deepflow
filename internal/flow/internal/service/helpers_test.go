@@ -2,10 +2,12 @@ package service_test
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/clock"
+	"github.com/vislake/speed/pkg/clock/clocktest"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
@@ -41,6 +43,24 @@ type noWaker struct{}
 
 func (noWaker) Wake(context.Context, ids.ProjectID) {}
 
+// wakes records the lines the journal wakes.
+type wakes struct {
+	mu       sync.Mutex
+	projects []ids.ProjectID
+}
+
+func (w *wakes) Wake(_ context.Context, project ids.ProjectID) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.projects = append(w.projects, project)
+}
+
+func (w *wakes) got() []ids.ProjectID {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.projects)
+}
+
 type noRegistrar struct{}
 
 func (noRegistrar) Register(context.Context, flow.RegisterProject, service.RecordFunc) error {
@@ -48,13 +68,16 @@ func (noRegistrar) Register(context.Context, flow.RegisterProject, service.Recor
 }
 
 // rig is a service over the real store on in-memory SQLite, with the doubles
-// of the ports.
+// of the ports and a clock at at(0).
 type rig struct {
 	t       *testing.T
 	db      *gorm.DB
 	s       *store.Store
 	seq     changeseq.Seq
 	agent   *porttest.Agent
+	ledger  *porttest.Ledger
+	wakes   *wakes
+	clock   *clocktest.Manual
 	journal *inputs.Journal
 	svc     *service.Service
 	writer  *records.Writer
@@ -69,25 +92,34 @@ func open(t *testing.T) rig {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
-	journal, err := inputs.NewJournal(s, noWaker{})
-	if err != nil {
-		t.Fatalf("NewJournal: %v", err)
-	}
-	agent := &porttest.Agent{}
 	r := rig{
-		t: t, db: db, s: s, seq: seq, agent: agent, journal: journal, writer: records.NewWriter(s),
-		ctx: tenanttest.Enter(t, t.Context(), "tenant-one"),
+		t: t, db: db, s: s, seq: seq, agent: &porttest.Agent{}, ledger: &porttest.Ledger{}, wakes: &wakes{},
+		clock: clocktest.New(at(0)), writer: records.NewWriter(s), ctx: tenanttest.Enter(t, t.Context(), "tenant-one"),
 	}
+	r.journal = r.journalOver(s)
 	r.svc = r.serviceOver(s)
 	return r
 }
 
+func (r rig) journalOver(repo store.Processing) *inputs.Journal {
+	r.t.Helper()
+	journal, err := inputs.NewJournal(repo, r.wakes)
+	if err != nil {
+		r.t.Fatalf("NewJournal: %v", err)
+	}
+	return journal
+}
+
 // serviceOver returns a service that reads through repo, which wraps r.s.
 func (r rig) serviceOver(repo store.Repository) *service.Service {
+	return r.build(repo, r.journal, nil)
+}
+
+func (r rig) build(repo store.Repository, journal *inputs.Journal, prechecks map[flow.ControlKind]service.Precheck) *service.Service {
 	r.t.Helper()
 	svc, err := service.New(service.Config{
-		DB: r.db, Store: repo, Changes: repo, Journal: r.journal, Ledger: &porttest.Ledger{}, Agent: r.agent,
-		Clock: clock.Real(), Registrar: noRegistrar{},
+		DB: r.db, Store: repo, Changes: repo, Journal: journal, Ledger: r.ledger, Agent: r.agent,
+		Clock: r.clock, Registrar: noRegistrar{}, Prechecks: prechecks,
 	})
 	if err != nil {
 		r.t.Fatalf("service.New: %v", err)

@@ -161,14 +161,6 @@ func requireTenant(ctx context.Context) error {
 
 var errNotImplemented = errors.New("service: not implemented")
 
-// Call executes req; the control path is not implemented yet.
-func (s *Service) Call(ctx context.Context, req flow.ControlRequest) (flow.ControlReply, error) {
-	if err := requireTenant(ctx); err != nil {
-		return flow.ControlReply{}, err
-	}
-	return flow.ControlReply{}, errNotImplemented
-}
-
 // ProposeStall proposes that run is stalled in situation sit; not implemented yet.
 func (s *Service) ProposeStall(ctx context.Context, run ids.RunID, sit flow.Situation) error {
 	if err := requireTenant(ctx); err != nil {

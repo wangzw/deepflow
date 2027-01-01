@@ -59,6 +59,16 @@ type LedgerReader interface {
 	// RecordKindPending.
 	Pending(ctx context.Context, tx *gorm.DB, id ids.PendingID) (PendingValue, error)
 
+	// EventItem returns the item the event id happened to, a deleted event
+	// included. An unknown id fails with *NotFoundError of kind
+	// RecordKindEvent.
+	EventItem(ctx context.Context, tx *gorm.DB, id ids.EventID) (ItemInfo, error)
+
+	// DecisionSubject returns the project and the item of the decision id;
+	// the item is empty for a decision about the project itself. An unknown
+	// id fails with *NotFoundError of kind RecordKindDecision.
+	DecisionSubject(ctx context.Context, tx *gorm.DB, id ids.DecisionID) (ids.ProjectID, ids.ItemID, error)
+
 	// OriginTasks returns the tasks whose origin is origin, ended ones
 	// included, in ascending order of id; none when no task has it. An
 	// origin that sets neither or both of its fields fails with ErrInvalid.
