@@ -190,4 +190,10 @@ func TestBuiltInputsValid(t *testing.T) {
 	if got := cases["train"].Payload.(core.TrainInput).Event.Project; got != project {
 		t.Errorf("event project %q, want the input's", got)
 	}
+	if got := cases["action"].Payload.(core.ActionResultInput).Try; got != 1 {
+		t.Errorf("try of an action result %d, want 1", got)
+	}
+	if got := cases["timer"].Payload.(core.TimerInput).Due; !got.Equal(now) {
+		t.Errorf("due time of a timer %v, want the input's time %v", got, now)
+	}
 }

@@ -166,7 +166,6 @@ const (
 	InputDeliveryWithdrawal        InputKind = "delivery-withdrawal"
 	InputTimerRevisit              InputKind = "timer-revisit"
 	InputTimerDispatchRetry        InputKind = "timer-dispatch-retry"
-	InputTimerActionRetry          InputKind = "timer-action-retry"
 	InputTimerDeferredInputRetry   InputKind = "timer-deferred-input-retry"
 	InputTimerUnboardAgain         InputKind = "timer-unboard-again"
 	InputTimerSandboxIdle          InputKind = "timer-sandbox-idle"
@@ -273,7 +272,6 @@ var inputTable = []struct {
 	{InputDeliveryWithdrawal, inputProps{source: SourceDelivery, tables: true}},
 	{InputTimerRevisit, inputProps{source: SourceTimer, tables: true}},
 	{InputTimerDispatchRetry, inputProps{source: SourceTimer}},
-	{InputTimerActionRetry, inputProps{source: SourceTimer}},
 	{InputTimerDeferredInputRetry, inputProps{source: SourceTimer}},
 	{InputTimerUnboardAgain, inputProps{source: SourceTimer, tables: true}},
 	{InputTimerSandboxIdle, inputProps{source: SourceTimer}},

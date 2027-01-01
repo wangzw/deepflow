@@ -152,6 +152,10 @@ type ActionProps struct {
 	// HandsToTrain reports whether the action is one of the operations of
 	// design-reconcile "运行和动作", row 交给 `train`.
 	HandsToTrain bool
+	// TrainOperation reports whether the action's handler calls `train`; the
+	// operations on one unit or one project are executed one at a time in
+	// the order they were recorded (design-flow "并发与事务边界").
+	TrainOperation bool
 	// RetriesByCause reports whether counting a failed execution toward the
 	// retry limit depends on the failure's cause (design-flow "错误与失败语义"),
 	// so the table fixes nothing for the kind: the handler decides from the
@@ -172,11 +176,11 @@ var actionTable = []struct {
 	{ActionCheckSubmission, ActionProps{Advancing: true, NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionStartReview, ActionProps{Advancing: true, StartsSession: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionOpenUnitIssue, ActionProps{Advancing: true, NeedsPlatform: true, RetriesByCause: true, Object: ObjectUnit}},
-	{ActionHandOver, ActionProps{Advancing: true, HandsToTrain: true, Object: ObjectUnit}},
+	{ActionHandOver, ActionProps{Advancing: true, HandsToTrain: true, TrainOperation: true, Object: ObjectUnit}},
 	{ActionExportAndCheckFix, ActionProps{Advancing: true, StartsSession: true, NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
-	{ActionAnswerReport, ActionProps{Advancing: true, HandsToTrain: true, Object: ObjectUnit}},
-	{ActionUnboardForRework, ActionProps{Advancing: true, HandsToTrain: true, Object: ObjectUnit}},
-	{ActionUnboardToWait, ActionProps{Advancing: true, HandsToTrain: true, Object: ObjectUnit}},
+	{ActionAnswerReport, ActionProps{Advancing: true, HandsToTrain: true, TrainOperation: true, Object: ObjectUnit}},
+	{ActionUnboardForRework, ActionProps{Advancing: true, HandsToTrain: true, TrainOperation: true, Object: ObjectUnit}},
+	{ActionUnboardToWait, ActionProps{Advancing: true, HandsToTrain: true, TrainOperation: true, Object: ObjectUnit}},
 	{ActionCheckRequirement, ActionProps{Advancing: true, NeedsSandbox: true, RetriesByCause: true, Object: ObjectRequirement}},
 	{ActionStartArchitect, ActionProps{Advancing: true, StartsSession: true, RetriesByCause: true, Object: ObjectTask}},
 	{ActionStartDispatcher, ActionProps{Advancing: true, StartsSession: true, RetriesByCause: true, Object: ObjectProject}},
@@ -188,13 +192,13 @@ var actionTable = []struct {
 	{ActionTerminateRun, ActionProps{Object: ObjectSession}},
 	{ActionDeliverUserMessage, ActionProps{Object: ObjectSession}},
 	{ActionEndSession, ActionProps{Object: ObjectSession}},
-	{ActionHoldOnTrain, ActionProps{Object: ObjectUnit}},
-	{ActionReleaseOnTrain, ActionProps{Object: ObjectUnit}},
-	{ActionUpdateHandedUnit, ActionProps{Object: ObjectUnit}},
-	{ActionUnboardForCancel, ActionProps{Object: ObjectUnit}},
-	{ActionPauseProjectOnTrain, ActionProps{Object: ObjectProject}},
-	{ActionResumeProjectOnTrain, ActionProps{Object: ObjectProject}},
-	{ActionSetTrainParams, ActionProps{Object: ObjectProject}},
+	{ActionHoldOnTrain, ActionProps{TrainOperation: true, Object: ObjectUnit}},
+	{ActionReleaseOnTrain, ActionProps{TrainOperation: true, Object: ObjectUnit}},
+	{ActionUpdateHandedUnit, ActionProps{TrainOperation: true, Object: ObjectUnit}},
+	{ActionUnboardForCancel, ActionProps{TrainOperation: true, Object: ObjectUnit}},
+	{ActionPauseProjectOnTrain, ActionProps{TrainOperation: true, Object: ObjectProject}},
+	{ActionResumeProjectOnTrain, ActionProps{TrainOperation: true, Object: ObjectProject}},
+	{ActionSetTrainParams, ActionProps{TrainOperation: true, Object: ObjectProject}},
 	{ActionDeliverToProject, ActionProps{Object: ObjectReport}},
 	{ActionUpdateRemoteRefs, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
 	{ActionFetchTargetBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
@@ -372,7 +376,7 @@ type ActionOutcome struct {
 	Detail string
 	// Data holds the kind's result, encoded and decoded by the unit that owns
 	// the kind: empty, or one JSON value.
-	Data json.RawMessage
+	Data json.RawMessage `json:",omitempty"`
 	// RetryAt is the earliest time to try again that the provider gave, such
 	// as the end of a platform rate limit; zero when it gave none.
 	RetryAt time.Time

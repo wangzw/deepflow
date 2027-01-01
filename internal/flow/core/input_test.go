@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -225,7 +227,6 @@ var inputList = map[string]map[string]reach{
 	"到点的时限": {
 		"到点恢复":     in(core.InputTimerRevisit),
 		"停止派发之后再试": in(core.InputTimerDispatchRetry),
-		"动作重试":     in(core.InputTimerActionRetry),
 		"暂缓的输入重试":  in(core.InputTimerDeferredInputRetry),
 		"再次要求下车":   in(core.InputTimerUnboardAgain),
 		"专用沙箱空闲":   in(core.InputTimerSandboxIdle),
@@ -241,7 +242,7 @@ var outsideTables = []struct {
 	fragment string
 	reach
 }{
-	{"动作重试和暂缓的输入重试只让原来的动作或输入再执行一次", in(core.InputTimerActionRetry, core.InputTimerDeferredInputRetry)},
+	{"暂缓的输入重试只让原来的输入再处理一次", in(core.InputTimerDeferredInputRetry)},
 	{"动作记录保留期满只清理动作记录和控制的结果", in(core.InputTimerActionRecordsExpired)},
 	{"目标分支移动不引起动作", in(core.InputExternalBranchMoved)},
 	{"更正账上的内容只改不影响推导的文字", in(core.InputControlCorrectLedger)},
@@ -495,6 +496,7 @@ func validInputs() map[string]core.Input {
 		"action": project(core.InputActionResult, core.ActionResultInput{
 			Action:  core.ActionRef{Kind: core.ActionStartEngineer, Key: "start-engineer:unit-1", Object: core.ObjectRef{Kind: core.ObjectUnit, ID: testUnit}},
 			Outcome: core.ActionOutcome{Status: core.StatusNoSandboxPlace, Data: json.RawMessage(`{"place":0}`)},
+			Try:     1,
 		}),
 		"train report": project(core.InputTrainNeedsAuthor, core.TrainInput{Event: port.TrainEvent{
 			Project: testProject, Seq: 7, Kind: port.TrainEventNeedsAuthor,
@@ -524,8 +526,140 @@ func validInputs() map[string]core.Input {
 			Report: testReport, Number: 1, From: testOtherProject,
 		}),
 		"timer": project(core.InputTimerRevisit, core.TimerInput{
-			Key: "revisit:unit-1:1", Object: core.ObjectRef{Kind: core.ObjectUnit, ID: testUnit},
+			Key: "revisit:unit-1:1", Object: core.ObjectRef{Kind: core.ObjectUnit, ID: testUnit}, Due: inputAt,
 		}),
+	}
+}
+
+func inputWithPayload(in core.Input, p core.Payload, identity string) core.Input {
+	in.Payload, in.Identity = p, identity
+	return in
+}
+
+// TestActionResultIdentity checks that each recorded outcome of one action is
+// an input of its own, told apart by its ordinal, which must be at least 1.
+func TestActionResultIdentity(t *testing.T) {
+	valid := validInputs()["action"]
+	first := valid.Payload.(core.ActionResultInput)
+	second := first
+	second.Try = 2
+	if first.Identity() == second.Identity() {
+		t.Errorf("tries 1 and 2 of action %s share the identity %q", first.Action.Key, first.Identity())
+	}
+	if got, want := second.Identity(), string(first.Action.Key)+"#2"; got != want {
+		t.Errorf("identity %q, want %q", got, want)
+	}
+	refused := map[string]core.Input{
+		"identity of another try": inputWithPayload(valid, second, first.Identity()),
+	}
+	for _, try := range []int{0, -1} {
+		p := first
+		p.Try = try
+		refused["try "+strconv.Itoa(try)] = inputWithPayload(valid, p, p.Identity())
+	}
+	for name, in := range refused {
+		t.Run(name, func(t *testing.T) {
+			if err := in.Validate(); !errors.Is(err, core.ErrInvalid) {
+				t.Fatalf("Validate: err %v, want ErrInvalid", err)
+			}
+		})
+	}
+}
+
+// TestTimerIdentity checks that an entry re-armed under its key is a new
+// input each time it falls due, that the identity names the due time in UTC
+// to the nanosecond, and that a due time is required.
+func TestTimerIdentity(t *testing.T) {
+	valid := validInputs()["timer"]
+	first := valid.Payload.(core.TimerInput)
+	first.Due = inputAt.Add(time.Nanosecond)
+	later := first
+	later.Due = first.Due.Add(time.Nanosecond)
+	if first.Identity() == later.Identity() {
+		t.Errorf("key %s due at %v and %v shares the identity %q", first.Key, first.Due, later.Due, first.Identity())
+	}
+	if got, want := first.Identity(), first.Key+"@2027-01-01T09:00:00.000000001Z"; got != want {
+		t.Errorf("identity %q, want %q", got, want)
+	}
+	zoned := first
+	zoned.Due = first.Due.In(time.FixedZone("UTC+8", 8*60*60))
+	if zoned.Identity() != first.Identity() {
+		t.Errorf("the same due time in another zone has the identity %q, want %q", zoned.Identity(), first.Identity())
+	}
+	zero := first
+	zero.Due = time.Time{}
+	if err := inputWithPayload(valid, zero, zero.Identity()).Validate(); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("zero due time: err %v, want ErrInvalid", err)
+	}
+}
+
+func samePayload(a, b core.Payload) bool {
+	switch x := a.(type) {
+	case core.ActionResultInput:
+		y, ok := b.(core.ActionResultInput)
+		if !ok || !x.Outcome.RetryAt.Equal(y.Outcome.RetryAt) {
+			return false
+		}
+		y.Outcome.RetryAt = x.Outcome.RetryAt
+		return reflect.DeepEqual(x, y)
+	case core.TimerInput:
+		y, ok := b.(core.TimerInput)
+		if !ok || !x.Due.Equal(y.Due) {
+			return false
+		}
+		y.Due = x.Due
+		return reflect.DeepEqual(x, y)
+	}
+	return false
+}
+
+// TestPayloadJSONRoundTrip checks that the payloads of the inputs the
+// executor stores, an action's result and a fired timer, decode from their
+// JSON encoding to what was encoded and remain valid with their identity.
+func TestPayloadJSONRoundTrip(t *testing.T) {
+	valid := validInputs()
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	action := valid["action"].Payload.(core.ActionResultInput)
+	timer := valid["timer"].Payload.(core.TimerInput)
+	cases := map[string]core.Input{"timer without payload": valid["timer"]}
+	for name, out := range map[string]core.ActionOutcome{
+		"result without data": {Status: core.StatusDone},
+		"result with data and retry time": {
+			Status: core.StatusFailed, Detail: "rate limited", Data: json.RawMessage(`{"place":0}`),
+			RetryAt: time.Date(2027, 1, 1, 17, 30, 0, 5, zone), Cause: "rate-limited",
+		},
+		"uncounted failure": {Status: core.StatusFailed, Detail: "lost before it started", Uncounted: true},
+	} {
+		p := action
+		p.Outcome, p.Try = out, 3
+		cases[name] = inputWithPayload(valid["action"], p, p.Identity())
+	}
+	withEntry := timer
+	withEntry.Payload = json.RawMessage(`{"attempts":2}`)
+	withEntry.Due = time.Date(2027, 1, 1, 17, 0, 0, 7, zone)
+	cases["timer with payload"] = inputWithPayload(valid["timer"], withEntry, withEntry.Identity())
+
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal(in.Payload)
+			if err != nil {
+				t.Fatalf("encode: %v", err)
+			}
+			v := reflect.New(reflect.TypeOf(in.Payload))
+			if err := json.Unmarshal(data, v.Interface()); err != nil {
+				t.Fatalf("decode %s: %v", data, err)
+			}
+			got := v.Elem().Interface().(core.Payload)
+			if !samePayload(in.Payload, got) {
+				t.Fatalf("decoded %#v from %s, want %#v", got, data, in.Payload)
+			}
+			if err := inputWithPayload(in, got, got.Identity()).Validate(); err != nil {
+				t.Fatalf("decoded payload: Validate: %v", err)
+			}
+			if got.Identity() != in.Identity {
+				t.Fatalf("decoded identity %q, want %q", got.Identity(), in.Identity)
+			}
+		})
 	}
 }
 

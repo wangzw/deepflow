@@ -165,6 +165,41 @@ func TestActionKindProperties(t *testing.T) {
 		}
 	})
 
+	t.Run("train operations", func(t *testing.T) {
+		// design-flow "与合并列车交界的判定表", the table of the engine's
+		// operations on `train`.
+		design := []core.ActionKind{
+			core.ActionHandOver,             // 交来单元
+			core.ActionAnswerReport,         // 答复
+			core.ActionUnboardForRework,     // 下车，为返工
+			core.ActionUnboardToWait,        // 下车，为等待
+			core.ActionHoldOnTrain,          // 搁置一个单元
+			core.ActionReleaseOnTrain,       // 解除一个单元
+			core.ActionUpdateHandedUnit,     // 更新单元
+			core.ActionUnboardForCancel,     // 下车，为撤销
+			core.ActionPauseProjectOnTrain,  // 暂停一个项目
+			core.ActionResumeProjectOnTrain, // 恢复一个项目
+			core.ActionSetTrainParams,       // 设定列车参数
+		}
+		var got []core.ActionKind
+		for _, k := range kinds {
+			p := k.Props()
+			if p.HandsToTrain && !p.TrainOperation {
+				t.Errorf("%s hands to train without being a train operation", k)
+			}
+			if !p.TrainOperation {
+				continue
+			}
+			got = append(got, k)
+			if p.Object != core.ObjectUnit && p.Object != core.ObjectProject {
+				t.Errorf("train operation %s is about a %s", k, p.Object)
+			}
+		}
+		if !slices.Equal(got, design) {
+			t.Fatalf("train operations %v, want %v", got, design)
+		}
+	})
+
 	t.Run("fetching", func(t *testing.T) {
 		// design-flow "脚本步骤": both run flow-fetch; design-reconcile
 		// "运行和动作" puts script steps under the sandbox, not the platform.

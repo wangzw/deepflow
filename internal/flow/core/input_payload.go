@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -55,10 +56,13 @@ type QuestionInput struct {
 }
 
 // ActionResultInput is how one execution of a recorded action ended. Its
-// identity is the action's idempotency key.
+// identity is the action's idempotency key and Try.
 type ActionResultInput struct {
 	Action  ActionRef
 	Outcome ActionOutcome
+	// Try is the outcome's ordinal among the action's recorded outcomes,
+	// from 1.
+	Try int
 }
 
 // TrainInput is an event of the project's merge train. Its identity is the
@@ -129,13 +133,17 @@ type DeliveryInput struct {
 
 // TimerInput is an entry of the timer table that fell due (design-flow
 // "核心数据结构", row 定时表); the input kind says which timer. Its identity
-// is the entry's key.
+// is the entry's key and Due.
 type TimerInput struct {
 	// Key identifies the entry; its text rules are those of
 	// ids.IdempotencyKey.
 	Key string
 	// Object is what the timer is about.
 	Object ObjectRef
+	// Due is when the entry fell due.
+	Due time.Time
+	// Payload is the entry's payload, empty when it had none.
+	Payload json.RawMessage `json:",omitempty"`
 }
 
 // Source returns SourceControl.
@@ -180,8 +188,10 @@ func (p RunInput) Identity() string { return string(p.Run) }
 // Identity returns the question's identifier.
 func (p QuestionInput) Identity() string { return string(p.Question.ID) }
 
-// Identity returns the action's idempotency key.
-func (p ActionResultInput) Identity() string { return string(p.Action.Key) }
+// Identity returns "<key>#<try>", Try in decimal.
+func (p ActionResultInput) Identity() string {
+	return string(p.Action.Key) + "#" + strconv.Itoa(p.Try)
+}
 
 // Identity returns the report number of a report event, otherwise the
 // event's sequence number, in decimal.
@@ -209,8 +219,10 @@ func (p DeliveryInput) Identity() string {
 	return string(p.Report) + "/" + strconv.Itoa(p.Number)
 }
 
-// Identity returns the entry's key.
-func (p TimerInput) Identity() string { return p.Key }
+// Identity returns "<key>@<due>", Due in UTC as RFC 3339 with nanoseconds.
+func (p TimerInput) Identity() string {
+	return p.Key + "@" + p.Due.UTC().Format(time.RFC3339Nano)
+}
 
 func (p ControlInput) validate(k InputKind) error {
 	if err := p.Request.Validate(); err != nil {
@@ -283,7 +295,7 @@ func (p ActionResultInput) validate(InputKind) error {
 	if len(p.Outcome.Data) > 0 && !json.Valid(p.Outcome.Data) {
 		return invalid("data of action %s is not JSON", a.Kind)
 	}
-	return nil
+	return positive("try of action "+string(a.Kind), int64(p.Try))
 }
 
 func (p TrainInput) validate(k InputKind) error {
@@ -353,6 +365,9 @@ func (p DeliveryInput) validate(k InputKind) error {
 func (p TimerInput) validate(InputKind) error {
 	if _, err := ids.ParseKey(p.Key); err != nil {
 		return invalid("timer key: %v", err)
+	}
+	if p.Due.IsZero() {
+		return invalid("due time missing for timer %s", p.Key)
 	}
 	return p.Object.Validate()
 }

@@ -57,10 +57,10 @@ func Question(project ids.ProjectID, at time.Time, q port.QuestionRecord) core.I
 	return input(kind, project, at, core.QuestionInput{Question: q})
 }
 
-// ActionResult returns the input of one execution of the action that ended
-// with the outcome.
+// ActionResult returns the input of the first recorded execution of the
+// action, which ended with the outcome.
 func ActionResult(project ids.ProjectID, at time.Time, a core.ActionRef, out core.ActionOutcome) core.Input {
-	return input(core.InputActionResult, project, at, core.ActionResultInput{Action: a, Outcome: out})
+	return input(core.InputActionResult, project, at, core.ActionResultInput{Action: a, Outcome: out, Try: 1})
 }
 
 // Train returns the input of the train event; its project is the input's when
@@ -110,7 +110,8 @@ func Delivery(kind core.InputKind, project ids.ProjectID, at time.Time, d core.D
 }
 
 // Timer returns the input of the timer kind (a core.InputTimer… value) whose
-// entry with the key fell due for the object.
+// entry with the key and no payload fell due for the object at the input's
+// time.
 func Timer(kind core.InputKind, project ids.ProjectID, at time.Time, key string, object core.ObjectRef) core.Input {
-	return input(kind, project, at, core.TimerInput{Key: key, Object: object})
+	return input(kind, project, at, core.TimerInput{Key: key, Object: object, Due: at})
 }
