@@ -124,8 +124,8 @@ type repointSubmission struct {
 }
 
 // Scope names the submission, which brings its unit with the unit's events
-// and plan versions, and the cause's record. The write changes no derived
-// value, so it needs no closure.
+// and plan versions, and the cause's record. The write adds no event, item or
+// constraint (C-10(2)), so it needs no closure.
 func (m *repointSubmission) Scope() model.Scope {
 	return withCause(model.Scope{Submissions: []ids.SubmissionID{m.in.Submission}}, m.in.By.Cause)
 }

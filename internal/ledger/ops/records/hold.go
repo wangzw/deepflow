@@ -76,8 +76,8 @@ type updateHold struct {
 }
 
 // Scope names the hold, which brings its item and counterpart, the awaited
-// pending item and the cause's record. The write changes no derived value, so
-// it needs no closure.
+// pending item and the cause's record. The write adds no event, item or
+// constraint (C-10(2)), so it needs no closure.
 func (m *updateHold) Scope() model.Scope {
 	s := model.Scope{Holds: []ids.HoldID{m.in.Hold}}
 	return withCause(withAwaited(s, m.in.Awaiting), m.in.By.Cause)
@@ -124,7 +124,8 @@ type releaseHold struct {
 }
 
 // Scope names the hold, which brings its item and counterpart, and the cause's
-// record. The write changes no derived value, so it needs no closure.
+// record. The write adds no event, item or constraint (C-10(2)), so it needs
+// no closure.
 func (m *releaseHold) Scope() model.Scope {
 	return withCause(model.Scope{Holds: []ids.HoldID{m.in.Hold}}, m.in.By.Cause)
 }

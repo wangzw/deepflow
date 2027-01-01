@@ -12,8 +12,8 @@ type recordSize struct {
 }
 
 // Scope names the event, which brings its item with the item's events and
-// records, and the cause's record. The write changes no derived value, so it
-// needs no closure.
+// records, and the cause's record. The write adds no event, item or
+// constraint (C-10(2)), so it needs no closure.
 func (m *recordSize) Scope() model.Scope {
 	return withCause(model.Scope{Events: []ids.EventID{m.in.Event}}, m.in.By.Cause)
 }
