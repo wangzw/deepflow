@@ -71,7 +71,7 @@ func DecidedSet(s *Snapshot, in Input, objects []ObjectRef, reg Registered, rel 
 	}
 	seeds := d.resolve(append(d.name(named), reg.Changed...))
 	d.relate(seeds)
-	d.widen(s, in, reg, seeds)
+	d.widen(s, in, reg, named)
 	return d.result()
 }
 
@@ -165,11 +165,6 @@ func (d *decision) relate(seeds []port.ItemInfo) {
 		}
 	}
 }
-
-// widen is where the classes that do not follow from the seeds' relations
-// go: running engineers, urgent units during a fault and the whole project.
-// It adds nothing.
-func (d *decision) widen(s *Snapshot, in Input, reg Registered, seeds []port.ItemInfo) {}
 
 func (d *decision) result() Decided {
 	out := d.out
