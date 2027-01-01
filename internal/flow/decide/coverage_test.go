@@ -12,7 +12,9 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/core/tablecheck"
 	"github.com/wangzw/deepflow/internal/flow/decide"
+	"github.com/wangzw/deepflow/internal/flow/decide/plans"
 	"github.com/wangzw/deepflow/internal/flow/decide/projects"
+	"github.com/wangzw/deepflow/internal/flow/decide/review"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
 )
 
@@ -25,7 +27,9 @@ var complete = []string{"评审中"}
 // registers are the functions of the decision units that decide.Rules calls.
 var registers = map[string]func(*core.Rules) error{
 	"stop":     stop.Register,
+	"review":   review.Register,
 	"projects": projects.Register,
+	"plans":    plans.Register,
 }
 
 // entries maps every cell of every registry of r, and every next-step row, to
