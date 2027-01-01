@@ -6,6 +6,8 @@
 // call and every completion it models raises the change sequence. Calls
 // returns every read made. FakeFlusher is a queue.Flusher that records the
 // runs flushed; SetError scripts its result.
+//
+// Fake does not check that the ctx of a read carries a tenant.
 package telemetrytest
 
 import (

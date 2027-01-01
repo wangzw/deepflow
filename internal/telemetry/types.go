@@ -140,6 +140,8 @@ type Usage struct {
 	Requests, Errors int64
 }
 
+// add sums with plain `+`: a total of int64 micro-USD or counts cannot
+// overflow at realistic volumes, so the sums are not checked.
 func (u Usage) add(m ModelUsage) Usage {
 	return Usage{
 		Tokens:       u.Tokens.Add(m.Tokens),

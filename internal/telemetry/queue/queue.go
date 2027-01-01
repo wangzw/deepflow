@@ -32,7 +32,7 @@ type Queue struct {
 }
 
 // New returns a queue holding at most capacity events. now gives the time
-// that dates a drop.
+// that dates a drop. New panics when capacity is not positive or now is nil.
 func New(capacity int, now func() time.Time) *Queue {
 	if capacity <= 0 {
 		panic("telemetry/queue: capacity must be positive")
