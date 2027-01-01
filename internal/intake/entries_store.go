@@ -215,7 +215,7 @@ func entryFromRow(r entryRow) Entry {
 			Session:  ids.SessionID(r.SessionID),
 			Item:     ids.ItemID(r.ItemID),
 			Answers:  EntryNo(r.AnswersNo),
-			Question: r.Text,
+			Question: r.Words,
 		}
 	}
 	return e

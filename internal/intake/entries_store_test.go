@@ -245,6 +245,35 @@ func TestAppendEntryNumbersAndKeys(t *testing.T) {
 	}
 }
 
+// TestTellAnswerEntryReadsBack checks that an answer entry comes back from
+// appendEntry, and from its stored row when its key is appended again, with
+// the words answered as the question and its own text as the answer.
+func TestTellAnswerEntryReadsBack(t *testing.T) {
+	h := openIntakeDB(t)
+	ctx := inTenant(t, tenantA)
+	conv := ids.New[ids.ConversationID]()
+	session, item := ids.New[ids.SessionID](), ids.New[ids.ItemID]()
+	e := intake.NewEntry{
+		Conversation: conv, Kind: intake.EntryAnswer, Time: born, Text: "unit 7 is next", Key: "reply-1",
+		Session: session, Item: item, Words: "which unit is next?", Answers: 3, Settled: true,
+	}
+	want := intake.Answer{Session: session, Item: item, Answers: 3, Question: "which unit is next?"}
+
+	first, created := appendIn(t, ctx, h, e)
+	again, repeated := appendIn(t, ctx, h, e)
+	if !created || repeated {
+		t.Fatalf("appends created %v, %v; want the first only", created, repeated)
+	}
+	for _, c := range []struct {
+		name string
+		got  intake.Entry
+	}{{"appended", first}, {"read back", again}} {
+		if c.got.Kind != intake.EntryAnswer || c.got.Text != e.Text || c.got.Answer == nil || *c.got.Answer != want {
+			t.Errorf("%s answer = %s %q %+v, want %q answering with %+v", c.name, c.got.Kind, c.got.Text, c.got.Answer, e.Text, want)
+		}
+	}
+}
+
 // TestUpdateEntryChangesOneEntry checks that updateEntry sets only the fields
 // the change names and updated_at on one entry of the caller's tenant.
 func TestUpdateEntryChangesOneEntry(t *testing.T) {
