@@ -213,8 +213,8 @@ func (r *reading) projectView() error {
 	return r.urgent()
 }
 
-// loadedBatch returns the batch b stores: the row of its task holds the number
-// of interface lists, and a member's detail its note.
+// loadedBatch returns the batch b stores: the row of its task holds the version
+// of its interface list, and a member's detail its note.
 func loadedBatch(b store.PlanBatch) (core.Batch, error) {
 	v := core.Batch{No: b.No, Task: b.Task, Stage: flow.BatchStage(b.Step), Since: b.CreatedAt, Run: b.Run}
 	if len(b.Reasons) > 0 {

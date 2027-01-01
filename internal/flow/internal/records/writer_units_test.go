@@ -287,7 +287,7 @@ func TestWriteBatchesDispatcherAndFaults(t *testing.T) {
 }
 
 // TestWriteBatchPlanFields checks that a batch stores its run, reasons,
-// members' notes and interface count, the interface count as a member row of
+// members' notes and interface list version, the version as a member row of
 // the batch's task, and replaces the notes whole: a later write without a
 // note for a member clears that member's stored detail.
 func TestWriteBatchPlanFields(t *testing.T) {
@@ -313,7 +313,7 @@ func TestWriteBatchPlanFields(t *testing.T) {
 	for i, m := range b.Members {
 		members[i] = string(m.Unit) + "/" + m.Conclusion
 		if m.Unit == "task-a" && m.Version != 3 {
-			t.Errorf("the task's member row has version %d, want the interface count 3", m.Version)
+			t.Errorf("the task's member row has version %d, want the interface list version 3", m.Version)
 		}
 	}
 	if want := []string{"unit-a/", "unit-b/failed", "task-a/"}; !slices.Equal(members, want) {

@@ -516,11 +516,10 @@ type Batch struct {
 	Failed []ids.ItemID
 	// Since is when the batch was formed (计划的批).
 	Since time.Time
-	// Run is the dispatcher run that collates the batch, empty before one
-	// was started (计划的批).
+	// Run is the architect run that formed the batch (计划的批).
 	Run ids.RunID
-	// Interfaces is the number of interface lists the task's architect
-	// returned for the batch (计划的批).
+	// Interfaces is the version of the task's interface list in the batch,
+	// 0 when it has none (计划的批).
 	Interfaces int
 	// Reasons are why the batch, or a member, did not pass validation
 	// (计划的批).

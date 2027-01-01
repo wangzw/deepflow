@@ -302,7 +302,7 @@ func TestCheckComputesChainDepth(t *testing.T) {
 			t.Errorf("asked the ledger for %v, want the chain cut at the limit", ledger.asked)
 		}
 	})
-	t.Run("within the limit", func(t *testing.T) {
+	t.Run("past the limit", func(t *testing.T) {
 		got := depthOf(t, newChainLedger(ledgerDeps), 3, []port.ItemRef{unit("u3"), unit("u5")}, nil)
 		if got["u3"] != 4 || got["u5"] != 1 {
 			t.Errorf("depths = %v, want u3 at 4 past the limit and u5 at 1", got)

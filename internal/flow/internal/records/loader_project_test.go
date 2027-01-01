@@ -239,7 +239,7 @@ func TestLoadServiceLevel(t *testing.T) {
 }
 
 // TestLoadProjectPlanFields checks that a batch is read back with its run,
-// reasons, notes and interface count, the task's member row kept out of the
+// reasons, notes and interface list version, the task's member row kept out of the
 // members, and that an entry running is read as running.
 func TestLoadProjectPlanFields(t *testing.T) {
 	r := open(t)
