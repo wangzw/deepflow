@@ -25,6 +25,8 @@ type Snapshot struct {
 	// Periods are the excluded periods the collector read or recorded; the
 	// implementation of Elapsed is built from them.
 	Periods []Period
+	// LastAlive is the latest alive instant in reconcile's store; zero when none.
+	LastAlive time.Time
 	// Limits are the time limits per project and the service default.
 	Limits LimitSet
 	// Unprocessed lists, per project, the items whose ledger, agent or train
