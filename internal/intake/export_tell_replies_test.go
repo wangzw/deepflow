@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // Exports of the reply reader for the external test package.
@@ -16,6 +18,20 @@ var (
 	TellSkipMessage       = tellSkipMessage
 	TellPassFailedMessage = tellPassFailedMessage
 )
+
+// TellRegistry is the registry of tells being registered; a test makes its
+// own, apart from the one of the process.
+type TellRegistry = tellRegistry
+
+func NewTestTellRegistry() *TellRegistry {
+	return &tellRegistry{keys: map[ids.IdempotencyKey]int{}, ended: make(chan struct{})}
+}
+
+func (g *tellRegistry) Enter(key ids.IdempotencyKey) func() { return g.enter(key) }
+func (g *tellRegistry) Mark() uint64                        { return g.mark() }
+func (g *tellRegistry) Check(key ids.IdempotencyKey, since uint64) error {
+	return g.check(key, since)
+}
 
 // Pass runs one pass, Run reads until ctx ends, SetPause sets the pause after
 // a failing pass and SetBatch the most items of each stream a pass reads.

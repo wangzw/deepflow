@@ -49,21 +49,24 @@ type tellRegistry struct {
 
 // enter marks key as being registered. It is called before TellFlow.Tell; the
 // function it returns is called once the registration has committed or
-// failed.
+// failed. Calling it again does nothing.
 func (g *tellRegistry) enter(key ids.IdempotencyKey) (leave func()) {
 	g.mu.Lock()
 	g.keys[key]++
 	g.mu.Unlock()
-	return func() {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		if g.keys[key]--; g.keys[key] == 0 {
-			delete(g.keys, key)
-		}
-		g.count++
-		close(g.ended)
-		g.ended = make(chan struct{})
+	var once sync.Once
+	return func() { once.Do(func() { g.leave(key) }) }
+}
+
+func (g *tellRegistry) leave(key ids.IdempotencyKey) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.keys[key]--; g.keys[key] == 0 {
+		delete(g.keys, key)
 	}
+	g.count++
+	close(g.ended)
+	g.ended = make(chan struct{})
 }
 
 // mark returns the number of registrations ended so far. A pass takes it

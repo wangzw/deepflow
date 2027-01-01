@@ -118,12 +118,15 @@ func tellAwait[T any](t *testing.T, ch <-chan T, what string) T {
 func tellStart(t *testing.T, ctx context.Context, r *intake.TellReplyReader) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(ctx)
-	t.Cleanup(cancel)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		r.Run(ctx)
 	}()
+	t.Cleanup(func() {
+		cancel()
+		tellAwait(t, done, "the reader to return at cleanup")
+	})
 	return func() {
 		t.Helper()
 		cancel()
@@ -522,5 +525,34 @@ func TestReplyReaderWaitsForFlowChange(t *testing.T) {
 	stop()
 	if logged := tellLogged(e.logs); len(logged) != 0 {
 		t.Errorf("logged %q, want nothing", logged)
+	}
+}
+
+// TestTellRegistryCountsEndedRegistrations checks that a pass whose
+// transaction began before a registration ended is told to run again even
+// when no key is being registered any more, and that a second call of leave
+// ends nothing.
+func TestTellRegistryCountsEndedRegistrations(t *testing.T) {
+	const key = ids.IdempotencyKey("k")
+	g := intake.NewTestTellRegistry()
+
+	since := g.Mark()
+	g.Enter(key)()
+	if err := g.Check(key, since); err == nil {
+		t.Errorf("Check after a registration ended since mark = nil, want an error")
+	}
+	if err := g.Check(key, g.Mark()); err != nil {
+		t.Errorf("Check with a fresh mark and no registration under way = %v, want nil", err)
+	}
+
+	first, second := g.Enter(key), g.Enter(key)
+	first()
+	first()
+	if err := g.Check(key, g.Mark()); err == nil {
+		t.Errorf("Check with a second registration under way after a repeated leave = nil, want an error")
+	}
+	second()
+	if err := g.Check(key, g.Mark()); err != nil {
+		t.Errorf("Check after both registrations left = %v, want nil", err)
 	}
 }
