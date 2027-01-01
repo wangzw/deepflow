@@ -115,6 +115,11 @@ func (p Plan) Validate() error {
 	return nil
 }
 
+func (p Plan) zero() bool {
+	return p.Row == "" && p.Verdict == "" && p.Stall == nil &&
+		len(p.Ledger)+len(p.Flow)+len(p.Actions)+len(p.Bound) == 0
+}
+
 func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
 	if slices.Contains(ledger, nil) || slices.Contains(flow, nil) {
 		return invalid("nil write")

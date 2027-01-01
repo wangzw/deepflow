@@ -96,6 +96,56 @@ func TestRouteValidate(t *testing.T) {
 	}
 }
 
+// TestRegistrationValidate checks that a registration holds one plan per
+// route at the route's index, the zero Plan for a trigger route, and that
+// Validate refuses a plan skipped, put at a trigger route or missing at
+// another route, a malformed route and a malformed input.
+func TestRegistrationValidate(t *testing.T) {
+	unit := core.Route{Table: core.TableUnits, Input: "送审核对的结果", Object: unitObject}
+	trigger := core.Route{Table: core.TableTrigger, Object: taskObject}
+	plan := core.Plan{Row: planRow, Verdict: core.VerdictApply}
+	cases := []struct {
+		name string
+		r    core.Registration
+		ok   bool
+	}{
+		{"a plan per route, zero for the trigger", core.Registration{
+			Input: evalInput(), Routes: []core.Route{unit, trigger}, Plans: []core.Plan{plan, {}},
+		}, true},
+		{"trigger first", core.Registration{
+			Input: evalInput(), Routes: []core.Route{trigger, unit}, Plans: []core.Plan{{}, plan},
+		}, true},
+		{"no route", core.Registration{Input: evalInput()}, true},
+		{"trigger route skipped", core.Registration{
+			Input: evalInput(), Routes: []core.Route{trigger, unit}, Plans: []core.Plan{plan},
+		}, false},
+		{"plan at the trigger route", core.Registration{
+			Input: evalInput(), Routes: []core.Route{unit, trigger}, Plans: []core.Plan{plan, plan},
+		}, false},
+		{"zero plan at a table's route", core.Registration{
+			Input: evalInput(), Routes: []core.Route{unit, trigger}, Plans: []core.Plan{{}, {}},
+		}, false},
+		{"plan that fails validation", core.Registration{
+			Input: evalInput(), Routes: []core.Route{unit}, Plans: []core.Plan{{Row: planRow}},
+		}, false},
+		{"malformed route", core.Registration{
+			Input: evalInput(), Routes: []core.Route{{Table: core.TableUnits, Object: unitObject}}, Plans: []core.Plan{plan},
+		}, false},
+		{"malformed input", core.Registration{Routes: []core.Route{unit}, Plans: []core.Plan{plan}}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.r.Validate()
+			switch {
+			case c.ok && err != nil:
+				t.Fatalf("Validate: %v", err)
+			case !c.ok && !errors.Is(err, core.ErrInvalid):
+				t.Fatalf("Validate: err %v, want ErrInvalid", err)
+			}
+		})
+	}
+}
+
 // TestOtherRules checks that the registry of the inputs outside the decision
 // tables keeps one rule per input name, in Rules.Other, and refuses a second
 // or malformed one.
