@@ -5,8 +5,8 @@
 // generates values with New: external generates ProjectID; flow generates
 // RequirementID and ReportID; intake generates ConversationID; ledger
 // generates ItemID, EventID, HoldID, SubmissionID, ApprovalID, DecisionID
-// and PendingID; agent generates SessionID and RunID; exec generates
-// SandboxID and CommandID. Every other module treats the values as opaque.
+// and PendingID; agent generates RunID and derives SessionID from the
+// tenant and the start key; exec generates SandboxID and CommandID. Every other module treats the values as opaque.
 package ids
 
 import (
