@@ -19,6 +19,7 @@ func TestBlockAllowed(t *testing.T) {
 		"emphasis":        "*a* and **b** and `c`",
 		"web link":        "see [x](https://example.com) and <http://example.com>",
 		"raw html":        "Vec<T> and <type>\n\n<div>\nblock\n</div>",
+		"bare url, email": "see https://example.com/a\n\n- write to a@b.c",
 		"chinese":         "中文段落，带标点。",
 	}
 	for name, src := range cases {

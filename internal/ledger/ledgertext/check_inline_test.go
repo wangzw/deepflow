@@ -41,6 +41,8 @@ func TestInlineAllowed(t *testing.T) {
 		"see <http://example.com>",
 		"中文文字，带标点。",
 		"Vec<T> and <type> stay text",
+		"bare https://example.com/a and mailto:a@b.c stay text",
+		"write to a@b.c",
 	} {
 		if err := Reason.Check("f", src); err != nil {
 			t.Errorf("%q: %v", src, err)
