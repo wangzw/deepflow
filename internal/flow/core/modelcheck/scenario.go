@@ -1,0 +1,264 @@
+package modelcheck
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/wangzw/deepflow/internal/flow/core"
+)
+
+// Scenario is one exploration of the flow model: the world it starts from,
+// the engine's rules and stages, how actions execute, the events from
+// outside the engine, the budgets of the adverse ones, and what is checked
+// besides the built-in properties (design-flow "算法保持的性质和验证").
+type Scenario struct {
+	// Name names the scenario in failures and logs.
+	Name string
+	// World is the world the exploration starts from: NewWorld of a coretest
+	// snapshot and a LedgerModel, with the sessions running listed in
+	// Sessions and Runs, and a record in Actions for each advancing action of
+	// the snapshot that properties 2 and 7 need, since NewWorld records none.
+	// Run explores a copy.
+	World *World
+	// Rules are the decision rules, normally decide.Rules(): Run registers
+	// with Rules.Register and decides next steps with Rules.NextStep where
+	// Stages leaves Register or Next nil.
+	Rules *core.Rules
+	// Stages are the engine's stages; Routes is required.
+	Stages Stages
+	// Actions execute the recorded actions, by kind.
+	Actions map[core.ActionKind]ActionModel
+	// Sources are the origins of events outside the engine.
+	Sources []Source
+	// Budgets replace the world's: how many more events of each budget class
+	// may happen.
+	Budgets map[string]int
+	// Ceiling is how many worlds the exploration may reach, at most 1.2
+	// times the count measured when it was chosen.
+	Ceiling int
+	// Properties are checked besides the built-in ones.
+	Properties []Property
+	// Goal reports whether a world is the end every world must be able to
+	// reach (property 7); nil means every unit and task of the project has
+	// ended and no recorded action is unfinished.
+	Goal func(w *World) bool
+	// Rows are design rows, written like core.Plan.Row, each of which some
+	// plan registered or next step applied must name over the explored
+	// worlds; a cell's rule serving only one of the rows that share its
+	// cell shows here.
+	Rows []string
+	// NoAgreement switches the agreement check off; only a scenario that
+	// runs with it in the deep tier may (decision 1442).
+	NoAgreement bool
+}
+
+// markGoal is the mark bit of the worlds at the scenario's goal.
+const markGoal = 0
+
+// edge is a move as the explorer walks it, with the same input processed
+// over every open object for the agreement check.
+type edge struct {
+	Move
+	whole *Move
+}
+
+func (e edge) String() string { return e.Label }
+
+// runner holds what one run of a scenario checks.
+type runner struct {
+	sc    Scenario
+	model *Model
+	// whole is the model that decides every open object, nil without the
+	// agreement check.
+	whole *Model
+	props []Property
+	kinds map[string]Kind
+	// reach are the kinds of the moves property 7 may reach the goal by.
+	reach Kinds
+	goal  func(*World) bool
+	named map[string]bool
+}
+
+// Run explores sc breadth first. On every world and move it checks the
+// built-in properties 1, 2, 3, 7, 13 and 19 and sc.Properties, and, unless
+// switched off, decision 1442's agreement of the decided set with deciding
+// every open object. Once the exploration is complete, it checks that the
+// goal is reachable from every world by normal moves and time passing, the
+// adverse budget classes left out (property 7), and that every row of
+// sc.Rows was named. It reports each failure through t.Errorf, a failed check
+// with its shortest trace, logs the statistics and returns them.
+func Run(t testing.TB, sc Scenario) Stats {
+	t.Helper()
+	r, err := newRunner(sc)
+	if err != nil {
+		t.Errorf("scenario %s: %v", sc.Name, err)
+		return Stats{}
+	}
+	g, err := Explore(r.system())
+	st := g.Stats()
+	t.Logf("scenario %s: %s rows-named=%d", sc.Name, st, len(r.named))
+	if err != nil {
+		t.Errorf("scenario %s: %v", sc.Name, err)
+		return st
+	}
+	if err := g.CannotReach(-1, markGoal, r.reach, "property 7: reaching the end"); err != nil {
+		t.Errorf("scenario %s: %v", sc.Name, err)
+	}
+	for _, row := range sc.Rows {
+		if !r.named[row] {
+			t.Errorf("scenario %s: no plan or next step names row %s over %d worlds", sc.Name, row, st.States)
+		}
+	}
+	return st
+}
+
+func newRunner(sc Scenario) (*runner, error) {
+	st := sc.Stages
+	switch {
+	case sc.World == nil:
+		return nil, errors.New("no world to start from")
+	case st.Routes == nil:
+		return nil, errors.New("no routing stage")
+	case sc.Rules == nil && (st.Register == nil || st.Next == nil):
+		return nil, errors.New("no rules for the registration or the next stage")
+	}
+	if st.Register == nil {
+		st.Register = sc.Rules.Register
+	}
+	if st.Next == nil {
+		st.Next = sc.Rules.NextStep
+	}
+	props := append(builtIn(st.Next), sc.Properties...)
+	st.Register, st.Next = validPlans(st.Register), advancingOnce(st.Next)
+	r := &runner{
+		sc:    sc,
+		model: &Model{Stages: st, Actions: sc.Actions, Sources: sc.Sources},
+		props: props,
+		kinds: map[string]Kind{"": 0},
+		goal:  sc.Goal,
+		named: map[string]bool{},
+	}
+	if !sc.NoAgreement && st.Decided != nil {
+		whole := *r.model
+		whole.Stages.Decided = nil
+		r.whole = &whole
+	}
+	for i, class := range slices.Sorted(maps.Keys(sc.Budgets)) {
+		if i+1 >= kindLimit {
+			return nil, fmt.Errorf("more than %d budget classes", kindLimit-1)
+		}
+		r.kinds[class] = Kind(i + 1)
+	}
+	r.reach = KindsOf(0)
+	if k, ok := r.kinds[ClassTime]; ok {
+		r.reach |= KindsOf(k)
+	}
+	if r.goal == nil {
+		r.goal = ended
+	}
+	return r, nil
+}
+
+func (r *runner) system() *System[*World, edge] {
+	w := r.sc.World.Clone()
+	w.Budgets = maps.Clone(r.sc.Budgets)
+	return &System[*World, edge]{
+		Initial: w,
+		Next:    r.next,
+		Key:     func(w *World, buf []byte) []byte { return w.AppendKey(buf) },
+		State:   r.state,
+		Step:    r.step,
+		Marks: func(w *World) uint64 {
+			if r.goal(w) {
+				return 1 << markGoal
+			}
+			return 0
+		},
+		Ceiling: r.sc.Ceiling,
+	}
+}
+
+// next emits the moves out of w; each move that processes an input carries
+// the same input processed over every open object. Both models process the
+// inputs in the same order.
+func (r *runner) next(w *World, emit func(Transition[*World, edge])) error {
+	var moves, whole []Move
+	if err := r.model.Moves(w, func(mv Move) { moves = append(moves, mv) }); err != nil {
+		return err
+	}
+	if r.whole != nil {
+		if err := r.whole.deliveries(w, func(mv Move) { whole = append(whole, mv) }); err != nil {
+			return fmt.Errorf("over every open object: %w", err)
+		}
+	}
+	for _, mv := range moves {
+		e := edge{Move: mv}
+		if mv.Step != nil && mv.Step.Before != nil && len(whole) > 0 {
+			e.whole, whole = &whole[0], whole[1:]
+		}
+		emit(Transition[*World, edge]{Kind: r.kinds[mv.Class], Label: e, To: mv.To})
+	}
+	return nil
+}
+
+func (r *runner) state(w *World) error {
+	for _, p := range r.props {
+		if p.State == nil {
+			continue
+		}
+		if err := p.State(w); err != nil {
+			return fmt.Errorf("%s: %w", p.Name, err)
+		}
+	}
+	return nil
+}
+
+// step names the rows of the move's plans and next steps, compares it with
+// the same input over every open object, and runs the properties' checks.
+func (r *runner) step(from *World, t Transition[*World, edge]) error {
+	mv := t.Label
+	if mv.Step != nil {
+		for _, p := range mv.Step.Plans {
+			if p.Row != "" {
+				r.named[p.Row] = true
+			}
+		}
+		for _, n := range mv.Step.Next {
+			r.named[n.Row] = true
+		}
+	}
+	if mv.whole != nil {
+		if err := agree(mv.Move, *mv.whole); err != nil {
+			return err
+		}
+	}
+	for _, p := range r.props {
+		if p.Step == nil {
+			continue
+		}
+		if err := p.Step(from, mv.Move); err != nil {
+			return fmt.Errorf("%s: %w", p.Name, err)
+		}
+	}
+	return nil
+}
+
+// ended is the default goal: every unit and task of the project has ended
+// and no recorded action is unfinished.
+func ended(w *World) bool {
+	s := w.Snapshot
+	for _, u := range s.Units {
+		if u.Ledger.Project == s.Project && !u.Ledger.Status.Ended() {
+			return false
+		}
+	}
+	for _, t := range s.Tasks {
+		if t.Ledger.Project == s.Project && !t.Ledger.Status.Ended() {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(w.Actions, func(r ActionRecord) bool { return r.Phase != PhaseFinished })
+}

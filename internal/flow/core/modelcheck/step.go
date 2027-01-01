@@ -173,7 +173,7 @@ func (w *World) openObjects() []core.ObjectRef {
 		}
 	}
 	objs := refs(units, tasks, reports)
-	objs = append(objs, core.ObjectRef{Kind: core.ObjectProject, ID: string(s.Project)})
+	objs = append(objs, core.ObjectRef{Kind: core.ObjectProject})
 	for _, b := range slices.Sorted(maps.Keys(s.ProjectView.Faults)) {
 		if s.ProjectView.Faults[b].Step != core.FaultNone {
 			objs = append(objs, core.ObjectRef{Kind: core.ObjectTargetBranch, ID: b})
@@ -205,7 +205,7 @@ func (w *World) decidedObjects(d core.Decided) ([]core.ObjectRef, error) {
 	}
 	objs := refs(units, tasks, d.Reports)
 	if d.Dispatcher {
-		objs = append(objs, core.ObjectRef{Kind: core.ObjectProject, ID: string(w.Snapshot.Project)})
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectProject})
 	}
 	return objs, nil
 }

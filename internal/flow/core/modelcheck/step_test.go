@@ -17,7 +17,7 @@ import (
 var (
 	taskRef    = core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}
 	reportRef  = core.ObjectRef{Kind: core.ObjectReport, ID: string(report)}
-	projectRef = core.ObjectRef{Kind: core.ObjectProject, ID: string(project)}
+	projectRef = core.ObjectRef{Kind: core.ObjectProject}
 	revisit    = coretest.Timer(core.InputTimerRevisit, project, t0, "revisit-1", unitRef)
 )
 
