@@ -29,7 +29,7 @@ type FetchRequest struct {
 	Repo string `config:"repo"`
 	// URL is the project's registered remote address.
 	URL string `config:"url"`
-	// Targets are the branches fetched: at least one, each once.
+	// Targets are the branches fetched: at least one, each once, none with a comma.
 	Targets []string `config:"target"`
 	// Tips are commits looked for on every fetched target, each once; optional.
 	Tips []string `config:"tip"`
@@ -216,7 +216,7 @@ func (q FetchRequest) Validate() error {
 	if len(q.Targets) == 0 {
 		p.add("target", "missing")
 	}
-	p.list("target", q.Targets, validBranchName, badBranch)
+	p.list("target", q.Targets, validListedBranch, badListedBranch)
 	p.list("tip", q.Tips, validCommit, badCommit)
 	return p.err()
 }
@@ -400,9 +400,16 @@ func (p problems) Error() string {
 }
 
 const (
-	badBranch = "not a valid branch name"
-	badCommit = "not a full lowercase commit id"
+	badBranch       = "not a valid branch name"
+	badListedBranch = "not a valid branch name without a comma"
+	badCommit       = "not a full lowercase commit id"
 )
+
+// validListedBranch reports whether a branch name can be one value of a list argument:
+// the command line splits list values at commas.
+func validListedBranch(name string) bool {
+	return validBranchName(name) && !strings.Contains(name, ",")
+}
 
 func validPath(v string) bool { return filepath.IsAbs(v) && filepath.Clean(v) == v }
 
