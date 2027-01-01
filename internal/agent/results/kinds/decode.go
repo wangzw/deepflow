@@ -28,11 +28,12 @@ var (
 // Decode decodes a result document into the Go type of the kind its kind
 // member names, then checks that the kind's local identifiers do not repeat.
 // Member names match exactly; unknown members, members of the wrong JSON type
-// and data after the document are errors. Decode does not check required
-// members, value sets or forms: callers decode documents that passed the
-// kind's schema. An integer member written with a zero fraction or an exponent,
-// which the schema counts as an integer, decodes to its value. The error wraps
-// ErrUnknownKind or ErrMalformed. Safe for concurrent use.
+// and data after the document are errors, as is an integer member outside
+// ±(2^53-1). Decode does not check required members, value sets or forms:
+// callers decode documents that passed the kind's schema. An integer member
+// written with a zero fraction or an exponent, which the schema counts as an
+// integer, decodes to its value. The error wraps ErrUnknownKind or
+// ErrMalformed. Safe for concurrent use.
 func Decode(data []byte) (Result, error) {
 	return global.decode(data)
 }
@@ -165,8 +166,8 @@ func canonicalValue(v any, t reflect.Type, ptr string) (any, error) {
 			return nil, wrongType(ptr, "an integer")
 		}
 		i, ok := integerValue(n.String(), t.Bits())
-		if !ok {
-			return nil, fmt.Errorf("%w: %s: %s is not an integer that fits %v", ErrMalformed, displayPointer(ptr), n, t)
+		if !ok || i > maxSafeInteger || i < -maxSafeInteger {
+			return nil, fmt.Errorf("%w: %s: %s is not an integer within ±%d that fits %v", ErrMalformed, displayPointer(ptr), n, int64(maxSafeInteger), t)
 		}
 		return i, nil
 	default:

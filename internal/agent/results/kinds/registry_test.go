@@ -203,6 +203,10 @@ func TestDecode(t *testing.T) {
 		{"a fractional integer", `{"kind": "sample.rules", "count": 1.5}`, "/count"},
 		{"an integer out of range", `{"kind": "sample.rules", "count": 1e30}`, "/count"},
 		{"an integer with a huge exponent", `{"kind": "sample.rules", "count": 1e-999999999999}`, "/count"},
+		{"an integer above the safe range", `{"kind": "sample.rules", "count": 9007199254740992}`, "/count"},
+		{"an integer below the safe range", `{"kind": "sample.rules", "count": -9007199254740992}`, "/count"},
+		{"an integer above the safe range with a zero fraction", `{"kind": "sample.rules", "count": 9007199254740992.0}`, "/count"},
+		{"an integer above the safe range with an exponent", `{"kind": "sample.rules", "count": 9007200000000000e0}`, "/count"},
 		{"a time that does not exist", `{"kind": "sample.rules", "at": "2027-02-30T00:00:00Z"}`, "/at"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -232,6 +236,7 @@ func TestDecode(t *testing.T) {
 		{"0.002E3", 2},
 		{"-0.0", 0},
 		{"9007199254740991", 9007199254740991},
+		{"-9007199254740991", -9007199254740991},
 	} {
 		t.Run("the integer "+c.literal, func(t *testing.T) {
 			res, err := testRegistry(t).decode([]byte(`{"kind": "sample.rules", "count": ` + c.literal + `}`))
