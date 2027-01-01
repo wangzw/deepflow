@@ -30,6 +30,9 @@ type Forge interface {
 	// Recognize reports whether a remote URL (HTTPS, ssh:// or scp-like)
 	// belongs to this forge. The returned Repo holds no user information.
 	Recognize(remote string) (Repo, bool)
+	// BranchURL is the web link of a branch, each "/"-separated segment
+	// escaped as a URL path segment. It never reads the forge.
+	BranchURL(repo Repo, branch string) string
 	// ReadRepo reads the repository's identity and default branch.
 	ReadRepo(ctx context.Context, repo Repo) (RepoInfo, error)
 

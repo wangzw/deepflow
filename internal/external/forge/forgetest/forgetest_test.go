@@ -84,6 +84,16 @@ func TestFakeForgeRecognize(t *testing.T) {
 			t.Errorf("Recognize(%q) = %+v, want refused", remote, r)
 		}
 	}
+	for remote, want := range map[string]string{
+		"git@forge.test:owner/re@po.git":   "owner/re@po",
+		"forge.test:owner/re@po":           "owner/re@po",
+		"ssh://git@forge.test/owner/re@po": "owner/re@po",
+	} {
+		r, ok := f.Recognize(remote)
+		if !ok || r.Path != want {
+			t.Errorf("Recognize(%q) = %+v, %v; want %q", remote, r, ok, want)
+		}
+	}
 }
 
 func TestFakeForgeListOrderAndPaging(t *testing.T) {
@@ -241,6 +251,7 @@ func TestFakeForgeApplyThenVerify(t *testing.T) {
 			return forge.Op{Kind: forge.OpStartCheck, Branch: "feature", Target: "main", Head: "f1"}
 		}},
 		{"retry-check", func(f *forgetest.Forge) forge.Op {
+			f.SetConclusion(repo, "f1", failedRetryable())
 			out, err := f.Apply(ctx, repo, forge.Op{Kind: forge.OpStartCheck, Branch: "feature", Target: "main", Head: "f1"})
 			if err != nil {
 				t.Fatal(err)
@@ -589,5 +600,117 @@ func TestFakeGate(t *testing.T) {
 	}
 	if n := len(g.Admits()); n != 2 {
 		t.Fatalf("Admits = %d", n)
+	}
+}
+
+func failedRetryable() external.Conclusion {
+	return external.Conclusion{
+		State:    external.ConclusionFailed,
+		Runs:     []external.Run{{Name: "build"}},
+		Evidence: []external.Evidence{{Check: "build", Retryable: true}},
+	}
+}
+
+func TestFakeForgeRetryBranchCheck(t *testing.T) {
+	ctx := context.Background()
+	op := forge.Op{Kind: forge.OpRetryBranchCheck, Branch: "main", Head: "c1"}
+
+	t.Run("failed retryable", func(t *testing.T) {
+		f, _ := newForge()
+		f.SetConclusion(repo, "c1", failedRetryable())
+		v, err := f.Verify(ctx, repo, op, nil)
+		if err != nil || v.Applied || v.Reruns != 0 {
+			t.Fatalf("Verify(nil) = %+v, %v; want not applied, count 0", v, err)
+		}
+		if _, err = f.Apply(ctx, repo, op); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.BranchReruns(repo, "main", "c1"); n != 1 {
+			t.Fatalf("BranchReruns = %d, want 1", n)
+		}
+		c, _ := f.BranchConclusion(ctx, repo, "main", "c1")
+		if c.State != external.ConclusionPending || len(c.Runs) != 0 || len(c.Evidence) != 0 {
+			t.Fatalf("conclusion after the re-run = %+v", c)
+		}
+		v, err = f.Verify(ctx, repo, op, &forge.Sent{Reruns: 0})
+		if err != nil || !v.Applied || v.Reruns != 1 {
+			t.Fatalf("Verify(sent) = %+v, %v; want applied, count 1", v, err)
+		}
+		if v, _ = f.Verify(ctx, repo, op, &forge.Sent{Reruns: 1}); v.Applied {
+			t.Fatal("applied although the count did not grow")
+		}
+		if _, err := f.Apply(ctx, repo, op); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.BranchReruns(repo, "main", "c1"); n != 1 {
+			t.Fatalf("BranchReruns after a second Apply = %d, want 1", n)
+		}
+	})
+
+	nothing := map[string]external.Conclusion{
+		"passed": {State: external.ConclusionPassed},
+		"failed without a retryable entry": {
+			State:    external.ConclusionFailed,
+			Evidence: []external.Evidence{{Check: "build"}},
+		},
+	}
+	for name, c := range nothing {
+		t.Run(name, func(t *testing.T) {
+			f, _ := newForge()
+			f.SetConclusion(repo, "c1", c)
+			v, err := f.Verify(ctx, repo, op, nil)
+			if err != nil || !v.Applied || v.Reruns != 0 {
+				t.Fatalf("Verify(nil) = %+v, %v; want applied, count 0", v, err)
+			}
+			if _, err := f.Apply(ctx, repo, op); err != nil {
+				t.Fatal(err)
+			}
+			if n := f.BranchReruns(repo, "main", "c1"); n != 0 {
+				t.Fatalf("BranchReruns = %d, want 0", n)
+			}
+		})
+	}
+}
+
+func TestFakeForgeRetryCheckNothingToRerun(t *testing.T) {
+	ctx := context.Background()
+	f, _ := newForge()
+	f.SetHead(repo, "feature", "f1")
+	out, err := f.Apply(ctx, repo, forge.Op{Kind: forge.OpStartCheck, Branch: "feature", Target: "main", Head: "f1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := forge.Op{Kind: forge.OpRetryCheck, Request: out.Request}
+	f.SetConclusion(repo, "f1", external.Conclusion{State: external.ConclusionPassed})
+	v, err := f.Verify(ctx, repo, op, nil)
+	if err != nil || !v.Applied || v.Reruns != 0 {
+		t.Fatalf("Verify(nil) = %+v, %v; want applied, count 0", v, err)
+	}
+	if _, err := f.Apply(ctx, repo, op); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ = f.Verify(ctx, repo, op, nil); v.Reruns != 0 {
+		t.Fatalf("count after an Apply with nothing to re-run = %d", v.Reruns)
+	}
+	f.SetConclusion(repo, "f1", failedRetryable())
+	if v, _ = f.Verify(ctx, repo, op, nil); v.Applied {
+		t.Fatal("applied with a failed retryable conclusion")
+	}
+}
+
+func TestFakeForgeBranchURL(t *testing.T) {
+	f, _ := newForge()
+	for branch, want := range map[string]string{
+		"main":           "https://forge.test/acme/app/tree/main",
+		"task/270-link":  "https://forge.test/acme/app/tree/task/270-link",
+		"fix/a#1/100%":   "https://forge.test/acme/app/tree/fix/a%231/100%25",
+		"with space/x y": "https://forge.test/acme/app/tree/with%20space/x%20y",
+	} {
+		if got := f.BranchURL(repo, branch); got != want {
+			t.Errorf("BranchURL(%q) = %q, want %q", branch, got, want)
+		}
+	}
+	if n := len(f.Calls()); n != 0 {
+		t.Fatalf("BranchURL recorded %d forge calls", n)
 	}
 }

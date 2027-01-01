@@ -27,6 +27,7 @@ func TestOpValidate(t *testing.T) {
 		forge.OpUnlinkSubIssue:    {Kind: forge.OpUnlinkSubIssue, Parent: ref, Child: ref2},
 		forge.OpStartCheck:        {Kind: forge.OpStartCheck, Branch: "b", Target: "t", Head: "h"},
 		forge.OpRetryCheck:        {Kind: forge.OpRetryCheck, Request: req},
+		forge.OpRetryBranchCheck:  {Kind: forge.OpRetryBranchCheck, Branch: "b", Head: "h"},
 		forge.OpCancelCheck:       {Kind: forge.OpCancelCheck, Request: req},
 		forge.OpCloseCheckRequest: {Kind: forge.OpCloseCheckRequest, Request: req},
 		forge.OpFastForward:       {Kind: forge.OpFastForward, Branch: "b", Expected: "e", Next: "n"},
@@ -47,6 +48,7 @@ func TestOpValidate(t *testing.T) {
 		forge.OpUnlinkSubIssue:    {{"Parent", func(o *forge.Op) { o.Parent = external.IssueRef{} }}, {"Child", func(o *forge.Op) { o.Child = external.IssueRef{} }}},
 		forge.OpStartCheck:        {{"Branch", func(o *forge.Op) { o.Branch = "" }}, {"Target", func(o *forge.Op) { o.Target = "" }}, {"Head", func(o *forge.Op) { o.Head = "" }}},
 		forge.OpRetryCheck:        {{"Request", func(o *forge.Op) { o.Request = external.CheckRequestRef{} }}},
+		forge.OpRetryBranchCheck:  {{"Branch", func(o *forge.Op) { o.Branch = "" }}, {"Head", func(o *forge.Op) { o.Head = "" }}},
 		forge.OpCancelCheck:       {{"Request", func(o *forge.Op) { o.Request = external.CheckRequestRef{} }}},
 		forge.OpCloseCheckRequest: {{"Request", func(o *forge.Op) { o.Request = external.CheckRequestRef{} }}},
 		forge.OpFastForward:       {{"Branch", func(o *forge.Op) { o.Branch = "" }}, {"Expected", func(o *forge.Op) { o.Expected = "" }}, {"Next", func(o *forge.Op) { o.Next = "" }}},
@@ -68,6 +70,12 @@ func TestOpValidate(t *testing.T) {
 			case forge.OpOpenIssue:
 				stray.Branch = "x"
 				expectInvalid(t, stray, "Branch")
+			case forge.OpRetryBranchCheck:
+				stray.Request = req
+				expectInvalid(t, stray, "Request")
+				stray = op
+				stray.Target = "t"
+				expectInvalid(t, stray, "Target")
 			default:
 				stray.Title = "x"
 				expectInvalid(t, stray, "Title")
@@ -97,7 +105,8 @@ func TestForgeEnumTextValues(t *testing.T) {
 		forge.OpOpenIssue: "open-issue", forge.OpCloseIssue: "close-issue",
 		forge.OpReopenIssue: "reopen-issue", forge.OpLinkSubIssue: "link-sub-issue",
 		forge.OpUnlinkSubIssue: "unlink-sub-issue", forge.OpStartCheck: "start-check",
-		forge.OpRetryCheck: "retry-check", forge.OpCancelCheck: "cancel-check",
+		forge.OpRetryCheck: "retry-check", forge.OpRetryBranchCheck: "retry-branch-check",
+		forge.OpCancelCheck:       "cancel-check",
 		forge.OpCloseCheckRequest: "close-check-request", forge.OpFastForward: "fast-forward",
 		forge.OpDeleteBranch: "delete-branch",
 	}

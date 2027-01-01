@@ -12,13 +12,16 @@ import (
 // Writer changes a forge.
 type Writer interface {
 	// Apply sends the operation once. StartCheck reuses an existing request
-	// for the branch and target.
+	// for the branch and target. The retry kinds re-run the failed part of
+	// the checks and send nothing when none is left; retry-branch-check
+	// does so for every run of Head on Branch that completed without
+	// passing.
 	Apply(ctx context.Context, repo Repo, op Op) (Outcome, error)
 
 	// Verify looks at the forge to see whether op took effect. A nil sent
-	// asks before the first send: the current state and, for retry-check,
-	// the current re-run count. A non-nil sent asks after a send without
-	// result. Per kind:
+	// asks before the first send: the current state and, for the retry
+	// kinds, the current re-run count. A non-nil sent asks after a send
+	// without result. Per kind:
 	//
 	//   - open-issue waits until 15 s after sent.At, looks the marker up with
 	//     Fresh lists from 5 minutes before, keeps the earliest issue and
@@ -27,7 +30,9 @@ type Writer interface {
 	//     closed, and gives external.ErrMismatch when its head differs.
 	//   - fast-forward is applied when the head is Next, not applied when
 	//     it is Expected, and applied with outcome head-moved otherwise.
-	//   - retry-check is applied when the re-run count exceeds sent.Reruns.
+	//   - retry-check and retry-branch-check are applied when the re-run
+	//     count exceeds sent.Reruns; with a nil sent they are applied when
+	//     nothing is left to re-run.
 	//   - the others compare the current state with the required one.
 	Verify(ctx context.Context, repo Repo, op Op, sent *Sent) (Verdict, error)
 }
@@ -44,6 +49,7 @@ const (
 	OpUnlinkSubIssue    OpKind = "unlink-sub-issue"
 	OpStartCheck        OpKind = "start-check"
 	OpRetryCheck        OpKind = "retry-check"
+	OpRetryBranchCheck  OpKind = "retry-branch-check"
 	OpCancelCheck       OpKind = "cancel-check"
 	OpCloseCheckRequest OpKind = "close-check-request"
 	OpFastForward       OpKind = "fast-forward"
@@ -54,8 +60,8 @@ const (
 func (k OpKind) Valid() bool {
 	switch k {
 	case OpOpenIssue, OpCloseIssue, OpReopenIssue, OpLinkSubIssue,
-		OpUnlinkSubIssue, OpStartCheck, OpRetryCheck, OpCancelCheck,
-		OpCloseCheckRequest, OpFastForward, OpDeleteBranch:
+		OpUnlinkSubIssue, OpStartCheck, OpRetryCheck, OpRetryBranchCheck,
+		OpCancelCheck, OpCloseCheckRequest, OpFastForward, OpDeleteBranch:
 		return true
 	}
 	return false
@@ -93,7 +99,7 @@ type Outcome struct {
 type Sent struct {
 	// At is when the operation was sent.
 	At time.Time
-	// Reruns is the re-run count before a retry-check was sent.
+	// Reruns is the re-run count before a retry kind was sent.
 	Reruns int
 }
 
@@ -103,7 +109,7 @@ type Verdict struct {
 	Applied bool
 	// Outcome is what the forge shows of the operation.
 	Outcome Outcome
-	// Reruns is the current re-run count, set for retry-check.
+	// Reruns is the current re-run count, set for the retry kinds.
 	Reruns int
 }
 
@@ -120,6 +126,7 @@ var opFields = map[OpKind]fieldSet{
 	OpUnlinkSubIssue:    {required: []string{"Parent", "Child"}},
 	OpStartCheck:        {required: []string{"Branch", "Target", "Head"}},
 	OpRetryCheck:        {required: []string{"Request"}},
+	OpRetryBranchCheck:  {required: []string{"Branch", "Head"}},
 	OpCancelCheck:       {required: []string{"Request"}},
 	OpCloseCheckRequest: {required: []string{"Request"}},
 	OpFastForward:       {required: []string{"Branch", "Expected", "Next"}},

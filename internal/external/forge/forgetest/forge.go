@@ -82,18 +82,19 @@ type listSeen struct {
 }
 
 type repoState struct {
-	info        forge.RepoInfo
-	issues      []*issueRec
-	comments    []*commentRec
-	heads       map[string]string
-	history     map[string]map[string]bool
-	conclusions map[string]external.Conclusion
-	capacity    external.Capacity
-	requests    []*requestRec
-	links       map[[2]external.IssueRef]bool
-	version     int
-	lastList    map[string]listSeen
-	refusals    map[string]string
+	info         forge.RepoInfo
+	issues       []*issueRec
+	comments     []*commentRec
+	heads        map[string]string
+	history      map[string]map[string]bool
+	conclusions  map[string]external.Conclusion
+	branchReruns map[[2]string]int
+	capacity     external.Capacity
+	requests     []*requestRec
+	links        map[[2]external.IssueRef]bool
+	version      int
+	lastList     map[string]listSeen
+	refusals     map[string]string
 }
 
 // Forge implements forge.Forge over in-memory repositories. It is safe for
@@ -184,8 +185,10 @@ func (f *Forge) Recognize(remote string) (forge.Repo, bool) {
 		}
 		host, path = u.Hostname(), u.Path
 	default:
-		at := strings.LastIndex(remote, "@")
-		rest := remote[at+1:]
+		rest := remote
+		if at := strings.Index(remote, "@"); at >= 0 && !strings.Contains(remote[:at], "/") {
+			rest = remote[at+1:]
+		}
 		h, p, ok := strings.Cut(rest, ":")
 		if !ok {
 			return forge.Repo{}, false
@@ -204,6 +207,23 @@ func (f *Forge) Recognize(remote string) (forge.Repo, bool) {
 		return forge.Repo{}, false
 	}
 	return forge.Repo{Path: path}, true
+}
+
+// BranchURL implements forge.Forge.
+func (f *Forge) BranchURL(repo forge.Repo, branch string) string {
+	segs := strings.Split(branch, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return f.url + "/" + repo.Path + "/tree/" + strings.Join(segs, "/")
+}
+
+// BranchReruns is the number of times retry-branch-check re-ran the checks of
+// head on branch.
+func (f *Forge) BranchReruns(repo forge.Repo, branch, head string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.repo(repo).branchReruns[[2]string{branch, head}]
 }
 
 // Set-up.
@@ -476,6 +496,35 @@ func (f *Forge) issueRef(n int) external.IssueRef {
 	return external.IssueRef{Ref: fmt.Sprintf("issue-%d", n), URL: fmt.Sprintf("%s/issues/%d", f.url, n)}
 }
 
+// rerunnable reports whether the conclusion set for head is failed with an
+// entry that can be re-run.
+func (rs *repoState) rerunnable(head string) bool {
+	c := rs.conclusions[head]
+	if c.State != external.ConclusionFailed {
+		return false
+	}
+	for _, e := range c.Evidence {
+		if e.Retryable {
+			return true
+		}
+	}
+	return false
+}
+
+// startRerun turns the conclusion of head pending, with no runs and no
+// evidence.
+func (rs *repoState) startRerun(head string) {
+	rs.conclusions[head] = external.Conclusion{State: external.ConclusionPending}
+}
+
+// rerunVerdict is Verify's answer for the retry kinds.
+func (rs *repoState) rerunVerdict(head string, reruns int, sent *forge.Sent) bool {
+	if sent == nil {
+		return !rs.rerunnable(head)
+	}
+	return reruns > sent.Reruns
+}
+
 func (rs *repoState) setHead(branch, head string) {
 	rs.heads[branch] = head
 	if rs.history[branch] == nil {
@@ -742,8 +791,19 @@ func (f *Forge) Apply(_ context.Context, repo forge.Repo, op forge.Op) (forge.Ou
 		if r == nil {
 			return out, notFound("check request", op.Request.Ref)
 		}
-		r.reruns++
-		r.cancelled = false
+		if rs.rerunnable(r.head) {
+			r.reruns++
+			r.cancelled = false
+			rs.startRerun(r.head)
+		}
+	case forge.OpRetryBranchCheck:
+		if rs.rerunnable(op.Head) {
+			if rs.branchReruns == nil {
+				rs.branchReruns = map[[2]string]int{}
+			}
+			rs.branchReruns[[2]string{op.Branch, op.Head}]++
+			rs.startRerun(op.Head)
+		}
 	case forge.OpCancelCheck:
 		r := rs.findRequest(op.Request)
 		if r == nil {
@@ -862,7 +922,10 @@ func (f *Forge) Verify(ctx context.Context, repo forge.Repo, op forge.Op, sent *
 			return v, notFound("check request", op.Request.Ref)
 		}
 		v.Reruns = r.reruns
-		v.Applied = sent != nil && r.reruns > sent.Reruns
+		v.Applied = rs.rerunVerdict(r.head, r.reruns, sent)
+	case forge.OpRetryBranchCheck:
+		v.Reruns = rs.branchReruns[[2]string{op.Branch, op.Head}]
+		v.Applied = rs.rerunVerdict(op.Head, v.Reruns, sent)
 	case forge.OpCancelCheck:
 		r := rs.findRequest(op.Request)
 		if r == nil {
