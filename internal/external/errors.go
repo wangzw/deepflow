@@ -42,9 +42,9 @@ var (
 	// ErrMismatch means the same key with different content, or an existing
 	// check request whose head is not the commit to check.
 	ErrMismatch = errors.New("external: content mismatch")
-	// ErrNotApplied means Checks.RetryCheck was resubmitted under a key whose
-	// earlier send is known not to have taken effect; it was not sent again
-	// and a retry needs a new key.
+	// ErrNotApplied means Checks.RetryCheck or Checks.RetryBranchCheck was
+	// resubmitted under a key whose earlier send is known not to have taken
+	// effect; it was not sent again and a retry needs a new key.
 	ErrNotApplied = errors.New("external: retry not applied")
 )
 

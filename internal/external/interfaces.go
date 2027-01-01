@@ -136,7 +136,7 @@ type Issues interface {
 // content ErrMismatch. After ErrUnknown the caller resubmits with the same key.
 // ErrTokenInvalid, ErrRateLimited, ErrUnreachable, ErrRejected and ErrNotFound
 // mean the write did not take effect, and the same key may be retried, except
-// for RetryCheck. The reads read the forge on the spot. An unknown project
+// for RetryCheck and RetryBranchCheck. The reads read the forge on the spot. An unknown project
 // gives ErrProjectNotFound; malformed arguments give ErrInvalid and send
 // nothing.
 type Checks interface {
@@ -150,6 +150,12 @@ type Checks interface {
 	// resubmission whose earlier send is known not to have taken effect gives
 	// ErrNotApplied and is not sent again.
 	RetryCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, req CheckRequestRef) error
+
+	// RetryBranchCheck re-runs the failed part of the checks on commit head of
+	// target branch branch, sent at most once per key. Nothing left to re-run
+	// returns nil without a send. A resubmission whose earlier send is known
+	// not to have taken effect gives ErrNotApplied and is not sent again.
+	RetryBranchCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, branch, head string) error
 
 	// CancelCheck stops the checks of req that are still running; nothing
 	// running returns nil.
@@ -204,11 +210,12 @@ type Branches interface {
 	DeleteBranch(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, branch string) error
 }
 
-// Materials hands out what commands and sessions need to reach the forge.
+// Materials hands out what commands, sessions and events need to reach the
+// forge.
 //
 // Every method's ctx carries the tenant; without one a method returns a
-// non-nil error that matches none of this package's sentinels. RemoteURL and
-// ForgeGuide are queries: tx is the caller's transaction, read or write, or
+// non-nil error that matches none of this package's sentinels. RemoteURL,
+// ForgeGuide and BranchURL are queries: tx is the caller's transaction, read or write, or
 // nil, in which case the query runs in a read-only transaction of its own
 // (dbtx.ReadOnly); queries write nothing. Forges and ForgeTokenCredential take
 // no transaction and are called outside the caller's transaction. A project id
@@ -223,6 +230,11 @@ type Materials interface {
 	// ForgeGuide returns the role-prompt paragraph on reading the forge of
 	// project.
 	ForgeGuide(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (string, error)
+
+	// BranchURL returns the web link of branch in the repository of project,
+	// formed from the registration; it reads no forge and the branch need not
+	// exist. An empty branch gives ErrInvalid.
+	BranchURL(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error)
 
 	// Forges returns every forge the service supports, in a stable order,
 	// independent of the registered projects.

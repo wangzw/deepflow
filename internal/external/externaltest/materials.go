@@ -63,6 +63,22 @@ func (f *Fake) ForgeGuide(ctx context.Context, tx *gorm.DB, project ids.ProjectI
 	return f.guides[project], nil
 }
 
+// BranchURL implements external.Materials.
+func (f *Fake) BranchURL(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter(ctx, Call{Method: MethodBranchURL, Project: project, Tx: tx, Args: []any{branch}}); err != nil {
+		return "", err
+	}
+	if branch == "" {
+		return "", invalid("empty branch")
+	}
+	if !f.known(project) {
+		return "", fmt.Errorf("%w: %s", external.ErrProjectNotFound, project)
+	}
+	return fmt.Sprintf("https://forge.example/%s/branches/%s", project, branch), nil
+}
+
 // Forges implements external.Materials.
 func (f *Fake) Forges(ctx context.Context) ([]external.Forge, error) {
 	f.mu.Lock()

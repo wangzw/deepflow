@@ -38,6 +38,7 @@ const (
 	MethodUnlinkSubIssue       Method = "UnlinkSubIssue"
 	MethodStartCheck           Method = "StartCheck"
 	MethodRetryCheck           Method = "RetryCheck"
+	MethodRetryBranchCheck     Method = "RetryBranchCheck"
 	MethodCancelCheck          Method = "CancelCheck"
 	MethodCloseCheckRequest    Method = "CloseCheckRequest"
 	MethodSegmentConclusion    Method = "SegmentConclusion"
@@ -49,6 +50,7 @@ const (
 	MethodDeleteBranch         Method = "DeleteBranch"
 	MethodRemoteURL            Method = "RemoteURL"
 	MethodForgeGuide           Method = "ForgeGuide"
+	MethodBranchURL            Method = "BranchURL"
 	MethodForges               Method = "Forges"
 	MethodForgeTokenCredential Method = "ForgeTokenCredential"
 )
@@ -103,14 +105,15 @@ type Fake struct {
 	checks  map[[2]string]*checkRec
 	reqs    map[string]*checkRec
 
-	heads       map[[2]string]external.BranchHead
-	contains    map[[3]string]bool
-	segments    map[[3]string]external.SegmentConclusion
-	branchConcl map[[2]string]external.BranchConclusion
-	capacity    map[ids.ProjectID]external.Capacity
-	forges      []external.Forge
-	credentials map[string]credential
-	guides      map[ids.ProjectID]string
+	heads        map[[2]string]external.BranchHead
+	contains     map[[3]string]bool
+	segments     map[[3]string]external.SegmentConclusion
+	branchConcl  map[[2]string]external.BranchConclusion
+	branchReruns map[[3]string]int
+	capacity     map[ids.ProjectID]external.Capacity
+	forges       []external.Forge
+	credentials  map[string]credential
+	guides       map[ids.ProjectID]string
 }
 
 type credential struct {
@@ -121,26 +124,27 @@ type credential struct {
 // New returns an empty Fake.
 func New() *Fake {
 	return &Fake{
-		next:        map[Method]error{},
-		always:      map[Method]error{},
-		projects:    map[ids.ProjectID]*projectRec{},
-		byDir:       map[string]registration{},
-		pending:     map[ids.ProjectID]registration{},
-		interval:    map[ids.ProjectID]time.Duration{},
-		states:      map[ids.ProjectID]external.State{},
-		keys:        map[ids.IdempotencyKey]written{},
-		issues:      map[string]*issueRec{},
-		byItem:      map[ids.ProjectID]map[ids.ItemID]string{},
-		links:       map[[3]string]bool{},
-		checks:      map[[2]string]*checkRec{},
-		reqs:        map[string]*checkRec{},
-		heads:       map[[2]string]external.BranchHead{},
-		contains:    map[[3]string]bool{},
-		segments:    map[[3]string]external.SegmentConclusion{},
-		branchConcl: map[[2]string]external.BranchConclusion{},
-		capacity:    map[ids.ProjectID]external.Capacity{},
-		credentials: map[string]credential{},
-		guides:      map[ids.ProjectID]string{},
+		next:         map[Method]error{},
+		always:       map[Method]error{},
+		projects:     map[ids.ProjectID]*projectRec{},
+		byDir:        map[string]registration{},
+		pending:      map[ids.ProjectID]registration{},
+		interval:     map[ids.ProjectID]time.Duration{},
+		states:       map[ids.ProjectID]external.State{},
+		keys:         map[ids.IdempotencyKey]written{},
+		issues:       map[string]*issueRec{},
+		byItem:       map[ids.ProjectID]map[ids.ItemID]string{},
+		links:        map[[3]string]bool{},
+		checks:       map[[2]string]*checkRec{},
+		reqs:         map[string]*checkRec{},
+		heads:        map[[2]string]external.BranchHead{},
+		contains:     map[[3]string]bool{},
+		segments:     map[[3]string]external.SegmentConclusion{},
+		branchConcl:  map[[2]string]external.BranchConclusion{},
+		branchReruns: map[[3]string]int{},
+		capacity:     map[ids.ProjectID]external.Capacity{},
+		credentials:  map[string]credential{},
+		guides:       map[ids.ProjectID]string{},
 	}
 }
 

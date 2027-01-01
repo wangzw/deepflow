@@ -270,6 +270,46 @@ func (f *Fake) RetryCheck(ctx context.Context, key ids.IdempotencyKey, project i
 	return f.requestWrite(ctx, MethodRetryCheck, key, project, req, func(r *checkRec) { r.reruns++ })
 }
 
+// RetryBranchCheck implements external.Checks.
+func (f *Fake) RetryBranchCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, branch, head string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter(ctx, Call{Method: MethodRetryBranchCheck, Project: project, Key: key, Args: []any{branch, head}}); err != nil {
+		return err
+	}
+	if branch == "" || head == "" {
+		return invalid("empty branch or head")
+	}
+	c, _, done, err := f.checkWrite(MethodRetryBranchCheck, key, project, branch, head)
+	if err != nil || done {
+		return err
+	}
+	bk := [2]string{string(project), branch}
+	if bc, ok := f.branchConcl[bk]; ok && bc.Head == head && bc.State == external.ConclusionFailed && retryable(bc.Evidence) {
+		f.branchReruns[[3]string{string(project), branch, head}]++
+		f.branchConcl[bk] = external.BranchConclusion{Head: head, Conclusion: external.Conclusion{State: external.ConclusionPending}}
+	}
+	f.remember(key, c, nil)
+	return nil
+}
+
+func retryable(evidence []external.Evidence) bool {
+	for _, e := range evidence {
+		if e.Retryable {
+			return true
+		}
+	}
+	return false
+}
+
+// BranchReruns returns how many times RetryBranchCheck took effect for head
+// on branch.
+func (f *Fake) BranchReruns(project ids.ProjectID, branch, head string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.branchReruns[[3]string{string(project), branch, head}]
+}
+
 // CancelCheck implements external.Checks.
 func (f *Fake) CancelCheck(ctx context.Context, key ids.IdempotencyKey, project ids.ProjectID, req external.CheckRequestRef) error {
 	return f.requestWrite(ctx, MethodCancelCheck, key, project, req, func(r *checkRec) { r.cancelled = true })

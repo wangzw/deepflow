@@ -59,6 +59,7 @@ func TestFakeRequiresTenant(t *testing.T) {
 		"UnlinkSubIssue":    func() error { return f.UnlinkSubIssue(ctx, key, p, ref, ref) },
 		"StartCheck":        func() error { _, err := f.StartCheck(ctx, key, p, "b", "h", "t"); return err },
 		"RetryCheck":        func() error { return f.RetryCheck(ctx, key, p, req) },
+		"RetryBranchCheck":  func() error { return f.RetryBranchCheck(ctx, key, p, "b", "h") },
 		"CancelCheck":       func() error { return f.CancelCheck(ctx, key, p, req) },
 		"CloseCheckRequest": func() error { return f.CloseCheckRequest(ctx, key, p, req) },
 		"SegmentConclusion": func() error { _, err := f.SegmentConclusion(ctx, p, req, "h", "t"); return err },
@@ -70,6 +71,7 @@ func TestFakeRequiresTenant(t *testing.T) {
 		"DeleteBranch":      func() error { return f.DeleteBranch(ctx, key, p, "b") },
 		"RemoteURL":         func() error { _, err := f.RemoteURL(ctx, nil, p); return err },
 		"ForgeGuide":        func() error { _, err := f.ForgeGuide(ctx, nil, p); return err },
+		"BranchURL":         func() error { _, err := f.BranchURL(ctx, nil, p, "b"); return err },
 		"Forges":            func() error { _, err := f.Forges(ctx); return err },
 		"ForgeTokenCredential": func() error {
 			_, err := f.ForgeTokenCredential(ctx, "https://forge.example")
@@ -264,38 +266,42 @@ func TestFakeRejectsInvalidArguments(t *testing.T) {
 	good := key("k-good")
 
 	cases := map[string]func() error{
-		"Register relative directory":  func() error { _, err := f.Register(ctx, "relative/dir"); return err },
-		"SetObservation zero":          func() error { return f.SetObservation(ctx, p, 0) },
-		"SetObservation negative":      func() error { return f.SetObservation(ctx, p, -time.Second) },
-		"ProjectByName empty":          func() error { _, err := f.ProjectByName(ctx, nil, ""); return err },
-		"Changes zero limit":           func() error { _, err := f.Changes(ctx, nil, p, 0, 0); return err },
-		"Changes negative limit":       func() error { _, err := f.Changes(ctx, nil, p, 0, -1); return err },
-		"OpenIssue empty key":          func() error { _, err := f.OpenIssue(ctx, "", p, "i", "t", "b"); return err },
-		"OpenIssue blank key":          func() error { _, err := f.OpenIssue(ctx, " ", p, "i", "t", "b"); return err },
-		"OpenIssue empty item":         func() error { _, err := f.OpenIssue(ctx, good, p, "", "t", "b"); return err },
-		"OpenIssue empty title":        func() error { _, err := f.OpenIssue(ctx, good, p, "i", "", "b"); return err },
-		"CloseIssue unknown reason":    func() error { return f.CloseIssue(ctx, good, p, issue, "other") },
-		"CloseIssue empty reference":   func() error { return f.CloseIssue(ctx, good, p, external.IssueRef{}, external.CloseCompleted) },
-		"ReopenIssue empty key":        func() error { return f.ReopenIssue(ctx, "", p, issue) },
-		"LinkSubIssue empty key":       func() error { return f.LinkSubIssue(ctx, "", p, issue, issue) },
-		"UnlinkSubIssue empty key":     func() error { return f.UnlinkSubIssue(ctx, "", p, issue, issue) },
-		"StartCheck empty branch":      func() error { _, err := f.StartCheck(ctx, good, p, "", "h", "t"); return err },
-		"StartCheck empty head":        func() error { _, err := f.StartCheck(ctx, good, p, "b", "", "t"); return err },
-		"StartCheck empty target":      func() error { _, err := f.StartCheck(ctx, good, p, "b", "h", ""); return err },
-		"RetryCheck empty reference":   func() error { return f.RetryCheck(ctx, good, p, external.CheckRequestRef{}) },
-		"CancelCheck empty key":        func() error { return f.CancelCheck(ctx, "", p, req) },
-		"CloseCheckRequest empty key":  func() error { return f.CloseCheckRequest(ctx, "", p, req) },
-		"SegmentConclusion empty":      func() error { _, err := f.SegmentConclusion(ctx, p, external.CheckRequestRef{}, "h", "t"); return err },
-		"SegmentConclusion empty head": func() error { _, err := f.SegmentConclusion(ctx, p, req, "", "t"); return err },
-		"BranchConclusion empty":       func() error { _, err := f.BranchConclusion(ctx, p, ""); return err },
-		"Head empty":                   func() error { _, err := f.Head(ctx, p, ""); return err },
-		"Contains empty branch":        func() error { _, err := f.Contains(ctx, p, "", "c"); return err },
-		"Contains empty commit":        func() error { _, err := f.Contains(ctx, p, "b", ""); return err },
-		"FastForward empty expected":   func() error { _, err := f.FastForward(ctx, good, p, "b", "", "n"); return err },
-		"FastForward empty next":       func() error { _, err := f.FastForward(ctx, good, p, "b", "e", ""); return err },
-		"FastForward empty key":        func() error { _, err := f.FastForward(ctx, "", p, "b", "e", "n"); return err },
-		"DeleteBranch empty":           func() error { return f.DeleteBranch(ctx, good, p, "") },
-		"ForgeTokenCredential empty":   func() error { _, err := f.ForgeTokenCredential(ctx, ""); return err },
+		"Register relative directory":   func() error { _, err := f.Register(ctx, "relative/dir"); return err },
+		"SetObservation zero":           func() error { return f.SetObservation(ctx, p, 0) },
+		"SetObservation negative":       func() error { return f.SetObservation(ctx, p, -time.Second) },
+		"ProjectByName empty":           func() error { _, err := f.ProjectByName(ctx, nil, ""); return err },
+		"Changes zero limit":            func() error { _, err := f.Changes(ctx, nil, p, 0, 0); return err },
+		"Changes negative limit":        func() error { _, err := f.Changes(ctx, nil, p, 0, -1); return err },
+		"OpenIssue empty key":           func() error { _, err := f.OpenIssue(ctx, "", p, "i", "t", "b"); return err },
+		"OpenIssue blank key":           func() error { _, err := f.OpenIssue(ctx, " ", p, "i", "t", "b"); return err },
+		"OpenIssue empty item":          func() error { _, err := f.OpenIssue(ctx, good, p, "", "t", "b"); return err },
+		"OpenIssue empty title":         func() error { _, err := f.OpenIssue(ctx, good, p, "i", "", "b"); return err },
+		"CloseIssue unknown reason":     func() error { return f.CloseIssue(ctx, good, p, issue, "other") },
+		"CloseIssue empty reference":    func() error { return f.CloseIssue(ctx, good, p, external.IssueRef{}, external.CloseCompleted) },
+		"ReopenIssue empty key":         func() error { return f.ReopenIssue(ctx, "", p, issue) },
+		"LinkSubIssue empty key":        func() error { return f.LinkSubIssue(ctx, "", p, issue, issue) },
+		"UnlinkSubIssue empty key":      func() error { return f.UnlinkSubIssue(ctx, "", p, issue, issue) },
+		"StartCheck empty branch":       func() error { _, err := f.StartCheck(ctx, good, p, "", "h", "t"); return err },
+		"StartCheck empty head":         func() error { _, err := f.StartCheck(ctx, good, p, "b", "", "t"); return err },
+		"StartCheck empty target":       func() error { _, err := f.StartCheck(ctx, good, p, "b", "h", ""); return err },
+		"RetryCheck empty reference":    func() error { return f.RetryCheck(ctx, good, p, external.CheckRequestRef{}) },
+		"RetryBranchCheck empty branch": func() error { return f.RetryBranchCheck(ctx, good, p, "", "h") },
+		"RetryBranchCheck empty head":   func() error { return f.RetryBranchCheck(ctx, good, p, "b", "") },
+		"RetryBranchCheck empty key":    func() error { return f.RetryBranchCheck(ctx, "", p, "b", "h") },
+		"BranchURL empty branch":        func() error { _, err := f.BranchURL(ctx, nil, p, ""); return err },
+		"CancelCheck empty key":         func() error { return f.CancelCheck(ctx, "", p, req) },
+		"CloseCheckRequest empty key":   func() error { return f.CloseCheckRequest(ctx, "", p, req) },
+		"SegmentConclusion empty":       func() error { _, err := f.SegmentConclusion(ctx, p, external.CheckRequestRef{}, "h", "t"); return err },
+		"SegmentConclusion empty head":  func() error { _, err := f.SegmentConclusion(ctx, p, req, "", "t"); return err },
+		"BranchConclusion empty":        func() error { _, err := f.BranchConclusion(ctx, p, ""); return err },
+		"Head empty":                    func() error { _, err := f.Head(ctx, p, ""); return err },
+		"Contains empty branch":         func() error { _, err := f.Contains(ctx, p, "", "c"); return err },
+		"Contains empty commit":         func() error { _, err := f.Contains(ctx, p, "b", ""); return err },
+		"FastForward empty expected":    func() error { _, err := f.FastForward(ctx, good, p, "b", "", "n"); return err },
+		"FastForward empty next":        func() error { _, err := f.FastForward(ctx, good, p, "b", "e", ""); return err },
+		"FastForward empty key":         func() error { _, err := f.FastForward(ctx, "", p, "b", "e", "n"); return err },
+		"DeleteBranch empty":            func() error { return f.DeleteBranch(ctx, good, p, "") },
+		"ForgeTokenCredential empty":    func() error { _, err := f.ForgeTokenCredential(ctx, ""); return err },
 	}
 	for name, call := range cases {
 		if err := call(); !errors.Is(err, external.ErrInvalid) {
@@ -886,5 +892,112 @@ func TestFakeConcurrentUse(t *testing.T) {
 	}
 	if got := f.ChangeSeq(); got != workers {
 		t.Errorf("dashboard sequence = %d, want %d", got, workers)
+	}
+}
+
+func TestFakeRetryBranchCheck(t *testing.T) {
+	ctx := tenantCtx(t)
+	const p ids.ProjectID = "p1"
+	f := confirmed(t, ctx, p)
+	failed := external.BranchConclusion{Head: "h1", Conclusion: external.Conclusion{
+		State:    external.ConclusionFailed,
+		Evidence: []external.Evidence{{Check: "build", Retryable: true}},
+	}}
+
+	if err := f.RetryBranchCheck(ctx, key("k0"), p, "main", "h1"); err != nil {
+		t.Fatalf("nothing to re-run = %v, want nil", err)
+	}
+	if got := f.BranchReruns(p, "main", "h1"); got != 0 {
+		t.Errorf("nothing to re-run counted %d", got)
+	}
+
+	f.SetBranchConclusion(p, "main", failed)
+	if err := f.RetryBranchCheck(ctx, key("k1"), p, "main", "other"); err != nil || f.BranchReruns(p, "main", "other") != 0 {
+		t.Errorf("another head = %v, count %d; want nil and 0", err, f.BranchReruns(p, "main", "other"))
+	}
+	if err := f.RetryBranchCheck(ctx, key("k2"), p, "main", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.BranchReruns(p, "main", "h1"); got != 1 {
+		t.Errorf("count = %d, want 1", got)
+	}
+	if err := f.RetryBranchCheck(ctx, key("k2"), p, "main", "h1"); err != nil || f.BranchReruns(p, "main", "h1") != 1 {
+		t.Errorf("same key again = %v, count %d; want nil and 1", err, f.BranchReruns(p, "main", "h1"))
+	}
+	c, err := f.BranchConclusion(ctx, p, "main")
+	if err != nil || c.Head != "h1" || c.State != external.ConclusionPending || len(c.Runs) != 0 || len(c.Evidence) != 0 {
+		t.Errorf("conclusion after the re-run = %+v, %v; want pending without runs or evidence", c, err)
+	}
+	if err := f.RetryBranchCheck(ctx, key("k3"), p, "main", "h1"); err != nil || f.BranchReruns(p, "main", "h1") != 1 {
+		t.Errorf("new key after the re-run = %v, count %d; want nil and 1", err, f.BranchReruns(p, "main", "h1"))
+	}
+
+	f.SetBranchConclusion(p, "main", external.BranchConclusion{Head: "h1", Conclusion: external.Conclusion{
+		State:    external.ConclusionFailed,
+		Evidence: []external.Evidence{{Check: "build"}},
+	}})
+	if err := f.RetryBranchCheck(ctx, key("k4"), p, "main", "h1"); err != nil || f.BranchReruns(p, "main", "h1") != 1 {
+		t.Errorf("failed without a retryable check = %v, count %d; want nil and 1", err, f.BranchReruns(p, "main", "h1"))
+	}
+
+	if err := f.RetryBranchCheck(ctx, key("k2"), p, "main", "h2"); !errors.Is(err, external.ErrMismatch) {
+		t.Errorf("same key, other head = %v, want ErrMismatch", err)
+	}
+	if err := f.RetryBranchCheck(ctx, key("k2"), p, "dev", "h1"); !errors.Is(err, external.ErrMismatch) {
+		t.Errorf("same key, other branch = %v, want ErrMismatch", err)
+	}
+	if err := f.RetryBranchCheck(ctx, key("k5"), "nope", "main", "h1"); !errors.Is(err, external.ErrProjectNotFound) {
+		t.Errorf("unknown project = %v, want ErrProjectNotFound", err)
+	}
+
+	f.SetBranchConclusion(p, "main", failed)
+	f.FailNext(externaltest.MethodRetryBranchCheck, external.ErrRateLimited)
+	if err := f.RetryBranchCheck(ctx, key("k6"), p, "main", "h1"); !errors.Is(err, external.ErrRateLimited) {
+		t.Errorf("injected error = %v, want ErrRateLimited", err)
+	}
+	if got := f.BranchReruns(p, "main", "h1"); got != 1 {
+		t.Errorf("an injected error counted: %d", got)
+	}
+	last := f.Calls()[len(f.Calls())-1]
+	if last.Method != externaltest.MethodRetryBranchCheck || last.Project != p || last.Key != key("k6") || len(last.Args) != 2 || last.Args[0] != "main" || last.Args[1] != "h1" {
+		t.Errorf("recorded call = %+v", last)
+	}
+	if err := f.RetryBranchCheck(ctx, key("k6"), p, "main", "h1"); err != nil || f.BranchReruns(p, "main", "h1") != 2 {
+		t.Errorf("the key after an injected error = %v, count %d; want nil and 2", err, f.BranchReruns(p, "main", "h1"))
+	}
+}
+
+func TestFakeBranchURL(t *testing.T) {
+	ctx := tenantCtx(t)
+	const p ids.ProjectID = "p1"
+	f := confirmed(t, ctx, p)
+
+	tx := &gorm.DB{}
+	got, err := f.BranchURL(ctx, tx, p, "feature/x")
+	if want := "https://forge.example/p1/branches/feature/x"; err != nil || got != want {
+		t.Errorf("BranchURL = %q, %v; want %q", got, err, want)
+	}
+	last := f.Calls()[len(f.Calls())-1]
+	if last.Method != externaltest.MethodBranchURL || last.Tx != tx || last.Project != p {
+		t.Errorf("recorded call = %+v", last)
+	}
+
+	const q ids.ProjectID = "p2"
+	f.SetRegistration("/repo2", registration(q, "repo2"), nil)
+	if _, err := f.Register(ctx, "/repo2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.BranchURL(ctx, nil, q, "main"); err != nil || got != "https://forge.example/p2/branches/main" {
+		t.Errorf("pending first registration = %q, %v", got, err)
+	}
+	if _, err := f.BranchURL(ctx, nil, p, ""); !errors.Is(err, external.ErrInvalid) {
+		t.Errorf("empty branch = %v, want ErrInvalid", err)
+	}
+	if _, err := f.BranchURL(ctx, nil, "nope", "main"); !errors.Is(err, external.ErrProjectNotFound) {
+		t.Errorf("unknown project = %v, want ErrProjectNotFound", err)
+	}
+	f.FailNext(externaltest.MethodBranchURL, external.ErrUnreachable)
+	if _, err := f.BranchURL(ctx, nil, p, "main"); !errors.Is(err, external.ErrUnreachable) {
+		t.Errorf("injected error = %v, want ErrUnreachable", err)
 	}
 }
