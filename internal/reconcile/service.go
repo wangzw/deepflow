@@ -46,6 +46,10 @@ type Service interface {
 	// than the last one given out.
 	RecordsSince(ctx context.Context, tx *gorm.DB, after Position, limit int) (RecordChanges, error)
 
+	// LastPosition returns the position of the newest appearance or clearing
+	// of a record, zero before the first. RecordsSince accepts it.
+	LastPosition(ctx context.Context, tx *gorm.DB) (Position, error)
+
 	// MarkKnown marks the present anomaly with the key as known, with the
 	// reason. It touches only the known flag and the reason, and is
 	// idempotent: repeated calls give the same state, and the reason is the

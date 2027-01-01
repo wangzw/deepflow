@@ -292,6 +292,21 @@ func (s *Store) RecordsSince(ctx context.Context, tx *gorm.DB, after reconcile.P
 	return out, nil
 }
 
+// LastPosition returns the position of the newest appearance or clearing of
+// the tenant, zero before the first.
+func (s *Store) LastPosition(ctx context.Context, tx *gorm.DB) (reconcile.Position, error) {
+	var last reconcile.Position
+	err := dbtx.ReadOnly(ctx, s.db, tx, func(tx *gorm.DB) error {
+		state, err := readState(tx)
+		last = reconcile.Position(state.LastPos)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return last, nil
+}
+
 // mergeChanges returns the first limit changes of the appearances and the
 // clearings, each list in position order, with Last the position of the last
 // change and zero when there is none.

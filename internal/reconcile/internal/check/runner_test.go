@@ -430,8 +430,8 @@ func TestCheckLoopSchedule(t *testing.T) {
 		checkFailed, checkFailed,
 		runFailed("reconcile-alive", "reconcile runner: listing the tenants: failed"),
 		runFailed("reconcile-check", "reconcile runner: listing the tenants: failed"),
-		runFailed("reconcile-alive", "reconcile runner: entering a tenant: failed"),
-		runFailed("reconcile-check", "reconcile runner: entering a tenant: failed"),
+		runFailed("reconcile-alive", "reconcile runner: entering tenant tenant-c: failed"),
+		runFailed("reconcile-check", "reconcile runner: entering tenant tenant-c: failed"),
 	}
 	slices.Sort(want)
 	equal(t, "log", r.logs.records(t), want)
@@ -494,8 +494,8 @@ func TestRunnerReturnsNoTenantsErrorText(t *testing.T) {
 	}
 	want := []string{
 		runFailed("reconcile-alive", "reconcile runner: listing the tenants: invalid tenant"),
-		runFailed("reconcile-alive", "reconcile runner: entering a tenant: invalid tenant"),
-		runFailed("reconcile-check", "reconcile runner: entering a tenant: invalid tenant"),
+		runFailed("reconcile-alive", "reconcile runner: entering tenant tenant-a: invalid tenant"),
+		runFailed("reconcile-check", "reconcile runner: entering tenant tenant-a: invalid tenant"),
 	}
 	slices.Sort(want)
 	equal(t, "log", r.logs.records(t), want)

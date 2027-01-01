@@ -43,6 +43,8 @@ type FakeService struct {
 	RecordsErr         error
 	RecordsSinceResult reconcile.RecordChanges
 	RecordsSinceErr    error
+	LastPositionResult reconcile.Position
+	LastPositionErr    error
 	MarkKnownResult    reconcile.MarkKnownResult
 	MarkKnownErr       error
 
@@ -87,6 +89,12 @@ func (f *FakeService) Records(_ context.Context, tx *gorm.DB, q reconcile.Record
 func (f *FakeService) RecordsSince(_ context.Context, tx *gorm.DB, after reconcile.Position, limit int) (reconcile.RecordChanges, error) {
 	f.record(ServiceCall{Method: "RecordsSince", TxNil: tx == nil, After: after, Limit: limit})
 	return f.RecordsSinceResult, f.RecordsSinceErr
+}
+
+// LastPosition returns LastPositionResult and LastPositionErr.
+func (f *FakeService) LastPosition(_ context.Context, tx *gorm.DB) (reconcile.Position, error) {
+	f.record(ServiceCall{Method: "LastPosition", TxNil: tx == nil})
+	return f.LastPositionResult, f.LastPositionErr
 }
 
 // MarkKnown returns MarkKnownResult and MarkKnownErr.

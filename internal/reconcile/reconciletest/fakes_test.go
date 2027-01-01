@@ -27,6 +27,7 @@ func TestFakeServiceSatisfiesService(t *testing.T) {
 		WaitingUnitsResult: reconcile.WaitingUnits{CheckedAt: t0},
 		RecordsResult:      reconcile.RecordPage{Total: 3},
 		RecordsSinceResult: reconcile.RecordChanges{Last: 7},
+		LastPositionResult: 9,
 		MarkKnownResult:    reconcile.MarkKnownResult{Applied: true, Outcome: reconcile.MarkedKnown},
 	}
 	var svc reconcile.Service = f
@@ -45,6 +46,9 @@ func TestFakeServiceSatisfiesService(t *testing.T) {
 	if got, err := svc.RecordsSince(ctx, tx, 4, 10); err != nil || got.Last != 7 {
 		t.Fatalf("RecordsSince = %+v, %v", got, err)
 	}
+	if got, err := svc.LastPosition(ctx, tx); err != nil || got != 9 {
+		t.Fatalf("LastPosition = %d, %v", got, err)
+	}
 	if got, err := svc.MarkKnown(ctx, key, "known"); err != nil || got.Outcome != reconcile.MarkedKnown {
 		t.Fatalf("MarkKnown = %+v, %v", got, err)
 	}
@@ -60,6 +64,7 @@ func TestFakeServiceSatisfiesService(t *testing.T) {
 		{Method: "WaitingUnits"},
 		{Method: "Records", TxNil: true, Query: q},
 		{Method: "RecordsSince", After: 4, Limit: 10},
+		{Method: "LastPosition"},
 		{Method: "MarkKnown", TxNil: true, Key: key, Reason: "known"},
 		{Method: "Current", TxNil: true},
 	}

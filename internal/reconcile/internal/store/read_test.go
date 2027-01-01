@@ -604,6 +604,28 @@ func TestRecordsSinceInvalidPosition(t *testing.T) {
 	}
 }
 
+// TestLastPosition checks that LastPosition gives the position of the newest
+// record change of the tenant in ctx, zero before the first, and that
+// RecordsSince accepts it.
+func TestLastPosition(t *testing.T) {
+	f := newFixture(t)
+	if got, err := f.store.LastPosition(f.ctx, nil); err != nil || got != 0 {
+		t.Errorf("LastPosition of an empty store = %d, %v; want 0", got, err)
+	}
+
+	f.state(t, f.ctx, ptr(at(10)), nil, 7)
+	f.state(t, f.other, ptr(at(10)), nil, 3)
+	for ctx, want := range map[context.Context]reconcile.Position{f.ctx: 7, f.other: 3} {
+		got, err := f.store.LastPosition(ctx, nil)
+		if err != nil || got != want {
+			t.Errorf("LastPosition = %d, %v; want %d", got, err, want)
+		}
+		if _, err := f.store.RecordsSince(ctx, nil, got, 1); err != nil {
+			t.Errorf("RecordsSince(%d): %v", got, err)
+		}
+	}
+}
+
 // reads calls every read of the store once with ctx and tx.
 func reads(s *Store, ctx context.Context, tx *gorm.DB) map[string]error {
 	out := make(map[string]error)
@@ -611,6 +633,7 @@ func reads(s *Store, ctx context.Context, tx *gorm.DB) map[string]error {
 	_, out["WaitingUnits"] = s.WaitingUnits(ctx, tx)
 	_, out["Records"] = s.Records(ctx, tx, reconcile.RecordQuery{Limit: 1})
 	_, out["RecordsSince"] = s.RecordsSince(ctx, tx, 0, 1)
+	_, out["LastPosition"] = s.LastPosition(ctx, tx)
 	_, out["OpenPeriods"] = s.OpenPeriods(ctx, tx)
 	_, out["Periods"] = s.Periods(ctx, tx, t0)
 	_, out["LastAlive"] = s.LastAlive(ctx, tx)
