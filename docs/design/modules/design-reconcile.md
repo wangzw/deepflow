@@ -606,6 +606,8 @@ architect 对这件事提出待定事项或向别的 architect 提问的，这�
 | 有 | 有 | 更新受影响的对象，状态不变 |
 | 没有 | 有 | 改为已消掉，写下时刻 |
 
+一次核对读取各模块之后，用户才把一条引擎的停滞记录标成已知、当场建立了它的记录的，这次核对存结果时不消掉这条记录，由下一次核对按上表处理。
+
 停住的运行多一步。`flow` 只在运行结束时自己撤掉这种停滞记录，运行在记下停滞记录之后又有了输出而没有结束的，由 `reconcile` 通知它撤掉；不计时的时段结束之后从头计时，不算有了输出。
 
 ### 遗留的沙箱
@@ -640,11 +642,11 @@ architect 对这件事提出待定事项或向别的 architect 提问的，这�
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 定时核对和不计时的时段 | 部分实现 | `internal/reconcile` |
+| 定时核对和不计时的时段 | 部分实现 | `internal/reconcile`、`internal/reconcile/internal/store` |
 | 停滞的判定 | 部分实现 | `internal/reconcile` |
 | 停住的运行的提出和撤掉 | 未实现 | — |
 | 追到头和找圈 | 部分实现 | `internal/reconcile` |
-| 当前的异常的合成和记录 | 未实现 | — |
-| 标成已知 | 未实现 | — |
-| 等变化 | 未实现 | — |
+| 当前的异常的合成和记录 | 部分实现 | `internal/reconcile/internal/store` |
+| 标成已知 | 已实现 | `internal/reconcile/internal/store` |
+| 等变化 | 已实现 | `internal/reconcile/internal/store` |
 | 遗留的沙箱 | 未实现 | — |
