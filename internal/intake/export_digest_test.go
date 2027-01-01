@@ -13,7 +13,12 @@ type (
 	DigestVector   = digestVector
 	DigestConfig   = digestConfig
 	DigestService  = digestService
+	DigestItems    = digestItems
+	DigestItem     = digestItem
+	DigestCategory = digestCategory
 )
+
+const DigestSourceCap = digestSourceCap
 
 var (
 	EncodeDigestPosition = digestVector.encode
@@ -25,4 +30,9 @@ var (
 // DigestTail calls the unexported tail of d.
 func DigestTail(ctx context.Context, d *digestService, tx *gorm.DB) (digestPosition, error) {
 	return d.tail(ctx, tx)
+}
+
+// DigestCollect calls the unexported collect of d.
+func DigestCollect(ctx context.Context, d *digestService, tx *gorm.DB, req digestRequest) (digestItems, error) {
+	return d.collect(ctx, tx, req)
 }
