@@ -185,3 +185,119 @@ func TestReadIgnoresTornTail(t *testing.T) {
 		t.Errorf("reader changed the file: %d bytes, want %d", len(after), len(before)+len(torn))
 	}
 }
+
+// closedStream saves consecutive patterned records of the given sizes from
+// offset 0, closes the writer and returns the file path and contents.
+func closedStream(t *testing.T, s *Store, sizes ...int) (string, []byte) {
+	t.Helper()
+	w, err := s.Writer(testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at int64
+	for _, n := range sizes {
+		if err = w.Append(at, patterned(at, n)); err != nil {
+			t.Fatal(err)
+		}
+		at += int64(n)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path, err := testKey.path(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, readAll(t, path)
+}
+
+// readUntilError reads from offset until Next fails and returns the items
+// and that error.
+func readUntilError(t *testing.T, s *Store, offset int64, follow bool) ([]Item, error) {
+	t.Helper()
+	r, err := s.Reader(testKey, offset, follow)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+	defer cancel()
+	var items []Item
+	for {
+		it, err := r.Next(ctx)
+		if err != nil {
+			return items, err
+		}
+		items = append(items, it)
+	}
+}
+
+func TestReadVerifiesChecksums(t *testing.T) {
+	rec := func(n int) int { return headerSize + n }
+	cases := []struct {
+		name  string
+		sizes []int
+		// tamper changes the saved file contents.
+		tamper  func([]byte) []byte
+		from    int64
+		want    []Item
+		wantErr error
+	}{
+		{
+			name:    "last record fails its checksum",
+			sizes:   []int{10, 10, 10},
+			tamper:  func(b []byte) []byte { b[len(b)-1] ^= 0x01; return b },
+			want:    []Item{chunk(0, 10), chunk(10, 10)},
+			wantErr: io.EOF,
+		},
+		{
+			name:  "torn last record with a zeroed header",
+			sizes: []int{10, 10, 10},
+			tamper: func(b []byte) []byte {
+				torn := encodeRecord(30, patterned(30, 10))
+				clear(torn[:headerSize])
+				return append(b, torn...)
+			},
+			want:    []Item{chunk(0, 10), chunk(10, 10), chunk(20, 10)},
+			wantErr: io.EOF,
+		},
+		{
+			name:    "middle record fails its checksum",
+			sizes:   []int{10, 10, 10},
+			tamper:  func(b []byte) []byte { b[rec(10)+headerSize] ^= 0x01; return b },
+			want:    []Item{chunk(0, 10)},
+			wantErr: ErrCorrupt,
+		},
+		{
+			name:    "record far from the end fails its checksum",
+			sizes:   []int{10, MaxSegment},
+			tamper:  func(b []byte) []byte { b[headerSize] ^= 0x01; return b },
+			wantErr: ErrCorrupt,
+		},
+		{
+			name:    "read from inside a record that fails its checksum",
+			sizes:   []int{10, MaxSegment},
+			tamper:  func(b []byte) []byte { b[headerSize] ^= 0x01; return b },
+			from:    5,
+			wantErr: ErrCorrupt,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newTestStore(t)
+			path, content := closedStream(t, s, c.sizes...)
+			if err := os.WriteFile(path, c.tamper(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, follow := range []bool{false, true} {
+				got, err := readUntilError(t, s, c.from, follow)
+				if !errors.Is(err, c.wantErr) {
+					t.Fatalf("follow %v: err = %v after %d items, want %v", follow, err, len(got), c.wantErr)
+				}
+				if !reflect.DeepEqual(got, c.want) {
+					t.Fatalf("follow %v: got %+v, want %+v", follow, got, c.want)
+				}
+			}
+		})
+	}
+}

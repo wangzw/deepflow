@@ -265,3 +265,18 @@ func TestTornTailRule(t *testing.T) {
 		})
 	}
 }
+
+// TestScanReadOnlyShortRead scans with the size read before a Writer cut the
+// torn tail off: the read-only scan ends where the file now ends.
+func TestScanReadOnlyShortRead(t *testing.T) {
+	whole := buildFile(threeRecords)
+	prefix := len(buildFile(threeRecords[:2]))
+	r := bytes.NewReader(whole[:prefix])
+	res, err := scan(r, "stream", int64(len(whole)), false)
+	if err != nil || res.end != 20 || res.validSize != int64(prefix) {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if _, err := scan(r, "stream", int64(len(whole)), true); err == nil {
+		t.Fatal("the writer-side scan accepted a file shorter than its size")
+	}
+}

@@ -61,7 +61,11 @@ func tailStart(size int64) int64 { return max(0, size-(headerSize+MaxSegment)) }
 //
 // Scanning reads headers and seeks over data. It verifies the checksum of
 // every record starting at or after tailStart; verifyAll also verifies every
-// earlier record, which reads the whole file once.
+// earlier record, which reads the whole file once. Without verifyAll the scan
+// serves readers, which verify each record they read: a record that fails
+// its checksum and is not the torn tail stays in the result for the read
+// that reaches it to report, and a file that now ends before size, because
+// a Writer cut its torn tail off after size was read, ends there.
 func scan(r io.ReaderAt, name string, size int64, verifyAll bool) (scanResult, error) {
 	var res scanResult
 	corrupt := func(pos int64, what string) error {
@@ -79,9 +83,12 @@ func scan(r io.ReaderAt, name string, size int64, verifyAll bool) (scanResult, e
 			}
 		}
 		if err != nil {
+			if !verifyAll && errors.Is(err, io.EOF) {
+				break
+			}
 			return scanResult{}, fmt.Errorf("read %s: %w", name, err)
 		}
-		if flaw != "" {
+		if flaw != "" && (verifyAll || flaw != flawChecksum) {
 			return scanResult{}, corrupt(pos, flaw)
 		}
 		if e.offset < prevEnd || e.offset > math.MaxInt64-int64(e.length) {

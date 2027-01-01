@@ -24,8 +24,9 @@ type Item struct {
 	Gap   *Gap
 }
 
-// Reader reads a stream in order from an offset. It never writes to the file.
-// A Reader is not safe for concurrent use.
+// Reader reads a stream in order from an offset. It never writes to the file
+// and verifies the checksum of every record it reads. A Reader is not safe for
+// concurrent use.
 type Reader struct {
 	f       *os.File
 	path    string
@@ -65,11 +66,13 @@ func (s *Store) Reader(key Key, offset int64, follow bool) (*Reader, error) {
 	return rd, nil
 }
 
-// Next returns the next chunk or gap. Without follow it returns io.EOF after
-// the saved end. When following a live stream it blocks at the end until more
-// is saved, and then returns io.EOF after Finish, ErrWriterClosed after Close
-// without Finish, or ctx.Err() when ctx ends. Following a stream with no live
-// writer ends at the saved end.
+// Next returns the next chunk or gap. Without follow it returns io.EOF at the
+// saved end when the Reader was opened. When following a live stream it blocks
+// at the end until more is saved, and then returns io.EOF after Finish,
+// ErrWriterClosed after Close without Finish, or ctx.Err() when ctx ends.
+// Following a stream with no live writer ends at the saved end. A torn tail
+// is not part of the saved data; a record elsewhere that fails its checksum
+// is ErrCorrupt when the read reaches it.
 func (r *Reader) Next(ctx context.Context) (Item, error) {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -118,12 +121,15 @@ func (r *Reader) step() (Item, error) {
 		r.pos = e.offset
 		return Item{Gap: &gap}, nil
 	}
-	skip := r.pos - e.offset
-	data := make([]byte, int64(e.length)-skip)
-	if _, err := r.f.ReadAt(data, e.pos+headerSize+skip); err != nil {
+	buf := make([]byte, headerSize+e.length)
+	if _, err := r.f.ReadAt(buf, e.pos); err != nil {
 		return Item{}, fmt.Errorf("read %s: %w", r.path, err)
 	}
-	item := Item{Chunk: Chunk{Offset: r.pos, Data: data}}
+	offset, data, _, err := decodeRecord(buf)
+	if err != nil || offset != e.offset || len(data) != e.length {
+		return Item{}, fmt.Errorf("%w: invalid record at position %d of %s", ErrCorrupt, e.pos, r.path)
+	}
+	item := Item{Chunk: Chunk{Offset: r.pos, Data: data[r.pos-e.offset:]}}
 	r.pos = e.end()
 	return item, nil
 }
