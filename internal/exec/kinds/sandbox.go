@@ -79,7 +79,7 @@ func (k *sandboxKind) List(ctx context.Context, tx *gorm.DB, req querykind.ListR
 	}
 	var after *store.SandboxPosition
 	if req.Cursor != "" {
-		at, id, cerr := decodeCursor(req.Cursor)
+		at, id, cerr := decodeCursor(sandboxKindName, req.Cursor)
 		if cerr != nil {
 			return querykind.Page{}, cerr
 		}
@@ -98,7 +98,7 @@ func (k *sandboxKind) List(ctx context.Context, tx *gorm.DB, req querykind.ListR
 		if len(rows) > req.Limit {
 			rows = rows[:req.Limit]
 			last := rows[len(rows)-1]
-			page.Next = encodeCursor(last.CreatedAt, string(last.ID))
+			page.Next = encodeCursor(sandboxKindName, last.CreatedAt, string(last.ID))
 		}
 		for _, s := range rows {
 			page.Items = append(page.Items, sandboxSummary(s))
@@ -221,24 +221,25 @@ func timeText(t *time.Time) string {
 }
 
 // encodeCursor and decodeCursor carry the keyset position (time, id) of the
-// sandbox and command kinds; the cursor never carries a sequence number.
-func encodeCursor(at time.Time, id string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(at.UTC().Format(time.RFC3339Nano) + "\n" + id))
+// sandbox and command kinds, with the name of the kind that made the cursor,
+// so one kind refuses the other's; the cursor never carries a sequence number.
+func encodeCursor(kind string, at time.Time, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(kind + "\n" + at.UTC().Format(time.RFC3339Nano) + "\n" + id))
 }
 
-func decodeCursor(text string) (time.Time, string, error) {
+func decodeCursor(kind, text string) (time.Time, string, error) {
 	bad := fmt.Errorf("%w: malformed cursor", querykind.ErrInvalidFilter)
 	raw, err := base64.RawURLEncoding.DecodeString(text)
 	if err != nil {
 		return time.Time{}, "", bad
 	}
-	at, id, ok := strings.Cut(string(raw), "\n")
-	if !ok || id == "" || strings.Contains(id, "\n") {
+	parts := strings.Split(string(raw), "\n")
+	if len(parts) != 3 || parts[0] != kind || parts[2] == "" {
 		return time.Time{}, "", bad
 	}
-	t, err := time.Parse(time.RFC3339Nano, at)
+	t, err := time.Parse(time.RFC3339Nano, parts[1])
 	if err != nil {
 		return time.Time{}, "", bad
 	}
-	return t.UTC(), id, nil
+	return t.UTC(), parts[2], nil
 }

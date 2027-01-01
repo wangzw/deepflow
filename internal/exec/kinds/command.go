@@ -86,7 +86,7 @@ func (k *commandKind) List(ctx context.Context, tx *gorm.DB, req querykind.ListR
 	}
 	var after *store.CommandPosition
 	if req.Cursor != "" {
-		at, id, cerr := decodeCursor(req.Cursor)
+		at, id, cerr := decodeCursor(commandKindName, req.Cursor)
 		if cerr != nil {
 			return querykind.Page{}, cerr
 		}
@@ -105,7 +105,7 @@ func (k *commandKind) List(ctx context.Context, tx *gorm.DB, req querykind.ListR
 		if len(rows) > req.Limit {
 			rows = rows[:req.Limit]
 			last := rows[len(rows)-1]
-			page.Next = encodeCursor(last.CreatedAt, string(last.ID))
+			page.Next = encodeCursor(commandKindName, last.CreatedAt, string(last.ID))
 		}
 		for _, c := range rows {
 			page.Items = append(page.Items, commandSummary(c))
