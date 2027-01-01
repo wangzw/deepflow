@@ -67,9 +67,9 @@ var outcomeSentences = map[port.OutcomeKind]string{
 
 // message returns the Markdown message of a start or resume of b: mailbox
 // entries first, then the situation, why and what, the matter, the
-// dispatcher's work and the other carried items. It holds no error text and
-// no credential value.
-func message(b core.SessionBrief, sit situation) string {
+// dispatcher's work, the other carried items and the sections taken when the
+// start ran. It holds no error text and no credential value.
+func message(b core.SessionBrief, sit situation, taken []section) string {
 	var m markdown
 	var mailbox, carried []string
 	for _, c := range b.Carried {
@@ -86,6 +86,9 @@ func message(b core.SessionBrief, sit situation) string {
 	m.matter(b)
 	m.dispatcher(b)
 	m.list("Carried to this run", carried)
+	for _, sec := range taken {
+		m.section(sec)
+	}
 	return strings.TrimSuffix(m.String(), "\n")
 }
 
@@ -145,16 +148,26 @@ func (m *markdown) text(title, body string) {
 }
 
 func (m *markdown) list(title string, items []string) {
-	if len(items) == 0 {
+	m.section(section{title: title, items: items})
+}
+
+func (m *markdown) section(s section) {
+	if s.lead == "" && len(s.items) == 0 {
 		return
 	}
-	m.heading(title)
-	for _, it := range items {
+	m.heading(s.title)
+	if s.lead != "" {
+		m.WriteString(s.lead)
+		m.WriteString("\n\n")
+	}
+	for _, it := range s.items {
 		m.WriteString("- ")
 		m.WriteString(it)
 		m.WriteString("\n")
 	}
-	m.WriteString("\n")
+	if len(s.items) > 0 {
+		m.WriteString("\n")
+	}
 }
 
 func (m *markdown) situation(sit situation) {

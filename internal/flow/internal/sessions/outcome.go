@@ -51,9 +51,10 @@ func classified(status core.ActionStatus, what string, err error) *core.ActionOu
 }
 
 // answer turns what agent's Start or Resume returned for b into the start's
-// data, the outcome of a start that did not happen or whose result is
-// unknown, or a defect.
-func answer(b core.SessionBrief, got port.SessionStarted, err error) (core.SessionStarted, *core.ActionOutcome, error) {
+// data, data with the session, the run and the brief's echo added; the
+// outcome of a start that did not happen or whose result is unknown; or a
+// defect.
+func answer(b core.SessionBrief, data core.SessionStarted, got port.SessionStarted, err error) (core.SessionStarted, *core.ActionOutcome, error) {
 	var notStarted *port.NotStartedError
 	switch {
 	case err == nil && got.Unknown:
@@ -61,9 +62,8 @@ func answer(b core.SessionBrief, got port.SessionStarted, err error) (core.Sessi
 			Status: core.StatusStartUnknown, Detail: "start result unknown", Cause: causeSandboxBackend,
 		}, nil
 	case err == nil:
-		return core.SessionStarted{
-			Session: got.Session, Run: got.Run, Purpose: b.Purpose, PlanVersion: b.PlanVersion, Carried: b.Carried,
-		}, nil, nil
+		data.Session, data.Run, data.Purpose, data.PlanVersion, data.Carried = got.Session, got.Run, b.Purpose, b.PlanVersion, b.Carried
+		return data, nil, nil
 	case isDefect(err):
 		return core.SessionStarted{}, nil, &defect{what: "agent refused the request", cause: err}
 	case errors.As(err, &notStarted):

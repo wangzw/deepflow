@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/vislake/speed/pkg/clock/clocktest"
-
 	"github.com/wangzw/deepflow/internal/flow/core"
 )
 
@@ -15,10 +13,7 @@ func TestHandlersList(t *testing.T) {
 		core.ActionStartEngineer, core.ActionStartReview, core.ActionStartArchitect,
 		core.ActionStartDispatcher, core.ActionStartTriage, core.ActionStopRun, core.ActionEndSession,
 	}
-	cfg := Config{
-		Agent: newAgent(), Clock: clocktest.New(t0), RetryMin: retryMin, RetryMax: retryMax,
-		Recheck: func(*core.Snapshot, core.Action) (bool, error) { return true, nil },
-	}
+	cfg := newEnv(t).config()
 
 	t.Run("seven kinds once each", func(t *testing.T) {
 		list, err := Handlers(cfg)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/internal/planprep"
+	"github.com/wangzw/deepflow/internal/flow/internal/steprun"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -24,7 +27,8 @@ var ErrInvalid = errors.New("sessions: invalid")
 // has ended, to start a new session in its place.
 const newSessionKey = "/new"
 
-// Config is what a Starter uses. Agent, Clock and Recheck are required.
+// Config is what a Starter uses. Every field but Hooks and Materials is
+// required.
 type Config struct {
 	// Agent starts and resumes the sessions.
 	Agent port.Agent
@@ -38,6 +42,23 @@ type Config struct {
 	// Recheck says whether a start action is still due on a snapshot; every
 	// start handler's Recheck returns it.
 	Recheck func(*core.Snapshot, core.Action) (bool, error)
+	// Files reads the plan copies and writes the material files.
+	Files planprep.Files
+	// Ledger gives the unit's plan versions and the tasks' target branches.
+	Ledger port.LedgerReader
+	// External gives the project's root, default branch and remote address.
+	External Projects
+	// Records gives the policy, grants, directives, worktrees, plan batches
+	// and dispatcher entries.
+	Records Records
+	// Steps runs the flow-checkout steps.
+	Steps steprun.Runner
+	// Hooks and Materials are called for the purposes they name; a purpose
+	// may be left out.
+	Hooks     map[core.RunPurpose]StartHook
+	Materials map[core.RunPurpose][]MaterialSource
+	// Credentials compares the credential names of an engineer's run.
+	Credentials CredentialSource
 }
 
 // Starter starts and resumes the sessions of the start kinds and of the fix
@@ -47,8 +68,8 @@ type Starter struct {
 }
 
 // New returns a Starter, or an error wrapping ErrInvalid that names each
-// required field left nil, a RetryMin that is not positive and a RetryMax
-// below RetryMin.
+// required field left nil, a nil hook or material source, a RetryMin that is
+// not positive and a RetryMax below RetryMin.
 func New(cfg Config) (*Starter, error) {
 	var problems []string
 	for _, c := range []struct {
@@ -60,6 +81,16 @@ func New(cfg Config) (*Starter, error) {
 		{cfg.Recheck == nil, "Recheck is nil"},
 		{cfg.RetryMin <= 0, "RetryMin is not positive"},
 		{cfg.RetryMax < cfg.RetryMin, "RetryMax is below RetryMin"},
+		{cfg.Files == nil, "Files is nil"},
+		{cfg.Ledger == nil, "Ledger is nil"},
+		{cfg.External == nil, "External is nil"},
+		{cfg.Records == nil, "Records is nil"},
+		{cfg.Steps == nil, "Steps is nil"},
+		{cfg.Credentials == nil, "Credentials is nil"},
+		{slices.ContainsFunc(slices.Collect(maps.Values(cfg.Hooks)), func(h StartHook) bool { return h == nil }), "Hooks holds a nil hook"},
+		{slices.ContainsFunc(slices.Collect(maps.Values(cfg.Materials)), func(l []MaterialSource) bool {
+			return slices.ContainsFunc(l, func(m MaterialSource) bool { return m == nil })
+		}), "Materials holds a nil source"},
 	} {
 		if c.bad {
 			problems = append(problems, c.text)
@@ -76,45 +107,54 @@ func New(cfg Config) (*Starter, error) {
 // start; a non-nil outcome means no session run began and is the outcome of
 // the execution. A resume whose session has ended starts a new session under
 // execKey followed by "/new". An error is a defect: b does not fit a
-// (wrapping ErrInvalid), or agent answered port.ErrKeyConflict,
-// port.ErrInvalidRequest or port.ErrUnknownSession. Start calls agent with
-// no transaction.
+// (wrapping ErrInvalid), a material has no plain file name of its own, a
+// credential name is empty or repeated, or agent answered
+// port.ErrKeyConflict, port.ErrInvalidRequest or port.ErrUnknownSession.
+// Before agent, Start takes the materials in this order: the hook, the plan
+// copy, the checkouts, the reads and material files, the credentials. It
+// opens no transaction and calls everything with none.
 func (s *Starter) Start(ctx context.Context, a core.Action, execKey string, b core.SessionBrief) (core.SessionStarted, *core.ActionOutcome, error) {
 	owner, err := ownerOf(a, b)
 	if err != nil {
 		return core.SessionStarted{}, nil, err
 	}
-	if b.Session == "" {
-		return s.startNew(ctx, execKey, owner, b, situation{})
-	}
-	runs, err := s.cfg.Agent.Runs(ctx, nil, port.RunQuery{Sessions: []ids.SessionID{b.Session}})
-	if err != nil {
-		return core.SessionStarted{}, classified(core.StatusFailed, "reading the session's runs failed", err), nil
-	}
-	runs = endedNewestFirst(runs)
-	if o := s.serverErrorWait(runs); o != nil {
-		return core.SessionStarted{}, o, nil
-	}
 	var last *port.Outcome
-	if len(runs) > 0 {
-		last = runs[0].Outcome
+	if b.Session != "" {
+		var runs []port.RunInfo
+		if runs, err = s.cfg.Agent.Runs(ctx, nil, port.RunQuery{Sessions: []ids.SessionID{b.Session}}); err != nil {
+			return core.SessionStarted{}, classified(core.StatusFailed, "reading the session's runs failed", err), nil
+		}
+		runs = endedNewestFirst(runs)
+		if o := s.serverErrorWait(runs); o != nil {
+			return core.SessionStarted{}, o, nil
+		}
+		if len(runs) > 0 {
+			last = runs[0].Outcome
+		}
+	}
+	g, o, err := s.gather(ctx, a, execKey, b)
+	if err != nil || o != nil {
+		return core.SessionStarted{}, o, err
+	}
+	if b.Session == "" {
+		return s.startNew(ctx, execKey, owner, b, situation{}, g)
 	}
 	got, err := s.cfg.Agent.Resume(ctx, port.ResumeSession{
-		Key: ids.IdempotencyKey(execKey), Session: b.Session, Message: message(b, situation{last: last}),
-		AllowedKinds: allowedKinds(b), EndedArchitect: b.EndedArchitect,
+		Key: ids.IdempotencyKey(execKey), Session: b.Session, Message: message(b, situation{last: last}, g.sections),
+		AllowedKinds: allowedKinds(b), Credentials: g.hand, EndedArchitect: b.EndedArchitect,
 	})
 	if isDefect(err) || !errors.Is(err, port.ErrSessionEnded) {
-		return answer(b, got, err)
+		return answer(b, g.data, got, err)
 	}
-	return s.startNew(ctx, execKey+newSessionKey, owner, b, situation{sessionEnded: true})
+	return s.startNew(ctx, execKey+newSessionKey, owner, b, situation{sessionEnded: true}, g)
 }
 
-func (s *Starter) startNew(ctx context.Context, key string, owner port.Owner, b core.SessionBrief, sit situation) (core.SessionStarted, *core.ActionOutcome, error) {
+func (s *Starter) startNew(ctx context.Context, key string, owner port.Owner, b core.SessionBrief, sit situation, g gathered) (core.SessionStarted, *core.ActionOutcome, error) {
 	got, err := s.cfg.Agent.Start(ctx, port.StartSession{
-		Key: ids.IdempotencyKey(key), Kind: b.Purpose.Role(), Owner: owner,
-		Message: message(b, sit), AllowedKinds: allowedKinds(b),
+		Key: ids.IdempotencyKey(key), Kind: b.Purpose.Role(), Owner: owner, Image: g.image,
+		Message: message(b, sit, g.sections), AllowedKinds: allowedKinds(b), Credentials: g.hand,
 	})
-	return answer(b, got, err)
+	return answer(b, g.data, got, err)
 }
 
 // ownerOf returns the owner of the session a starts, or an error wrapping

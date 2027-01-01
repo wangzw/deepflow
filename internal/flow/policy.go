@@ -11,6 +11,11 @@ import (
 // platform when a project's policy sets no other.
 const DefaultObserveInterval = time.Minute
 
+// DefaultStepTimeout is the timeout of a script step the engine starts for a
+// project that has no stored policy. It equals the default timeout of train's
+// script steps (design-train "列车参数").
+const DefaultStepTimeout = 30 * time.Minute
+
 // Policy is the policy of one project (design-flow "上限和策略参数", the list
 // after 策略参数每个项目一份). The train parameters are not part of it: train
 // keeps them and flow only forwards them (TrainParams).

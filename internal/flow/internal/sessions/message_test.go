@@ -40,7 +40,7 @@ func TestMessageCarried(t *testing.T) {
 			{Kind: core.CarriedMailboxEntry, Mailbox: flow.MailboxApproved, Since: t0},
 		},
 	}
-	msg := message(architect, situation{})
+	msg := message(architect, situation{}, nil)
 	mustContainInOrder(t, msg,
 		mailboxSentences[flow.MailboxLanded], mailboxSentences[flow.MailboxApproved],
 		"reason-text", "task-text", "matter-text", string(flow.OriginQuestion), string(unit), "ref-text",
@@ -58,7 +58,7 @@ func TestMessageCarried(t *testing.T) {
 	for _, d := range core.DeliveryKind("").Values() {
 		engineer.Carried = append(engineer.Carried, core.CarriedItem{Kind: core.CarriedDelivery, Delivery: d, Ref: "ref-" + string(d)})
 	}
-	msg = message(engineer, situation{})
+	msg = message(engineer, situation{}, nil)
 	for _, c := range engineer.Carried {
 		want := engineerItemSentences[c.Engineer]
 		if c.Kind == core.CarriedDelivery {
@@ -84,7 +84,7 @@ func TestMessageCarried(t *testing.T) {
 		Purpose: core.PurposeDispatcherCollate, DispatcherKind: flow.DispatcherCollation, Batches: []int64{71, 72},
 		Carried: []core.CarriedItem{{Kind: core.CarriedDispatcherEntry, No: 9, Ref: "entry-ref"}},
 	}
-	msg = message(dispatcher, situation{})
+	msg = message(dispatcher, situation{}, nil)
 	for _, w := range []string{string(flow.DispatcherCollation), "71", "72", "9", "entry-ref"} {
 		if !strings.Contains(msg, w) {
 			t.Errorf("dispatcher message lacks %q:\n%s", w, msg)

@@ -103,7 +103,7 @@ func TestStartNewSession(t *testing.T) {
 			}
 			req := reqs[0]
 			if req.Key != execKey || req.Kind != tc.brief.Purpose.Role() || req.Owner != tc.owner ||
-				!slices.Equal(req.AllowedKinds, kindTexts(tc.brief)) || req.Message != message(tc.brief, situation{}) {
+				!slices.Equal(req.AllowedKinds, kindTexts(tc.brief)) || !strings.HasPrefix(req.Message, message(tc.brief, situation{}, nil)) {
 				t.Errorf("request %+v", req)
 			}
 			if n := len(calls[port.RunQuery](agent, "Runs")); n != 0 {
@@ -320,13 +320,12 @@ func TestRecheckDelegates(t *testing.T) {
 	}{{true, nil}, {false, nil}, {false, boom}} {
 		var gotSnap *core.Snapshot
 		var gotAction core.Action
-		s, err := New(Config{
-			Agent: newAgent(), Clock: clocktest.New(t0), RetryMin: retryMin, RetryMax: retryMax,
-			Recheck: func(s *core.Snapshot, a core.Action) (bool, error) {
-				gotSnap, gotAction = s, a
-				return tc.due, tc.err
-			},
-		})
+		cfg := newEnv(t).config()
+		cfg.Recheck = func(s *core.Snapshot, a core.Action) (bool, error) {
+			gotSnap, gotAction = s, a
+			return tc.due, tc.err
+		}
+		s, err := New(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -405,15 +404,26 @@ func TestNewConfig(t *testing.T) {
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("New = %v, want ErrInvalid", err)
 	}
-	for _, field := range []string{"Agent", "Clock", "Recheck", "RetryMin", "RetryMax"} {
+	for _, field := range []string{
+		"Agent", "Clock", "Recheck", "RetryMin", "RetryMax", "Files", "Ledger", "External", "Records", "Steps", "Credentials",
+	} {
 		if !strings.Contains(err.Error(), field) {
 			t.Errorf("error %q does not name %s", err, field)
 		}
 	}
-	if _, err := New(Config{
-		Agent: newAgent(), Clock: clocktest.New(t0), RetryMin: retryMin, RetryMax: retryMin,
-		Recheck: func(*core.Snapshot, core.Action) (bool, error) { return true, nil },
-	}); err != nil {
+	cfg := newEnv(t).config()
+	cfg.RetryMax = retryMin
+	if _, err := New(cfg); err != nil {
 		t.Errorf("New with equal bounds = %v", err)
+	}
+	cfg = newEnv(t).config()
+	cfg.Hooks = map[core.RunPurpose]StartHook{core.PurposeReview: nil}
+	if _, err := New(cfg); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "Hooks") {
+		t.Errorf("New with a nil hook = %v, want ErrInvalid naming Hooks", err)
+	}
+	cfg = newEnv(t).config()
+	cfg.Materials = map[core.RunPurpose][]MaterialSource{core.PurposeReview: {nil}}
+	if _, err := New(cfg); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "Materials") {
+		t.Errorf("New with a nil material source = %v, want ErrInvalid naming Materials", err)
 	}
 }
