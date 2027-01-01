@@ -137,11 +137,14 @@ func New(c Config) (*Executor, error) {
 }
 
 // Start starts running the action records of every tenant the roster lists that is not deleted, handing their
-// results to line, and returns. Before it tries anything in a tenant, it records for each project with unfinished
-// records the sweep of its refs under the key sweep/start, renewing a finished one. A project's records are then
-// tried when due, oldest Seq first and at most one try of a record at a time, and its records finished more than
-// seven days before are pruned hourly. Start fails for a nil line, a second call or a call after Stop, and when the
-// roster cannot be listed, a tenant entered, its records read or a sweep recorded; Stop stops what it started.
+// results to line, and returns. For each project of such a tenant, it records the sweep of the project's refs under
+// the key sweep/start when the project has unfinished records, renewing a finished one, and then starts the
+// project's runner. A decision that commits during Start can start a runner sooner, so a try may begin before the
+// sweep is recorded; the order of tries is the same, since the sweep takes the project's next Seq either way. A
+// project's records are tried when due, oldest Seq first and at most one try of a record at a time, and its
+// records finished more than seven days before are pruned hourly. Start fails for a nil line, a second call or a
+// call after Stop, and when the roster cannot be listed, a tenant entered, its records read or a sweep recorded;
+// Stop stops what it started.
 func (e *Executor) Start(ctx context.Context, line Line) error {
 	if line == nil {
 		return errors.New("executor: Start without a line")
