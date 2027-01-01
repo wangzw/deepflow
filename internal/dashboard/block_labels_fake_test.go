@@ -182,13 +182,16 @@ type fakeLabelTrain struct {
 	segments []OwnerFact
 }
 
-func (f *fakeLabelTrain) TrainOwners(ctx context.Context, tx *gorm.DB, entries, segments []string) ([]OwnerFact, error) {
+func (f *fakeLabelTrain) TrainOwners(ctx context.Context, tx *gorm.DB, entries, segments []string) (TrainOwnerFacts, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin(ctx, tx, slices.Clone(entries), slices.Clone(segments)); err != nil {
-		return nil, err
+		return TrainOwnerFacts{}, err
 	}
-	return append(fakeLabelOwners(f.entries, entries), fakeLabelOwners(f.segments, segments)...), nil
+	return TrainOwnerFacts{
+		Entries:  fakeLabelOwners(f.entries, entries),
+		Segments: fakeLabelOwners(f.segments, segments),
+	}, nil
 }
 
 func fakeLabelOwners(owners []OwnerFact, asked []string) []OwnerFact {

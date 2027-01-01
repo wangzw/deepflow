@@ -91,11 +91,18 @@ type ActionOwners interface {
 	ActionOwners(ctx context.Context, tx *gorm.DB, keys []string) ([]OwnerFact, error)
 }
 
+// TrainOwnerFacts holds the owners of train entries and of segments apart,
+// because an entry and a segment can have the same ID.
+type TrainOwnerFacts struct {
+	Entries  []OwnerFact
+	Segments []OwnerFact
+}
+
 // TrainOwners returns the owning unit of each train entry among entries and of
 // each segment among segments that the merge train knows, and leaves the
 // others out.
 type TrainOwners interface {
-	TrainOwners(ctx context.Context, tx *gorm.DB, entries, segments []string) ([]OwnerFact, error)
+	TrainOwners(ctx context.Context, tx *gorm.DB, entries, segments []string) (TrainOwnerFacts, error)
 }
 
 // labelSources holds the ports a Labeler reads; every member is required.
@@ -266,8 +273,8 @@ func (l *Labeler) Resolve(ctx context.Context, tx *gorm.DB, need *LabelNeed) (*L
 		if err != nil {
 			return nil, labelError("train owners", err)
 		}
-		out.entries = labelOwners(got, entries, items)
-		out.segments = labelOwners(got, segments, items)
+		out.entries = labelOwners(got.Entries, entries, items)
+		out.segments = labelOwners(got.Segments, segments, items)
 	}
 	if wantProjects {
 		got, err := l.src.Projects.Projects(ctx, tx)

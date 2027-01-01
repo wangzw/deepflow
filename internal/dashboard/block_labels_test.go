@@ -310,3 +310,30 @@ func labelTestJSON(t *testing.T, v any) string {
 	}
 	return string(raw)
 }
+
+// TestLabelerTrainEntryAndSegmentShareID checks that a train entry and a
+// segment with the same identifier each get their own owning unit.
+func TestLabelerTrainEntryAndSegmentShareID(t *testing.T) {
+	unitOne := ItemLabel{ID: "item-1", Kind: ItemUnit, Project: "p1", Title: "Unit one"}
+	unitTwo := ItemLabel{ID: "item-2", Kind: ItemUnit, Project: "p1", Title: "Unit two"}
+	p := newFakeLabelPorts()
+	p.items.items = []ItemLabel{unitOne, unitTwo}
+	p.train.entries = []OwnerFact{{ID: "7", Item: "item-1"}}
+	p.train.segments = []OwnerFact{{ID: "7", Item: "item-2"}}
+
+	entry := ObjectRef{ObjectTrainEntry, "7", "p1"}
+	segment := ObjectRef{ObjectSegment, "7", "p1"}
+	need := &LabelNeed{}
+	need.Object(entry)
+	need.Object(segment)
+	labels, err := p.labeler(t).Resolve(inTenant(t), nil, need)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if got := labels.Object(entry).Item; !reflect.DeepEqual(got, &unitOne) {
+		t.Errorf("entry 7 owner = %v, want %v", got, unitOne)
+	}
+	if got := labels.Object(segment).Item; !reflect.DeepEqual(got, &unitTwo) {
+		t.Errorf("segment 7 owner = %v, want %v", got, unitTwo)
+	}
+}
