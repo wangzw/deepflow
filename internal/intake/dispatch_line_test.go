@@ -600,6 +600,89 @@ func TestDispatchAdoptsRunHoldingKey(t *testing.T) {
 	})
 }
 
+// TestDispatchCountsEndedSession checks that a resume refused because the
+// session has ended, in a conversation not being discarded, is logged as a
+// defect, counts and is tried again after the retry interval, that the limit
+// reports the session's most recently recorded run, and that each later user
+// message still resumes once; in a conversation being discarded it only ends
+// the row.
+func TestDispatchCountsEndedSession(t *testing.T) {
+	// ended has run-1 of session-1 answer validly, the session end, and the
+	// user speak again.
+	ended := func(t *testing.T, adjust ...func(*intake.DispatchConfig)) (*dispatchRig, context.Context, ids.ConversationID) {
+		t.Helper()
+		r := newDispatchRig(t)
+		r.logs = &dispatchLogs{}
+		r.d = r.startDispatcher(t, adjust...)
+		ctx, conv := r.talking(t, "hello")
+		r.wake(t, conv)
+		r.readUpTo(t, ctx, r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid())))
+		r.agent.Ended = map[ids.SessionID]bool{"session-1": true}
+		r.say(t, ctx, conv, "again")
+		return r, ctx, conv
+	}
+	t.Run("not discarding", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r, ctx, conv := ended(t, func(c *intake.DispatchConfig) { c.GlobalLimit = 2 })
+			r.wake(t, conv)
+			runs := dispatchRuns(t, ctx, r.h, conv)
+			if len(runs) != 3 || runs[1].Outcome != string(intake.OutcomeNotStarted) || runs[1].OutcomeReason == "" ||
+				runs[2].Outcome != "" || !runs[2].PlannedAt.Equal(dispatchNow.Add(intake.DefaultRetryAfter)) {
+				t.Fatalf("rows = %+v, want the resume not started and the next due after the interval", runs)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 1, false, "")
+			if defects := r.logs.Records(slog.LevelError, "defect", `"session":"session-1"`); len(defects) != 1 {
+				t.Errorf("defects logged = %q, want one naming session-1", defects)
+			}
+
+			r.retryLater(t, 3)
+			want := intake.StuckAssistant{Run: "run-1", Session: "session-1", Conversation: conv}
+			if got := r.flow.Proposals(); !slices.Equal(got, []intake.StuckAssistant{want}) {
+				t.Errorf("proposals at the limit = %+v, want %+v", got, want)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 2, true, "run-1")
+			if runs = dispatchRuns(t, ctx, r.h, conv); len(runs) != 3 || runs[2].Outcome != string(intake.OutcomeNotStarted) {
+				t.Errorf("rows at the limit = %+v, want the third not started and none planned", runs)
+			}
+
+			r.say(t, ctx, conv, "still there?")
+			r.wake(t, conv)
+			var keys []ids.IdempotencyKey
+			for _, c := range r.agent.Ops("resume") {
+				keys = append(keys, c.Key)
+			}
+			if want := []ids.IdempotencyKey{dispatchKeyOf(t, conv, 2), dispatchKeyOf(t, conv, 3), dispatchKeyOf(t, conv, 4)}; !slices.Equal(keys, want) {
+				t.Errorf("resumes = %v, want %v", keys, want)
+			}
+			if got := r.flow.Proposals(); len(got) != 1 {
+				t.Errorf("proposals after the limit = %+v, want only the first", got)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 3, true, "run-1")
+			if runs = dispatchRuns(t, ctx, r.h, conv); len(runs) != 4 || runs[3].Outcome != string(intake.OutcomeNotStarted) {
+				t.Errorf("rows after the limit = %+v, want the fourth not started and none planned", runs)
+			}
+		})
+	})
+	t.Run("being discarded", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r, ctx, conv := ended(t)
+			h := r.hold(t, "resume")
+			intake.DispatchWake(r.d, conv)
+			h.next(t)
+			dispatchSet(t, ctx, r.h, conv, map[string]any{"discard_requested_at": dispatchNow, "discard_key": "discard-1"})
+			h.open()
+			r.settle(t)
+			if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 2 || runs[1].Outcome != string(intake.OutcomeAbandoned) {
+				t.Errorf("rows = %+v, want the resume abandoned and none planned", runs)
+			}
+			dispatchCheckStuck(t, ctx, r.h, conv, 0, false, "")
+			if defects := r.logs.Records(slog.LevelError, "defect"); len(defects) != 0 {
+				t.Errorf("defects logged = %q, want none", defects)
+			}
+		})
+	})
+}
+
 // TestDispatchSerialPerConversation checks that agent calls for one
 // conversation never overlap, however often it is woken, while calls for two
 // conversations run at the same time.

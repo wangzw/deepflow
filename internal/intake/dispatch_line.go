@@ -23,7 +23,8 @@ import (
 
 var _ dispatcher = (*assistantDispatcher)(nil)
 
-// Reasons stored in intake_runs.outcome_reason of rows ended abandoned.
+// Reasons intake stores in intake_runs.outcome_reason of rows ended abandoned
+// or, for an ended session, not started.
 const (
 	reasonDiscarding   = "the conversation is being discarded"
 	reasonSessionEnded = "the session has ended"
@@ -556,7 +557,7 @@ func (d *assistantDispatcher) answer(ctx context.Context, k lineKey, key ids.Ide
 			slog.String("key", string(key)))
 		return d.notStarted(ctx, k, key, &AgentNotStartedError{Reason: NotStartedOther})
 	case errors.Is(err, ErrAgentSessionEnded):
-		return d.abandon(ctx, k, key, reasonSessionEnded)
+		return d.sessionEnded(ctx, k, key)
 	}
 	logLine(ctx, slog.LevelWarn, "intake: starting or resuming an assistant session failed; sending it again later", k.conv, err,
 		slog.String("key", string(key)))
@@ -660,24 +661,46 @@ func (d *assistantDispatcher) notStarted(ctx context.Context, k lineKey, key ids
 	return step{again: true}
 }
 
-// abandon ends row key abandoned with reason.
-func (d *assistantDispatcher) abandon(ctx context.Context, k lineKey, key ids.IdempotencyKey, reason string) step {
+// sessionEnded applies a resume of row key that agent refused because the
+// session has ended. The row ends abandoned when the conversation is being
+// discarded; otherwise the end is logged as a defect and counted as a run
+// that did not start.
+func (d *assistantDispatcher) sessionEnded(ctx context.Context, k lineKey, key ids.IdempotencyKey) step {
+	var (
+		a       applied
+		session string
+	)
 	err := d.write(ctx, func(ctx context.Context, tx *gorm.DB) (bool, error) {
+		a, session = applied{}, ""
 		row, err := readRunRow(ctx, tx, key)
 		if err != nil || row.Outcome != "" {
 			return false, err
 		}
-		return true, updateRun(ctx, tx, row.Key, map[string]any{
-			"outcome": string(OutcomeAbandoned), "outcome_reason": reason, "ended_at": d.c.Clock.Now(),
-		})
+		c, _, err := conversationOf(ctx, tx, ids.ConversationID(row.ConversationID))
+		if err != nil {
+			return false, err
+		}
+		if discarding(c) {
+			return true, updateRun(ctx, tx, row.Key, map[string]any{
+				"outcome": string(OutcomeAbandoned), "outcome_reason": reasonSessionEnded, "ended_at": d.c.Clock.Now(),
+			})
+		}
+		session = c.SessionID
+		a, err = d.applyEndedSession(ctx, tx, key)
+		return err == nil, err
 	})
 	if err != nil {
-		logLine(ctx, slog.LevelWarn, "intake: cannot abandon an assistant run; retrying later", k.conv, err,
+		logLine(ctx, slog.LevelWarn, "intake: cannot apply a resume refused because the session has ended; retrying later", k.conv, err,
 			slog.String("key", string(key)))
 		return step{after: d.retryAfter()}
 	}
+	if session != "" {
+		logLine(ctx, slog.LevelError, "intake: defect: the assistant session of a conversation not being discarded has ended", k.conv, nil,
+			slog.String("key", string(key)), slog.String("session", session))
+	}
 	d.wakeReader()
-	return step{}
+	d.afterApply(ctx, k.tenant, a)
+	return step{again: true}
 }
 
 // sendPending sends the words waiting for v's recorded run, in order, each
