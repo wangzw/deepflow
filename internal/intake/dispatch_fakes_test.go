@@ -77,6 +77,9 @@ type dispatchFakeAgent struct {
 	// LoseAnswers counts, per key, the unscripted starts and resumes that
 	// take effect and then answer errDispatchAnswerLost.
 	LoseAnswers map[ids.IdempotencyKey]int
+	// Ended lists the sessions whose unscripted resumes answer
+	// intake.ErrAgentSessionEnded.
+	Ended map[ids.SessionID]bool
 	// ChangeErr fails Changes when set.
 	ChangeErr error
 	// Hook runs inside every start, resume and send, before it answers, so a
@@ -171,6 +174,9 @@ func (a *dispatchFakeAgent) Resume(_ context.Context, req intake.AssistantResume
 	if ans, ok := a.ResumeAnswers[req.Key]; ok {
 		a.learn(conv, ans.Started)
 		return ans.Started, ans.Err
+	}
+	if a.Ended[req.Session] {
+		return intake.AssistantStarted{}, intake.ErrAgentSessionEnded
 	}
 	if s, ok := a.started[req.Key]; ok {
 		return a.answer(req.Key, s)

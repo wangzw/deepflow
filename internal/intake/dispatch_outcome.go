@@ -243,9 +243,38 @@ func (d *assistantDispatcher) limitOf(ctx context.Context, tx *gorm.DB, c conver
 // or an unreachable backend, and plans the next attempt with the same note
 // after the retry interval. A row that already ended changes nothing.
 func (d *assistantDispatcher) applyNotStarted(ctx context.Context, tx *gorm.DB, key ids.IdempotencyKey, e *AgentNotStartedError) (applied, error) {
-	var row runRow
-	if err := tx.WithContext(ctx).Where("key = ?", string(key)).Take(&row).Error; err != nil {
-		return applied{}, fmt.Errorf("intake: read run row %s: %w", key, err)
+	counted := e.Reason != NotStartedNoCapacity && e.Reason != NotStartedBackendUnreachable
+	return d.endNotStarted(ctx, tx, key, notStartedEnd{session: e.Session, run: e.Run, reason: string(e.Reason), counted: counted})
+}
+
+// applyEndedSession ends row key, whose resume agent refused because the
+// session has ended although the conversation is not being discarded, inside
+// the caller's write transaction as a counted run that did not start; at the
+// limit the conversation's latest ended run that names a run is reported.
+func (d *assistantDispatcher) applyEndedSession(ctx context.Context, tx *gorm.DB, key ids.IdempotencyKey) (applied, error) {
+	return d.endNotStarted(ctx, tx, key, notStartedEnd{reason: reasonSessionEnded, counted: true, reportLatest: true})
+}
+
+// notStartedEnd is how a row that did not start ends.
+type notStartedEnd struct {
+	// session and run are what agent created, empty when it created none.
+	session ids.SessionID
+	run     ids.RunID
+	reason  string
+	counted bool
+	// reportLatest reports, at the limit, the conversation's latest ended
+	// run that names a run instead of run.
+	reportLatest bool
+}
+
+// endNotStarted ends row key as not started with end's reason, records the
+// session agent created, counts the failure when end says so and plans the
+// next attempt with the same note after the retry interval. A row that
+// already ended changes nothing.
+func (d *assistantDispatcher) endNotStarted(ctx context.Context, tx *gorm.DB, key ids.IdempotencyKey, end notStartedEnd) (applied, error) {
+	row, err := readRunRow(ctx, tx, key)
+	if err != nil {
+		return applied{}, err
 	}
 	conv := ids.ConversationID(row.ConversationID)
 	a := applied{Conversation: conv}
@@ -253,28 +282,33 @@ func (d *assistantDispatcher) applyNotStarted(ctx context.Context, tx *gorm.DB, 
 		return a, nil
 	}
 	now := d.c.Clock.Now()
-	end := map[string]any{"outcome": string(OutcomeNotStarted), "outcome_reason": string(e.Reason), "ended_at": now}
-	if e.Session != "" {
-		end["session_id"] = string(e.Session)
+	set := map[string]any{"outcome": string(OutcomeNotStarted), "outcome_reason": end.reason, "ended_at": now}
+	if end.session != "" {
+		set["session_id"] = string(end.session)
 	}
-	if e.Run != "" {
-		end["run_id"] = string(e.Run)
+	if end.run != "" {
+		set["run_id"] = string(end.run)
 	}
-	if err := updateRun(ctx, tx, row.Key, end); err != nil {
+	if err = updateRun(ctx, tx, row.Key, set); err != nil {
 		return applied{}, err
 	}
 	c, stuckRun, err := conversationOf(ctx, tx, conv)
 	if err != nil {
 		return applied{}, err
 	}
-	if e.Session != "" && c.SessionID == "" {
-		if err = setConversation(ctx, tx, conv, map[string]any{"session_id": string(e.Session)}); err != nil {
+	if end.session != "" && c.SessionID == "" {
+		if err = setConversation(ctx, tx, conv, map[string]any{"session_id": string(end.session)}); err != nil {
 			return applied{}, err
 		}
-		c.SessionID = string(e.Session)
+		c.SessionID = string(end.session)
 	}
-	counted := e.Reason != NotStartedNoCapacity && e.Reason != NotStartedBackendUnreachable
-	resume, err := d.failed(ctx, tx, c, stuckRun, ids.SessionID(c.SessionID), e.Run, counted, &a)
+	report := end.run
+	if end.reportLatest {
+		if report, err = latestEndedRun(ctx, tx, conv); err != nil {
+			return applied{}, err
+		}
+	}
+	resume, err := d.failed(ctx, tx, c, stuckRun, ids.SessionID(c.SessionID), report, end.counted, &a)
 	if err != nil {
 		return applied{}, err
 	}
