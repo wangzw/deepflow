@@ -157,6 +157,32 @@ func TestBeginRoundCredentialFailure(t *testing.T) {
 	wantRoundTokenError(t, "admit", r.k.Gate().Admit(r.ctx, roundForge), external.TokenRejected)
 }
 
+// TestBeginRoundCredentialFailureAfterUpdate checks that a round whose
+// credential step fails while the token is invalid gives the gate's token error,
+// although an earlier round updated the credential with the same token.
+func TestBeginRoundCredentialFailureAfterUpdate(t *testing.T) {
+	r := newRoundRig(t, "tok-1", "tok-2", "tok-2")
+	if err := r.k.UpdateCredential(r.ctx, roundForge); err != nil {
+		t.Fatal(err)
+	}
+	r.k.Gate().Report(roundForge, forge.Reply{TokenRejected: true})
+
+	if err := r.k.BeginRound(r.ctx, roundForge); err != nil {
+		t.Fatalf("round with a new token: %v", err)
+	}
+	if err := r.k.Gate().Admit(r.ctx, roundForge); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	r.k.Gate().Report(roundForge, forge.Reply{Limited: true})
+	if r.mode() != forge.GateTokenInvalid {
+		t.Fatalf("gate mode %q after a rate-limited probe", r.mode())
+	}
+	r.clk.Advance(pauseFirst)
+
+	r.creds.failNext("Get", errors.New("get failed"))
+	wantRoundTokenError(t, "credential step failed", r.k.BeginRound(r.ctx, roundForge), external.TokenRejected)
+}
+
 func TestBeginRoundPaused(t *testing.T) {
 	r := newRoundRig(t, "tok-1")
 	resume := r.clk.Now().Add(10 * time.Minute)
