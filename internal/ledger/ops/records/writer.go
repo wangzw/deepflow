@@ -57,7 +57,7 @@ func outcome(a model.Applied, err error) (ledger.Outcome, error) {
 	return ledger.Outcome{Applied: len(a.Changes) > 0, Changed: a.Changed}, nil
 }
 
-// StartWait registers a unit's wait on another item. It fails with ErrForm
+// StartWait registers a unit's wait on another unit. It fails with ErrForm
 // for a malformed By, a blank reason, a waiting item or a counterpart that is
 // not a unit, with ErrEnded when the unit has ended, with *NotFoundError or
 // *TargetNotFoundError for a missing item or cause, with *TextError for a
