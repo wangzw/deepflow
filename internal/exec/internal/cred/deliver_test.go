@@ -119,6 +119,10 @@ type deliveryFixture struct {
 	knownHosts string
 	agent      string
 	d          *Delivery
+
+	// recordsPort, when set, is the Delivery's Records in place of records.
+	recordsPort Records
+	opts        []Option
 }
 
 // newDeliveryFixture has one platform, a known_hosts file and two sandboxes;
@@ -149,10 +153,14 @@ func (x *deliveryFixture) rebuild() {
 	if deliveries == nil {
 		deliveries = x.fake.Deliveries()
 	}
+	var records Records = x.records
+	if x.recordsPort != nil {
+		records = x.recordsPort
+	}
 	svc := New(exec.Options{CredentialDir: x.dir, KnownHosts: x.knownHosts, SSHAgent: x.agent},
-		x.creds.Credentials(), x.creds.Uses())
+		x.creds.Credentials(), x.creds.Uses(), x.opts...)
 	d, err := NewDelivery(DeliveryConfig{
-		Credentials: svc, Deliveries: deliveries, External: x.external, Records: x.records, Clock: x.clock,
+		Credentials: svc, Deliveries: deliveries, External: x.external, Records: records, Clock: x.clock,
 		Logger: slog.New(slog.NewTextHandler(x.logs, nil)), DeliverWait: 3 * time.Second, PollInterval: time.Second,
 	})
 	if err != nil {

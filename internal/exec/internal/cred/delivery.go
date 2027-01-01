@@ -39,7 +39,8 @@ type DeliveryConfig struct {
 	External    port.External
 	Records     Records
 	Clock       clock.Clock
-	// Logger receives the platforms left out of a plan; nil discards.
+	// Logger receives the platforms left out of a plan and the variables
+	// without credentials a launch cannot be given; nil discards.
 	Logger *slog.Logger
 	// DeliverWait is the longest Deliver waits for files and helpers after
 	// applying or syncing; zero means 3 minutes. Keep it above speed
@@ -51,7 +52,8 @@ type DeliveryConfig struct {
 }
 
 // Delivery puts platform tokens, the signing helper and known_hosts into
-// sandboxes through speed's credential delivery.
+// sandboxes through speed's credential delivery, and gives each launch its
+// variables.
 type Delivery struct {
 	creds      *Service
 	deliveries delivery.Deliveries
