@@ -128,6 +128,7 @@ const (
 	ActionReopenTaskIssue          ActionKind = "reopen-task-issue"
 	ActionCloseUnitIssue           ActionKind = "close-unit-issue"
 	ActionCloseTaskIssue           ActionKind = "close-task-issue"
+	ActionAnswerQuestion           ActionKind = "answer-question"
 	ActionLinkUnitIssue            ActionKind = "link-unit-issue"
 	ActionUnlinkUnitIssue          ActionKind = "unlink-unit-issue"
 	ActionCreateProjectSandbox     ActionKind = "create-project-sandbox"
@@ -214,6 +215,7 @@ var actionTable = []struct {
 	{ActionReopenTaskIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectTask}},
 	{ActionCloseUnitIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCloseTaskIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectTask}},
+	{ActionAnswerQuestion, ActionProps{Object: ObjectTask}},
 	{ActionLinkUnitIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionUnlinkUnitIssue, ActionProps{NeedsPlatform: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCreateProjectSandbox, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},

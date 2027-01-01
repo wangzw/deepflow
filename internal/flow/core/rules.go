@@ -358,6 +358,7 @@ type Rules struct {
 	Dispatcher DispatcherRules
 	Faults     FaultRules
 	Other      OtherRules
+	Matters    MatterRules
 	UnitNext   NextRows[flow.UnitState]
 	TaskNext   NextRows[flow.TaskState]
 

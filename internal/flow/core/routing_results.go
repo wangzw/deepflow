@@ -95,7 +95,7 @@ var (
 		ActionDeliverToProject: nameSend, ActionUpdateRemoteRefs: nameFetch, ActionFetchTargetBranch: nameFetch,
 		ActionCreateProjectSandbox: nameSandbox, ActionResumeProjectSandbox: nameSandbox,
 		ActionSuspendProjectSandbox: nameSandbox, ActionRebuildProjectSandbox: nameSandbox,
-		ActionCheckCredentials: nameReread,
+		ActionCheckCredentials: nameReread, ActionAnswerQuestion: "由引擎答复提问",
 	}
 )
 

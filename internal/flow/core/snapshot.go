@@ -482,6 +482,10 @@ type QueueEntry struct {
 	// Taken is the run the entry was handed to, empty while it waits
 	// (会话的队列和信箱).
 	Taken ids.RunID
+	// Ref is what the entry is about when its origin names a record: the
+	// question, the pending item, the tell control or the train report number;
+	// empty otherwise (会话的队列和信箱).
+	Ref string
 }
 
 // MailboxEntry is one thing in an architect's mailbox, written into its next

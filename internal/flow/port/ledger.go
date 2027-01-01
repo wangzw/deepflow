@@ -218,6 +218,9 @@ type TaskValues struct {
 	// Verifications is every verification conclusion of the task, in order
 	// (任务的声明和结论, 事件).
 	Verifications []Verification
+	// Verification is the verification conclusion in force: true for a pass,
+	// false for a failure, nil when there is none (任务的声明和结论).
+	Verification *bool
 	// UnitsEnded reports whether the task has units and all of them have
 	// ended (任务的声明和结论).
 	UnitsEnded bool

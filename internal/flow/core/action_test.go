@@ -200,6 +200,15 @@ func TestActionKindProperties(t *testing.T) {
 		}
 	})
 
+	t.Run("answer-question", func(t *testing.T) {
+		// design-flow "输入的清单", row 动作的结果: the engine answers a
+		// question without starting a session.
+		want := core.ActionProps{Object: core.ObjectTask}
+		if k := core.ActionAnswerQuestion; !k.Valid() || k.Props() != want || string(k) != "answer-question" {
+			t.Errorf("answer-question valid %v, props %+v, want %+v", k.Valid(), k.Props(), want)
+		}
+	})
+
 	t.Run("fetching", func(t *testing.T) {
 		// design-flow "脚本步骤": both run flow-fetch; design-reconcile
 		// "运行和动作" puts script steps under the sandbox, not the platform.
@@ -282,6 +291,12 @@ func TestActionValidate(t *testing.T) {
 		{"project object", with(func(a *core.Action) {
 			a.Kind, a.Object = core.ActionStartDispatcher, core.ObjectRef{Kind: core.ObjectProject}
 		}), true},
+		{"answer the question of a task", with(func(a *core.Action) {
+			a.Kind, a.Object = core.ActionAnswerQuestion, core.ObjectRef{Kind: core.ObjectTask, ID: testUnit}
+		}), true},
+		{"answer the question of a unit", with(func(a *core.Action) {
+			a.Kind = core.ActionAnswerQuestion
+		}), false},
 		{"no payload", with(func(a *core.Action) { a.Payload = nil }), true},
 		{"missing key", with(func(a *core.Action) { a.Key = "" }), false},
 		{"key with a blank", with(func(a *core.Action) { a.Key = "start engineer" }), false},
