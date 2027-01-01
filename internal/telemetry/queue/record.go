@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/tenant"
+	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/money"
@@ -78,4 +79,17 @@ type Flusher interface {
 	// has been committed, or has failed and been counted as a drop. It fails
 	// only with ctx.Err() or ErrStopped.
 	Flush(ctx context.Context, run ids.RunID) error
+}
+
+// Applier runs writes to telemetry's tables on the writer.
+type Applier interface {
+	// Apply runs fn on the writer's goroutine, between batches, in one
+	// transaction under the tenant of ctx. fn receives the transaction's
+	// context, which carries that tenant, and its handle. Telemetry's change
+	// sequence rises once after the transaction commits. Apply returns fn's
+	// error unchanged after rolling back, or the commit's error; ctx.Err()
+	// when ctx ends before fn starts; an error matching
+	// tenant.ErrNoTenantInContext when ctx carries no tenant; ErrStopped
+	// once the writer is stopping. fn must not call the writer.
+	Apply(ctx context.Context, fn func(ctx context.Context, tx *gorm.DB) error) error
 }
