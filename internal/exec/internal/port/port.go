@@ -14,7 +14,8 @@ import (
 type Paths interface {
 	// CheckMounts walks each host path level by level without following
 	// symbolic links. It returns nil, or *exec.MountRejectedError naming the
-	// first mount whose path has a symbolic-link component or does not exist.
+	// first mount whose path lies outside every mount source, has a
+	// symbolic-link component or does not exist.
 	CheckMounts(ctx context.Context, mounts []exec.Mount) error
 }
 

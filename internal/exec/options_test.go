@@ -1,19 +1,22 @@
 package exec
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
 
 func validOptions() Options {
 	return Options{
-		DataDir:         "/var/lib/deepflow",
-		ProgramDir:      "/opt/deepflow-programs",
-		ServiceDir:      "/var/lib/deepflow/service",
-		ClaudeConfigDir: "/var/lib/deepflow/claude",
-		CredentialDir:   "/var/lib/deepflow/credentials",
-		KnownHosts:      "/etc/deepflow/known_hosts",
-		SSHAgent:        "ssh-agent",
+		DataDir:          "/var/lib/deepflow",
+		ProgramDir:       "/opt/deepflow-programs",
+		ServiceDir:       "/var/lib/deepflow/service",
+		ClaudeConfigDir:  "/var/lib/deepflow/claude",
+		MemoryDir:        "/var/lib/deepflow/memory",
+		SessionRecordDir: "/var/lib/deepflow/claude/projects",
+		CredentialDir:    "/var/lib/deepflow/credentials",
+		KnownHosts:       "/etc/deepflow/known_hosts",
+		SSHAgent:         "ssh-agent",
 		MountSources: []MountSource{
 			{Name: "projects", Root: "/srv/projects", Projects: true},
 			{Name: "programs", Root: "/opt/deepflow-programs"},
@@ -21,6 +24,8 @@ func validOptions() Options {
 	}
 }
 
+// TestOptionsValidate checks that each problem of Options is reported alone and
+// that several are joined in one error.
 func TestOptionsValidate(t *testing.T) {
 	if err := validOptions().Validate(); err != nil {
 		t.Fatalf("valid options: %v", err)
@@ -41,6 +46,12 @@ func TestOptionsValidate(t *testing.T) {
 		{"ServiceDir missing", func(o *Options) { o.ServiceDir = "" }, "ServiceDir is required"},
 		{"ClaudeConfigDir missing", func(o *Options) { o.ClaudeConfigDir = "" }, "ClaudeConfigDir is required"},
 		{"CredentialDir missing", func(o *Options) { o.CredentialDir = "" }, "CredentialDir is required"},
+		{"MemoryDir missing", func(o *Options) { o.MemoryDir = "" }, "MemoryDir is required"},
+		{"MemoryDir relative", func(o *Options) { o.MemoryDir = "memory" }, "MemoryDir \"memory\" is not an absolute"},
+		{"MemoryDir not clean", func(o *Options) { o.MemoryDir = "/var/lib/deepflow/memory/" }, "MemoryDir \"/var/lib/deepflow/memory/\" is not clean"},
+		{"SessionRecordDir missing", func(o *Options) { o.SessionRecordDir = "" }, "SessionRecordDir is required"},
+		{"SessionRecordDir relative", func(o *Options) { o.SessionRecordDir = "projects" }, "SessionRecordDir \"projects\" is not an absolute"},
+		{"SessionRecordDir not clean", func(o *Options) { o.SessionRecordDir = "/var/lib/deepflow/claude/./projects" }, "SessionRecordDir \"/var/lib/deepflow/claude/./projects\" is not clean"},
 		{"DataDir relative", func(o *Options) { o.DataDir = "data" }, "DataDir \"data\" is not an absolute"},
 		{"ServiceDir not clean", func(o *Options) { o.ServiceDir = "/var/lib/../service" }, "ServiceDir \"/var/lib/../service\" is not clean"},
 		{"KnownHosts relative", func(o *Options) { o.KnownHosts = "known_hosts" }, "KnownHosts \"known_hosts\" is not an absolute"},
@@ -80,4 +91,19 @@ func TestOptionsValidate(t *testing.T) {
 			t.Fatalf("want both problems, got %v", err)
 		}
 	})
+
+	for _, bad := range []string{"", "memory", "/var/lib/deepflow/memory/"} {
+		t.Run("MemoryDir "+strconv.Quote(bad)+" with another problem", func(t *testing.T) {
+			o := validOptions()
+			o.MemoryDir = bad
+			o.DataDir = ""
+			err := o.Validate()
+			if err == nil || !strings.Contains(err.Error(), "MemoryDir") || !strings.Contains(err.Error(), "DataDir is required") {
+				t.Fatalf("want both problems, got %v", err)
+			}
+			if n := len(strings.Split(err.Error(), "\n")); n != 2 {
+				t.Fatalf("want exactly two problems, got %d: %v", n, err)
+			}
+		})
+	}
 }

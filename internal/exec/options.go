@@ -19,18 +19,22 @@ type MountSource struct {
 }
 
 // Options holds the service-level settings exec takes from host. There are no
-// defaults: host supplies every value. SSHAgent is the name under which host
-// declares the SSH agent to the credential module, empty when none is
+// defaults: host supplies every value. MemoryDir is the parent of the memory
+// directories. SessionRecordDir is the directory holding session records, the
+// only one ReadSessionRecord reads below. SSHAgent is the name under which
+// host declares the SSH agent to the credential module, empty when none is
 // declared. KnownHosts may name a file that does not exist.
 type Options struct {
-	DataDir         string
-	ProgramDir      string
-	ServiceDir      string
-	ClaudeConfigDir string
-	CredentialDir   string
-	KnownHosts      string
-	SSHAgent        string
-	MountSources    []MountSource
+	DataDir          string
+	ProgramDir       string
+	ServiceDir       string
+	ClaudeConfigDir  string
+	MemoryDir        string
+	SessionRecordDir string
+	CredentialDir    string
+	KnownHosts       string
+	SSHAgent         string
+	MountSources     []MountSource
 }
 
 // Validate reports every problem of o in one error, or returns nil.
@@ -45,6 +49,8 @@ func (o Options) Validate() error {
 		{"ProgramDir", o.ProgramDir},
 		{"ServiceDir", o.ServiceDir},
 		{"ClaudeConfigDir", o.ClaudeConfigDir},
+		{"MemoryDir", o.MemoryDir},
+		{"SessionRecordDir", o.SessionRecordDir},
 		{"CredentialDir", o.CredentialDir},
 	}
 	for _, r := range required {

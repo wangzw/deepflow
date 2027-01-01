@@ -115,7 +115,7 @@ type Files interface {
 	// Errors: ErrInvalidRequest, ErrFileNotFound, ErrPathNotAllowed, ErrSymlink.
 	ReadSessionRecord(ctx context.Context, rel string) (io.ReadCloser, error)
 
-	// CheckDirectory returns nil when dir can be a working directory of a command, and otherwise a
+	// CheckDirectory returns nil when dir can be registered as a project's root, and otherwise a
 	// *DirNotAllowedError naming the reason.
 	CheckDirectory(ctx context.Context, dir string) error
 }

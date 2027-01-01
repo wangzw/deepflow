@@ -143,7 +143,7 @@ const (
 	DirService DirReason = "service"
 )
 
-// DirNotAllowedError reports that a directory cannot be used as a command's working directory.
+// DirNotAllowedError reports that a directory cannot be registered as a project's root.
 type DirNotAllowedError struct {
 	Dir    string
 	Reason DirReason
