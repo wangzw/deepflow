@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -52,6 +53,7 @@ func (e *Executor) scan(ctx context.Context, rn *runner) error {
 	if err != nil {
 		return fmt.Errorf("executor: read the unfinished action records of project %s: %w", rn.key.project, err)
 	}
+	e.forget(rn, records)
 	next := rn.pruneAt
 	for _, r := range records {
 		h := e.handlers[r.Kind]
@@ -86,12 +88,32 @@ func (e *Executor) scanned(rn *runner) {
 	}
 }
 
-// claim marks r running and reports true when it is due at now and neither running nor the executor stopped.
-// Otherwise it returns when r comes due, zero when it is running or the executor stopped.
+// try is one try of a record: the record's Seq and its attempts when the try began.
+type try struct {
+	seq      int64
+	attempts int
+}
+
+// forget drops the settled tries of keys that records, the project's unfinished records, do not hold: such a key
+// is unfinished again only under a larger Seq.
+func (e *Executor) forget(rn *runner, records []store.ActionRecord) {
+	unfinished := make(map[ids.IdempotencyKey]bool, len(records))
+	for _, r := range records {
+		unfinished[r.Key] = true
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	maps.DeleteFunc(rn.settled, func(key ids.IdempotencyKey, _ try) bool { return !unfinished[key] })
+}
+
+// claim marks r running and reports true when it is due at now, not running, not read before the end of the
+// last settled try of its key was written, and the executor not stopped. Otherwise it returns when r comes due,
+// zero in the other cases; a try's end wakes the runner, so a later scan reads r again.
 func (e *Executor) claim(rn *runner, r store.ActionRecord, now time.Time) (time.Time, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.stopped || rn.running[r.Key] {
+	s, settled := rn.settled[r.Key]
+	if e.stopped || rn.running[r.Key] || settled && (r.Seq < s.seq || r.Seq == s.seq && r.Attempts <= s.attempts) {
 		return time.Time{}, false
 	}
 	due := r.NextTryAt
@@ -138,12 +160,17 @@ func (e *Executor) run(rn *runner, r store.ActionRecord, h handler, started chan
 	start()
 	hold := e.settle(rn.ctx, r, res)
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	delete(rn.running, r.Key)
-	if !hold.IsZero() {
+	if hold.IsZero() {
+		rn.settled[r.Key] = try{seq: r.Seq, attempts: r.Attempts}
+	} else {
 		rn.holds[r.Key] = hold
 	}
 	e.wakeLocked(rn)
+	e.mu.Unlock()
+	if e.afterTry != nil {
+		e.afterTry(r.Key)
+	}
 }
 
 func (e *Executor) call(ctx context.Context, r store.ActionRecord, h handler, started func()) (res result) {
