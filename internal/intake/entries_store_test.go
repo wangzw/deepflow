@@ -29,10 +29,11 @@ const (
 var born = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 
 // openIntakeDB opens a SQLite database with intake's migrations applied and
-// speed's tenant isolation plugin installed.
+// speed's tenant isolation plugin installed; the records of statements a test
+// makes fail on purpose go to the test's log.
 func openIntakeDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return openIntakeDBWith(t, sqlitetest.Options{DeclarationsOnly: true})
+	return openIntakeDBWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t})
 }
 
 // openIntakeDBWith is openIntakeDB with the caller's options.
