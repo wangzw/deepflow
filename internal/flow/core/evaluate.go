@@ -1,14 +1,10 @@
 package core
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
-
-// ErrNoRule marks a registration of a cell that has no entry.
-var ErrNoRule = errors.New("flow core: no rule")
 
 // Register returns the plan for route of the input in on s. The cell is
 // route's table input and, for the unit, task, report and fault tables, the

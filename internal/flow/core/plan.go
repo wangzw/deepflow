@@ -282,8 +282,10 @@ type TrainRecordWrite struct {
 }
 
 // ActionWrite finishes the recorded action Action, or with Restart lets an
-// action at its retry limit run again with its count started over
-// (row 动作记录).
+// action at its retry limit run again (row 动作记录): the count toward the
+// retry limit starts over, while the count of its outcomes, which gives the
+// next outcome its Try, keeps rising, so no result after the restart
+// repeats the identity of an earlier one.
 type ActionWrite struct {
 	Action  ActionRef
 	Restart bool
