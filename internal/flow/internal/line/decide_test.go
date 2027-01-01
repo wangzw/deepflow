@@ -143,6 +143,35 @@ func TestDecideNeedLoop(t *testing.T) {
 	}
 }
 
+// TestDecideWholeAfterThreeReads checks that a decided set still lacking
+// relations after the third read gives the whole project without a fourth
+// read. The ledger's third answer makes the routed unit decW a work item of
+// decX, whose relations were not read.
+func TestDecideWholeAfterThreeReads(t *testing.T) {
+	ctx, tx, pre, led := decideRig(t)
+	items := led.ItemsFunc
+	led.ItemsFunc = func(ctx context.Context, tx *gorm.DB, asked []ids.ItemID) ([]port.ItemInfo, error) {
+		got, err := items(ctx, tx, asked)
+		if slices.Contains(asked, decA) {
+			got = append(got, port.ItemInfo{ID: decW, Kind: port.ItemKindWorkItem, Project: project, Parent: decX, Unit: decX})
+		}
+		return got, err
+	}
+	got, err := line.Decide(led)(ctx, tx, pre, decideReg(core.InputLedgerEvent, decWRef))
+	if err != nil || !reflect.DeepEqual(got, core.Scope{Whole: true}) {
+		t.Errorf("Decide = %+v, %v; want the whole project", got, err)
+	}
+	want := []string{
+		read("Items", []ids.ItemID{decW}),
+		read("Waiters", []ids.ItemID{decW, decT}),
+		read("HoldsNaming", []ids.ItemID{decW}),
+		read("Items", []ids.ItemID{decA, decB}),
+	}
+	if got := reads(t, led, tx); !slices.Equal(got, want) {
+		t.Errorf("reads = %v, want the three rounds %v", got, want)
+	}
+}
+
 // TestDecideWholeProjectInputs checks that an input or a write that
 // re-decides the whole project gives the whole project without reading the
 // ledger, and that an input naming nothing gives an empty scope.

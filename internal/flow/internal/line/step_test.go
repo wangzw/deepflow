@@ -392,6 +392,95 @@ func TestStepMultiItemReload(t *testing.T) {
 	}
 }
 
+// TestStepReloadsAfterStall checks that the routes after one at an
+// impossible cell, which writes a stall record and nothing else, are
+// registered on a new load of their objects.
+func TestStepReloadsAfterStall(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0), core.Route{Table: core.TableTasks, Input: testInput, Object: taskRef, Item: 1})
+	if err := s.rules.Units.Add(testInput, flow.UnitImplementing, core.WhereImpossible, row, nil); err != nil {
+		t.Fatalf("Units.Add: %v", err)
+	}
+	var saw *core.Snapshot
+	err := s.rules.Tasks.Add(testInput, flow.TaskAwaitingUnits, core.WhereOwn, row, func(snap *core.Snapshot, _ core.Input, _ core.ObjectRef) core.Plan {
+		saw = snap
+		return core.Plan{Row: row, Verdict: core.VerdictApply}
+	})
+	if err != nil {
+		t.Fatalf("Tasks.Add: %v", err)
+	}
+	s.mustStep(t)
+	loads := s.loader.Loads()
+	want := []core.Scope{{Units: []ids.ItemID{unit}, Tasks: []ids.ItemID{task}}, {Tasks: []ids.ItemID{task}}, {Whole: true}}
+	if got := scopes(loads); !reflect.DeepEqual(got, want) {
+		t.Fatalf("loaded scopes %+v, want %+v", got, want)
+	}
+	if saw != loads[1].Snapshot {
+		t.Errorf("the task's route registered on %p, want the load after the stall %p", saw, loads[1].Snapshot)
+	}
+}
+
+// TestStepFinishesActionAfterFirstLoad checks that the action of an action
+// result is finished after the snapshot read before registration, which
+// shows it unfinished, and that it counts among the registration's actions.
+func TestStepFinishesActionAfterFirstLoad(t *testing.T) {
+	s := newStepRig(t)
+	s.mustStep(t)
+	ref := core.ActionRef{Kind: core.ActionStartEngineer, Key: ids.IdempotencyKey("advancing-" + string(unit)), Object: unitRef}
+	result := coretest.ActionResult(project, at(50), ref, core.ActionOutcome{Status: core.StatusDone})
+	s.addInputs(t, result)
+	s.router.Func = func(context.Context, *gorm.DB, core.Input) ([]core.Route, error) {
+		return []core.Route{unitRoute(unitRef, 0)}, nil
+	}
+	s.onUnits(t, planRule(core.Plan{Row: row, Verdict: core.VerdictApply}))
+	finished := false
+	s.actions.FinishFunc = func(core.Input) (bool, error) {
+		finished = true
+		return true, nil
+	}
+	s.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+		var edits []coretest.UnitEdit
+		if !finished {
+			edits = append(edits, coretest.Advancing(ref.Kind))
+		}
+		return coretest.NewSnapshot(p, now, coretest.WithUnit(unit, flow.UnitImplementing, edits...)), nil
+	}
+	var pre *core.Snapshot
+	var reg core.Registration
+	s.decide = func(_ context.Context, _ *gorm.DB, p *core.Snapshot, r core.Registration) (core.Scope, error) {
+		pre, reg = p, r
+		return core.Scope{}, nil
+	}
+	s.ln = nil
+	if e := s.mustStep(t); e.Position != 2 {
+		t.Fatalf("entry %+v, want own input 2", e)
+	}
+	var shown *core.ActionRef
+	if pre != nil && pre.Units[unit] != nil {
+		shown = pre.Units[unit].Flow.Advancing
+	}
+	if shown == nil || *shown != ref {
+		t.Errorf("the snapshot before registration shows the unit's advancing action %+v, want %+v unfinished", shown, ref)
+	}
+	if !slices.Contains(reg.Actions, ref) || !slices.Equal(s.actions.Finished(), []core.ActionRef{ref}) {
+		t.Errorf("registration's actions %v, finished %v; want the action in both", reg.Actions, s.actions.Finished())
+	}
+}
+
+// TestStepRegistrationValidated checks that a registration that
+// core.Registration.Validate refuses, here with a trigger route naming a
+// table input, fails the input and commits nothing.
+func TestStepRegistrationValidated(t *testing.T) {
+	s := newStepRig(t, core.Route{Table: core.TableTrigger, Input: testInput, Object: unitRef})
+	s.decide = func(context.Context, *gorm.DB, *core.Snapshot, core.Registration) (core.Scope, error) {
+		t.Error("DecideFunc got a refused registration")
+		return core.Scope{}, nil
+	}
+	if _, err := s.step(t); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("Step = %v, want core.ErrInvalid", err)
+	}
+	s.check(t, state{Positions: map[flow.InputSource]int64{}})
+}
+
 // TestStepTriggerOnly checks that a trigger route calls no rule, reaches
 // DecideFunc with the zero plan and its object gets its next step.
 func TestStepTriggerOnly(t *testing.T) {
