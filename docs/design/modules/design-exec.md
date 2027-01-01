@@ -235,7 +235,7 @@ stateDiagram-v2
 
 | 数据 | 内容 |
 |---|---|
-| 沙箱 | 沙箱标识；幂等键；项目或服务一级；是会话的沙箱还是专用沙箱；标签；声明；状态和各状态的时刻；在沙箱模块里对应的标识，重建过的连同以前的，审计里的取用和签名凭它们对上沙箱；最近一次应用的投放计划；签名的助手程序在沙箱模块里的标识 |
+| 沙箱 | 沙箱标识；幂等键；项目或服务一级；是会话的沙箱还是专用沙箱；标签；声明；状态和各状态的时刻；在沙箱模块里用过的标识，包括重建前的，审计里的取用和签名凭它们对上沙箱；最近一次应用的投放计划；签名的助手程序在沙箱模块里的标识 |
 | 命令 | 命令标识；幂等键；沙箱；来源标识；命令行、工作目录、环境变量、点名的凭证的名字；是否保持标准输入打开；超时；主克隆；状态；起止时刻；结束原因和退出码；有没有确认启动过；最近一次输出的时刻；在沙箱模块里对应的标识 |
 | 取用凭证的遥测记录 | 内容见[取用的记录](#取用的记录)，只有 `exec` 自己记的那一种。平台令牌的取用和 SSH 的签名在审计里，不抄进这张表 |
 | 输出 | 每条命令的每条输出流一个文件，在服务的数据目录的 `output` 子目录里，路径是 `output/<租户>/<命令标识>/<流名>`，由一段一段的内容组成，每段带它在流里的起始偏移和长度，以及校验和 |
@@ -762,7 +762,7 @@ sequenceDiagram
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 沙箱的建立、挂起、恢复和销毁 | 已实现 | `internal/exec/internal/lifecycle`：建立、恢复、挂起、销毁和列举，专用沙箱，沙箱在沙箱模块里对应的标识和以前的标识；列举在后端连不上时报后端不可用，沙箱模块拒绝的挂载写明目录 |
+| 沙箱的建立、挂起、恢复和销毁 | 已实现 | `internal/exec/internal/lifecycle`：建立、恢复、挂起、销毁和列举，专用沙箱，沙箱在沙箱模块里用过的标识；列举在后端连不上时报后端不可用，沙箱模块拒绝的挂载写明目录 |
 | 沙箱丢失后按声明重建 | 已实现 | `internal/exec/internal/lifecycle`：恢复时沙箱模块里已经没有的，按声明重建并撤掉原来的投放计划；沙箱模块判定丢失之后，用到这个沙箱时把记录改为挂起 |
 | 启动命令和防止重复 | 已实现 | `internal/exec/internal/command`：按幂等键建立记录、以命令标识请求沙箱模块、确定没有启动时放开键、结果未知时跟踪、重发时按键查回；`internal/exec/internal/records`：记录存在 `exec` 的表里 |
 | 保存和读取输出 | 已实现 | `internal/exec/output`：文件格式、追加、重启截断、按偏移读和跟随；`internal/exec/internal/command`：每条流一个读取任务、缺口、写失败时原地重试、读完再判结束、`ReadOutput` |
@@ -777,7 +777,7 @@ sequenceDiagram
 | 核对凭证、同步凭证目录和启动之前取值 | 已实现 | `internal/exec/internal/cred` |
 | 汇总自设的变量和检查凭证的名字 | 已实现 | `internal/exec/internal/cred` |
 | 取用凭证的记录 | 已实现 | `internal/exec/credentialuses`：按沙箱读出审计里的取用和签名，签名和助手程序的应答在同一次查询里按对象读，对象为空的旧记录另按明细读，按指纹反查主机名；`internal/exec/kinds` 的 `exec.credential_fetch`：查 `exec` 自己记的取用记录 |
-| 查沙箱和命令的种类 | 已实现 | `internal/exec/kinds` 的 `exec.sandbox` 和 `exec.command`：查 `exec` 的沙箱记录、以前的后端标识和命令记录 |
+| 查沙箱和命令的种类 | 已实现 | `internal/exec/kinds` 的 `exec.sandbox` 和 `exec.command`：查 `exec` 的沙箱记录、在沙箱模块里用过的标识和命令记录 |
 | 读写文件 | 已实现 | `internal/exec/internal/files`、`internal/exec/internal/hostfs` |
 | 服务启动时的核对 | 已实现 | `internal/exec/internal/startup`：排队的记为丢失，其余没有结束的按登记的先后接上或重发；`internal/exec/assembly`：在依赖 `exec` 的模块启动之前做完 |
 | 模块的装配和接入 host | 已实现 | `internal/exec/assembly`：模块的几份描述、对 `external` 的适配器、启动时声明自设的变量；`internal/host/wire_exec.go`：接入 host |
