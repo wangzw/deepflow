@@ -1,0 +1,80 @@
+package store
+
+import (
+	"context"
+	"fmt"
+
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+)
+
+// PutTrainUnit inserts u or replaces the train side of u's unit with u. It
+// returns ErrInvalid when u has no Project or Unit.
+func (s *Store) PutTrainUnit(ctx context.Context, tx *gorm.DB, u TrainUnit) error {
+	return s.putValid(ctx, tx, "train unit", need(u, "Project", "Unit"), &trainUnitRow{TrainUnit: u})
+}
+
+// PutTrainReport inserts r or replaces report r.No of r's project with r. It
+// returns ErrInvalid when r has no Project, Unit or No, or Payload, Answer or
+// an inapplicable answer's Answer is not JSON.
+func (s *Store) PutTrainReport(ctx context.Context, tx *gorm.DB, r TrainReport) error {
+	errs := []error{need(r, "Project", "Unit", "No"), needJSON(r, "Payload", "Answer")}
+	for _, a := range r.Inapplicable {
+		errs = append(errs, needJSON(a, "Answer"))
+	}
+	return s.putValid(ctx, tx, "train report", firstErr(errs...), &trainReportRow{TrainReport: r})
+}
+
+// PutWorktree inserts w or replaces the worktree of w's unit with w. It
+// returns ErrInvalid when w has no Project or Unit.
+func (s *Store) PutWorktree(ctx context.Context, tx *gorm.DB, w Worktree) error {
+	return s.putValid(ctx, tx, "worktree", need(w, "Project", "Unit"), &worktreeRow{Worktree: w})
+}
+
+// PutUnitRecord inserts r or replaces the engine record of r's unit with r. It
+// returns ErrInvalid when r has no Project or Unit.
+func (s *Store) PutUnitRecord(ctx context.Context, tx *gorm.DB, r UnitRecord) error {
+	return s.putValid(ctx, tx, "unit record", need(r, "Project", "Unit"), &unitRecordRow{UnitRecord: r})
+}
+
+// PutHoldMark inserts m or replaces the marks of m's hold with m. It returns
+// ErrInvalid when m has no Project, Unit or Hold.
+func (s *Store) PutHoldMark(ctx context.Context, tx *gorm.DB, m HoldMark) error {
+	return s.putValid(ctx, tx, "hold mark", need(m, "Project", "Unit", "Hold"), &holdMarkRow{HoldMark: m})
+}
+
+// DeleteUnitRecords deletes the train side, the train reports, the worktree,
+// the engine record and the hold marks of unit in project; deleting none
+// registers no increment of the change sequence. It returns ErrInvalid when
+// project or unit is empty.
+func (s *Store) DeleteUnitRecords(ctx context.Context, tx *gorm.DB, project ids.ProjectID, unit ids.ItemID) error {
+	return s.change(ctx, tx, "unit records", func(tx *gorm.DB) (bool, error) {
+		switch {
+		case project == "":
+			return false, fmt.Errorf("%w: project is empty", ErrInvalid)
+		case unit == "":
+			return false, fmt.Errorf("%w: unit is empty", ErrInvalid)
+		}
+		var n int64
+		for _, model := range []any{&trainUnitRow{}, &trainReportRow{}, &worktreeRow{}, &unitRecordRow{}, &holdMarkRow{}} {
+			res := tx.Where("project_id = ? AND unit_id = ?", project, unit).Delete(model)
+			if res.Error != nil {
+				return false, res.Error
+			}
+			n += res.RowsAffected
+		}
+		return n > 0, nil
+	})
+}
+
+// putValid is write for a function that inserts or replaces row by its key,
+// unless invalid, the outcome of checking the record, is not nil.
+func (s *Store) putValid(ctx context.Context, tx *gorm.DB, what string, invalid error, row any) error {
+	return s.write(ctx, tx, what, func(tx *gorm.DB) error {
+		if invalid != nil {
+			return invalid
+		}
+		return put(tx, row)
+	})
+}
