@@ -46,6 +46,9 @@ var speedRules = []struct {
 
 type listedPackage struct {
 	ImportPath   string
+	Dir          string
+	GoFiles      []string
+	TestGoFiles  []string
 	Imports      []string
 	TestImports  []string
 	XTestImports []string
@@ -65,6 +68,12 @@ func moduleOf(rel string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// isAssembly reports whether rel is a package under internal/<module>/assembly.
+func isAssembly(rel string) bool {
+	m, ok := moduleOf(rel)
+	return ok && hasPathPrefix(rel, "internal/"+m+"/assembly")
 }
 
 func isShared(rel string) bool {
@@ -97,10 +106,24 @@ func moduleViolations(pkgs []listedPackage) []string {
 			}
 		}
 
+		isRoot := inModule && rel == "internal/"+importerModule
+		if isRoot {
+			for _, v := range rootDeclaresModule(p) {
+				found[v] = true
+			}
+		}
+
 		imports := slices.Concat(p.Imports, p.TestImports, p.XTestImports)
+		inProcess := slices.Concat(p.Imports, p.TestImports)
 		for _, imp := range imports {
 			if relImp, ok := strings.CutPrefix(imp, modulePath+"/"); ok {
 				importedModule, importedIsModule := moduleOf(relImp)
+				if isRoot && importedIsModule && importedModule == importerModule && relImp != rel && slices.Contains(inProcess, imp) {
+					add(p.ImportPath, imp, fmt.Sprintf("the root package of module %s imports none of its subpackages, in-package test files included", importerModule))
+				}
+				if importedIsModule && isAssembly(relImp) && !hasPathPrefix(rel, "internal/host") && p.ImportPath != imp {
+					add(p.ImportPath, imp, "an assembly package is imported only by packages under internal/host and by its own test packages")
+				}
 				switch {
 				case importerShared && importedIsModule:
 					add(p.ImportPath, imp, "packages under internal/base and internal/stepkit import no module")
@@ -206,11 +229,52 @@ func TestModuleDependencyViolations(t *testing.T) {
 	mod := func(name string) string { return modulePath + "/internal/" + name }
 	speed := func(rest string) string { return speedPath + "/" + rest }
 
+	rootRule := func(m string) string {
+		return "the root package of module " + m + " imports none of its subpackages, in-package test files included"
+	}
+	const assemblyRule = "an assembly package is imported only by packages under internal/host and by its own test packages"
+
 	tests := []struct {
 		name string
 		pkgs []listedPackage
 		want []string
 	}{
+		{
+			name: "root imports its own subpackage",
+			pkgs: []listedPackage{pkg("internal/flow", mod("flow/core"))},
+			want: []string{mod("flow") + " imports " + mod("flow/core") + ": " + rootRule("flow")},
+		},
+		{
+			name: "root test file imports its own subpackage",
+			pkgs: []listedPackage{{ImportPath: mod("flow"), TestImports: []string{mod("flow/core")}}},
+			want: []string{mod("flow") + " imports " + mod("flow/core") + ": " + rootRule("flow")},
+		},
+		{
+			name: "root external test imports its own subpackage",
+			pkgs: []listedPackage{{ImportPath: mod("flow"), XTestImports: []string{mod("flow/flowtest")}}},
+		},
+		{
+			name: "subpackage imports its root",
+			pkgs: []listedPackage{pkg("internal/flow/core", mod("flow"))},
+		},
+		{
+			name: "module imports another module's assembly",
+			pkgs: []listedPackage{pkg("internal/intake", mod("flow/assembly"))},
+			want: []string{mod("intake") + " imports " + mod("flow/assembly") + ": " + assemblyRule},
+		},
+		{
+			name: "host imports an assembly",
+			pkgs: []listedPackage{pkg("internal/host", mod("flow/assembly")), pkg("internal/host/run", mod("intake/assembly/x"))},
+		},
+		{
+			name: "assembly's external test imports it",
+			pkgs: []listedPackage{{ImportPath: mod("flow/assembly"), XTestImports: []string{mod("flow/assembly")}}},
+		},
+		{
+			name: "root declares Module",
+			pkgs: []listedPackage{{ImportPath: mod("flow"), Dir: "testdata/layout/rootmodule", GoFiles: []string{"module.go"}}},
+			want: []string{mod("flow") + ": root package declares func Module in module.go; the root holds the contract and assembly lives in internal/<module>/assembly"},
+		},
 		{
 			name: "upward import",
 			pkgs: []listedPackage{pkg("internal/ledger", mod("flow"))},
