@@ -185,18 +185,21 @@ func TestFakeConversationsFollowsPort(t *testing.T) {
 	}
 
 	// Every change raises the sequence; WaitChange returns at once for an old value.
-	for name, change := range map[string]func(){
-		"createPlain": func() { mustCreate(t, ctx, f, "create-seq", "") },
-		"say":         func() { _, _ = f.Say(ctx, SayRequest{Conversation: b, Key: "say-seq", Text: "x"}) },
-		"addEntry":    func() { f.addEntry(b, Entry{Kind: EntryUser, Text: "y"}) },
-		"updateEntry": func() { f.updateEntry(b, 1, func(e *Entry) { e.Settled = true }) },
-		"setState":    func() { f.setState(b, StateIdle, "", false) },
-		"setLive":     func() { f.setLive(b, run, "z") },
+	for _, step := range []struct {
+		name   string
+		change func()
+	}{
+		{"createPlain", func() { mustCreate(t, ctx, f, "create-seq", "") }},
+		{"say", func() { _, _ = f.Say(ctx, SayRequest{Conversation: b, Key: "say-seq", Text: "x"}) }},
+		{"addEntry", func() { f.addEntry(b, Entry{Kind: EntryUser, Text: "y"}) }},
+		{"updateEntry", func() { f.updateEntry(b, 1, func(e *Entry) { e.Settled = true }) }},
+		{"setState", func() { f.setState(b, StateIdle, "", false) }},
+		{"setLive", func() { f.setLive(b, run, "z") }},
 	} {
 		before := f.ChangeSeq()
-		change()
+		step.change()
 		if after := f.ChangeSeq(); after <= before {
-			t.Errorf("%s: sequence %d did not rise from %d", name, after, before)
+			t.Errorf("%s: sequence %d did not rise from %d", step.name, after, before)
 		}
 	}
 	cur := f.ChangeSeq()
