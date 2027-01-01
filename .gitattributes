@@ -7,6 +7,7 @@
 internal/external/externaltest/*.go devflow-test
 internal/external/forge/forgetest/*.go devflow-test
 internal/external/internal/observe/observetest/*.go devflow-test
+internal/external/internal/writes/writestest/*.go devflow-test
 
 # OpenAPI fragments that modules generate with speed's generator.
 **/openapi/*.json linguist-generated
