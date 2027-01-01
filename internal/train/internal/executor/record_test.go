@@ -132,17 +132,19 @@ func TestRecordInsertsRenewsAndSettles(t *testing.T) {
 	env := newTestEnv(t)
 	line := env.line(t)
 
+	// A line first reads the tip of its target branch: the first round records the tip read tip/c0 ahead of the
+	// fetch, and the read stays in flight, with its record, through the deliveries below.
 	deliver(t, env, line, submit(), nil)
 	fetch := env.record(t, "fetch/4/7")
 	want := store.ActionRecord{
-		Project: testProject, Key: "fetch/4/7", Seq: 1, Kind: train.ActionFetch, Target: "main", Entry: 4, Segment: 7,
+		Project: testProject, Key: "fetch/4/7", Seq: 2, Kind: train.ActionFetch, Target: "main", Entry: 4, Segment: 7,
 		Payload: fetch.Payload, CreatedAt: testStart,
 	}
 	if !reflect.DeepEqual(fetch, want) {
 		t.Errorf("recorded fetch %+v, want %+v", fetch, want)
 	}
-	if got := keysOf(env.records(t)); !slices.Equal(got, []string{"fetch/4/7", "sweep/build/7"}) {
-		t.Errorf("records after the submit %q, want the fetch and the sweep of its build", got)
+	if got := keysOf(env.records(t)); !slices.Equal(got, []string{"tip/c0", "fetch/4/7", "sweep/build/7"}) {
+		t.Errorf("records after the submit %q, want the tip read, the fetch and the sweep of its build", got)
 	}
 	if env.wakes != 1 {
 		t.Errorf("wakes after the submit: %d, want 1", env.wakes)
@@ -168,7 +170,7 @@ func TestRecordInsertsRenewsAndSettles(t *testing.T) {
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("delivery whose decision fails to record: %v, want the injected failure", err)
 	}
-	if got := env.record(t, "replay/4/7"); !reflect.DeepEqual(got, replay) || len(env.records(t)) != 3 || env.wakes != 2 {
+	if got := env.record(t, "replay/4/7"); !reflect.DeepEqual(got, replay) || len(env.records(t)) != 4 || env.wakes != 2 {
 		t.Errorf("after the rolled back delivery: replay %+v, %d records, %d wakes; want it unfinished as before", got, len(env.records(t)), env.wakes)
 	}
 	deliver(t, env, line, core.ReplayDone{Key: "replay/4/7", Tip: "t1"}, env.exec.finish(replay, outcome{}, testStart))
@@ -332,7 +334,8 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		main := line.state["main"]
 		main.Params.MaxCheckRetries, main.Params.MaxStepFailures = 1, 3
 		line.state["main"] = main
-		w := &recordWalk{t: t, env: env, line: line, want: [2]int64{4, 7}, seen: seen}
+		// A tip read observes the target branch and concerns no boarding entry or segment.
+		w := &recordWalk{t: t, env: env, line: line, want: [2]int64{4, 7}, forms: map[string][2]int64{"tip": {}}, seen: seen}
 		w.deliver(submit())
 		return w
 	}
@@ -356,8 +359,24 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		w := start(t)
 		checking(w)
 		w.deliver(core.CheckConcluded{Key: "conclude/7", Conclusion: core.ConclusionPassed})
+		// The observation of the target branch in flight since the first delivery learns the outcome, so the unknown
+		// outcome issues no read.
 		w.deliver(core.FastForwardDone{Key: "ff/7", Outcome: core.FastForwardUnknown})
-		w.deliver(core.TipReadDone{Key: "tip/7", Tip: "t1"})
+		if main := w.line.state["main"]; len(w.line.emitted) != 0 || main.Branch.TipRead != "tip/c0" {
+			t.Fatalf("emitted %+v, observation in flight %q", w.line.emitted, main.Branch.TipRead)
+		}
+		// The observation finds the target branch at the segment's tip, which settles the landing as a success: the
+		// segment lands, its check request and branch are cleaned up, and the answered observation is replaced by one
+		// issued against the new recorded tip.
+		w.deliver(core.TipReadDone{Key: "tip/c0", Tip: "t1", Exists: true})
+		main := w.line.state["main"]
+		if !slices.ContainsFunc(main.Segments, func(g core.Segment) bool { return g.ID == 7 && g.Status == core.SegmentLanded }) ||
+			main.Branch.RecordedTip != "t1" || main.Branch.TipRead != "tip/t1" {
+			t.Fatalf("state %+v, want segment 7 landed at t1 and a tip read issued against t1", main)
+		}
+		if len(w.line.emitted) != 2 || w.line.action("cleanup/train/7/req-1") == nil || w.line.action("tip/t1") == nil {
+			t.Fatalf("emitted %+v, want the cleanup of segment 7 and the tip read", w.line.emitted)
+		}
 	})
 	t.Run("retry after an infrastructure failure", func(t *testing.T) {
 		w := start(t)
@@ -387,7 +406,7 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		if len(reports) != 1 {
 			t.Fatalf("reports %+v, want one", reports)
 		}
-		w.want, w.forms = [2]int64{4, 8}, map[string][2]int64{"cleanup": {4, 7}}
+		w.want, w.forms["cleanup"] = [2]int64{4, 8}, [2]int64{4, 7}
 		w.deliver(core.RebuildAnswer{Report: reports[0].Number})
 		w.deliver(core.FetchDone{Key: "fetch/4/8", Tip: "c0"})
 		w.deliver(core.NoChange{Key: "replay/4/8"})

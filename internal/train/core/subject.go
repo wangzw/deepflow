@@ -9,12 +9,13 @@ import (
 // s. An action of a build, its script steps and its checks of the build credentials and of voided tips on the
 // target branch, concerns the build's entry and the segment the build allocated; a preparation to yield concerns
 // the priority entry it is for and no segment, as the held segment it would void from is checked as usual. Both
-// are zero when a concerns none, or when it acts on a segment, build or check request that s does not hold.
+// are zero when a concerns none, as an observation of the target branch, which concerns the branch alone, or when
+// it acts on a segment, build or check request that s does not hold.
 func ActionSubject(s State, a Action) (SequenceNumber, SegmentID) {
 	switch a := a.(type) {
 	case Fetch, Replay, RunBasicCheck, Push, Restore, CheckCredentials, CheckContains, ResumeSandbox:
 		return buildSubject(a.Key())
-	case StartCheck, ReadConclusion, RetryCheck, FastForward, ReadTip, CancelCheck:
+	case StartCheck, ReadConclusion, RetryCheck, FastForward, CancelCheck:
 		return s.segmentSubject(a.Key())
 	case Cleanup:
 		return s.cleanupSubject(a)

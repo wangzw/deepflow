@@ -11,12 +11,17 @@ type subject struct {
 	segment SegmentID
 }
 
-// subjectWalk drives a harness and checks that ActionSubject gives want for every action a call emits, on the state
-// before the call, noting the key form of each action it checks.
+// targetKeyForms are the key forms of the actions this test checks that observe the target branch: wherever they
+// are emitted, they concern no boarding entry and no segment.
+var targetKeyForms = []string{"tip"}
+
+// subjectWalk drives a harness and checks that ActionSubject gives want for every action a call emits, or the zero
+// subject for one of targetKeyForms, on the state before the call, noting the key form of each action it checks.
 type subjectWalk struct {
 	*harness
-	want    subject
-	checked map[string]bool
+	want     subject
+	checked  map[string]bool
+	replayed CommitRef
 }
 
 func (w *subjectWalk) step(call func() Decision) Decision {
@@ -24,11 +29,15 @@ func (w *subjectWalk) step(call func() Decision) Decision {
 	before := w.state.Clone()
 	d := call()
 	for _, a := range d.Actions {
-		entry, segment := ActionSubject(before, a)
-		if got := (subject{entry, segment}); got != w.want {
-			w.t.Errorf("ActionSubject(%T %q) = %+v, want %+v", a, a.Key(), got, w.want)
-		}
 		form, _, _ := strings.Cut(string(a.Key()), "/")
+		want := w.want
+		if slices.Contains(targetKeyForms, form) {
+			want = subject{}
+		}
+		entry, segment := ActionSubject(before, a)
+		if got := (subject{entry, segment}); got != want {
+			w.t.Errorf("ActionSubject(%T %q) = %+v, want %+v", a, a.Key(), got, want)
+		}
 		w.checked[form] = true
 	}
 	return d
@@ -53,7 +62,7 @@ func (w *subjectWalk) fetched(key ActionKey) Decision {
 // TestActionSubjectCoversKeyForms checks that ActionSubject names the boarding entry and segment of an action of
 // every key form the core waits for, and of cancel and cleanup, each emitted by Apply or Round: an action of a build
 // concerns its entry and the segment the build was given, a preparation to yield concerns the priority entry and
-// no segment, and a cleanup of a check request the state does not hold concerns none.
+// no segment, a tip read concerns neither, and a cleanup of a check request the state does not hold concerns none.
 func TestActionSubjectCoversKeyForms(t *testing.T) {
 	checked := map[string]bool{}
 	start := func(t *testing.T) *subjectWalk {
@@ -61,14 +70,14 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 		s.NextSequence, s.NextSegment = 4, 7
 		s.Params.BuildCredentials = []string{"NPM_TOKEN"}
 		s.Params.MaxCheckRetries, s.Params.MaxStepFailures = 1, 3
-		w := &subjectWalk{harness: newHarness(t, s), want: subject{4, 7}, checked: checked}
+		w := &subjectWalk{harness: newHarness(t, s), want: subject{4, 7}, checked: checked, replayed: "U1"}
 		w.apply(submit("U"))
 		return w
 	}
 	// atBasicCheck runs the build of U up to its basic check on the tip.
 	atBasicCheck := func(w *subjectWalk) RunBasicCheck {
 		w.fetched(only[Fetch](w.t, w.round()).Key())
-		w.apply(ReplayDone{Key: only[Replay](w.t, w.round()).Key(), Tip: "U1", ChangedFiles: []string{"a.go"}})
+		w.apply(ReplayDone{Key: only[Replay](w.t, w.round()).Key(), Tip: w.replayed, ChangedFiles: []string{"a.go"}})
 		w.apply(CredentialsPresent{Key: only[CheckCredentials](w.t, w.round()).Key()})
 		return only[RunBasicCheck](w.t, w.round())
 	}
@@ -86,11 +95,31 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 		return only[ReadConclusion](w.t, w.round())
 	}
 
+	// U's replay gives commit "7", a name that also reads as the identifier of U's segment: the tip read issued
+	// against it concerns no segment all the same.
 	t.Run("landing with an unknown outcome", func(t *testing.T) {
 		w := start(t)
+		w.replayed = "7"
 		w.apply(CheckConcluded{Key: checking(w).Key(), Conclusion: ConclusionPassed})
-		read := only[ReadTip](t, w.apply(FastForwardDone{Key: only[FastForward](t, w.round()).Key(), Outcome: FastForwardUnknown}))
-		only[Cleanup](t, w.apply(TipReadDone{Key: read.Key(), Tip: "U1"}))
+		ff := only[FastForward](t, w.round())
+		// The observation of the target branch in flight since the start learns the outcome, so the unknown outcome
+		// issues no read and only marks the landing intent unknown.
+		if d := w.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardUnknown}); len(d.Actions) != 0 ||
+			w.state.Branch.TipRead != observeKey("T0") || w.segment(7).Landing != ff.Key() || !w.segment(7).LandingUnknown {
+			t.Fatalf("decision %+v, observation in flight %q, segment %+v", d, w.state.Branch.TipRead, w.segment(7))
+		}
+		// The observation finds the target branch at the segment's tip, which settles the landing as a success: the
+		// segment lands, its check request and branch are cleaned up, and the answered observation is replaced by one
+		// issued against the new recorded tip.
+		d := w.apply(TipReadDone{Key: observeKey("T0"), Tip: "7", Exists: true})
+		wantEvents(t, d, Landed{Unit: "U", Approval: "ap-U", Segment: 7, Base: "T0", Tip: "7", CheckRequest: "cr1"})
+		if c := find[Cleanup](t, d); len(d.Actions) != 2 || c.CheckRequest != "cr1" || c.Branch != w.segment(7).Branch {
+			t.Fatalf("actions %+v, want the cleanup of the segment and a tip read", d.Actions)
+		}
+		if r := find[ReadTip](t, d); r.Key() != observeKey("7") || w.state.Branch.TipRead != r.Key() ||
+			w.state.Branch.RecordedTip != "7" || w.entry(4).Status != EntryLanded {
+			t.Fatalf("tip read %+v, state %+v", r, w.state)
+		}
 	})
 	t.Run("alight while checking", func(t *testing.T) {
 		w := start(t)
@@ -156,7 +185,7 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 		}
 	})
 
-	forms := append(slices.Clone(actionKeyForms), "cancel", "cleanup")
+	forms := slices.Concat(actionKeyForms, targetKeyForms, []string{"cancel", "cleanup"})
 	for _, form := range forms {
 		if !checked[form] {
 			t.Errorf("no action of key form %q was checked; teach ActionSubject and this test", form)
