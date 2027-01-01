@@ -204,6 +204,27 @@ func TestCreateItemsRefused(t *testing.T) {
 	r.fails(bad, port.ErrForm)
 }
 
+func TestCreateItemsDependencyOfExistingItem(t *testing.T) {
+	r := newRig(t)
+	task := r.task()
+	v := r.unit(task)
+	res, ch := r.do(port.CreateItems{
+		Project: proj, By: by,
+		Units: []port.NewUnit{{Ref: "a", Task: port.ItemRef{ID: task}, Title: "a", Priority: port.PriorityNormal}},
+		Dependencies: []port.NewDependency{
+			{Waiting: port.ItemRef{ID: v}, On: port.ItemRef{Ref: "a"}, Until: port.UntilApproved, Blocks: port.BlocksStart, Reason: "code"},
+			{Waiting: port.ItemRef{ID: v}, On: port.ItemRef{Ref: "a"}, Until: port.UntilLanded, Blocks: port.BlocksBoard, Reason: "merge"},
+		},
+	})
+	if want := slices.Sorted(slices.Values([]ids.ItemID{res.Items["a"], v})); !slices.Equal(res.Changed, want) {
+		t.Errorf("changed = %v, want %v", res.Changed, want)
+	}
+	wantKinds(t, ch, port.LedgerChangeEvent, port.LedgerChangeItemUpdated)
+	if c := ch[1]; c.Item != v || c.Project != proj || !slices.Equal(c.Detail.Fields, []string{"dependencies"}) {
+		t.Errorf("change = %+v, want the dependencies of %s updated", c, v)
+	}
+}
+
 func TestRecordEvent(t *testing.T) {
 	r := newRig(t)
 	task := r.task()

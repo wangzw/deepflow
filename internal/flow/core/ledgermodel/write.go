@@ -350,6 +350,12 @@ func (t *txn) createItems(w port.CreateItems) (port.WriteResult, error) {
 		}
 		create(item{ID: res.Items[n.Ref], Kind: port.ItemKindWorkItem, Project: w.Project, Parent: unit, Title: n.Title, Number: n.Number})
 	}
+	// updated holds the items that need no item-updated change: those the
+	// call creates and those already given one.
+	updated := map[ids.ItemID]bool{}
+	for _, id := range res.Items {
+		updated[id] = true
+	}
 	var waiting []ids.ItemID
 	for _, n := range w.Dependencies {
 		from, ok, err := resolve(n.Waiting)
@@ -367,8 +373,13 @@ func (t *txn) createItems(w port.CreateItems) (port.WriteResult, error) {
 			return res, missing(port.TargetRoleCounterpart, port.RecordKindItem, string(on))
 		}
 		d := port.Dependency{Kind: port.ConstraintKindDependency, Waiting: from, Counterpart: on, Until: n.Until, Blocks: n.Blocks}
-		if _, err := t.constrain(d, n.Reason); err != nil {
+		changed, err := t.constrain(d, n.Reason)
+		if err != nil {
 			return res, err
+		}
+		if changed && !updated[from] {
+			updated[from] = true
+			t.addFor(from, port.LedgerChangeItemUpdated, port.ChangeDetail{Fields: []string{"dependencies"}})
 		}
 		waiting = append(waiting, from)
 	}
