@@ -63,7 +63,9 @@ func (s *Service) suspendCreating(ctx context.Context, rec SandboxRecord) error 
 // park cancels the record's signing helper, waits until it ended and suspends the current backend
 // sandbox without Force. It returns when the backend sandbox was suspended: the sandbox module's
 // time when it had already suspended it, the current time otherwise. A backend sandbox the sandbox
-// module no longer has counts as suspended; the next resume rebuilds it.
+// module no longer has counts as suspended; the next resume rebuilds it. When running commands
+// refuse the suspend, the helper under the record's next key is stopped and recorded and the
+// suspend is tried once more.
 func (s *Service) park(ctx context.Context, rec SandboxRecord) (time.Time, error) {
 	if err := s.cancelSigner(ctx, rec); err != nil {
 		return time.Time{}, err
@@ -78,10 +80,48 @@ func (s *Service) park(ctx context.Context, rec SandboxRecord) (time.Time, error
 		return s.suspendedAt(sb), nil
 	}
 	err = s.cfg.Sandboxes.Suspend(ctx, rec.BackendID, sandbox.SuspendOptions{})
+	if errors.Is(err, sandbox.ErrCommandsRunning) {
+		stopped, serr := s.stopUnrecordedSigner(ctx, rec)
+		if serr != nil {
+			return time.Time{}, serr
+		}
+		if stopped {
+			err = s.cfg.Sandboxes.Suspend(ctx, rec.BackendID, sandbox.SuspendOptions{})
+		}
+	}
 	if err != nil && !errors.Is(err, sandbox.ErrSandboxNotFound) {
 		return time.Time{}, s.backendError(ctx, "suspend", rec.ID, err)
 	}
 	return s.now(), nil
+}
+
+// stopUnrecordedSigner looks up the signing helper started under the record's next key, which a
+// crash before SetSigner leaves running without the record naming it. When the sandbox module has
+// one, it is cancelled, waited for and recorded, and stopUnrecordedSigner reports true.
+func (s *Service) stopUnrecordedSigner(ctx context.Context, rec SandboxRecord) (bool, error) {
+	seq := 0
+	if rec.SignerCommandID == "" {
+		var err error
+		if seq, err = s.backendSeq(ctx, rec); err != nil {
+			return false, err
+		}
+	}
+	cs, err := s.cfg.Sandboxes.Commands(ctx, rec.BackendID, sandbox.CommandQuery{IdempotencyKey: signerKey(rec.SignerCommandID, seq)})
+	if err != nil {
+		return false, s.backendError(ctx, "find signer", rec.ID, err)
+	}
+	if len(cs) == 0 {
+		return false, nil
+	}
+	helper := rec
+	helper.SignerCommandID = cs[0].ID
+	if err = s.cancelSigner(ctx, helper); err != nil {
+		return false, err
+	}
+	err = s.cfg.Records.Update(ctx, func(_ context.Context, tx RecordTx) error {
+		return tx.SetSigner(rec.ID, cs[0].ID)
+	})
+	return err == nil, err
 }
 
 // abortSuspend ends a suspend that failed with cause after it was registered: the record follows

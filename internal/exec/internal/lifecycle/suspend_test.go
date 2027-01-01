@@ -500,3 +500,145 @@ func TestSuspendRollsBack(t *testing.T) {
 		wantSuspendedAt(t, getRecord(t, h.records, ctx, rec.ID), suspendedAt)
 	})
 }
+
+// strayHelper starts the sandbox's next signing helper, lets the process crash before SetSigner
+// records it and restarts the service; it returns the helper, which the record does not name.
+func (h *harness) strayHelper(ctx context.Context, id ids.SandboxID) sandbox.Command {
+	h.t.Helper()
+	before := getRecord(h.t, h.records, ctx, id)
+	h.records.FailNext("SetSigner", errCrash)
+	h.svc.startSigner(ctx, id, signerArgv)
+	if got := getRecord(h.t, h.records, ctx, id); got.SignerCommandID != before.SignerCommandID {
+		h.t.Fatalf("SignerCommandID = %q after the crash, want %q", got.SignerCommandID, before.SignerCommandID)
+	}
+	signers := h.runningSigners(ctx, before.BackendID)
+	if len(signers) != 1 {
+		h.t.Fatalf("running helpers = %+v, want one", signers)
+	}
+	h.restart()
+	return signers[0]
+}
+
+// TestSuspendStopsUnrecordedSigner checks that a suspend refused for running commands stops the
+// signing helper a crash before SetSigner left unrecorded, records it and suspends once more, and
+// that a caller's running command still refuses the suspend.
+func TestSuspendStopsUnrecordedSigner(t *testing.T) {
+	t.Run("the first helper of the backend sandbox", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		rec := h.seedRunning(ctx)
+		stray := h.strayHelper(ctx, rec.ID)
+		h.clock.Advance(time.Minute)
+		mark := h.trace.mark()
+
+		if err := h.svc.Suspend(ctx, exec.ByID(rec.ID)); err != nil {
+			t.Fatalf("Suspend: %v", err)
+		}
+		wantTrace(t, h.trace.since(mark), []string{
+			"records.BeginSuspend",
+			"sandbox.Get " + rec.BackendID,
+			"sandbox.Suspend " + rec.BackendID,
+			"sandbox.Commands " + rec.BackendID,
+			"sandbox.Cancel " + stray.ID,
+			"sandbox.Command " + stray.ID,
+			"records.SetSigner",
+			"sandbox.Suspend " + rec.BackendID,
+			"records.Transition suspended",
+		})
+		got := getRecord(t, h.records, ctx, rec.ID)
+		wantSuspendedAt(t, got, h.clock.Now())
+		if got.SignerCommandID != stray.ID {
+			t.Fatalf("SignerCommandID = %q, want %q", got.SignerCommandID, stray.ID)
+		}
+		h.wantCommand(ctx, stray.ID, sandbox.CommandFinished)
+		h.wantBackend(ctx, rec.BackendID, sandbox.StateSuspended)
+	})
+
+	t.Run("a helper started after the recorded one", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		rec := h.withSigner(ctx, "key-1")
+		if err := h.sandbox.Exit(rec.SignerCommandID, 1); err != nil {
+			t.Fatal(err)
+		}
+		stray := h.strayHelper(ctx, rec.ID)
+		if stray.IdempotencyKey != signerKey(rec.SignerCommandID, 0) {
+			t.Fatalf("stray helper's key = %q", stray.IdempotencyKey)
+		}
+		mark := h.trace.mark()
+
+		if err := h.svc.Suspend(ctx, exec.ByID(rec.ID)); err != nil {
+			t.Fatalf("Suspend: %v", err)
+		}
+		wantTrace(t, h.trace.since(mark), []string{
+			"records.BeginSuspend",
+			"sandbox.Cancel " + rec.SignerCommandID,
+			"sandbox.Command " + rec.SignerCommandID,
+			"sandbox.Get " + rec.BackendID,
+			"sandbox.Suspend " + rec.BackendID,
+			"sandbox.Commands " + rec.BackendID,
+			"sandbox.Cancel " + stray.ID,
+			"sandbox.Command " + stray.ID,
+			"records.SetSigner",
+			"sandbox.Suspend " + rec.BackendID,
+			"records.Transition suspended",
+		})
+		got := getRecord(t, h.records, ctx, rec.ID)
+		wantState(t, got, StateSuspended)
+		if got.SignerCommandID != stray.ID {
+			t.Fatalf("SignerCommandID = %q, want %q", got.SignerCommandID, stray.ID)
+		}
+		h.wantCommand(ctx, stray.ID, sandbox.CommandFinished)
+		h.wantBackend(ctx, rec.BackendID, sandbox.StateSuspended)
+	})
+
+	t.Run("a caller's command still runs", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		rec := h.seedRunning(ctx)
+		stray := h.strayHelper(ctx, rec.ID)
+		caller, err := h.sandbox.Run(ctx, rec.BackendID, sandbox.CommandSpec{
+			IdempotencyKey: string(ids.New[ids.CommandID]()),
+			Argv:           []string{"make", "test"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mark := h.trace.mark()
+
+		wantErr(t, h.svc.Suspend(ctx, exec.ByID(rec.ID)), exec.ErrCommandsRunning)
+		wantTrace(t, h.trace.since(mark), []string{
+			"records.BeginSuspend",
+			"sandbox.Get " + rec.BackendID,
+			"sandbox.Suspend " + rec.BackendID,
+			"sandbox.Commands " + rec.BackendID,
+			"sandbox.Cancel " + stray.ID,
+			"sandbox.Command " + stray.ID,
+			"records.SetSigner",
+			"sandbox.Suspend " + rec.BackendID,
+			"sandbox.Get " + rec.BackendID,
+			"records.Transition running",
+		})
+		got := getRecord(t, h.records, ctx, rec.ID)
+		wantState(t, got, StateRunning)
+		if got.SignerCommandID != stray.ID {
+			t.Fatalf("SignerCommandID = %q, want %q", got.SignerCommandID, stray.ID)
+		}
+		h.wantCommand(ctx, stray.ID, sandbox.CommandFinished)
+		h.wantCommand(ctx, caller.ID, sandbox.CommandRunning)
+		h.wantBackend(ctx, rec.BackendID, sandbox.StateRunning)
+
+		mark = h.trace.mark()
+		wantErr(t, h.svc.Suspend(ctx, exec.ByID(rec.ID)), exec.ErrCommandsRunning)
+		wantTrace(t, h.trace.since(mark), []string{
+			"records.BeginSuspend",
+			"sandbox.Cancel " + stray.ID,
+			"sandbox.Command " + stray.ID,
+			"sandbox.Get " + rec.BackendID,
+			"sandbox.Suspend " + rec.BackendID,
+			"sandbox.Commands " + rec.BackendID,
+			"sandbox.Get " + rec.BackendID,
+			"records.Transition running",
+		})
+	})
+}
