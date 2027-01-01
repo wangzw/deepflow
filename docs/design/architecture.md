@@ -817,7 +817,7 @@ flowchart LR
 | [flow](modules/design-flow.md) | 未实现 |
 | [telemetry](modules/design-telemetry.md) | 未实现 |
 | [agent](modules/design-agent.md) | 未实现 |
-| [ledger](modules/design-ledger.md) | 未实现 |
+| [ledger](modules/design-ledger.md) | 部分实现 |
 | [train](modules/design-train.md) | 未实现 |
 | [exec](modules/design-exec.md) | 未实现 |
 | [external](modules/design-external.md) | 未实现 |
