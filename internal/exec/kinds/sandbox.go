@@ -233,7 +233,7 @@ func decodeCursor(text string) (time.Time, string, error) {
 		return time.Time{}, "", bad
 	}
 	at, id, ok := strings.Cut(string(raw), "\n")
-	if !ok || id == "" {
+	if !ok || id == "" || strings.Contains(id, "\n") {
 		return time.Time{}, "", bad
 	}
 	t, err := time.Parse(time.RFC3339Nano, at)
