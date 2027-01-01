@@ -293,7 +293,7 @@ type UseOutcome string
 // Credential use outcomes.
 const (
 	UseSucceeded    UseOutcome = "success"
-	UseNoCredential UseOutcome = "no-credential" //nolint:gosec // an outcome name, not a credential
+	UseNoCredential UseOutcome = "no-credential" //nolint:gosec // G101: an outcome name, not a credential
 	UseFailed       UseOutcome = "failed"
 )
 
