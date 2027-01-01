@@ -5,8 +5,8 @@
 //
 // Every call is recorded first. A call whose ctx carries no tenant then returns
 // zero values and an error wrapping tenant.ErrNoTenantInContext without calling
-// the field; Exec.CheckCredentialName, ChangeSeq and External.ChangesAppended
-// take no tenant. A call whose field is unset returns zero values and an error
+// the field; Exec.CheckCredentialName, ChangeSeq, WaitChange and
+// External.ChangesAppended have no tenant check. A call whose field is unset returns zero values and an error
 // wrapping ErrNotScripted that names the method, except that ChangeSeq returns
 // 0 and WaitChange blocks until ctx ends and returns ctx.Err().
 //
@@ -88,9 +88,7 @@ func changeSeq(r *recorder, f func() uint64) uint64 {
 }
 
 func waitChange(ctx context.Context, r *recorder, f func(context.Context, uint64) (uint64, error), seen uint64) (uint64, error) {
-	if err := r.enter(ctx, "WaitChange", nil, true, seen); err != nil {
-		return 0, err
-	}
+	r.record("WaitChange", nil, []any{seen})
 	if f == nil {
 		<-ctx.Done()
 		return 0, ctx.Err()
