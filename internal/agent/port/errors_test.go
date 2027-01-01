@@ -20,7 +20,7 @@ func TestPortErrors(t *testing.T) {
 		want []string
 	}{
 		{"refused", refused, []string{"credentials_missing", "A_KEY", "B_KEY", "no value"}},
-		{"mount", mount, []string{"/work/proj"}},
+		{"mount", mount, []string{"mount rejected"}},
 		{"text", text, []string{"first problem", "second problem"}},
 	} {
 		for _, w := range c.want {
@@ -57,5 +57,17 @@ func TestPortErrors(t *testing.T) {
 	}
 	if v, err := ParseInputResult("unknown"); err != nil || v != InputUnknown {
 		t.Errorf("ParseInputResult(unknown) = %q, %v", v, err)
+	}
+}
+
+// TestMountRejectedErrorText checks that the error's text leaves the refused
+// directory out while the field keeps it.
+func TestMountRejectedErrorText(t *testing.T) {
+	err := &MountRejectedError{Dir: "/work/proj"}
+	if got := err.Error(); got != "mount rejected" {
+		t.Errorf("Error() = %q, want %q", got, "mount rejected")
+	}
+	if err.Dir != "/work/proj" {
+		t.Errorf("Dir = %q, want /work/proj", err.Dir)
 	}
 }

@@ -13,7 +13,8 @@ import (
 // transaction.
 type Ledger interface {
 	// Item returns what agent needs to know about an item; it returns
-	// ErrUnknownItem when there is none.
+	// ErrUnknownItem when there is none. A nil tx reads in a read-only
+	// transaction of its own.
 	Item(ctx context.Context, tx *gorm.DB, id ids.ItemID) (ItemInfo, error)
 
 	// RecordWorkItem records a work item's started or completed event and
@@ -39,8 +40,11 @@ type ItemInfo struct {
 	ID      ids.ItemID
 	Kind    ItemKind
 	Project ids.ProjectID
-	Task    ids.ItemID
-	Unit    ids.ItemID
+	// Task is the task itself for a task, the owning task otherwise.
+	Task ids.ItemID
+	// Unit is the unit itself for a unit, the parent unit for a work item
+	// and empty for a task.
+	Unit ids.ItemID
 }
 
 // ItemKind is the kind of a ledger item.

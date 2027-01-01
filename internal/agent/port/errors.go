@@ -2,7 +2,6 @@ package port
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/wangzw/deepflow/internal/agent"
@@ -37,13 +36,15 @@ func (e *StartRefusedError) Error() string {
 	return s
 }
 
-// MountRejectedError means the sandbox's mounts were refused.
+// MountRejectedError means the sandbox's mounts were refused. Dir is the
+// host directory of the refused mount, empty when exec named none; Error
+// leaves it out.
 type MountRejectedError struct {
 	Dir string
 }
 
 func (e *MountRejectedError) Error() string {
-	return fmt.Sprintf("mount rejected: %s", e.Dir)
+	return "mount rejected"
 }
 
 // TextFormatError means ledger refused a text; the problems go back to the

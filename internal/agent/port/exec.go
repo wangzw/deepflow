@@ -62,7 +62,8 @@ type Exec interface {
 	WriteInput(ctx context.Context, id ids.CommandID, data []byte) (InputResult, error)
 
 	// CloseInput closes the command's stdin. InputNotWritten means the
-	// command is not running yet.
+	// command is not running yet or exec's backend cannot be reached, and
+	// the line retries it.
 	CloseInput(ctx context.Context, id ids.CommandID) (InputResult, error)
 
 	// Cancel sends SIGTERM, then SIGKILL after the grace period.
