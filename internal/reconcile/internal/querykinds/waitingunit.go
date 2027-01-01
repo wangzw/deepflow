@@ -16,8 +16,6 @@ import (
 const (
 	waitingUnitKindName = reconcile.ModuleName + ".waiting_unit"
 	checkResultsTable   = "reconcile_check_results"
-	// waitingUnitRows is the value of the kind column of a waiting unit.
-	waitingUnitRows = "waiting-unit"
 	// directPerUnit bounds the direct waits listed for one unit.
 	directPerUnit = 20
 )
@@ -65,7 +63,7 @@ func (k waitingUnitKind) List(ctx context.Context, tx *gorm.DB, req querykind.Li
 		return querykind.Page{}, err
 	}
 	filtered := func() (*gorm.DB, error) {
-		q := tx.WithContext(ctx).Model(&store.CheckResultRow{}).Where("kind = ?", waitingUnitRows)
+		q := tx.WithContext(ctx).Model(&store.CheckResultRow{}).Where("kind = ?", store.WaitingUnitRows)
 		return applyFilter(q, req.Filter, waitingUnitRules)
 	}
 	q, err := filtered()
@@ -112,7 +110,7 @@ func (k waitingUnitKind) List(ctx context.Context, tx *gorm.DB, req querykind.Li
 
 func (waitingUnitKind) Get(ctx context.Context, tx *gorm.DB, id string) (querykind.Record, error) {
 	var rows []store.CheckResultRow
-	err := tx.WithContext(ctx).Where("kind = ? AND ref = ?", waitingUnitRows, id).Limit(1).Find(&rows).Error
+	err := tx.WithContext(ctx).Where("kind = ? AND ref = ?", store.WaitingUnitRows, id).Limit(1).Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("reconcile: reading waiting unit %s: %w", id, err)
 	}

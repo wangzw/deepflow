@@ -2,6 +2,10 @@ package store
 
 import "github.com/wangzw/deepflow/internal/reconcile"
 
+// WaitingUnitRows is the value of the kind column of reconcile_check_results
+// rows that store a waiting unit.
+const WaitingUnitRows = resultKindWaitingUnit
+
 // Decode returns the record the row stores, as Records returns it. It returns
 // an error when the affected column does not decode.
 func (r AnomalyRecordRow) Decode() (reconcile.Record, error) { return r.record() }
