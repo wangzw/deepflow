@@ -197,3 +197,93 @@ func TestBuiltInputsValid(t *testing.T) {
 		t.Errorf("due time of a timer %v, want the input's time %v", got, now)
 	}
 }
+
+var unitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
+
+// TestWithSession checks that a session is added not ended and without a
+// latest run, that edits apply, and that a later option with the same
+// identifier replaces it.
+func TestWithSession(t *testing.T) {
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef),
+	)
+	got := s.Sessions[session]
+	if got == nil || got.Role != port.SessionKindEngineer || got.Object != unitRef || got.Ended || got.Latest != "" {
+		t.Fatalf("session = %+v", got)
+	}
+	s = coretest.NewSnapshot(project, now,
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef),
+		coretest.WithSession(session, port.SessionKindReviewer, unitRef, func(v *core.SessionView) { v.Ended = true }),
+	)
+	if got := s.Sessions[session]; got.Role != port.SessionKindReviewer || !got.Ended {
+		t.Errorf("replaced session = %+v", got)
+	}
+}
+
+// TestWithSessionRun checks that a run is in progress by default, becomes the
+// session's latest run, takes edits, and that an unknown session is a bug of
+// the test.
+func TestWithSessionRun(t *testing.T) {
+	later := now.Add(time.Hour)
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef),
+		coretest.WithSessionRun(session, run),
+	)
+	r := s.Runs[run]
+	if r == nil || r.ID != run || r.Session != session || r.Ended || r.Outcome != nil {
+		t.Fatalf("run = %+v", r)
+	}
+	if got := s.Sessions[session].Latest; got != run {
+		t.Errorf("latest run %q, want %q", got, run)
+	}
+	second := ids.RunID("0190a0b2-0000-7000-8000-000000000016")
+	s = coretest.NewSnapshot(project, now,
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef),
+		coretest.WithSessionRun(session, run, func(r *core.RunView) { r.Ended = true }),
+		coretest.WithSessionRun(session, second, func(r *core.RunView) { r.StartedAt = later; r.StopAsked = true }),
+	)
+	if !s.Runs[run].Ended || !s.Runs[second].StopAsked || !s.Runs[second].StartedAt.Equal(later) {
+		t.Errorf("edits not applied: %+v, %+v", s.Runs[run], s.Runs[second])
+	}
+	if got := s.Sessions[session].Latest; got != second {
+		t.Errorf("latest run %q, want the last added %q", got, second)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("no panic for a run of a session the snapshot lacks")
+		}
+	}()
+	coretest.WithSessionRun(session, run)(coretest.NewSnapshot(project, now))
+}
+
+// TestWithStall checks that a stall is added to the project's records, with
+// the session taken from its run when the snapshot has it.
+func TestWithStall(t *testing.T) {
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef),
+		coretest.WithSessionRun(session, run),
+		coretest.WithStall(core.StallView{Kind: flow.StallNoValidResult, Object: unitRef, Run: run, Since: now}),
+		coretest.WithStall(core.StallView{Kind: flow.StallImpossible, Object: unitRef, Since: now}),
+	)
+	got := s.ProjectView.Stalls
+	if len(got) != 2 || got[0].Session != session || got[1].Session != "" || got[0].Kind != flow.StallNoValidResult {
+		t.Errorf("stalls = %+v", got)
+	}
+}
+
+// TestUnitApprovedDefaults checks that the default approved unit has an issue
+// and a ready worktree, as a unit whose hand-over is next has, and still
+// derives approved.
+func TestUnitApprovedDefaults(t *testing.T) {
+	s := coretest.NewSnapshot(project, now, coretest.WithUnit(unit, flow.UnitApproved))
+	u := s.Units[unit]
+	if u.Ledger.Issue == nil || u.Flow.Worktree == nil || !u.Flow.Worktree.Ready || u.Flow.Worktree.StartCommit == "" {
+		t.Errorf("issue %+v, worktree %+v; want an issue and a ready worktree", u.Ledger.Issue, u.Flow.Worktree)
+	}
+	if u.Ledger.OnTrain || u.Flow.Train != nil {
+		t.Errorf("approved unit is on train: %+v", u.Flow.Train)
+	}
+	if got, err := s.UnitState(unit); err != nil || got != flow.UnitApproved {
+		t.Errorf("UnitState = %q, %v; want %q", got, err, flow.UnitApproved)
+	}
+}
