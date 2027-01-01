@@ -21,6 +21,7 @@ import (
 	"github.com/vislake/speed/pkg/config"
 	configyaml "github.com/vislake/speed/pkg/config/format/yaml"
 	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/sandbox"
 )
 
 // Config is the service configuration read from one YAML file. Every path in
@@ -257,7 +258,6 @@ const (
 	requireBrowserAddress   = "a loopback IP address (127.0.0.0/8 or ::1) and a port from 1 to 65535, such as " + defaultBrowserListenAddress + ", not the same as " + keyListenAddress
 	requireSandboxNetwork   = "letters, digits, underscores, dots and hyphens, starting with a letter or a digit"
 	requireDrainTimeout     = "more than 5s"
-	requireNoEmptyImage     = "no empty entry"
 	requireNotEmpty         = "not empty"
 	requireDeployment       = "1 to 32 lowercase letters, digits and hyphens"
 	requireArchitecture     = "an architecture of amd64 or arm64"
@@ -785,7 +785,6 @@ func (d *configDecoder) address(key, text string) netip.AddrPort {
 }
 
 func (d *configDecoder) buildSandbox(c *sandboxCarrier, programDir string) SandboxConfig {
-	d.check(keyAllowedImages, !slices.Contains(c.AllowedImages, ""), requireNoEmptyImage)
 	d.check(keyDeployment, deploymentPattern.MatchString(c.Deployment), requireDeployment)
 	dockerHostOK := c.DockerHost == ""
 	if !dockerHostOK {
@@ -793,6 +792,7 @@ func (d *configDecoder) buildSandbox(c *sandboxCarrier, programDir string) Sandb
 		dockerHostOK = err == nil
 	}
 	d.check(keyDockerHost, dockerHostOK, requireDockerHost)
+	d.checkDefaultImage(c)
 	return SandboxConfig{
 		DefaultImage:      c.DefaultImage,
 		AllowedImages:     slices.Clone(c.AllowedImages),
@@ -804,6 +804,36 @@ func (d *configDecoder) buildSandbox(c *sandboxCarrier, programDir string) Sandb
 		ReconcileInterval: c.ReconcileInterval,
 		MaxSandboxes:      c.MaxSandboxes,
 	}
+}
+
+// checkDefaultImage parses the allow-list and checks that the default image is
+// allowed by it. The matching rules are speed's; a setting that already has a
+// problem, or a list that does not parse, takes no part in the membership
+// check.
+func (d *configDecoder) checkDefaultImage(c *sandboxCarrier) {
+	if d.bad[keyAllowedImages] {
+		return
+	}
+	policy, err := sandbox.ParseImagePolicy(c.AllowedImages)
+	if !d.check(keyAllowedImages, err == nil, oneLine(err)) || d.bad[keyDefaultImage] {
+		return
+	}
+	allowed, err := policy.Allows(c.DefaultImage)
+	switch {
+	case err != nil:
+		d.problem(keyDefaultImage, oneLine(err))
+	case !allowed:
+		d.problem(keyDefaultImage, "allowed by "+keyAllowedImages+" ("+strings.Join(c.AllowedImages, ", ")+")")
+	}
+}
+
+// oneLine is the text of err on one line; a joined error becomes its messages
+// separated by "; ". A nil error gives an empty text.
+func oneLine(err error) string {
+	if err == nil {
+		return ""
+	}
+	return strings.ReplaceAll(err.Error(), "\n", "; ")
 }
 
 // programs checks a map from architecture to program path; when the key is

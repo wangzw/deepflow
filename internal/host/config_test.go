@@ -287,7 +287,7 @@ func invalidSettings() []invalidSetting {
 		{"write-timeout negative", keyWriteTimeout, keyWriteTimeout, "-1s", keyWriteTimeout, "-1s", "greater than zero"},
 		{"default-image empty", keyDefaultImage, keyDefaultImage, "", keyDefaultImage, `""`, "not empty"},
 		{"allowed-images empty", keyAllowedImages, keyAllowedImages, []any{}, keyAllowedImages, "list", "not empty"},
-		{"allowed-images empty entry", keyAllowedImages, keyAllowedImages, []any{"*", ""}, keyAllowedImages, "list", requireNoEmptyImage},
+		{"allowed-images empty entry", keyAllowedImages, keyAllowedImages, []any{"*", ""}, keyAllowedImages, "list", "entry 1"},
 		{"allowed-images mapping", keyAllowedImages, keyAllowedImages, map[string]any{"a": "b"}, keyAllowedImages, "mapping", "a list of strings"},
 		{"deployment upper case", keyDeployment, keyDeployment, "Prod", keyDeployment, "Prod", requireDeployment},
 		{"deployment too long", keyDeployment, keyDeployment, long, keyDeployment, long, requireDeployment},
@@ -651,4 +651,130 @@ func TestConfigFileErrors(t *testing.T) {
 		_, err := LoadConfig(ctx, path)
 		single(t, err, path, "valid YAML: ")
 	})
+}
+
+func imageSettings(defaultImage string, allowed ...any) map[string]any {
+	tree := requiredSettings()
+	setting(tree, keyDefaultImage, defaultImage)
+	setting(tree, keyAllowedImages, allowed)
+	return tree
+}
+
+// TestConfigDefaultImageAllowed checks that the default image must be allowed
+// by the allow-list, by both LoadConfig and DecodeConfig.
+func TestConfigDefaultImageAllowed(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("HOME", t.TempDir())
+	withoutHostChecks(t)
+
+	allowedCases := []struct {
+		name    string
+		image   string
+		allowed []any
+	}{
+		{"exact entry", "ghcr.io/example/dev:1", []any{"ghcr.io/example/dev:1"}},
+		{"prefix entry", "ghcr.io/example/dev:1", []any{"ghcr.io/example/*"}},
+		{"lone star", "ghcr.io/example/dev:1", []any{"*"}},
+		{"short reference completed by the exact entry", "ubuntu", []any{"docker.io/library/ubuntu:latest"}},
+		{"short reference completed by the prefix entry", "ubuntu", []any{"docker.io/library/*"}},
+	}
+	for _, c := range allowedCases {
+		t.Run("allowed "+c.name, func(t *testing.T) {
+			if _, err := DecodeConfig(ctx, document(t, imageSettings(c.image, c.allowed...))); err != nil {
+				t.Fatalf("DecodeConfig refused default %q with allowed %v: %v", c.image, c.allowed, err)
+			}
+		})
+	}
+
+	refusedCases := []struct {
+		name    string
+		image   string
+		allowed []any
+		require string
+	}{
+		{"outside the list", "ghcr.io/example/dev:1", []any{"registry.example.com/team/*"}, keyAllowedImages},
+		{"other tag of an exact entry", "ghcr.io/example/dev:2", []any{"ghcr.io/example/dev:1"}, keyAllowedImages},
+		{"malformed reference", "Ubuntu:", []any{"*"}, "Ubuntu:"},
+	}
+	for _, c := range refusedCases {
+		t.Run("refused "+c.name, func(t *testing.T) {
+			_, err := DecodeConfig(ctx, document(t, imageSettings(c.image, c.allowed...)))
+			if err == nil {
+				t.Fatalf("DecodeConfig accepted default %q with allowed %v", c.image, c.allowed)
+			}
+			ce := configError(t, err)
+			if len(ce.Problems) != 1 {
+				t.Fatalf("problems = %+v, want exactly one", ce.Problems)
+			}
+			p := ce.Problems[0]
+			if p.Key != keyDefaultImage || p.Value != c.image || !strings.Contains(p.Requirement, c.require) {
+				t.Fatalf("problem = %+v, want key %q, value %q and a requirement containing %q", p, keyDefaultImage, c.image, c.require)
+			}
+		})
+	}
+
+	t.Run("listed with another problem", func(t *testing.T) {
+		tree := imageSettings("ghcr.io/example/dev:1", "registry.example.com/team/*")
+		setting(tree, keyLogLevel, "verbose")
+		data := document(t, tree)
+		_, decodeErr := DecodeConfig(ctx, data)
+		_, loadErr := LoadConfig(ctx, writeConfig(t, data))
+		decoded := configError(t, decodeErr).Problems
+		loaded := configError(t, loadErr).Problems
+		if len(decoded) != 2 || decoded[0].Key != keyLogLevel || decoded[1].Key != keyDefaultImage {
+			t.Fatalf("DecodeConfig problems = %+v, want %s then %s", decoded, keyLogLevel, keyDefaultImage)
+		}
+		if !sameProblems(loaded, decoded) {
+			t.Fatalf("LoadConfig problems = %+v, DecodeConfig problems = %+v", loaded, decoded)
+		}
+	})
+
+	t.Run("a refused default image is not cross-checked", func(t *testing.T) {
+		tree := imageSettings("", "registry.example.com/team/*")
+		_, err := DecodeConfig(ctx, document(t, tree))
+		ce := configError(t, err)
+		if len(ce.Problems) != 1 || ce.Problems[0].Key != keyDefaultImage || !strings.Contains(ce.Problems[0].Requirement, "not empty") {
+			t.Fatalf("problems = %+v, want the empty default image only", ce.Problems)
+		}
+	})
+
+	t.Run("the default allow-list admits any image", func(t *testing.T) {
+		tree := requiredSettings()
+		setting(tree, keyAllowedImages, removed{})
+		if _, err := DecodeConfig(ctx, document(t, tree)); err != nil {
+			t.Fatalf("DecodeConfig refused a document without allowed-images: %v", err)
+		}
+	})
+}
+
+// TestConfigAllowedImagesMalformed checks that all malformed allow-list
+// entries are one problem on the list key and that no membership problem
+// follows it.
+func TestConfigAllowedImagesMalformed(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("HOME", t.TempDir())
+	tree := imageSettings("ghcr.io/example/dev:1", "ghcr.io/example/*", "", "ubuntu", "registry.example.com/*x")
+	_, err := DecodeConfig(ctx, document(t, tree))
+	if err == nil {
+		t.Fatal("DecodeConfig accepted malformed allowed-images entries")
+	}
+	ce := configError(t, err)
+	if len(ce.Problems) != 1 {
+		t.Fatalf("problems = %+v, want exactly one", ce.Problems)
+	}
+	p := ce.Problems[0]
+	if p.Key != keyAllowedImages || p.Value != "list" {
+		t.Fatalf("problem = %+v, want key %q and value %q", p, keyAllowedImages, "list")
+	}
+	if strings.Contains(p.Requirement, "\n") {
+		t.Fatalf("requirement %q has more than one line", p.Requirement)
+	}
+	for _, index := range []string{"entry 1", "entry 2", "entry 3"} {
+		if !strings.Contains(p.Requirement, index) {
+			t.Errorf("requirement %q does not name %s", p.Requirement, index)
+		}
+	}
+	if strings.Contains(p.Requirement, "entry 0") {
+		t.Errorf("requirement %q names the valid entry 0", p.Requirement)
+	}
 }
