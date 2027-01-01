@@ -479,9 +479,26 @@ func TestConnPingAfterQuiet(t *testing.T) {
 // the blocked one then sends a single update with the newest values.
 func TestConnSlowDoesNotBlockOthers(t *testing.T) {
 	hr := newHubRig(t)
-	slow, _ := hr.connect(t, inTenant(t), "project-a", "")
-	fast, _ := hr.connect(t, inTenant(t), "project-a", "")
-	awaitDeadlines(t, hr.clock, rigStart.Add(pingInterval), rigStart.Add(pingInterval), rigMidnight)
+	var conns [2]*testConn
+	for i := range conns {
+		sink := newFakeSink()
+		sink.hold()
+		conns[i] = hr.start(t, inTenant(t), sink, "project-a", "")
+		sink.awaitBlocked(t)
+	}
+	hr.trackHub(inTenant(t), "project-a")
+	slow, fast := conns[0], conns[1]
+	// A connection rearms its ping timer after the snapshot write, at the same
+	// deadline unless the clock moved during the write, so it moves here to
+	// make the rearms visible before the ping is due.
+	hr.clock.Advance(time.Second)
+	slow.sink.release()
+	fast.sink.release()
+	ping := rigStart.Add(time.Second + pingInterval)
+	awaitDeadlines(t, hr.clock, ping, ping, rigMidnight)
+	for _, c := range conns {
+		decodeEvent[SnapshotEvent](t, c.sink.sent()[0], "snapshot")
+	}
 	slow.sink.hold()
 	hr.clock.Advance(pingInterval)
 	slow.sink.awaitBlocked(t)
