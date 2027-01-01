@@ -140,11 +140,12 @@ func (r *Runner) recordAliveOf(ctx context.Context, id tenant.ID) error {
 // eachTenant calls do in the context of every tenant that is not deleted, in
 // roster order, logging a failure of do with failed as the message and the
 // class of its error. A failure of do after ctx ended is not logged: ctx ends
-// only when the runner stops.
+// only when the runner stops. A failure to list or enter the tenants ends the
+// run with fixed text and the class of its error, since the loop logs it.
 func (r *Runner) eachTenant(ctx context.Context, do func(context.Context, tenant.ID) error, failed string) error {
 	list, err := r.cfg.Tenants.List(ctx)
 	if err != nil {
-		return fmt.Errorf("reconcile runner: listing the tenants: %w", err)
+		return errors.New("reconcile runner: listing the tenants: " + errorClass(err))
 	}
 	for _, t := range list {
 		if t.Status == tenant.StatusDeleted {
@@ -155,7 +156,7 @@ func (r *Runner) eachTenant(ctx context.Context, do func(context.Context, tenant
 		}
 		tctx, err := r.cfg.Tenants.EnterRegistered(ctx, t.ID)
 		if err != nil {
-			return fmt.Errorf("reconcile runner: entering tenant %s: %w", t.ID, err)
+			return errors.New("reconcile runner: entering a tenant: " + errorClass(err))
 		}
 		if err := do(tctx, t.ID); err != nil && ctx.Err() == nil {
 			log.FromContext(tctx).LogAttrs(tctx, slog.LevelWarn, failed, slog.String("error", errorClass(err)))

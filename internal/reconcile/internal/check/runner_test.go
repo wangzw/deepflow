@@ -131,11 +131,12 @@ func rec(kv ...string) string {
 
 // roster is the fake Tenants; it enters tenants with tenanttest. A List while
 // failList is set, and the entering of failEnter, is reported on events and
-// refused.
+// refused with refusal.
 type roster struct {
 	t         *testing.T
 	events    chan<- event
 	tenants   []tenant.Tenant
+	refusal   error
 	mu        sync.Mutex
 	failList  bool
 	failEnter tenant.ID
@@ -153,7 +154,7 @@ func (r *roster) List(context.Context) ([]tenant.Tenant, error) {
 	r.mu.Unlock()
 	if fail {
 		r.events <- event{call: "refused list"}
-		return nil, errRefused
+		return nil, r.refusal
 	}
 	return slices.Clone(r.tenants), nil
 }
@@ -164,7 +165,7 @@ func (r *roster) EnterRegistered(ctx context.Context, id tenant.ID) (context.Con
 	r.mu.Unlock()
 	if fail {
 		r.events <- event{call: "refused enter", tenant: id}
-		return ctx, errRefused
+		return ctx, r.refusal
 	}
 	return tenanttest.Enter(r.t, ctx, id), nil
 }
@@ -223,7 +224,7 @@ func newLoopRig(t *testing.T, clk *clocktest.Manual, tenants ...tenant.Tenant) *
 	events := make(chan event)
 	return &loopRig{
 		t: t, clock: clk, logs: &syncLog{}, events: events, refusal: errRefused,
-		roster: &roster{t: t, events: events, tenants: tenants},
+		roster: &roster{t: t, events: events, tenants: tenants, refusal: errRefused},
 		alive: &aliveLog{
 			events: events, last: map[tenant.ID]time.Time{}, refuse: map[tenant.ID]bool{}, refusal: errRefused,
 		},
@@ -427,10 +428,10 @@ func TestCheckLoopSchedule(t *testing.T) {
 	}
 	want := []string{
 		checkFailed, checkFailed,
-		runFailed("reconcile-alive", "reconcile runner: listing the tenants: refused by the test"),
-		runFailed("reconcile-check", "reconcile runner: listing the tenants: refused by the test"),
-		runFailed("reconcile-alive", "reconcile runner: entering tenant tenant-c: refused by the test"),
-		runFailed("reconcile-check", "reconcile runner: entering tenant tenant-c: refused by the test"),
+		runFailed("reconcile-alive", "reconcile runner: listing the tenants: failed"),
+		runFailed("reconcile-check", "reconcile runner: listing the tenants: failed"),
+		runFailed("reconcile-alive", "reconcile runner: entering a tenant: failed"),
+		runFailed("reconcile-check", "reconcile runner: entering a tenant: failed"),
 	}
 	slices.Sort(want)
 	equal(t, "log", r.logs.records(t), want)
@@ -461,6 +462,40 @@ func TestRunnerLogsNoErrorText(t *testing.T) {
 		rec("level", "WARN", "msg", "reconcile runner: checking a tenant failed", "tenant_id", "tenant-a", "error", "failed"),
 		rec("level", "WARN", "msg", "reconcile runner: recording the service alive failed",
 			"tenant_id", "tenant-a", "error", "invalid check"),
+	}
+	slices.Sort(want)
+	equal(t, "log", r.logs.records(t), want)
+}
+
+// TestRunnerReturnsNoTenantsErrorText checks that a run that cannot list or
+// enter the tenants ends with fixed text and the class of the error, so that
+// no log record, the loop's record of the failed run included, carries the
+// text of the tenants' error.
+func TestRunnerReturnsNoTenantsErrorText(t *testing.T) {
+	r := newLoopRig(t, clocktest.New(t0), tenant.Tenant{ID: "tenant-a", Status: tenant.StatusActive})
+	r.roster.refusal = fmt.Errorf("open %s/roster.db: %w", hostPath, tenant.ErrInvalidTenant)
+	r.roster.fail(true, "")
+	r.start(nil)
+
+	equal(t, "calls at start", texts(r.next(1), ""), []string{"refused list"})
+	r.roster.fail(false, "tenant-a")
+	equal(t, "calls of a run that cannot enter", texts(r.tick(interval, 2), ""),
+		[]string{"refused enter tenant-a", "refused enter tenant-a"})
+	r.roster.fail(false, "")
+	r.tick(interval, 2)
+	if late := r.stop(); len(late) > 0 {
+		t.Errorf("calls while stopping: %v", late)
+	}
+	if r.logs.has(hostPath) {
+		t.Errorf("the log carries the error text %q", hostPath)
+	}
+	runFailed := func(loop, err string) string {
+		return rec("level", "WARN", "msg", "loop: a run failed", "loop", loop, "error", err)
+	}
+	want := []string{
+		runFailed("reconcile-alive", "reconcile runner: listing the tenants: invalid tenant"),
+		runFailed("reconcile-alive", "reconcile runner: entering a tenant: invalid tenant"),
+		runFailed("reconcile-check", "reconcile runner: entering a tenant: invalid tenant"),
 	}
 	slices.Sort(want)
 	equal(t, "log", r.logs.records(t), want)
