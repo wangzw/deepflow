@@ -1,0 +1,76 @@
+package intake
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// Exports of the reply reader for the external test package.
+type TellReplyReader = tellReplyReader
+
+var (
+	NewTellReplyReader    = newTellReplyReader
+	TellSkipMessage       = tellSkipMessage
+	TellPassFailedMessage = tellPassFailedMessage
+)
+
+// Pass runs one pass, Run reads until ctx ends, SetPause sets the pause after
+// a failing pass and SetBatch the most items of each stream a pass reads.
+func (r *tellReplyReader) Pass(ctx context.Context) (bool, error) { return r.pass(ctx) }
+func (r *tellReplyReader) Run(ctx context.Context)                { r.run(ctx) }
+func (r *tellReplyReader) SetPause(d time.Duration)               { r.pause = d }
+func (r *tellReplyReader) SetBatch(n int)                         { r.batch = n }
+
+// TellReplyFlow is tellFakeFlow for the reply reader's tests. It records the
+// positions Replies is asked for. OnResults, when set, runs before each
+// TellResults call and fails it with the error it returns; OnWait, when set,
+// runs when WaitChange is called.
+type TellReplyFlow struct {
+	tellFakeFlow
+	OnResults func() error
+	OnWait    func(seen uint64)
+
+	afterMu sync.Mutex
+	after   []string
+}
+
+// QueueReply and QueueChange add a reply or a result change at the next
+// position and bump the sequence.
+func (f *TellReplyFlow) QueueReply(r TellReply)         { f.queueReply(r) }
+func (f *TellReplyFlow) QueueChange(c TellResultChange) { f.queueChange(c) }
+
+// ReadTxs returns the transactions Replies and TellResults received, and
+// RepliesAfter the positions Replies was asked for.
+func (f *TellReplyFlow) ReadTxs() []*gorm.DB { return f.readTxs() }
+
+func (f *TellReplyFlow) RepliesAfter() []string {
+	f.afterMu.Lock()
+	defer f.afterMu.Unlock()
+	return append([]string(nil), f.after...)
+}
+
+func (f *TellReplyFlow) Replies(ctx context.Context, tx *gorm.DB, after string, limit int) (TellReplyPage, error) {
+	f.afterMu.Lock()
+	f.after = append(f.after, after)
+	f.afterMu.Unlock()
+	return f.tellFakeFlow.Replies(ctx, tx, after, limit)
+}
+
+func (f *TellReplyFlow) TellResults(ctx context.Context, tx *gorm.DB, after string, limit int) (TellResultPage, error) {
+	if f.OnResults != nil {
+		if err := f.OnResults(); err != nil {
+			return TellResultPage{}, err
+		}
+	}
+	return f.tellFakeFlow.TellResults(ctx, tx, after, limit)
+}
+
+func (f *TellReplyFlow) WaitChange(ctx context.Context, seen uint64) (uint64, error) {
+	if f.OnWait != nil {
+		f.OnWait(seen)
+	}
+	return f.tellFakeFlow.WaitChange(ctx, seen)
+}
