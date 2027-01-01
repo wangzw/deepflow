@@ -1,5 +1,12 @@
 // Package ledgertest provides a test double of ledger.Ledger for the tests of
 // its callers.
+//
+// Every call is recorded first. A call whose ctx carries no tenant then returns
+// zero values and an error wrapping tenant.ErrNoTenantInContext without running
+// the field; ChangeSeq and WaitChange check no tenant. A call whose field is
+// unset returns zero values and an error wrapping ErrNotScripted, except that
+// ChangeSeq returns 0 and WaitChange blocks until ctx ends and returns
+// ctx.Err().
 package ledgertest
 
 import (
@@ -29,11 +36,9 @@ type Call struct {
 }
 
 // Fake is a ledger.Ledger whose every method runs the function field of its
-// name. It records each call, returns an error wrapping tenant.ErrNoTenantInContext
-// for a ctx without a tenant before running the field, and returns zero values
-// and an error wrapping ErrNotScripted when the field is unset. It models no
-// ledger rule. The zero value is ready to use and it is safe for concurrent use;
-// set the fields before the first call.
+// name, with the recording, tenant check and unset results of the package
+// comment. It models no ledger rule. The zero value is ready to use and it is
+// safe for concurrent use; set the fields before the first call.
 type Fake struct {
 	CreateItemsFunc         func(ctx context.Context, tx *gorm.DB, in ledger.CreateInput) (ledger.CreateResult, error)
 	RecordEventFunc         func(ctx context.Context, tx *gorm.DB, in ledger.EventInput) (ledger.EventResult, error)
@@ -75,7 +80,6 @@ type Fake struct {
 	LatestChangeFunc  func(ctx context.Context, tx *gorm.DB, in ids.ProjectID) (int64, error)
 
 	// ChangeSeqFunc and WaitChangeFunc stand for the embedded changeseq.Waiter.
-	// ChangeSeq has no ctx, so it returns 0 when unset and checks no tenant.
 	ChangeSeqFunc  func() uint64
 	WaitChangeFunc func(ctx context.Context, seen uint64) (uint64, error)
 
@@ -123,14 +127,13 @@ func (f *Fake) ChangeSeq() uint64 {
 	return f.ChangeSeqFunc()
 }
 
-// WaitChange runs WaitChangeFunc.
+// WaitChange runs WaitChangeFunc, or blocks until ctx ends and returns
+// ctx.Err() when it is unset.
 func (f *Fake) WaitChange(ctx context.Context, seen uint64) (uint64, error) {
 	f.record("WaitChange", nil, seen)
-	if _, ok := tenant.FromContext(ctx); !ok {
-		return 0, fmt.Errorf("ledgertest: WaitChange: %w", tenant.ErrNoTenantInContext)
-	}
 	if f.WaitChangeFunc == nil {
-		return 0, fmt.Errorf("%w: WaitChange", ErrNotScripted)
+		<-ctx.Done()
+		return 0, ctx.Err()
 	}
 	return f.WaitChangeFunc(ctx, seen)
 }

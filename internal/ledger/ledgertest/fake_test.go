@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
@@ -70,9 +71,6 @@ func TestFakeUnscripted(t *testing.T) {
 	if !errors.Is(err, ErrNotScripted) || items != nil {
 		t.Fatalf("Items = %v, %v", items, err)
 	}
-	if n, err := f.WaitChange(ctx, 1); !errors.Is(err, ErrNotScripted) || n != 0 {
-		t.Fatalf("WaitChange = %d, %v", n, err)
-	}
 	if n := f.ChangeSeq(); n != 0 {
 		t.Fatalf("ChangeSeq = %d, want 0", n)
 	}
@@ -128,6 +126,43 @@ func TestFakeRequiresTenant(t *testing.T) {
 	if calls := f.Calls(); len(calls) != 1 || calls[0].Method != "ReleaseHold" {
 		t.Fatalf("the call was not recorded first: %+v", calls)
 	}
+}
+
+// TestFakeWaitChangeWithoutTenant checks that WaitChange runs with a ctx that
+// carries no tenant and returns only what changeseq.Waiter allows: unset, it
+// blocks until ctx ends and returns ctx.Err(); set, its field's result.
+func TestFakeWaitChangeWithoutTenant(t *testing.T) {
+	t.Parallel()
+	t.Run("unset", func(t *testing.T) {
+		t.Parallel()
+		var f Fake
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+		defer cancel()
+		n, err := f.WaitChange(ctx, 5)
+		if n != 0 || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("WaitChange = %d, %v; want 0 and the deadline error", n, err)
+		}
+		calls := f.Calls()
+		if len(calls) != 1 || calls[0].Method != "WaitChange" || calls[0].Tx != nil || !reflect.DeepEqual(calls[0].Args, []any{uint64(5)}) {
+			t.Fatalf("calls = %+v, want one WaitChange with argument 5", calls)
+		}
+	})
+	t.Run("set", func(t *testing.T) {
+		t.Parallel()
+		var f Fake
+		var gotSeen uint64
+		f.WaitChangeFunc = func(_ context.Context, seen uint64) (uint64, error) {
+			gotSeen = seen
+			return 9, nil
+		}
+		n, err := f.WaitChange(context.Background(), 5)
+		if n != 9 || err != nil || gotSeen != 5 {
+			t.Fatalf("WaitChange = %d, %v (field saw %d); want 9, nil (saw 5)", n, err, gotSeen)
+		}
+		if calls := f.Calls(); len(calls) != 1 || calls[0].Method != "WaitChange" {
+			t.Fatalf("calls = %+v, want one WaitChange", calls)
+		}
+	})
 }
 
 func TestFakeConcurrentUse(t *testing.T) {
