@@ -154,7 +154,8 @@ func (s *Service) look(ctx context.Context, t target, rec Record) (forge.Outcome
 	return forge.Outcome{}, false, 0, nil
 }
 
-// send commits rec as sent and then sends it once.
+// send commits rec as sent and then sends it once. A delete-branch the forge
+// answers with not found has succeeded: the branch is absent.
 func (s *Service) send(ctx context.Context, t target, rec Record, reruns int, sentStored bool) (forge.Outcome, error) {
 	rec.State = StateSent
 	rec.Sent = forge.Sent{At: clock.NowUTC(s.clock), Reruns: reruns}
@@ -165,6 +166,8 @@ func (s *Service) send(ctx context.Context, t target, rec Record, reruns int, se
 	switch {
 	case err == nil:
 		return s.succeed(ctx, rec, out, true)
+	case rec.Op.Kind == forge.OpDeleteBranch && external.CauseOf(err) == external.CauseNotFound:
+		return s.succeed(ctx, rec, forge.Outcome{}, true)
 	case notTakenEffect(err):
 		return forge.Outcome{}, s.fail(ctx, t, rec, err, true)
 	}
