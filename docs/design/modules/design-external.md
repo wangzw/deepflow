@@ -407,6 +407,12 @@ GitHub 特有的概念只出现在这一层，对应如下：
 
 不是由 workflow run 产生的检查无法重试，证据里照实写明。
 
+判定结论时，同一项检查有多次运行的，以最新的一次为准，所以重跑失败的部分或重新打开检查请求之后，新的运行取代旧的。规定了必需检查的，按名字和规定的来源应用找 check run；规定不限来源的，同名的 commit status 也算在内；找到几个的取最新的。没有规定必需检查的，workflow run 里的 check run 按所属的 workflow 和名字区分一项检查，别的 check run 按来源应用和名字区分，commit status 按名字区分。别的应用建立之后一直排队、没有 check run 的 check suite 不是运行，不等它。
+
+check run 的结论是 success、neutral、skipped 的算通过，是 failure、cancelled、timed_out、action_required、startup_failure、stale 的算失败，还没有结束的和其余的值算进行中。commit status 是 success 的算通过，是 failure、error 的算失败，是 pending 的算进行中。stale、action_required 和 commit status 的 error 这三个值的归类依据 GitHub 的文档推断，没有实测：stale 按超时算失败，action_required 按没能启动算失败，error 按没能启动算失败。
+
+没有规定必需检查时，workflow 文件有错、没能启动的运行不产生 check run，只表现为结论是失败、一个 check run 也没有的 workflow run。这样的运行算一项失败的检查，类别是没能启动，它没有失败的 job 可以重跑，证据写明不能重试。job 超时和被取消，check run 的结论都是 cancelled，只能从注解的原文“The job has exceeded the maximum execution time”认出超时，认不出的算被取消。测试或代码不通过的文件和位置取自 check run 上级别为 failure 的注解；路径是 `.github` 的注解是步骤失败的提示，不是文件里的位置，不算。
+
 分支保护的规定只有对仓库有管理权限的登录读得到，rulesets 的规定有读权限就读得到。目标分支受分支保护而登录没有管理权限的，读不出的规定不当作没有规定：取检查的结论返回平台拒绝，原因写明要有管理权限。
 
 目标分支的分支保护或 rulesets 要求经 pull request 合入、又不许服务所用的登录绕过的，不带强制地更新引用一律被拒，每次快进都是保护规则拒绝，合并列车在这个分支上落不了地。所以这条要求不能约束服务所用的登录：要么不设，要么让这个登录可以绕过。要求必需检查不妨碍快进：新的末端上必需检查都已通过的，平台接受；有必需检查失败或还没有出现的，平台按保护规则拒绝。这一点只在有管理权限的登录下实测过，没有管理权限的登录没有测。
@@ -469,7 +475,7 @@ GitHub 特有的概念只出现在这一层，对应如下：
 | 登记和查询项目 | 未实现 | — |
 | 定时观察、外部情况和外部变化 | 未实现 | — |
 | issue 的写操作 | 未实现 | — |
-| 检查的发起、结论、重试和取消 | 未实现 | — |
+| 检查的发起、结论、重试和取消 | 部分实现 | `internal/external/github/conclude`：由 GitHub 的检查数据判定结论和证据；读检查、发起、重试和取消待实现 |
 | 分支的读取、快进和删除 | 未实现 | — |
 | 写操作的防重复 | 未实现 | — |
 | 取令牌，更新凭据模块里的凭据，发现失效和恢复 | 未实现 | — |
