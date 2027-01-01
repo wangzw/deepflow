@@ -281,6 +281,9 @@ func refineStruct(t reflect.Type, s *jsonschema.Schema) error {
 		}
 		if !f.optional {
 			nonEmptyText(p)
+			if p.Type == "array" && p.Items != nil {
+				nonEmptyText(p.Items)
+			}
 		}
 	}
 	for _, r := range typeRules[t] {

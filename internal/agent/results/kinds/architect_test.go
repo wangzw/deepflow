@@ -178,17 +178,19 @@ func TestArchitectResult(t *testing.T) {
 		}
 	})
 
-	t.Run("full sample sets every member", func(t *testing.T) {
-		data, err := os.ReadFile("kindstest/testdata/architect.result.full.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		res, err := Decode(data)
-		if err != nil {
-			t.Fatalf("Decode: %v", err)
-		}
+	t.Run("samples set every member", func(t *testing.T) {
 		present, members := map[string]bool{}, map[string]bool{}
-		setMembers(reflect.ValueOf(res), present)
+		for _, name := range []string{"architect.result.full.json", "architect.result.breakdown.json"} {
+			data, err := os.ReadFile("kindstest/testdata/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := Decode(data)
+			if err != nil {
+				t.Fatalf("Decode %s: %v", name, err)
+			}
+			setMembers(reflect.ValueOf(res), present)
+		}
 		allMembers(reflect.TypeFor[ArchitectResult](), members)
 		for _, m := range slices.Sorted(maps.Keys(members)) {
 			if !present[m] {

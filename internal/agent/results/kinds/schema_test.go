@@ -228,6 +228,8 @@ func TestSchemaRules(t *testing.T) {
 		{"a missing required list", del("tags"), false},
 		{"a null required list", set("tags", nil), false},
 		{"a null list element", set("tags", list(nil)), false},
+		{"a required list of text", set("tags", list("a", "b")), true},
+		{"an empty element of a required list of text", set("tags", list("a", "")), false},
 		{"a null optional object", set("extra", nil), false},
 		{"a null optional list", set("children", nil), false},
 		{"a boolean written as a string", set("flag", "yes"), false},
