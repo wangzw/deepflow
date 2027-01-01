@@ -193,6 +193,38 @@ func checkEncodeRejects(t *testing.T) {
 			c.By = ledger.Registrant{Kind: ledger.RegistrantKindRun, Run: "r", Control: "c"}
 		},
 		"invalid record kind": func(c *ledger.Change) { c.Records = []ledger.RecordRef{{Kind: "x", ID: "1"}} },
+		"invalid event kind":  func(c *ledger.Change) { c.Detail.EventKind = "bogus" },
+		"invalid source":      func(c *ledger.Change) { c.Detail.Source = "bogus" },
+		"invalid counterpart status": func(c *ledger.Change) {
+			c.Detail.CounterpartStatus = "bogus"
+		},
+		"invalid priority before": func(c *ledger.Change) {
+			c.Detail.ItemBefore = &ledger.ItemAttributes{Priority: "bogus"}
+		},
+		"invalid priority after": func(c *ledger.Change) {
+			c.Detail.ItemAfter = &ledger.ItemAttributes{Priority: "bogus"}
+		},
+		"invalid dependency until before": func(c *ledger.Change) {
+			c.Detail.ItemBefore = &ledger.ItemAttributes{Dependencies: []ledger.DependencySpec{{On: "i-3", Until: "bogus"}}}
+		},
+		"invalid dependency blocks before": func(c *ledger.Change) {
+			c.Detail.ItemBefore = &ledger.ItemAttributes{Dependencies: []ledger.DependencySpec{{On: "i-3", Blocks: "bogus"}}}
+		},
+		"invalid dependency until after": func(c *ledger.Change) {
+			c.Detail.ItemAfter = &ledger.ItemAttributes{Dependencies: []ledger.DependencySpec{{On: "i-3", Until: "bogus"}}}
+		},
+		"invalid dependency blocks after": func(c *ledger.Change) {
+			c.Detail.ItemAfter = &ledger.ItemAttributes{Dependencies: []ledger.DependencySpec{{On: "i-3", Blocks: "bogus"}}}
+		},
+		"invalid constraint kind": func(c *ledger.Change) {
+			c.Detail.Constraint = &ledger.ConstraintKey{Kind: "bogus", Waiting: "i-1", Counterpart: "i-2"}
+		},
+		"invalid constraint until": func(c *ledger.Change) {
+			c.Detail.Constraint = &ledger.ConstraintKey{Kind: ledger.ConstraintDependency, Waiting: "i-1", Counterpart: "i-2", Until: "bogus"}
+		},
+		"invalid constraint blocks": func(c *ledger.Change) {
+			c.Detail.Constraint = &ledger.ConstraintKey{Kind: ledger.ConstraintDependency, Waiting: "i-1", Counterpart: "i-2", Blocks: "bogus"}
+		},
 	} {
 		c := ok
 		mod(&c)

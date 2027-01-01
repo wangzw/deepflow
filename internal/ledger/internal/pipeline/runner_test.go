@@ -304,6 +304,11 @@ func TestRunWritesNothingOnFailure(t *testing.T) {
 				return []ledger.Change{{Project: projectA, Item: "item-1", Kind: "not-a-kind"}}
 			}
 		}},
+		{name: "change with invalid event kind", setup: func(r *rig, _ *fakeMutation) {
+			r.derivation.compare = func(model.Writes) []ledger.Change {
+				return []ledger.Change{{Project: projectA, Item: "item-1", Kind: ledger.ChangeEvent, Detail: ledger.ChangeDetail{EventKind: "bogus"}}}
+			}
+		}},
 		{name: "persist after its marker row", setup: func(r *rig, _ *fakeMutation) { r.store.persistErr = errPersist }, want: errPersist, persisted: true},
 		{name: "second of three appends", setup: func(r *rig, _ *fakeMutation) {
 			r.derivation.compare = threeChanges

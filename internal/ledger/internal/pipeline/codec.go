@@ -138,8 +138,9 @@ func validRegistrant(r ledger.Registrant) bool {
 		(r.Control != "") == (r.Kind == ledger.RegistrantKindControl)
 }
 
-// encodeChange turns a change of tenant t into the record to append. Number is
-// not stored: it is the position Append gives.
+// encodeChange turns a change of tenant t into the record to append, and
+// refuses a change whose record decodeChange would refuse. Number is not
+// stored: it is the position Append gives.
 func encodeChange(t tenant.ID, c ledger.Change) (changelog.Record, error) {
 	key, err := changeKey(t, c.Project)
 	if err != nil {
@@ -194,7 +195,11 @@ func encodeChange(t tenant.ID, c ledger.Change) (changelog.Record, error) {
 	if err != nil {
 		return changelog.Record{}, fmt.Errorf("encode change: %w", err)
 	}
-	return changelog.Record{Kind: string(c.Kind), Key: key, Tenant: string(t), Data: data}, nil
+	r := changelog.Record{Kind: string(c.Kind), Key: key, Tenant: string(t), Data: data}
+	if _, err = decodeEntry(changelog.Entry{Kind: r.Kind, Key: r.Key, Tenant: r.Tenant, Data: r.Data}); err != nil {
+		return changelog.Record{}, fmt.Errorf("encoded change would not decode: %w", err)
+	}
+	return r, nil
 }
 
 // decodeChange turns an entry of the change stream back into a change. Every

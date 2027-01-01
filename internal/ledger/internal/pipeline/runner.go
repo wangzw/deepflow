@@ -112,11 +112,12 @@ func New(c Config) (*Runner, error) {
 // Config.Projects for the scope's projects before m applies; m's error is
 // returned unchanged. Writes that are a duplicate or hold no row are returned
 // without writing anything. Other Writes need a valid registrant in By and at
-// least one change, each with a project and a valid kind. Run gives every
-// change By.Registrant and the time of the write, then, in a savepoint of tx,
-// persists the rows, appends the changes in the derivation's order, numbering
-// them, and registers the bump of Config.Seq for after the commit. Changed is
-// the derivation's ChangedItems.
+// least one change, each with a project, a valid kind and valid enumeration
+// values in its records and detail. Run gives every change By.Registrant and
+// the time of the write, then, in a savepoint of tx, persists the rows,
+// appends the changes in the derivation's order, numbering them, and
+// registers the bump of Config.Seq for after the commit. Changed is the
+// derivation's ChangedItems.
 //
 // A nil tx or one outside a transaction is refused with an error wrapping
 // dbtx.ErrNotTransaction, and a ctx without a tenant with one wrapping
