@@ -151,10 +151,12 @@ const (
 	EndNoResult Ending = "no-result"
 	// EndTimeout: exec ended the step when its timeout passed.
 	EndTimeout Ending = "timeout"
-	// EndLost: the command was lost after it was confirmed started, or ended because its
-	// sandbox was destroyed or it was cancelled.
+	// EndLost: the command was confirmed started and then lost or ended because its
+	// sandbox was destroyed; a cancelled command, which flow never cancels, also ends
+	// here.
 	EndLost Ending = "lost"
-	// EndLostNeverStarted: the command was lost and was never confirmed started.
+	// EndLostNeverStarted: the command was lost or ended because its sandbox was
+	// destroyed, and was never confirmed started.
 	EndLostNeverStarted Ending = "lost-never-started"
 	// EndNoSandboxPlace: resuming the project sandbox found no place for it.
 	EndNoSandboxPlace Ending = "no-sandbox-place"
