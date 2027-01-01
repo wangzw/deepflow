@@ -513,3 +513,70 @@ func TestRelaunchLooksUpByKey(t *testing.T) {
 		}
 	})
 }
+
+// TestLookupRetriedOnlyWhileUnreachable checks that a lookup by key failing for a reason other than an
+// unreachable backend is final: the record stays as it is and the lookup is not made again, whether
+// the first lookup fails so, when the resend answers with an error, or a lookup made again after the
+// backend was unreachable does.
+func TestLookupRetriedOnlyWhileUnreachable(t *testing.T) {
+	const raw = "recordingSandboxes: listing commands"
+	permanent := fmt.Errorf("%s: %w", raw, sandbox.ErrInvalidRequest)
+	setup := func(t *testing.T) (*rig, Record) {
+		t.Helper()
+		r := newRig(t)
+		rec := r.interrupted(r.req("relaunch"), time.Now())
+		// The resend does not start, so the command is looked up by key.
+		r.records.ChangeSandbox(r.ctx, r.sandbox, func(s *Sandbox) { s.State = SandboxSuspended })
+		return r, rec
+	}
+	waits := func(r *rig, id ids.CommandID) bool {
+		return r.svc.lookups.pending(lookupKey{tenant: "tenant-a", id: id}) != nil
+	}
+	unchanged := func(t *testing.T, r *rig, rec Record) {
+		t.Helper()
+		if got := r.record(rec.ID); fmt.Sprint(got) != fmt.Sprint(rec) {
+			t.Errorf("record changed after a lookup that failed: %+v, was %+v", got, rec)
+		}
+	}
+
+	t.Run("first lookup", func(t *testing.T) {
+		r, rec := setup(t)
+		r.sb.failLookups(permanent)
+		res, err := r.svc.Relaunch(r.ctx, rec.ID)
+		if err == nil || res.Unknown {
+			t.Errorf("Relaunch with a lookup that cannot succeed: %+v, %v; want an error", res, err)
+		} else if strings.Contains(err.Error(), raw) {
+			t.Errorf("the error carries the sandbox module's text: %v", err)
+		}
+		eventually(t, "no lookup waits, or the lookup is made again", func() bool {
+			return !waits(r, rec.ID) || r.sb.lookupCalls() > 1
+		})
+		if err := r.svc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if n := r.sb.lookupCalls(); n != 1 {
+			t.Errorf("looked up by key %d times, want 1", n)
+		}
+		unchanged(t, r, rec)
+	})
+
+	t.Run("lookup made again", func(t *testing.T) {
+		r, rec := setup(t)
+		r.sb.setLookupDown(true)
+		res, err := r.svc.Relaunch(r.ctx, rec.ID)
+		if err != nil || !res.Unknown || !errors.Is(res.Cause, exec.ErrBackendUnavailable) {
+			t.Fatalf("Relaunch with the lookup unreachable: %+v, %v; want unknown, cause ErrBackendUnavailable", res, err)
+		}
+		eventually(t, "the lookup is made again while unreachable", func() bool { return r.sb.lookupCalls() >= 2 })
+		r.sb.failLookups(permanent)
+		eventually(t, "the lookup stops", func() bool { return !waits(r, rec.ID) })
+		n := r.sb.lookupCalls()
+		if err := r.svc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.sb.lookupCalls(); got != n {
+			t.Errorf("looked up by key %d times after the lookup stopped", got-n)
+		}
+		unchanged(t, r, rec)
+	})
+}

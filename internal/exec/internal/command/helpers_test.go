@@ -21,8 +21,9 @@ import (
 
 // recordingSandboxes is the sandbox double with every Run spec kept, Env included, Run held back
 // while a gate is set, a Run interrupted after the command is recorded while cut is set, every
-// Commands call counted and failing as unreachable while lookupDown is set, every Output call kept
-// with its outcome, and the answers of Command changed per command.
+// Commands call counted and failing with lookupErr while it is set, else as unreachable while
+// lookupDown is set, every Output call kept with its outcome, and the answers of Command changed per
+// command.
 type recordingSandboxes struct {
 	*sandboxfake.Fake
 
@@ -32,6 +33,7 @@ type recordingSandboxes struct {
 	cut        error
 	lookups    int
 	lookupDown bool
+	lookupErr  error
 	outputs    []outputCall
 	answers    map[string]func(*sandbox.Command)
 }
@@ -88,12 +90,23 @@ func (r *recordingSandboxes) outputCalls(command string) []outputCall {
 func (r *recordingSandboxes) Commands(ctx context.Context, id string, q sandbox.CommandQuery) ([]sandbox.Command, error) {
 	r.mu.Lock()
 	r.lookups++
-	down := r.lookupDown
+	down, fail := r.lookupDown, r.lookupErr
 	r.mu.Unlock()
+	if fail != nil {
+		return nil, fail
+	}
 	if down {
 		return nil, fmt.Errorf("recordingSandboxes: listing commands: %w", sandbox.ErrRuntimeUnavailable)
 	}
 	return r.Fake.Commands(ctx, id, q)
+}
+
+// failLookups makes every later Commands call fail with err, whatever setLookupDown says; nil lets
+// them through again.
+func (r *recordingSandboxes) failLookups(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lookupErr = err
 }
 
 // setLookupDown makes every later Commands call fail as unreachable, or lets it through again.

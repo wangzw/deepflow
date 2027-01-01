@@ -111,10 +111,12 @@ func (s *Service) Start(ctx context.Context, r exec.StartRequest) (exec.StartRes
 // Every answer that says the resend did not start, such as a sandbox that is not running, a state
 // conflict without a command id or named credentials that cannot be given, is preceded by a lookup by
 // key in the record's backend sandbox, where the earlier request went: found, the command is tracked
-// as a start whose outcome is not known; not found, it did not start. When the lookup fails, the
-// record stays starting, the call is answered as starting with an outcome that is not known and the
-// lookup's cause, and the lookup is made again in the background every RetryInterval until it
-// answers; a Start or Relaunch for the record meanwhile gets the same answer.
+// as a start whose outcome is not known; not found, it did not start. When the lookup fails because
+// the backend is unreachable, the record stays starting, the call is answered as starting with an
+// outcome that is not known and the lookup's cause, and the lookup is made again in the background
+// every RetryInterval until it answers or fails otherwise; a Start or Relaunch for the record
+// meanwhile gets the same answer. Any other failure of the lookup is final: the record is left as it
+// is, the call fails, and a lookup made again in the background stops.
 //
 // When exec's record of the sandbox cannot be read, other than because there is none, the record
 // likewise stays starting and keeps its place in its main clone's queue: the call is answered as
@@ -435,11 +437,15 @@ func (l *lookups) done(k lookupKey) {
 
 // lookUp decides a resend that did not start, with why, by looking the command up by key: found, it
 // is tracked as a start whose outcome is not known; not found, it did not start. When the lookup
-// fails, the record stays starting and the lookup is made again in the background.
+// fails because the backend is unreachable, the record stays starting and the lookup is made again in
+// the background; any other failure leaves the record as it is and is returned.
 func (s *Service) lookUp(ctx context.Context, r Record, why error) (exec.StartResult, error) {
 	backendID, err := s.findByKey(ctx, r)
-	if err == nil {
+	switch {
+	case err == nil:
 		return s.settleLookup(ctx, r, backendID, why)
+	case !errors.Is(err, sandbox.ErrRuntimeUnavailable):
+		return exec.StartResult{}, fmt.Errorf("command: looking %s up by key: the sandbox module answered: %s", r.ID, className(err))
 	}
 	c := cause(err)
 	tid, _ := tenant.FromContext(ctx)
@@ -481,8 +487,9 @@ func (s *Service) settleLookup(ctx context.Context, r Record, backendID string, 
 	return s.unknown(ctx, r, r.BackendSandboxID, backendID, errFoundByKey)
 }
 
-// lookAgain makes a failed lookup again under r's key and reports whether it is over: answered, or
-// the record is no longer a starting one without a backend command id.
+// lookAgain makes a failed lookup again under r's key and reports whether it is over: answered,
+// failed other than because the backend is unreachable, or the record is no longer a starting one
+// without a backend command id.
 func (s *Service) lookAgain(ctx context.Context, k lookupKey, r Record, why error) bool {
 	unlock, err := s.keys.lock(ctx, lockKey{tenant: k.tenant, key: r.Key})
 	if err != nil {
@@ -500,9 +507,12 @@ func (s *Service) lookAgain(ctx context.Context, k lookupKey, r Record, why erro
 		return true
 	}
 	backendID, err := s.findByKey(ctx, cur)
-	if err != nil {
+	switch {
+	case errors.Is(err, sandbox.ErrRuntimeUnavailable):
 		s.lookups.set(k, cause(err))
 		return false
+	case err != nil:
+		return true
 	}
 	_, _ = s.settleLookup(ctx, cur, backendID, why)
 	return true
