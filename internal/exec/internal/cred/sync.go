@@ -146,7 +146,7 @@ func (r *syncRun) list(ctx context.Context) error {
 	r.seen = r.s.locks.changes.Load()
 	cs, err := r.s.creds.List(ctx, credential.ListQuery{Owner: &credential.Owner{}, Kind: kindStatic})
 	if err != nil {
-		return fmt.Errorf("list the named credentials: %w", err)
+		return speedError("list the named credentials", err)
 	}
 	r.listed = make(map[string]credential.Credential, len(cs))
 	for _, c := range cs {
@@ -199,7 +199,7 @@ func (r *syncRun) syncName(ctx context.Context, name string) (string, exec.Missi
 		if registered && c.Unavailable != credential.UnavailableDisabled {
 			changing = true
 			if err = r.s.creds.Disable(ctx, c.ID); err != nil {
-				return "", "", err
+				return "", "", speedError("disable the credential", err)
 			}
 		}
 		return "", exec.MissingAbsent, nil
@@ -224,14 +224,14 @@ func (r *syncRun) present(ctx context.Context, name string, value []byte, changi
 		*changing = true
 		created, err := r.s.creds.Create(ctx, credential.Spec{Name: full, Kind: kindStatic, Fields: fields})
 		if !errors.Is(err, credential.ErrNameTaken) {
-			return created, err
+			return created, speedError("create the credential", err)
 		}
 		if lerr := r.list(ctx); lerr != nil {
 			return credential.Credential{}, lerr
 		}
 		if c, ok = r.listed[full]; !ok {
-			return credential.Credential{}, fmt.Errorf("%s is taken by a credential that is not the tenant's static credential: %w",
-				full, err)
+			return credential.Credential{}, speedError(
+				"the credential name is taken by a credential that is not the tenant's static credential", err)
 		}
 	}
 
@@ -240,27 +240,28 @@ func (r *syncRun) present(ctx context.Context, name string, value []byte, changi
 		*changing = true
 		replaced, err := r.s.creds.Replace(ctx, c.ID, fields)
 		if err != nil {
-			return credential.Credential{}, err
+			return credential.Credential{}, speedError("replace the credential", err)
 		}
 		if err := r.s.creds.Enable(ctx, c.ID); err != nil {
-			return credential.Credential{}, err
+			return credential.Credential{}, speedError("enable the credential", err)
 		}
 		replaced.Unavailable = ""
 		return replaced, nil
 	case "":
 		h := credential.Holder{Kind: exec.ModuleName, ID: full}
 		if err := r.s.uses.Hold(ctx, h, credential.HoldOptions{}, map[string]credential.Use{name: {Credential: c.ID}}); err != nil {
-			return credential.Credential{}, err
+			return credential.Credential{}, speedError("hold the credential", err)
 		}
 		v, err := r.s.uses.Value(ctx, h, name)
 		if err != nil {
-			return credential.Credential{}, err
+			return credential.Credential{}, speedError("read the credential's value", err)
 		}
 		if bytes.Equal(v.Fields[ValueField], value) {
 			return c, nil
 		}
 		*changing = true
-		return r.s.creds.Replace(ctx, c.ID, fields)
+		replaced, err := r.s.creds.Replace(ctx, c.ID, fields)
+		return replaced, speedError("replace the credential", err)
 	}
 	return c, nil
 }

@@ -214,6 +214,6 @@ func deliveryError(err error) error {
 func (s *Service) forget(ctx context.Context, id ids.SandboxID, backendID string) {
 	if err := s.cfg.Delivery.Forget(ctx, backendID); err != nil {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "delivery plan not withdrawn",
-			slog.String("sandbox", string(id)), slog.String("backend", backendID), slog.String("error", err.Error()))
+			slog.String("sandbox", string(id)), slog.String("backend", backendID), slog.String("cause", errorClass(err)))
 	}
 }

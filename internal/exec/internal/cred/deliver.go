@@ -46,8 +46,11 @@ func (d *Delivery) build(ctx context.Context, sandbox ids.SandboxID, named map[s
 		return builtPlan{}, fmt.Errorf("build the delivery plan of sandbox %s: %w", sandbox, err)
 	}
 	for _, p := range b.leftOut {
-		d.logger.WarnContext(ctx, "a platform's token is left out of the delivery plan",
-			"sandbox", sandbox, "address", p.address, "reason", p.reason)
+		msg := "a platform's token is left out of the delivery plan"
+		if p.wrapperOnly {
+			msg = "a platform is left out of the CLI wrapper configuration only; its token is delivered"
+		}
+		d.logger.WarnContext(ctx, msg, "sandbox", sandbox, "address", p.address, "reason", p.reason)
 	}
 	return b, nil
 }

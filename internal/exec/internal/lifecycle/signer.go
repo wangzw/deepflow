@@ -108,7 +108,7 @@ func (s *Service) startSigner(ctx context.Context, id ids.SandboxID, argv []stri
 	}
 	if err != nil {
 		log.FromContext(ctx).LogAttrs(ctx, slog.LevelWarn, "signing helper not started",
-			slog.String("sandbox", string(id)), slog.String("error", err.Error()))
+			slog.String("sandbox", string(id)), slog.String("cause", errorClass(err)))
 	}
 }
 

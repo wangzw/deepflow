@@ -90,9 +90,12 @@ type keptPlatform struct {
 }
 
 // leftOutPlatform is a platform whose token the plan does not deliver, with
-// the reason for the log.
+// the reason for the log. wrapperOnly is set when the platform's token is
+// still delivered and only its entry in the CLI wrapper's configuration is
+// left out.
 type leftOutPlatform struct {
 	address, reason string
+	wrapperOnly     bool
 }
 
 // planRecord is the summary of an applied plan in exec's sandbox record. It

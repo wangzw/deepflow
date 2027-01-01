@@ -3,7 +3,6 @@ package cred
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/vislake/speed/pkg/credential"
 	"github.com/vislake/speed/pkg/tenant"
@@ -42,12 +41,12 @@ func (s *Service) Signing(ctx context.Context) (string, error) {
 			return "", lerr
 		}
 		if !found {
-			return "", fmt.Errorf("%s is taken by a credential that is not the tenant's ssh-agent credential: %w", name, err)
+			return "", speedError("the signing credential name is taken by a credential that is not the tenant's ssh-agent credential", err)
 		}
 		return id, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("register the signing credential %s: %w", name, err)
+		return "", speedError("register the signing credential", err)
 	}
 	return c.ID, nil
 }
@@ -55,7 +54,7 @@ func (s *Service) Signing(ctx context.Context) (string, error) {
 func (s *Service) findSigning(ctx context.Context, name string) (string, bool, error) {
 	cs, err := s.creds.List(ctx, credential.ListQuery{Owner: &credential.Owner{}, Kind: kindSSHAgent})
 	if err != nil {
-		return "", false, fmt.Errorf("list the signing credentials: %w", err)
+		return "", false, speedError("list the signing credentials", err)
 	}
 	for _, c := range cs {
 		if c.Name == name {

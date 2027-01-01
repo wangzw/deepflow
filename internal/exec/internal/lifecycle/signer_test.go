@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/credential"
+	"github.com/vislake/speed/pkg/credential/delivery"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/sandbox"
 	"github.com/vislake/speed/pkg/tenant"
@@ -427,5 +430,80 @@ func TestSignerCancelWaits(t *testing.T) {
 		wantErr(t, h.svc.cancelSigner(ctx, rec), exec.ErrBackendUnavailable)
 		h.sandbox.FailNext(sandboxfake.MethodCommand, errors.New("unknown"))
 		wantErr(t, h.svc.cancelSigner(ctx, rec), errBackendFailed)
+	})
+}
+
+func TestLifecycleLogsCarryNoSpeedText(t *testing.T) {
+	const text = "SPEEDTEXT /var/lib/daemon-side/secret"
+	type logged struct {
+		Msg     string `json:"msg"`
+		Sandbox string `json:"sandbox"`
+		Backend string `json:"backend"`
+		Cause   string `json:"cause"`
+		Error   string `json:"error"`
+	}
+	read := func(t *testing.T, out, msg string) logged {
+		t.Helper()
+		if strings.Contains(out, "SPEEDTEXT") || strings.Contains(out, "daemon-side") {
+			t.Fatalf("log carries speed's text or a host path: %s", out)
+		}
+		var found []logged
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			var l logged
+			if err := json.Unmarshal([]byte(line), &l); err != nil {
+				t.Fatalf("log line %q: %v", line, err)
+			}
+			if l.Msg == msg {
+				found = append(found, l)
+			}
+		}
+		if len(found) != 1 || found[0].Error != "" {
+			t.Fatalf("records %+v for %q, want one with a cause and no error text", found, msg)
+		}
+		return found[0]
+	}
+
+	for _, c := range []struct {
+		name  string
+		err   error
+		cause string
+	}{
+		{"a credential class", fmt.Errorf("%s: %w", text, credential.ErrUnavailable), "credential.ErrUnavailable"},
+		{"a delivery class", fmt.Errorf("%s: %w", text, delivery.ErrGone), "delivery.ErrGone"},
+		{"a sandbox module class", fmt.Errorf("%s: %w", text, sandbox.ErrRuntimeUnavailable), "sandbox.ErrRuntimeUnavailable"},
+		{"no class", errors.New(text), "unclassified"},
+	} {
+		t.Run("delivery plan not withdrawn, "+c.name, func(t *testing.T) {
+			h := newHarness(t)
+			var buf bytes.Buffer
+			ctx := log.WithLogger(h.ctx(), slog.New(slog.NewJSONHandler(&buf, nil)))
+			rec := h.create(ctx, h.request("key-1"))
+			if err := h.sandbox.Destroy(ctx, "sbx-1"); err != nil {
+				t.Fatal(err)
+			}
+			h.delivery.forgetErr = c.err
+			if err := h.svc.Resume(ctx, exec.ByID(rec.ID)); err != nil {
+				t.Fatal(err)
+			}
+			l := read(t, buf.String(), "delivery plan not withdrawn")
+			if l.Cause != c.cause || l.Backend != "sbx-1" || l.Sandbox != string(rec.ID) {
+				t.Errorf("record %+v, want cause %q, backend sbx-1 and sandbox %s", l, c.cause, rec.ID)
+			}
+		})
+	}
+
+	t.Run("signing helper not started", func(t *testing.T) {
+		h := newHarness(t)
+		var buf bytes.Buffer
+		ctx := log.WithLogger(h.ctx(), slog.New(slog.NewJSONHandler(&buf, nil)))
+		rec := h.seedRunning(ctx)
+		h.sandbox.FailNext(sandboxfake.MethodRun, fmt.Errorf("%s: %w", text, sandbox.ErrRuntimeUnavailable))
+
+		h.svc.startSigner(ctx, rec.ID, signerArgv)
+
+		l := read(t, buf.String(), "signing helper not started")
+		if l.Cause != "exec.ErrBackendUnavailable" || l.Sandbox != string(rec.ID) {
+			t.Errorf("record %+v, want the exec class and sandbox %s", l, rec.ID)
+		}
 	})
 }
