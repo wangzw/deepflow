@@ -356,7 +356,7 @@ flowchart TB
 - 用主机上安装的那一个，不用[自带程序](design-exec.md#自带程序)里给沙箱用的包装，那个包装给出的是凭据模块里的那一份，不是主机上的登录。
 - 从环境里去掉 `GH_TOKEN` 和 `GITHUB_TOKEN`。这两个变量存在时，命令给出的是变量的值，用户重新登录也不起作用。
 - 关掉交互的提示，限时 20 秒，超过的算取不到，偶发的也一样。
-- 核对输出的格式像一个令牌，不像的当作取不到。命令的错误文字去掉可能的令牌之后才写进原因和日志。
+- 核对输出的格式像一个令牌，不像的当作取不到。命令的错误文字去掉可能的令牌之后才写进原因。服务的日志会话也读得到，所以日志里只写原因的分类，不写这段文字。
 - 命令继承服务进程的环境，只去掉上面两个变量，再加上关掉提示的变量，其余的不清空。`gh` 要靠 `HOME`、`GH_CONFIG_DIR` 或 `XDG_CONFIG_HOME` 找到登录，令牌存在系统密钥存储里的还可能用到会话总线的变量；这个命令不访问网络，清空环境并不更安全。命令按服务进程的 `PATH` 找到，取不到时原因里写明运行的是哪一个文件，部署者由此看得出用的是不是想要的那个 `gh`。
 
 服务自己的请求用内存里的令牌：每轮观察开始时重取，用到下一次重取，不从凭据模块取。启动之后还没有取过就要做写操作的，当场取。同时到来的几次共用一次执行。重取失败的，内存里原来的令牌随之作废，不再使用。
@@ -375,7 +375,7 @@ flowchart TB
 
 凭据的标识由 `external` 定，先存下再登记。服务停在两步之间的，下一次用同一个标识接着登记，不会多出一份。一轮观察里对凭据的处理没有成功的，下一轮重新比较。令牌的状态是可用的，不妨碍这一轮读平台；是失效的，这一轮不试探平台，也不报告恢复，否则恢复派发之后沙箱里的命令仍取不到平台接受的令牌。
 
-令牌的值不写进任何记录，`external` 的表、外部变化、失败的原因和日志都在内，出现了算缺陷（[REQ-operation-009](../../prd/features/prd-operation.md)）。
+令牌的值不写进任何记录，`external` 的表、外部变化、失败的原因和日志都在内，出现了算缺陷（[REQ-operation-009](../../prd/features/prd-operation.md)）。各家平台的令牌格式还登记进 speed 日志的脱敏规则，日志里符合这些格式的文字一律遮住。
 
 ### 限流和令牌无效
 
@@ -419,7 +419,7 @@ GitHub 特有的概念只出现在这一层，对应如下：
 
 判定结论时，同一项检查有多次运行的，以最新的一次为准，所以重跑失败的部分或重新打开检查请求之后，新的运行取代旧的。规定了必需检查的，按名字和规定的来源应用找 check run；规定不限来源的，同名的 commit status 也算在内；找到几个的取最新的。没有规定必需检查的，workflow run 里的 check run 按所属的 workflow 和名字区分一项检查，别的 check run 按来源应用和名字区分，commit status 按名字区分。别的应用建立之后一直排队、没有 check run 的 check suite 不是运行，不等它。
 
-check run 的结论是 success、neutral、skipped 的算通过，是 failure、cancelled、timed_out、action_required、startup_failure、stale 的算失败，还没有结束的和其余的值算进行中。commit status 是 success 的算通过，是 failure、error 的算失败，是 pending 的算进行中。stale、action_required 和 commit status 的 error 这三个值的归类依据 GitHub 的文档推断，没有实测：stale 按超时算失败，action_required 按没能启动算失败，error 按没能启动算失败。
+check run 的结论是 success、neutral、skipped 的算通过，是 failure、cancelled、timed_out、action_required、startup_failure、stale 的算失败，还没有结束的和其余的值算进行中。commit status 是 success 的算通过，是 failure、error 的算失败，是 pending 的算进行中。证据里日志的链接，check run 的取它在 GitHub 上的页面（`html_url`），没有的取来源应用给出的详情链接（`details_url`）；commit status 的取它的 `target_url`。stale、action_required 和 commit status 的 error 这三个值的归类依据 GitHub 的文档推断，没有实测：stale 按超时算失败，action_required 按没能启动算失败，error 按没能启动算失败。
 
 没有规定必需检查时，workflow 文件有错、没能启动的运行不产生 check run，只表现为结论是失败、一个 check run 也没有的 workflow run。这样的运行算一项失败的检查，类别是没能启动，它没有失败的 job 可以重跑，证据写明不能重试。job 超时和被取消，check run 的结论都是 cancelled，只能从注解的原文“The job has exceeded the maximum execution time”认出超时，认不出的算被取消。测试或代码不通过的文件和位置取自 check run 上级别为 failure 的注解；路径是 `.github` 的注解是步骤失败的提示，不是文件里的位置，不算。
 
@@ -472,7 +472,7 @@ GitHub 拒绝更新引用时，不论原因一律答复 422，也不附结构化
 - 每个项目的观察由进程内的一个循环执行（speed 的 `loop`），同一时刻只有一轮，前一轮没有结束时到点的不另起，等它结束后紧接着做。项目之间并行。`flow` 改了观察的间隔，下一轮的时间按新的间隔从上一轮开始的时刻算起。
 - 登记项目时，核对目录和保存待确认的登记逐个执行，同时进行的两次登记不会都通过对嵌套的核对。
 - 一类对象读到的内容、由它追加的外部变化和前移的读取位置在同一个事务里提交。访问平台、执行取令牌的命令和对凭据模块的操作都在事务之外。
-- 令牌的状态和为各个项目追加的变化在同一个事务里提交。登录属于账号，令牌失效或恢复时，`external` 在名册里每个租户名下各记一份令牌的状态，并为这个租户里用这家平台的每个已登记项目追加变化。请求的途中只改内存里的状态，记录由后台随即补上，写不成的稍后重试。
+- 令牌的状态和为各个项目追加的变化在同一个事务里提交。登录属于账号，令牌失效或恢复时，`external` 在名册里每个租户名下各记一份令牌的状态，并为这个租户里用这家平台的每个已登记项目追加变化。请求的途中只改内存里的状态，记录由后台随即补上，写不成的稍后重试。后台每分钟也补记一次，名册里后来加入的租户由此得到令牌的状态。
 - 取令牌连同随后对凭据的处理逐个执行，免得先取到的旧令牌后写进去，盖掉新的。
 - 外部变化的编号在提交的事务里分配，编号的先后就是提交的先后，读取方按编号往后读不会漏。
 - 写操作先提交记录再发出，不接受调用方的事务，由调用方作为动作在事务之外调用。
@@ -487,11 +487,12 @@ GitHub 拒绝更新引用时，不论原因一律答复 422，也不附结构化
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 登记和查询项目 | 部分实现 | `internal/external/registry`：读 git 配置、登记、确认、撤掉、设定观察参数、查项目、远端地址、怎样读平台的说明和平台清单；接上表和接入模块在 external 的组装里完成 |
-| 定时观察、外部情况和外部变化 | 部分实现 | `internal/external/internal/observe`：一轮观察、读取位置、按项目的循环、外部情况和外部变化的读取；`internal/external/internal/observe/observesql`；接入模块在组装中完成 |
-| issue 的写操作 | 部分实现 | `internal/external/internal/writes` `Service`：开、关、重新打开 issue，关联和取消关联；接入模块在组装中完成 |
-| 检查的发起、结论、重试和取消 | 部分实现 | `internal/external/internal/writes` `Service`：发起、重试、取消检查，关闭检查请求，当场取结论和容量；结论的判定在平台的实现里，见 `internal/external/github/conclude`：由 GitHub 的检查数据判定结论和证据 |
-| 分支的读取、快进和删除 | 部分实现 | `internal/external/internal/writes` `Service`：读末端、判断提交是否在分支上、快进、删分支 |
-| 写操作的防重复 | 部分实现 | `internal/external/internal/writes`：记录的状态机、串行、限流暂停时不发出；`internal/external/internal/writes/writesql`：记录的存储，由传入的时钟填写记录的完成和更新时刻、目标分支的记录时刻 |
-| 取令牌，更新凭据模块里的凭据，发现失效和恢复 | 部分实现 | `internal/external/token`：取令牌、凭据的处理、令牌的状态和记录；接上表和后台循环在 external 的组装里完成 |
-| 限流的处理 | 部分实现 | `internal/external/github/rest`：从 GitHub 的答复认出限流和平台不承认令牌，把额度报告给请求的闸门；`internal/external/token`：请求闸门；额度紧时拉长观察间隔在一轮观察里完成 |
+| 登记和查询项目 | 已实现 | `internal/external/registry`：读 git 配置、登记、确认、撤掉、设定观察参数、查项目、远端地址、怎样读平台的说明和平台清单；`internal/external/assembly`：设定观察参数之后，下一轮按新的间隔排 |
+| 定时观察、外部情况和外部变化 | 已实现 | `internal/external/internal/observe`：一轮观察、读取位置、按项目的循环、外部情况和外部变化的读取；`internal/external/internal/observe/observesql`：读写 `external` 的表 |
+| issue 的写操作 | 已实现 | `internal/external/internal/writes` `Service`：开、关、重新打开 issue，关联和取消关联；`internal/external/github/writes`：GitHub 上的写法和看有没有生效 |
+| 检查的发起、结论、重试和取消 | 已实现 | `internal/external/internal/writes` `Service`：发起、重试、取消检查，关闭检查请求，当场取结论和容量；`internal/external/github/reads`：读 GitHub 上的检查；`internal/external/github/conclude`：判定结论和证据；`internal/external/github`：把读到的检查交给判定 |
+| 分支的读取、快进和删除 | 已实现 | `internal/external/internal/writes` `Service`：读末端、判断提交是否在分支上、快进、删分支；`internal/external/github/reads`、`internal/external/github/writes`：GitHub 上的读法和写法 |
+| 写操作的防重复 | 已实现 | `internal/external/internal/writes`：记录的状态机、串行、限流暂停时不发出；`internal/external/internal/writes/writesql`：记录的存储 |
+| 取令牌，更新凭据模块里的凭据，发现失效和恢复 | 已实现 | `internal/external/token`：取令牌、凭据的处理、令牌的状态和记录；`internal/external/assembly`：启动时读出存着的令牌状态，之后令牌的状态一变就补记，每分钟也补记一次 |
+| 限流的处理 | 已实现 | `internal/external/github/rest`：从 GitHub 的答复认出限流和平台不承认令牌，把额度报告给请求的闸门；`internal/external/token`：请求的闸门；`internal/external/internal/observe`：额度紧时拉长观察的间隔 |
+| 模块的装配和接入 host | 已实现 | `internal/external/github`：组成 GitHub 的实现；`internal/external/assembly`：模块的描述，一个实例交付对外的六个接口和查询种类，启动和停止观察与令牌状态的补记；`internal/host/wire_external.go`：接入 host |

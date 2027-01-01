@@ -221,7 +221,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | 数据目录 | `paths.data-dir` | `host`、`exec` | | 放数据库和它的快照、日志以及命令的输出 |
 | 服务的程序目录 | `paths.program-dir` | `exec` | | [自带程序](design-exec.md#自带程序)和 CA 证书所在的目录，以只读方式挂载进每个沙箱。它在沙箱里的挂载路径是固定的，不随这项设置改变 |
-| 存放项目的目录 | `paths.project-roots` | `exec` | | 部署者声明的[挂载源](../../glossary.md)，可以有几个，要登记的项目都在其中。写成从挂载源的名字到目录的映射，名字的写法见[挂载源](#挂载源) |
+| 存放项目的目录 | `paths.project-roots` | `exec`、`external` | | 部署者声明的[挂载源](../../glossary.md)，可以有几个，要登记的项目都在其中，`external` 拒绝登记不在其中的目录。写成从挂载源的名字到目录的映射，名字的写法见[挂载源](#挂载源) |
 | 服务一级的固定目录 | `paths.service-dir` | `intake`、`agent`、`exec` | | 全局的助理会话的起始目录 |
 | 记忆目录的上级目录 | `paths.memory-root` | `external`、`agent`、`exec` | | 各项目的和服务一级的[记忆目录](../../glossary.md)都建在它下面，位于各项目的仓库之外。`exec` 核对目录时，不让要登记的项目目录落在它里面或包含它 |
 | Claude Code 的配置目录 | `paths.claude-config-dir` | `agent`、`exec` | 主目录下的 `.claude` | 运行服务的用户的默认位置 |
@@ -325,7 +325,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 6 | 施加新的迁移，见[数据库的打开和迁移](#数据库的打开和迁移) | 退出，写明是哪个迁移、快照在哪里 |
 | 7 | 数据库里有程序不认识的迁移记录的，拒绝启动；建好租户和服务一级的目录；在浏览器的监听上登记总是给出唯一的租户的取法；记下这次启动 | 退出 |
 | 8 | 事件总线启动之后，引导模块在 Start 里把沙箱模块的 `default-pids` 写成 0，沙箱里的进程数才没有上限，把 `max-sandboxes` 写成配置文件里的上限，把凭据模块的 `helper-retry` 写成配置文件里的重试时限；沙箱模块、审计模块和凭据模块的启动与写设置没有固定的先后，业务模块在设置写入之后启动，依赖这三个模块的，也在它们启动之后 | 退出，由操作系统稍后重新启动 |
-| 9 | [external](design-external.md#登记项目)：删掉遗留的待确认的登记，开始定时观察平台 | 读不到平台不算失败 |
+| 9 | [external](design-external.md#登记项目)：删掉遗留的待确认的登记，读出存着的令牌状态，开始定时观察平台 | 读不到平台不算失败 |
 | 10 | [exec](design-exec.md#服务启动时的核对)：逐条核对没有结束的命令，还在运行的接着读输出，启动到一半的照原样重发，点名了凭证的在重发之前再取一次值 | 查不清的一条留着，不挡住别的 |
 | 11 | [train](design-train.md#服务重启)：每个目标分支做一轮处理，没做完的动作接上 | 同上 |
 | 12 | [ledger](design-ledger.md)：没有要做的 | |
@@ -461,10 +461,10 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 能力 | 状态 | 代码 |
 |---|---|---|
 | 命令行 | 部分实现 | `cmd/deepflow/main.go`；`internal/host/cli.go` `Main` |
-| 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go`：程序目录里还不核对平台的命令行工具的包装，要等 `external` 在打开数据库之前给得出各家平台的工具名 |
+| 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go`：程序目录里的自带程序，其中平台的命令行工具的包装按 `external` 的装配给出的工具名核对 |
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
-| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`、`internal/host/wire_stats.go`、`internal/host/wire_telemetry.go`、`internal/host/wire_exec.go`：接入了 `stats`、`telemetry` 和 `exec`，其余业务模块还没有接入 |
+| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `stats`、`telemetry`、`exec` 和 `external`，其余业务模块还没有接入 |
 | 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；业务模块的处理函数还没有挂上 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
 | 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
