@@ -21,6 +21,7 @@ type Repository interface {
 	ActionRecords
 	Queues
 	UnitSide
+	TaskSide
 
 	// Transact opens the write transaction in which every write of the
 	// interfaces above runs.
@@ -104,6 +105,7 @@ type UnitSide interface {
 	Worktrees(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]Worktree, error)
 	UnitRecords(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]UnitRecord, error)
 	HoldMarks(ctx context.Context, tx *gorm.DB, f HoldMarkFilter) ([]HoldMark, error)
+	UrgentUnits(ctx context.Context, tx *gorm.DB, f UrgentFilter) ([]UrgentUnit, error)
 	AddPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) (PlanBatch, error)
 	PutPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) error
 	AddDispatchEntry(ctx context.Context, tx *gorm.DB, e DispatchEntry) (DispatchEntry, error)
@@ -115,4 +117,13 @@ type UnitSide interface {
 	PutUnitRecord(ctx context.Context, tx *gorm.DB, r UnitRecord) error
 	PutHoldMark(ctx context.Context, tx *gorm.DB, m HoldMark) error
 	DeleteUnitRecords(ctx context.Context, tx *gorm.DB, project ids.ProjectID, unit ids.ItemID) error
+	DeleteHoldMark(ctx context.Context, tx *gorm.DB, project ids.ProjectID, hold string) error
+	DeleteBranchFault(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) error
+}
+
+// TaskSide covers the engine's record of each unfinished task.
+type TaskSide interface {
+	TaskRecords(ctx context.Context, tx *gorm.DB, f TaskFilter) ([]TaskRecord, error)
+	PutTaskRecord(ctx context.Context, tx *gorm.DB, r TaskRecord) error
+	DeleteTaskRecord(ctx context.Context, tx *gorm.DB, project ids.ProjectID, task ids.ItemID) error
 }

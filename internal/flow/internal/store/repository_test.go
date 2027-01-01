@@ -16,6 +16,7 @@ var (
 		"Action", "Actions", "Timers", "NextTimer",
 		"QueueItems", "Deliveries", "RepliesAfter", "ReplyPosition",
 		"PlanBatches", "DispatchEntries", "BranchFaults", "TrainUnits", "TrainReports", "Worktrees", "UnitRecords", "HoldMarks",
+		"TaskRecords", "UrgentUnits",
 	}
 	repositoryWrites = []string{
 		"AddRequirement", "WithdrawRequirement", "AddGrant", "RevokeGrant", "AddDirective", "DeleteDirective",
@@ -25,6 +26,7 @@ var (
 		"AddQueueItem", "PutQueueItem", "PutDelivery",
 		"AddPlanBatch", "PutPlanBatch", "AddDispatchEntry", "PutDispatchEntry", "PutBranchFault",
 		"PutTrainUnit", "PutTrainReport", "PutWorktree", "PutUnitRecord", "PutHoldMark", "DeleteUnitRecords",
+		"DeleteHoldMark", "DeleteBranchFault", "PutTaskRecord", "DeleteTaskRecord",
 	}
 	repositoryOthers = []string{"Transact", "ChangeSeq", "WaitChange"}
 )

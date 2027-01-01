@@ -170,6 +170,63 @@ func TestFailingUnitSide(t *testing.T) {
 	}
 }
 
+// TestFailingTaskSide checks that an injected failure of PutTaskRecord stops
+// the first two calls before the store, that later calls are delegated, and
+// that the reads and deletes are counted when they reach the real store.
+func TestFailingTaskSide(t *testing.T) {
+	s, f, ctx := open(t)
+	rec := store.TaskRecord{Project: project, Task: "task-a", ArchitectReturned: true, UpdatedAt: time.Unix(1, 0).UTC()}
+	put := func() error {
+		return f.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error { return f.PutTaskRecord(ctx, tx, rec) })
+	}
+
+	f.Fail("PutTaskRecord", errInjected, 2)
+	for i := range 2 {
+		if err := put(); !errors.Is(err, errInjected) {
+			t.Fatalf("PutTaskRecord call %d: %v; want the injected error", i+1, err)
+		}
+	}
+	if got, err := s.TaskRecords(ctx, nil, store.TaskFilter{}); err != nil || len(got) != 0 {
+		t.Fatalf("TaskRecords after the injected failures: %+v, %v; want none", got, err)
+	}
+	if err := put(); err != nil {
+		t.Fatalf("PutTaskRecord call 3: %v; want it delegated", err)
+	}
+	if got := f.Calls("PutTaskRecord"); got != 3 {
+		t.Errorf("Calls(PutTaskRecord) = %d, want 3 with the failed ones counted", got)
+	}
+
+	got, err := f.TaskRecords(ctx, nil, store.TaskFilter{})
+	if err != nil || len(got) != 1 || got[0].Task != rec.Task || !got[0].ArchitectReturned {
+		t.Fatalf("TaskRecords through Failing: %+v, %v; want the record written", got, err)
+	}
+	if _, err := f.UrgentUnits(ctx, nil, store.UrgentFilter{}); err != nil {
+		t.Fatalf("UrgentUnits through Failing: %v", err)
+	}
+	if c, u := f.Calls("TaskRecords"), f.Calls("UrgentUnits"); c != 1 || u != 1 {
+		t.Errorf("Calls(TaskRecords) = %d, Calls(UrgentUnits) = %d, want 1 and 1", c, u)
+	}
+
+	f.Fail("DeleteTaskRecord", errInjected, 1)
+	del := func() error {
+		return f.Transact(ctx, func(ctx context.Context, tx *gorm.DB) error {
+			return f.DeleteTaskRecord(ctx, tx, project, rec.Task)
+		})
+	}
+	if err := del(); !errors.Is(err, errInjected) {
+		t.Fatalf("DeleteTaskRecord: %v; want the injected error", err)
+	}
+	if got, err := s.TaskRecords(ctx, nil, store.TaskFilter{}); err != nil || len(got) != 1 {
+		t.Fatalf("TaskRecords after the injected delete failure: %+v, %v; want the record kept", got, err)
+	}
+	if err := del(); err != nil {
+		t.Fatalf("DeleteTaskRecord after the failure was used: %v", err)
+	}
+	if got, err := s.TaskRecords(ctx, nil, store.TaskFilter{}); err != nil || len(got) != 0 {
+		t.Fatalf("TaskRecords after the delete: %+v, %v; want none", got, err)
+	}
+}
+
 // TestFailingInjectsEveryMethod checks that for every method of
 // store.Repository that returns an error, a failure injected under the
 // method's name makes that method, called on Failing, return exactly the

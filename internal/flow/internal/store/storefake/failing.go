@@ -587,3 +587,45 @@ func (w *Failing) Transact(ctx context.Context, fn func(ctx context.Context, tx 
 	}
 	return w.next.Transact(ctx, fn)
 }
+
+func (w *Failing) TaskRecords(ctx context.Context, tx *gorm.DB, f store.TaskFilter) (r0 []store.TaskRecord, err error) {
+	if err = w.hit("TaskRecords"); err != nil {
+		return
+	}
+	return w.next.TaskRecords(ctx, tx, f)
+}
+
+func (w *Failing) PutTaskRecord(ctx context.Context, tx *gorm.DB, r store.TaskRecord) (err error) {
+	if err = w.hit("PutTaskRecord"); err != nil {
+		return
+	}
+	return w.next.PutTaskRecord(ctx, tx, r)
+}
+
+func (w *Failing) DeleteTaskRecord(ctx context.Context, tx *gorm.DB, project ids.ProjectID, task ids.ItemID) (err error) {
+	if err = w.hit("DeleteTaskRecord"); err != nil {
+		return
+	}
+	return w.next.DeleteTaskRecord(ctx, tx, project, task)
+}
+
+func (w *Failing) UrgentUnits(ctx context.Context, tx *gorm.DB, f store.UrgentFilter) (r0 []store.UrgentUnit, err error) {
+	if err = w.hit("UrgentUnits"); err != nil {
+		return
+	}
+	return w.next.UrgentUnits(ctx, tx, f)
+}
+
+func (w *Failing) DeleteHoldMark(ctx context.Context, tx *gorm.DB, project ids.ProjectID, hold string) (err error) {
+	if err = w.hit("DeleteHoldMark"); err != nil {
+		return
+	}
+	return w.next.DeleteHoldMark(ctx, tx, project, hold)
+}
+
+func (w *Failing) DeleteBranchFault(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (err error) {
+	if err = w.hit("DeleteBranchFault"); err != nil {
+		return
+	}
+	return w.next.DeleteBranchFault(ctx, tx, project, branch)
+}
