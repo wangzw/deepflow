@@ -41,7 +41,8 @@ func (k *Keeper) Record(ctx context.Context) error {
 // Load starts every forge whose stored token state is invalid in some tenant
 // as token-invalid in the gate, with that failure and no known rejected token,
 // so the first successful credential update allows a probe. Call it at start,
-// before any round. Errors are joined; a forge that could be read is loaded
+// before any round. A stored failure that is not a known one is an error and
+// is not loaded. Errors are joined; a forge that could be read is loaded
 // regardless.
 func (k *Keeper) Load(ctx context.Context) error {
 	tenants, urls, err := k.liveTenants(ctx)
@@ -53,12 +54,16 @@ func (k *Keeper) Load(ctx context.Context) error {
 		for _, id := range tenants {
 			tctx, err := k.opts.Roster.EnterRegistered(ctx, id)
 			var invalid bool
+			var failure external.TokenFailure
 			if err == nil {
-				var failure external.TokenFailure
-				if invalid, failure, err = k.opts.Store.TokenState(tctx, u); invalid && err == nil {
-					k.gate.markInvalid(u, failure)
-					break
-				}
+				invalid, failure, err = k.opts.Store.TokenState(tctx, u)
+			}
+			if err == nil && invalid && !failure.Valid() {
+				err = errors.New("the stored token failure is not a known failure")
+			}
+			if err == nil && invalid {
+				k.gate.markInvalid(u, failure)
+				break
 			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("loading the token state of %s in tenant %s: %w", u, id, err))
