@@ -1,0 +1,1014 @@
+package core
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Edge kinds of the core's exploration.
+const (
+	kindSubmit edgeKind = iota
+	kindHold
+	kindRelease
+	kindAlight
+	kindAlightHeld
+	kindAnswer
+	kindSuccess
+	kindFailure
+	kindRound
+	kindTime
+)
+
+var kindNames = [...]string{
+	kindSubmit: "submit", kindHold: "hold", kindRelease: "release", kindAlight: "alight", kindAlightHeld: "alight held",
+	kindAnswer: "answer", kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time",
+}
+
+// budgetClass is a class of events a scenario limits.
+type budgetClass int
+
+const (
+	budgetResubmit budgetClass = iota
+	budgetHold
+	budgetAlight
+	budgetConflict
+	budgetCheckFailure
+	budgetUnknownLanding
+	budgetClasses
+	noBudget budgetClass = -1
+)
+
+// budget is how many events of each class remain.
+type budget [budgetClasses]int
+
+// scenario is one exploration of the core: the units the caller submits, the event budgets, the train params and
+// the state ceiling. apply and round are the entry points explored, so a test can wrap them; nil means Apply and
+// Round.
+type scenario struct {
+	units   []scenarioUnit
+	budget  budget
+	params  TrainParams
+	ceiling int
+	apply   func(State, Input, time.Time) Decision
+	round   func(State, time.Time) Decision
+}
+
+// scenarioUnit is a unit the caller submits.
+type scenarioUnit struct {
+	unit     UnitRef
+	priority Priority
+	deps     []Dependency
+}
+
+// world is a configuration of the exploration: the core state and its environment. A commit is named by the
+// units it holds on top of T0, in order, so its name is its content; "a!" is unit a with its fix.
+type world struct {
+	State State
+	// Now is the logical clock.
+	Now time.Time
+	// Tip is the tip of the target branch on the platform.
+	Tip CommitRef
+	// Pushed are the segment branches on the platform, in push order.
+	Pushed []pushedBranch
+	// Flights are the actions emitted and not answered, in emission order.
+	Flights []Action
+	// Open are the reports the caller has read in the events and not answered.
+	Open []ReportNumber
+	// Views holds what the caller has read in the events about each scenario unit.
+	Views []unitView
+	// Budget is what remains of the scenario's budget.
+	Budget budget
+}
+
+type pushedBranch struct {
+	Branch BranchRef
+	Tip    CommitRef
+}
+
+// unitView tells whether the caller has read that the train yielded the unit's build location after the current
+// hold and after the last alight.
+type unitView struct {
+	HoldYielded   bool
+	AlightYielded bool
+}
+
+// step labels a transition of the exploration: the input (none for a round or a time advance) and the decision.
+type step struct {
+	kind    edgeKind
+	input   Input
+	reply   *Reply
+	events  []Event
+	actions []Action
+}
+
+func (s step) String() string {
+	var b strings.Builder
+	b.WriteString(kindNames[s.kind])
+	if s.input != nil {
+		fmt.Fprintf(&b, " %T%+v", s.input, s.input)
+	}
+	if s.reply != nil {
+		switch {
+		case s.reply.Err != nil:
+			fmt.Fprintf(&b, " -> rejected: %v", s.reply.Err)
+		case s.reply.Outcome != "":
+			fmt.Fprintf(&b, " -> ok, outcome %s", s.reply.Outcome)
+		default:
+			b.WriteString(" -> ok")
+		}
+	}
+	for _, ev := range s.events {
+		fmt.Fprintf(&b, "\n        event %T%+v", ev, ev)
+	}
+	for _, a := range s.actions {
+		fmt.Fprintf(&b, "\n        action %T%+v", a, a)
+	}
+	return b.String()
+}
+
+func (sc *scenario) system() *system[world, step] {
+	return &system[world, step]{initial: sc.initial(), next: sc.next, key: sc.key, ceiling: sc.ceiling}
+}
+
+func (sc *scenario) initial() world {
+	return world{
+		State: State{
+			Branch: TargetBranch{Name: "main", RecordedTip: "T0"}, Params: sc.params, NextSequence: 1, NextSegment: 1,
+		},
+		Now:    epoch,
+		Tip:    "T0",
+		Views:  make([]unitView, len(sc.units)),
+		Budget: sc.budget,
+	}
+}
+
+// tick is how far a time advance moves the clock: past every timeout of the params.
+func (sc *scenario) tick() time.Duration {
+	p := sc.params
+	return max(p.FailureDeadline, p.StepTimeout, p.PollInterval) + time.Second
+}
+
+func (sc *scenario) applyIn(s State, in Input, now time.Time) Decision {
+	if sc.apply != nil {
+		return sc.apply(s, in, now)
+	}
+	return Apply(s, in, now)
+}
+
+func (sc *scenario) roundIn(s State, now time.Time) Decision {
+	if sc.round != nil {
+		return sc.round(s, now)
+	}
+	return Round(s, now)
+}
+
+func (sc *scenario) unitIndex(u UnitRef) int {
+	return slices.IndexFunc(sc.units, func(x scenarioUnit) bool { return x.unit == u })
+}
+
+// next emits, in this order: the caller's operations on each unit, the answers to each open report, the results
+// of each action in flight, a round, and a time advance.
+func (sc *scenario) next(w world, emit func(transition[world, step])) error {
+	for i := range sc.units {
+		sc.operate(w, i, emit)
+	}
+	for _, n := range w.Open {
+		if err := sc.answer(w, n, emit); err != nil {
+			return err
+		}
+	}
+	for i, a := range w.Flights {
+		if err := sc.results(w, i, a, emit); err != nil {
+			return err
+		}
+	}
+	d := sc.roundIn(w.State, w.Now)
+	emit(transition[world, step]{
+		kind: kindRound, label: step{kind: kindRound, events: d.Events, actions: d.Actions}, to: sc.absorb(w, d, -1, nil),
+	})
+	later := w
+	later.Now = w.Now.Add(sc.tick())
+	emit(transition[world, step]{kind: kindTime, label: step{kind: kindTime}, to: later})
+	return nil
+}
+
+// operate emits the caller's operations on unit i. Each is attempted in every configuration, those the core
+// rejects included; one that changes the state beyond the budget of its class is left out.
+func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) {
+	u := sc.units[i]
+	latest := w.State.latestEntry(u.unit)
+	submit := Submit{
+		Unit: u.unit, Approval: ApprovalRef("ap-" + u.unit), Priority: u.priority,
+		Commits: CommitRange{From: "T0", To: CommitRef(u.unit)}, Dependencies: u.deps,
+		Location: BuildLocationRef("loc-" + u.unit),
+	}
+	sc.operation(w, kindSubmit, submit, emit, func(d Decision, n *world) budgetClass {
+		if latest == nil || len(d.State.Entries) == len(w.State.Entries) {
+			return noBudget
+		}
+		n.setView(i, func(v *unitView) { v.AlightYielded = false })
+		return budgetResubmit
+	})
+	sc.operation(w, kindHold, Hold{Unit: u.unit}, emit, func(d Decision, n *world) budgetClass {
+		if latest == nil || latest.Held || !d.State.latestEntry(u.unit).Held {
+			return noBudget
+		}
+		n.setView(i, func(v *unitView) { v.HoldYielded = yieldedIn(d.Events, YieldHold) })
+		return budgetHold
+	})
+	sc.operation(w, kindRelease, Release{Unit: u.unit}, emit, func(d Decision, n *world) budgetClass {
+		if latest != nil && latest.Held && !d.State.latestEntry(u.unit).Held {
+			n.setView(i, func(v *unitView) { v.HoldYielded = false })
+		}
+		return noBudget
+	})
+	kind := kindAlight
+	if latest != nil && latest.Held {
+		kind = kindAlightHeld
+	}
+	sc.operation(w, kind, Alight{Unit: u.unit}, emit, func(d Decision, _ *world) budgetClass {
+		if latest == nil || !latest.unfinished() || d.Reply.Err != nil {
+			return noBudget
+		}
+		return budgetAlight
+	})
+}
+
+// operation emits one operation. spend updates what the caller read and names the budget class the operation
+// spends; noBudget spends none.
+func (sc *scenario) operation(w world, kind edgeKind, in Input, emit func(transition[world, step]),
+	spend func(Decision, *world) budgetClass,
+) {
+	d := sc.applyIn(w.State, in, w.Now)
+	n := sc.absorb(w, d, -1, nil)
+	if c := spend(d, &n); c != noBudget {
+		if n.Budget[c] == 0 {
+			return
+		}
+		n.Budget[c]--
+	}
+	emit(transition[world, step]{kind: kind, label: step{kind, in, d.Reply, d.Events, d.Actions}, to: n})
+}
+
+// answer emits the two answers the caller gives to open report n: a fix on the report's base, and rebuild.
+func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, step])) error {
+	r := w.State.reportByNumber(n)
+	if r == nil {
+		return fmt.Errorf("the caller read report %d, which the state does not hold", n)
+	}
+	e := w.State.entryBySequence(r.Entry)
+	if e == nil {
+		return fmt.Errorf("report %d names entry %d, which the state does not hold", n, r.Entry)
+	}
+	fixed := CommitRef(e.Unit + "!")
+	fix := FixedSegment{Base: r.Evidence.Base, Tip: r.Evidence.Base + "+" + fixed, Fixes: []CommitRef{fixed}}
+	for _, in := range []Input{FixAnswer{Report: n, Fix: fix}, RebuildAnswer{Report: n}} {
+		d := sc.applyIn(w.State, in, w.Now)
+		next := sc.absorb(w, d, -1, nil)
+		if d.Reply.Err == nil {
+			next.Open = slices.DeleteFunc(slices.Clone(next.Open), func(m ReportNumber) bool { return m == n })
+		}
+		emit(transition[world, step]{kind: kindAnswer, label: step{kindAnswer, in, d.Reply, d.Events, d.Actions}, to: next})
+	}
+	return nil
+}
+
+// results emits every result the environment may give to flight i, with its effect on the platform. Failures
+// spend the budget of their class.
+func (sc *scenario) results(w world, i int, a Action, emit func(transition[world, step])) error {
+	success := func(in Input, effect func(*world)) { sc.result(w, i, kindSuccess, noBudget, in, effect, emit) }
+	failure := func(c budgetClass, in Input, effect func(*world)) { sc.result(w, i, kindFailure, c, in, effect, emit) }
+	switch a := a.(type) {
+	case Fetch:
+		success(FetchDone{Key: a.Key()}, nil)
+	case Replay:
+		unit := a.Commits.To
+		if a.Fix != nil {
+			unit += "!"
+		}
+		success(ReplayDone{Key: a.Key(), Tip: a.Base + "+" + unit}, nil)
+		failure(budgetConflict, ReplayConflict{Key: a.Key(), Commits: []CommitRef{a.Commits.To}, Files: []string{"conflicted"}}, nil)
+	case RunBasicCheck:
+		success(BasicCheckDone{Key: a.Key()}, nil)
+	case Push:
+		success(PushDone{Key: a.Key(), Branch: a.Branch}, func(n *world) {
+			n.Pushed = append(slices.Clip(n.Pushed), pushedBranch{Branch: a.Branch, Tip: a.Tip})
+		})
+	case StartCheck:
+		success(CheckStartDone{Key: a.Key(), Request: CheckRequestRef("req/" + a.Branch)}, nil)
+	case ReadConclusion:
+		success(CheckConcluded{Key: a.Key(), Conclusion: ConclusionPassed, Checks: []Check{{Ref: "ci"}}}, nil)
+		for _, file := range []string{"changed", "elsewhere"} {
+			failure(budgetCheckFailure, CheckFailed{
+				Key: a.Key(), Failures: []CheckFailure{{Check: "ci", Files: []string{file}}}, ChangedFiles: []string{"changed"},
+			}, nil)
+		}
+	case FastForward:
+		if w.Tip != a.From {
+			return fmt.Errorf("fast-forward of %s from %s while its tip is %s: no outcome modelled", a.Target, a.From, w.Tip)
+		}
+		moved := func(n *world) { n.Tip = a.To }
+		success(FastForwardDone{Key: a.Key(), Outcome: FastForwardSucceeded}, moved)
+		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, moved)
+		failure(budgetUnknownLanding, FastForwardDone{Key: a.Key(), Outcome: FastForwardUnknown}, nil)
+	case ReadTip:
+		success(TipReadDone{Key: a.Key(), Tip: w.Tip}, nil)
+	default:
+		return fmt.Errorf("the environment has no result for %T", a)
+	}
+	return nil
+}
+
+func (sc *scenario) result(w world, i int, kind edgeKind, c budgetClass, in Input, effect func(*world),
+	emit func(transition[world, step]),
+) {
+	if c != noBudget && w.Budget[c] == 0 {
+		return
+	}
+	d := sc.applyIn(w.State, in, w.Now)
+	n := sc.absorb(w, d, i, effect)
+	if c != noBudget {
+		n.Budget[c]--
+	}
+	emit(transition[world, step]{kind: kind, label: step{kind, in, d.Reply, d.Events, d.Actions}, to: n})
+}
+
+// absorb returns the configuration after decision d: flight done answered (none when negative), the platform
+// changed by effect, the new actions in flight and the events read by the caller. Cleanup and CancelCheck take
+// effect at once: no input answers them, so when they run does not reach the core. Configurations share slices;
+// a slice is copied before it changes.
+func (sc *scenario) absorb(w world, d Decision, done int, effect func(*world)) world {
+	n := w
+	n.State = d.State
+	if done >= 0 || len(d.Actions) > 0 {
+		n.Flights = make([]Action, 0, len(w.Flights)+len(d.Actions))
+		for j, a := range w.Flights {
+			if j != done {
+				n.Flights = append(n.Flights, a)
+			}
+		}
+	}
+	if effect != nil {
+		effect(&n)
+	}
+	for _, a := range d.Actions {
+		switch a := a.(type) {
+		case Cleanup:
+			n.Pushed = slices.DeleteFunc(slices.Clone(n.Pushed), func(p pushedBranch) bool { return p.Branch == a.Branch })
+		case CancelCheck:
+		default:
+			n.Flights = append(n.Flights, a)
+		}
+	}
+	for _, ev := range d.Events {
+		switch ev := ev.(type) {
+		case AuthorNeeded:
+			n.Open = append(slices.Clip(n.Open), ev.Number)
+		case JudgementNeeded:
+			n.Open = append(slices.Clip(n.Open), ev.Number)
+		case Yielded:
+			n.Views = slices.Clone(n.Views)
+			v := &n.Views[sc.unitIndex(ev.Unit)]
+			if ev.Cause == YieldHold {
+				v.HoldYielded = true
+			} else {
+				v.AlightYielded = true
+			}
+		}
+	}
+	return n
+}
+
+// setView changes what the caller read about unit i.
+func (n *world) setView(i int, change func(*unitView)) {
+	n.Views = slices.Clone(n.Views)
+	change(&n.Views[i])
+}
+
+func yieldedIn(events []Event, cause YieldCause) bool {
+	return slices.ContainsFunc(events, func(ev Event) bool {
+		y, ok := ev.(Yielded)
+		return ok && y.Cause == cause
+	})
+}
+
+// key appends the canonical key of w. Segment identifiers are replaced by labels in order of appearance, in the
+// fields that hold them and in the action keys and names that embed them; the counter of segment identifiers is
+// left out, since it only ever hands out one not in use. Ended segments are written only while a result in flight
+// can still reach them (keptSegments). The actions in flight and the pushed branches are written as multisets.
+// keyRules lists the fields left out or reduced; a report's times are reduced to its expiry.
+func (sc *scenario) key(w world, buf []byte) []byte {
+	k := keyWriter{buf: buf}
+	k.world(&w)
+	return k.buf
+}
+
+// expiry abstracts the times of report r to what the failure deadline reads of them: 0 when the deadline no
+// longer applies (the report is answered or its entry ended), 1 before the deadline, 2 once past it. Time counts
+// only while the entry is not held, so a report past the deadline stays past it; a time advance moves the clock
+// past the deadline, so no other elapsed time is reachable.
+func expiry(w *world, r *TrainReport) byte {
+	e := w.State.entryBySequence(r.Entry)
+	if r.Answer != nil || e == nil || !e.unfinished() {
+		return 0
+	}
+	elapsed := w.Now.Sub(r.IssuedAt) - r.Stopped
+	if e.Held {
+		from := e.HeldAt
+		if r.IssuedAt.After(from) {
+			from = r.IssuedAt
+		}
+		elapsed -= w.Now.Sub(from)
+	}
+	if elapsed >= w.State.Params.FailureDeadline {
+		return 2
+	}
+	return 1
+}
+
+type keyRule int
+
+const (
+	keyPlain keyRule = iota
+	// keySkip leaves the field out of the key.
+	keySkip
+	// keyPresence writes only whether a time is set.
+	keyPresence
+	// keyRank writes a position's rank among the segments the key writes.
+	keyRank
+)
+
+type keyField struct {
+	owner reflect.Type
+	name  string
+}
+
+func fieldOf[T any](name string) keyField { return keyField{reflect.TypeFor[T](), name} }
+
+// keyRules are the fields the canonical key leaves out or reduces; checkKeyCovers holds every other field to
+// changing the key.
+var keyRules = map[keyField]keyRule{
+	fieldOf[world]("Now"):                   keySkip,
+	fieldOf[State]("NextSegment"):           keySkip,
+	fieldOf[State]("PausedAt"):              keyPresence,
+	fieldOf[BoardingEntry]("Since"):         keySkip,
+	fieldOf[BoardingEntry]("HeldAt"):        keySkip,
+	fieldOf[BoardingEntry]("BlockingSince"): keyPresence,
+	fieldOf[Segment]("StatusTimes"):         keySkip,
+	fieldOf[Segment]("Position"):            keyRank,
+	fieldOf[Check]("Started"):               keySkip,
+	fieldOf[Check]("Finished"):              keySkip,
+	fieldOf[TrainReport]("IssuedAt"):        keySkip,
+	fieldOf[TrainReport]("Stopped"):         keySkip,
+}
+
+// keyWriter appends a canonical key; labels holds the segment identifiers met so far, in order of appearance.
+type keyWriter struct {
+	buf    []byte
+	labels []SegmentID
+}
+
+func (k *keyWriter) int(v int64) { k.buf = binary.AppendVarint(k.buf, v) }
+
+func (k *keyWriter) bool(b bool) {
+	if b {
+		k.buf = append(k.buf, 1)
+	} else {
+		k.buf = append(k.buf, 0)
+	}
+}
+
+func (k *keyWriter) str(s string) {
+	k.int(int64(len(s)))
+	k.buf = append(k.buf, s...)
+}
+
+func (k *keyWriter) strs(s []string) {
+	k.int(int64(len(s)))
+	for _, v := range s {
+		k.str(v)
+	}
+}
+
+func (k *keyWriter) commits(s []CommitRef) {
+	k.int(int64(len(s)))
+	for _, v := range s {
+		k.str(string(v))
+	}
+}
+
+func (k *keyWriter) time(t time.Time) { k.bool(!t.IsZero()) }
+
+func (k *keyWriter) segment(id SegmentID) {
+	i := slices.Index(k.labels, id)
+	if i < 0 {
+		i = len(k.labels)
+		k.labels = append(k.labels, id)
+	}
+	k.int(int64(i))
+}
+
+// actionKeyForms are the first fields of the action keys the core stores and waits for; each such key ends in a
+// segment identifier. Keys of actions no input answers never reach the key.
+var actionKeyForms = []string{
+	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepPush), "check", "conclude", "ff", "tip",
+}
+
+func (k *keyWriter) actionKey(a ActionKey) {
+	s := string(a)
+	if s == "" {
+		k.bool(false)
+		return
+	}
+	if form, _, _ := strings.Cut(s, "/"); !slices.Contains(actionKeyForms, form) {
+		panic(fmt.Sprintf("canonical key: action key %q has no known form", s))
+	}
+	k.bool(true)
+	k.withSegment(s)
+}
+
+// name writes a branch or check request name; the name of a segment branch, or one made from it, has its
+// identifier labelled.
+func (k *keyWriter) name(s string) {
+	if !strings.Contains(s, "train/") {
+		k.bool(false)
+		k.str(s)
+		return
+	}
+	k.bool(true)
+	k.withSegment(s)
+}
+
+// withSegment writes s with its last slash-separated field, a segment identifier, replaced by its label.
+func (k *keyWriter) withSegment(s string) {
+	i := strings.LastIndexByte(s, '/')
+	id, err := strconv.ParseInt(s[i+1:], 10, 64)
+	if i < 0 || err != nil {
+		panic(fmt.Sprintf("canonical key: %q does not end in a segment identifier", s))
+	}
+	k.str(s[:i+1])
+	k.segment(SegmentID(id))
+}
+
+// sorted writes n elements as a multiset: the elements' encodings in byte order.
+func (k *keyWriter) sorted(n int, each func(i int)) {
+	k.int(int64(n))
+	if n < 2 {
+		for i := range n {
+			each(i)
+		}
+		return
+	}
+	start := len(k.buf)
+	var endsArray [16]int
+	ends := endsArray[:0]
+	for i := range n {
+		each(i)
+		ends = append(ends, len(k.buf)-start)
+	}
+	all := slices.Clone(k.buf[start:])
+	var spansArray [16][]byte
+	spans := spansArray[:0]
+	from := 0
+	for _, end := range ends {
+		spans = append(spans, all[from:end])
+		from = end
+	}
+	slices.SortFunc(spans, bytes.Compare)
+	k.buf = k.buf[:start]
+	for _, s := range spans {
+		k.buf = append(k.buf, s...)
+	}
+}
+
+func (k *keyWriter) world(w *world) {
+	k.state(&w.State, w.Flights)
+	k.str(string(w.Tip))
+	k.sorted(len(w.Pushed), func(i int) {
+		k.name(string(w.Pushed[i].Branch))
+		k.str(string(w.Pushed[i].Tip))
+	})
+	k.sorted(len(w.Flights), func(i int) { k.action(w.Flights[i]) })
+	k.int(int64(len(w.Open)))
+	for _, n := range w.Open {
+		k.int(int64(n))
+	}
+	k.int(int64(len(w.Views)))
+	for _, v := range w.Views {
+		k.bool(v.HoldYielded)
+		k.bool(v.AlightYielded)
+	}
+	for _, n := range w.Budget {
+		k.int(int64(n))
+	}
+	for i := range w.State.Reports {
+		k.buf = append(k.buf, expiry(w, &w.State.Reports[i]))
+	}
+}
+
+func (k *keyWriter) state(s *State, flights []Action) {
+	b := &s.Branch
+	k.name(string(b.Name))
+	k.str(string(b.RecordedTip))
+	k.bool(b.Broken)
+	k.str(string(b.FailingCommit))
+	k.str(string(b.LastPassingCommit))
+	k.bool(b.WaiveRefused)
+	k.actionKey(b.TipRead)
+	k.int(int64(len(s.Entries)))
+	for i := range s.Entries {
+		k.entry(&s.Entries[i])
+	}
+	kept := keptSegments(s, flights)
+	k.int(int64(len(kept)))
+	for _, i := range kept {
+		g := &s.Segments[i]
+		rank := 0
+		for _, j := range kept {
+			if s.Segments[j].Position < g.Position {
+				rank++
+			}
+		}
+		k.segmentRecord(g, rank)
+	}
+	k.int(int64(len(s.Reports)))
+	for i := range s.Reports {
+		k.report(&s.Reports[i])
+	}
+	p := &s.Params
+	k.str(p.BasicCheckCommand)
+	k.strs(p.BuildCredentials)
+	k.int(int64(p.MaxSegments))
+	k.int(int64(p.PollInterval))
+	k.int(int64(p.MaxCheckRetries))
+	k.int(int64(p.MaxStepFailures))
+	k.int(int64(p.StepTimeout))
+	k.int(int64(p.FailureDeadline))
+	k.bool(s.Paused)
+	k.time(s.PausedAt)
+	k.str(s.Sandbox.RefusedMount)
+	k.strs(s.Sandbox.MissingCredentials)
+	k.int(int64(s.NextSequence))
+	k.int(int64(s.NextReport))
+	units := slices.Sorted(maps.Keys(s.ForeignLanded))
+	k.int(int64(len(units)))
+	for _, u := range units {
+		k.str(string(u))
+		k.bool(s.ForeignLanded[u])
+	}
+}
+
+func (k *keyWriter) entry(e *BoardingEntry) {
+	k.int(int64(e.Sequence))
+	k.str(string(e.Unit))
+	k.str(string(e.Approval))
+	k.bool(e.Urgent)
+	k.str(string(e.Priority))
+	k.str(string(e.Commits.From))
+	k.str(string(e.Commits.To))
+	k.int(int64(len(e.Dependencies)))
+	for _, d := range e.Dependencies {
+		k.str(string(d.Unit))
+		k.str(string(d.Step))
+	}
+	k.str(string(e.Location))
+	k.str(string(e.Status))
+	k.bool(e.Held)
+	k.bool(e.HoldYieldPending)
+	k.time(e.BlockingSince)
+	k.fixed(e.Fix)
+	k.int(int64(e.Report))
+	k.str(string(e.LandAsLandedBase))
+	k.bool(e.Build != nil)
+	if b := e.Build; b != nil {
+		k.segment(b.Segment)
+		k.str(string(b.Base))
+		k.str(string(b.Step))
+		k.actionKey(b.StepKey)
+		k.str(string(b.Tip))
+		k.name(string(b.Branch))
+	}
+	k.bool(e.GoneReported)
+}
+
+func (k *keyWriter) fixed(f *FixedSegment) {
+	k.bool(f != nil)
+	if f != nil {
+		k.str(string(f.Base))
+		k.str(string(f.Tip))
+		k.commits(f.Fixes)
+	}
+}
+
+func (k *keyWriter) waiver(w *Waiver) {
+	k.bool(w != nil)
+	if w != nil {
+		k.str(w.Reason)
+		k.str(string(w.By))
+	}
+}
+
+// keptSegments returns the indexes of the segments the key writes: those on the train, and ended ones whose check
+// or landing key an action in flight carries, since its result still finds them. The rules read no other ended
+// segment except for the largest position, and they compare positions only among segments on the train, where the
+// key writes each position's rank.
+func keptSegments(s *State, flights []Action) []int {
+	var kept []int
+	for i := range s.Segments {
+		g := &s.Segments[i]
+		if onTrain(g.Status) || slices.ContainsFunc(flights, func(a Action) bool {
+			return a.Key() != "" && (a.Key() == g.CheckKey || a.Key() == g.Landing)
+		}) {
+			kept = append(kept, i)
+		}
+	}
+	return kept
+}
+
+func (k *keyWriter) segmentRecord(g *Segment, rank int) {
+	k.segment(g.ID)
+	k.int(int64(g.Entry))
+	k.int(int64(rank))
+	k.str(string(g.Base))
+	k.str(string(g.Tip))
+	k.name(string(g.Branch))
+	k.str(string(g.Status))
+	k.bool(g.Urgent)
+	k.name(string(g.CheckRequest))
+	k.name(g.CheckRequestLink)
+	k.int(int64(len(g.Checks)))
+	for _, c := range g.Checks {
+		k.str(string(c.Ref))
+		k.str(c.Link)
+	}
+	k.int(int64(g.Retries))
+	k.waiver(g.Waiver)
+	k.bool(g.WaitingForAhead)
+	k.str(string(g.VoidReason))
+	k.actionKey(g.CheckKey)
+	k.actionKey(g.Landing)
+}
+
+func (k *keyWriter) report(r *TrainReport) {
+	k.int(int64(r.Number))
+	k.int(int64(r.Entry))
+	k.str(string(r.Reason))
+	ev := &r.Evidence
+	k.str(string(ev.Base))
+	k.commits(ev.ConflictCommits)
+	k.strs(ev.ConflictFiles)
+	k.str(ev.Output)
+	k.int(int64(len(ev.Failures)))
+	for _, f := range ev.Failures {
+		k.str(f.Check)
+		k.str(f.Test)
+		k.str(f.Link)
+		k.strs(f.Files)
+	}
+	k.strs(ev.ChangedFiles)
+	k.str(ev.Basis)
+	k.bool(ev.Retryable)
+	k.bool(ev.Waivable)
+	k.bool(ev.UnlandedInBase)
+	k.bool(r.Answer != nil)
+	if a := r.Answer; a != nil {
+		k.str(string(a.Kind))
+		k.fixed(a.Fix)
+		k.waiver(a.Waiver)
+	}
+}
+
+// action writes an action in flight: its key, its kind and its fields.
+func (k *keyWriter) action(a Action) {
+	k.actionKey(a.Key())
+	switch a := a.(type) {
+	case Fetch:
+		k.buf = append(k.buf, 1)
+		k.str(string(a.Location))
+		k.name(string(a.Target))
+	case Replay:
+		k.buf = append(k.buf, 2)
+		k.str(string(a.Location))
+		k.str(string(a.Base))
+		k.str(string(a.Commits.From))
+		k.str(string(a.Commits.To))
+		k.fixed(a.Fix)
+	case RunBasicCheck:
+		k.buf = append(k.buf, 3)
+		k.str(string(a.Location))
+		k.str(string(a.Tip))
+		k.str(a.Command)
+		k.strs(a.Credentials)
+	case Push:
+		k.buf = append(k.buf, 4)
+		k.str(string(a.Location))
+		k.str(string(a.Tip))
+		k.name(string(a.Branch))
+	case StartCheck:
+		k.buf = append(k.buf, 5)
+		k.name(string(a.Branch))
+		k.str(string(a.Tip))
+	case ReadConclusion:
+		k.buf = append(k.buf, 6)
+		k.name(string(a.Request))
+	case FastForward:
+		k.buf = append(k.buf, 7)
+		k.name(string(a.Target))
+		k.str(string(a.From))
+		k.str(string(a.To))
+	case ReadTip:
+		k.buf = append(k.buf, 8)
+		k.name(string(a.Target))
+	default:
+		panic(fmt.Sprintf("canonical key: no encoding for action %T", a))
+	}
+}
+
+// keyFixture is a configuration with every field set: segment identifiers 7, the keys and names that embed them
+// in the forms the core uses, and one action of each kind in flight.
+func keyFixture(t *testing.T) world {
+	t.Helper()
+	var w world
+	fillKeyed(t, reflect.ValueOf(&w).Elem(), "world")
+	fix := &FixedSegment{Base: "T0", Tip: "T0+a!", Fixes: []CommitRef{"a!"}}
+	w.Flights = []Action{
+		Fetch{keyed: keyed{"fetch/1/7"}, Location: "loc", Target: "main"},
+		Replay{keyed: keyed{"replay/1/7"}, Location: "loc", Base: "T0", Commits: CommitRange{From: "T0", To: "a"}, Fix: fix},
+		RunBasicCheck{keyed: keyed{"basic_check/1/7"}, Location: "loc", Tip: "T0+a", Command: "c", Credentials: []string{"k"}},
+		Push{keyed: keyed{"push/1/7"}, Location: "loc", Tip: "T0+a", Branch: "train/main/7"},
+		StartCheck{keyed: keyed{"check/7"}, Branch: "train/main/7", Tip: "T0+a"},
+		ReadConclusion{keyed: keyed{"conclude/7"}, Request: "req/train/main/7"},
+		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
+		ReadTip{keyed: keyed{"tip/7"}, Target: "main"},
+	}
+	return w
+}
+
+// fillKeyed sets every exported field reachable from v, as fill does, with segment identifiers and the strings
+// that embed them in the core's forms; interface values stay nil.
+func fillKeyed(t *testing.T, v reflect.Value, path string) {
+	t.Helper()
+	switch v.Type() {
+	case timeType:
+		v.Set(reflect.ValueOf(epoch))
+		return
+	case reflect.TypeFor[SegmentID]():
+		v.SetInt(7)
+		return
+	case reflect.TypeFor[ActionKey]():
+		v.SetString("check/7")
+		return
+	case reflect.TypeFor[BranchRef]():
+		v.SetString("train/main/7")
+		return
+	case reflect.TypeFor[CheckRequestRef]():
+		v.SetString("req/train/main/7")
+		return
+	}
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString("s")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(1)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if f := v.Type().Field(i); f.IsExported() {
+				fillKeyed(t, v.Field(i), path+"."+f.Name)
+			}
+		}
+	case reflect.Array:
+		for i := range v.Len() {
+			fillKeyed(t, v.Index(i), fmt.Sprintf("%s[%d]", path, i))
+		}
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 1, 1)
+		fillKeyed(t, s.Index(0), path+"[0]")
+		v.Set(s)
+	case reflect.Map:
+		m := reflect.MakeMap(v.Type())
+		key, val := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fillKeyed(t, key, path+"{key}")
+		fillKeyed(t, val, path+"{value}")
+		m.SetMapIndex(key, val)
+		v.Set(m)
+	case reflect.Pointer:
+		p := reflect.New(v.Type().Elem())
+		fillKeyed(t, p.Elem(), "(*"+path+")")
+		v.Set(p)
+	case reflect.Interface:
+	default:
+		t.Fatalf("%s: kind %s is not handled", path, v.Kind())
+	}
+}
+
+// keyChange walks a configuration and makes the change numbered target, counting changes in a fixed order: each
+// exported leaf value, each slice and map emptied and each pointer set to nil, outside the fields keyRules skips.
+type keyChange struct {
+	target, count int
+	path          string
+}
+
+func (c *keyChange) point(path string, change func()) {
+	if c.count == c.target {
+		change()
+		c.path = path
+	}
+	c.count++
+}
+
+// walk visits v; commit stores v back where it came from, for values copied out of an interface or a map.
+func (c *keyChange) walk(v reflect.Value, path string, rule keyRule, commit func()) {
+	done := func(change func()) func() { return func() { change(); commit() } }
+	switch v.Type() {
+	case timeType:
+		if rule == keyPresence {
+			c.point(path+" zeroed", done(func() { v.Set(reflect.Zero(timeType)) }))
+		} else {
+			c.point(path, done(func() { v.Set(reflect.ValueOf(v.Interface().(time.Time).Add(time.Hour))) }))
+		}
+		return
+	case reflect.TypeFor[ActionKey](), reflect.TypeFor[BranchRef](), reflect.TypeFor[CheckRequestRef]():
+		c.point(path, done(func() {
+			if s := v.String(); strings.Contains(s, "/7") {
+				v.SetString(strings.Replace(s, "/7", "/8", 1))
+			} else {
+				v.SetString(s + "x")
+			}
+		}))
+		return
+	}
+	switch v.Kind() {
+	case reflect.String:
+		c.point(path, done(func() { v.SetString(v.String() + "'") }))
+	case reflect.Bool:
+		c.point(path, done(func() { v.SetBool(!v.Bool()) }))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		c.point(path, done(func() { v.SetInt(v.Int() + 1) }))
+	case reflect.Struct:
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			r := keyRules[keyField{v.Type(), f.Name}]
+			if f.IsExported() && r != keySkip && r != keyRank {
+				c.walk(v.Field(i), path+"."+f.Name, r, commit)
+			}
+		}
+	case reflect.Array:
+		for i := range v.Len() {
+			c.walk(v.Index(i), fmt.Sprintf("%s[%d]", path, i), rule, commit)
+		}
+	case reflect.Slice:
+		c.point(path+" emptied", done(func() { v.Set(reflect.Zero(v.Type())) }))
+		for i := range v.Len() {
+			c.walk(v.Index(i), fmt.Sprintf("%s[%d]", path, i), rule, commit)
+		}
+	case reflect.Map:
+		c.point(path+" emptied", done(func() { v.Set(reflect.Zero(v.Type())) }))
+		for _, key := range v.MapKeys() {
+			val := reflect.New(v.Type().Elem()).Elem()
+			val.Set(v.MapIndex(key))
+			c.walk(val, fmt.Sprintf("%s[%v]", path, key), rule, func() { v.SetMapIndex(key, val); commit() })
+		}
+	case reflect.Pointer:
+		c.point(path+" set to nil", done(func() { v.Set(reflect.Zero(v.Type())) }))
+		if !v.IsNil() {
+			c.walk(v.Elem(), "(*"+path+")", rule, commit)
+		}
+	case reflect.Interface:
+		if v.IsNil() {
+			return
+		}
+		inner := reflect.New(v.Elem().Type()).Elem()
+		inner.Set(v.Elem())
+		c.walk(inner, fmt.Sprintf("%s.(%s)", path, inner.Type().Name()), rule, func() { v.Set(inner); commit() })
+	}
+}
+
+// checkKeyCovers fails when a change to a field of a configuration leaves the canonical key unchanged, unless
+// keyRules leaves that field out: a field added to the state later is written by the key or abstracted on
+// purpose.
+func checkKeyCovers(t *testing.T) {
+	t.Helper()
+	var sc scenario
+	fixture := keyFixture(t)
+	base := string(sc.key(fixture, nil))
+	counter := keyChange{target: -1}
+	counter.walk(reflect.ValueOf(&fixture).Elem(), "world", keyPlain, func() {})
+	for i := range counter.count {
+		w := keyFixture(t)
+		c := keyChange{target: i}
+		c.walk(reflect.ValueOf(&w).Elem(), "world", keyPlain, func() {})
+		if string(sc.key(w, nil)) == base {
+			t.Errorf("changing %s leaves the canonical key unchanged", c.path)
+		}
+	}
+}
