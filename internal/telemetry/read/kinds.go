@@ -3,6 +3,7 @@ package read
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -35,8 +36,10 @@ const commandTitleLimit = 120
 // of the run filter, with every pending run of the tenant when the filter
 // names none, and with the run of the id in Get. c must not be nil.
 //
-// Lists are ordered by id and paged with an opaque cursor; Total counts every
-// match. A run filter accepts one run or a list of them.
+// Lists are ordered by the key of their table and paged with an opaque cursor
+// that holds the key of the last item returned, so that a page starts strictly
+// after it however many rows cleanup deleted or back-fill inserted in between;
+// Total counts every match. A run filter accepts one run or a list of them.
 func Kinds(r *Reader, c Completer) []querykind.Kind {
 	if c == nil {
 		panic("telemetry/read: Kinds needs a Completer")
@@ -47,7 +50,14 @@ func Kinds(r *Reader, c Completer) []querykind.Kind {
 type kind struct {
 	r    *Reader
 	desc querykind.Descriptor
-	list func(ctx context.Context, h *gorm.DB, f map[string]any, off, limit int) (querykind.Page, error)
+	// order is the columns of the sort key, which is unique; the cursor holds
+	// the values of these columns of the last item. parseKey turns the cursor's
+	// texts into column values, and nil keeps them as text.
+	order    []string
+	parseKey func(parts []string) ([]any, error)
+	// list reads the page of the matches of f that sort after the key, which
+	// is nil for the first page.
+	list func(ctx context.Context, h *gorm.DB, f map[string]any, after []any, limit int) (querykind.Page, error)
 	get  func(ctx context.Context, h *gorm.DB, id string) (querykind.Record, error)
 	// beforeList and beforeGet run before the read, outside its transaction.
 	beforeList func(ctx context.Context, f map[string]any) error
@@ -63,7 +73,7 @@ func (k *kind) List(ctx context.Context, tx *gorm.DB, req querykind.ListRequest)
 	if err := querykind.CheckFilter(k.desc, req.Filter); err != nil {
 		return querykind.Page{}, err
 	}
-	off, err := decodeCursor(req.Cursor)
+	after, err := k.decodeKey(req.Cursor)
 	if err != nil {
 		return querykind.Page{}, err
 	}
@@ -73,7 +83,7 @@ func (k *kind) List(ctx context.Context, tx *gorm.DB, req querykind.ListRequest)
 		}
 	}
 	return readOnly(ctx, k.r, tx, func(tx *gorm.DB) (querykind.Page, error) {
-		return k.list(ctx, tx.WithContext(ctx), req.Filter, off, req.Limit)
+		return k.list(ctx, tx.WithContext(ctx), req.Filter, after, req.Limit)
 	})
 }
 
@@ -96,41 +106,80 @@ func requireTenant(ctx context.Context) error {
 	return nil
 }
 
-// The cursor is the offset of the next item, in base64 so that callers treat
-// it as opaque.
-func encodeCursor(off int) string {
-	return base64.RawURLEncoding.EncodeToString([]byte("o" + strconv.Itoa(off)))
+// The cursor is the key of the last item of a page as a JSON array of texts,
+// in base64 so that callers treat it as opaque.
+func encodeCursor(key []string) string {
+	raw, _ := json.Marshal(key)
+	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-func decodeCursor(c string) (int, error) {
+// decodeKey returns the column values of the cursor, or nil for no cursor.
+func (k *kind) decodeKey(c string) ([]any, error) {
 	if c == "" {
-		return 0, nil
+		return nil, nil
 	}
+	invalid := fmt.Errorf("%w: cursor %q", querykind.ErrInvalidFilter, c)
 	raw, err := base64.RawURLEncoding.DecodeString(c)
-	if err == nil && len(raw) > 1 && raw[0] == 'o' {
-		if off, convErr := strconv.Atoi(string(raw[1:])); convErr == nil && off >= 0 {
-			return off, nil
-		}
+	if err != nil {
+		return nil, invalid
 	}
-	return 0, fmt.Errorf("%w: cursor %q", querykind.ErrInvalidFilter, c)
+	var parts []string
+	if err = json.Unmarshal(raw, &parts); err != nil || len(parts) != len(k.order) {
+		return nil, invalid
+	}
+	if k.parseKey == nil {
+		after := make([]any, len(parts))
+		for i, p := range parts {
+			after[i] = p
+		}
+		return after, nil
+	}
+	after, err := k.parseKey(parts)
+	if err != nil {
+		return nil, invalid
+	}
+	return after, nil
 }
 
-// page counts the matches of q, and reads the page of them at off.
-func page[T any](q *gorm.DB, order string, off, limit int, summary func(T) querykind.Summary) (querykind.Page, error) {
+// after narrows q to the rows that sort strictly after key in the order of cols.
+func after(q *gorm.DB, cols []string, key []any) *gorm.DB {
+	var clauses []string
+	var args []any
+	for i := range cols {
+		var terms []string
+		for j := 0; j < i; j++ {
+			terms = append(terms, cols[j]+" = ?")
+			args = append(args, key[j])
+		}
+		terms = append(terms, cols[i]+" > ?")
+		args = append(args, key[i])
+		clauses = append(clauses, "("+strings.Join(terms, " AND ")+")")
+	}
+	return q.Where(strings.Join(clauses, " OR "), args...)
+}
+
+// page counts the matches of q, and reads the page of them that sorts after
+// key in the order of cols. key returns the cursor texts of a row.
+func page[T any](q *gorm.DB, cols []string, key []any, limit int, summary func(T) querykind.Summary, cursorOf func(T) []string) (querykind.Page, error) {
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return querykind.Page{}, fmt.Errorf("telemetry/read: count: %w", err)
 	}
+	if key != nil {
+		q = after(q, cols, key)
+	}
 	var rows []T
-	if err := q.Order(order).Offset(off).Limit(limit).Find(&rows).Error; err != nil {
+	if err := q.Order(strings.Join(cols, ", ")).Limit(limit + 1).Find(&rows).Error; err != nil {
 		return querykind.Page{}, fmt.Errorf("telemetry/read: list: %w", err)
 	}
-	p := querykind.Page{Items: make([]querykind.Summary, len(rows)), Total: int(total)}
+	p := querykind.Page{Total: int(total)}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		p.Next = encodeCursor(cursorOf(rows[limit-1]))
+	}
+	p.Items = make([]querykind.Summary, len(rows))
 	for i, row := range rows {
 		p.Items[i] = summary(row)
-	}
-	if off+len(rows) < p.Total {
-		p.Next = encodeCursor(off + len(rows))
 	}
 	return p, nil
 }
@@ -206,7 +255,8 @@ func values[T ~string](vs ...T) []string {
 
 func runKind(r *Reader) querykind.Kind {
 	return &kind{
-		r: r,
+		r:     r,
+		order: []string{"run_id"},
 		desc: querykind.Descriptor{
 			Name:        "telemetry.run",
 			Module:      telemetry.ModuleName,
@@ -233,20 +283,20 @@ func runKind(r *Reader) querykind.Kind {
 			},
 			Tables: []string{"telemetry_runs", "telemetry_model_usage", "telemetry_tool_usage"},
 		},
-		list: func(_ context.Context, h *gorm.DB, f map[string]any, off, limit int) (querykind.Page, error) {
+		list: func(_ context.Context, h *gorm.DB, f map[string]any, after []any, limit int) (querykind.Page, error) {
 			q := h.Model(&store.RunRow{})
 			q = whereIn(q, f, "run", "run_id")
 			q = whereIn(q, f, "state", "state")
 			if b, ok := f["possibly_incomplete"].(bool); ok {
 				q = q.Where("possibly_incomplete = ?", b)
 			}
-			return page(q, "run_id", off, limit, func(row store.RunRow) querykind.Summary {
+			return page(q, []string{"run_id"}, after, limit, func(row store.RunRow) querykind.Summary {
 				s := querykind.Summary{ID: string(row.RunID), Title: string(row.RunID), Status: string(row.State)}
 				if row.LastEventAt != nil {
 					s.Time = *row.LastEventAt
 				}
 				return s
-			})
+			}, func(row store.RunRow) []string { return []string{string(row.RunID)} })
 		},
 		get: func(ctx context.Context, h *gorm.DB, id string) (querykind.Record, error) {
 			row, err := take[store.RunRow](h.Where("run_id = ?", id))
@@ -284,7 +334,9 @@ func runKind(r *Reader) querykind.Kind {
 
 func eventKind(r *Reader) querykind.Kind {
 	return &kind{
-		r: r,
+		r:        r,
+		order:    []string{"run_id", "sequence"},
+		parseKey: parseEventKey,
 		desc: querykind.Descriptor{
 			Name:        "telemetry.event",
 			Module:      telemetry.ModuleName,
@@ -321,7 +373,7 @@ func eventKind(r *Reader) querykind.Kind {
 			},
 			Tables: []string{"telemetry_raw_events"},
 		},
-		list: func(_ context.Context, h *gorm.DB, f map[string]any, off, limit int) (querykind.Page, error) {
+		list: func(_ context.Context, h *gorm.DB, f map[string]any, after []any, limit int) (querykind.Page, error) {
 			q := h.Model(&store.RawEventRow{})
 			q = whereIn(q, f, "run", "run_id")
 			q = whereIn(q, f, "kind", "kind")
@@ -332,7 +384,7 @@ func eventKind(r *Reader) querykind.Kind {
 			if t, ok := timeFilter(f, "to"); ok {
 				q = q.Where("at < ?", t)
 			}
-			return page(q, "run_id, sequence", off, limit, func(row store.RawEventRow) querykind.Summary {
+			return page(q, []string{"run_id", "sequence"}, after, limit, func(row store.RawEventRow) querykind.Summary {
 				title := string(row.Kind)
 				if detail := eventDetail(row); detail != "" {
 					title += " " + detail
@@ -340,6 +392,8 @@ func eventKind(r *Reader) querykind.Kind {
 				return querykind.Summary{
 					ID: eventID(row.RunID, row.Sequence), Title: title, Status: string(row.Result), Time: row.At,
 				}
+			}, func(row store.RawEventRow) []string {
+				return []string{string(row.RunID), strconv.FormatInt(row.Sequence, 10)}
 			})
 		},
 		get: func(_ context.Context, h *gorm.DB, id string) (querykind.Record, error) {
@@ -365,6 +419,14 @@ func eventKind(r *Reader) querykind.Kind {
 	}
 }
 
+func parseEventKey(parts []string) ([]any, error) {
+	seq, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	return []any{parts[0], seq}, nil
+}
+
 // eventDetail names what an event is about: its tool, else its model.
 func eventDetail(row store.RawEventRow) string {
 	if row.Tool != "" {
@@ -386,7 +448,8 @@ func splitLast(id string) (before, after string, ok bool) {
 
 func commandKind(r *Reader, c Completer) querykind.Kind {
 	k := &kind{
-		r: r,
+		r:     r,
+		order: []string{"run_id", "tool_use_id"},
 		desc: querykind.Descriptor{
 			Name:        "telemetry.command",
 			Module:      telemetry.ModuleName,
@@ -417,18 +480,18 @@ func commandKind(r *Reader, c Completer) querykind.Kind {
 			Tables:         []string{"telemetry_commands"},
 			OwnTransaction: true,
 		},
-		list: func(_ context.Context, h *gorm.DB, f map[string]any, off, limit int) (querykind.Page, error) {
+		list: func(_ context.Context, h *gorm.DB, f map[string]any, after []any, limit int) (querykind.Page, error) {
 			q := h.Model(&store.CommandRow{})
 			q = whereIn(q, f, "run", "run_id")
 			q = whereIn(q, f, "source", "source")
 			q = whereIn(q, f, "result", "result")
 			q = whereIn(q, f, "executor", "executor")
-			return page(q, "run_id, tool_use_id", off, limit, func(row store.CommandRow) querykind.Summary {
+			return page(q, []string{"run_id", "tool_use_id"}, after, limit, func(row store.CommandRow) querykind.Summary {
 				return querykind.Summary{
 					ID:    string(row.RunID) + ":" + row.ToolUseID,
 					Title: telemetry.TruncateCommand(row.Text, commandTitleLimit).Text, Status: string(row.Result), Time: row.At,
 				}
-			})
+			}, func(row store.CommandRow) []string { return []string{string(row.RunID), row.ToolUseID} })
 		},
 		get: func(_ context.Context, h *gorm.DB, id string) (querykind.Record, error) {
 			run, toolUse, ok := splitLast(id)
@@ -481,7 +544,9 @@ const dayLayout = "2006-01-02"
 
 func dropKind(r *Reader) querykind.Kind {
 	return &kind{
-		r: r,
+		r:        r,
+		order:    []string{"day", "reason"},
+		parseKey: parseDropKey,
 		desc: querykind.Descriptor{
 			Name:        "telemetry.drop",
 			Module:      telemetry.ModuleName,
@@ -502,7 +567,7 @@ func dropKind(r *Reader) querykind.Kind {
 			},
 			Tables: []string{"telemetry_drop_counts"},
 		},
-		list: func(_ context.Context, h *gorm.DB, f map[string]any, off, limit int) (querykind.Page, error) {
+		list: func(_ context.Context, h *gorm.DB, f map[string]any, after []any, limit int) (querykind.Page, error) {
 			q := h.Model(&store.DropCountRow{})
 			if t, ok := timeFilter(f, "from"); ok {
 				q = q.Where("day >= ?", utcMidnight(t))
@@ -511,8 +576,10 @@ func dropKind(r *Reader) querykind.Kind {
 				q = q.Where("day <= ?", utcMidnight(t))
 			}
 			q = whereIn(q, f, "reason", "reason")
-			return page(q, "day, reason", off, limit, func(row store.DropCountRow) querykind.Summary {
+			return page(q, []string{"day", "reason"}, after, limit, func(row store.DropCountRow) querykind.Summary {
 				return querykind.Summary{ID: dropID(row), Title: string(row.Reason), Time: row.Day}
+			}, func(row store.DropCountRow) []string {
+				return []string{row.Day.UTC().Format(dayLayout), string(row.Reason)}
 			})
 		},
 		get: func(_ context.Context, h *gorm.DB, id string) (querykind.Record, error) {
@@ -530,6 +597,14 @@ func dropKind(r *Reader) querykind.Kind {
 			return querykind.Record{"day": row.Day.UTC().Format(dayLayout), "reason": string(row.Reason), "count": row.Count}, nil
 		},
 	}
+}
+
+func parseDropKey(parts []string) ([]any, error) {
+	day, err := time.Parse(dayLayout, parts[0])
+	if err != nil {
+		return nil, err
+	}
+	return []any{day, parts[1]}, nil
 }
 
 func utcMidnight(t time.Time) time.Time {

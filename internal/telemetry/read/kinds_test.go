@@ -2,6 +2,7 @@ package read_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -388,6 +389,114 @@ func TestKindsPageWithCursor(t *testing.T) {
 	}
 }
 
+func bashEvent(run string, seq int64) queue.Event {
+	return queue.Event{
+		Sequence: seq, Kind: queue.KindToolResult, Time: t0.Add(time.Duration(seq) * time.Second),
+		Tool: "Bash", ToolUseID: fmt.Sprintf("toolu_%s_%d", run, seq), Result: telemetry.ResultSuccess,
+		Command: &telemetry.CommandText{Text: "ls", FullLength: 2},
+	}
+}
+
+// TestKindsPageStableUnderCleanupAndBackfill reads page one of every kind,
+// then deletes the first row (retention cleanup) or inserts a row that sorts
+// before the page boundary (back-fill), and checks that the rest of the pages
+// are exactly the rows after the boundary: none skipped, none repeated.
+func TestKindsPageStableUnderCleanupAndBackfill(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2027, 1, d, 0, 0, 0, 0, time.UTC) }
+	backfillRun := func(t *testing.T, ctx context.Context, h *gorm.DB) {
+		mustApply(t, ctx, h, "run-0", bashEvent("run-0", 1))
+	}
+	cases := []struct {
+		kind     string
+		cleanup  func(ctx context.Context, h *gorm.DB) error
+		backfill func(t *testing.T, ctx context.Context, h *gorm.DB)
+	}{
+		{
+			"telemetry.run",
+			func(ctx context.Context, h *gorm.DB) error {
+				return h.WithContext(ctx).Where("run_id = ?", "run-1").Delete(&store.RunRow{}).Error
+			},
+			backfillRun,
+		},
+		{
+			"telemetry.event",
+			func(ctx context.Context, h *gorm.DB) error {
+				return h.WithContext(ctx).Where("run_id = ? AND sequence = ?", "run-1", 1).Delete(&store.RawEventRow{}).Error
+			},
+			backfillRun,
+		},
+		{
+			"telemetry.command",
+			func(ctx context.Context, h *gorm.DB) error {
+				return h.WithContext(ctx).Where("run_id = ? AND tool_use_id = ?", "run-1", "toolu_run-1_1").Delete(&store.CommandRow{}).Error
+			},
+			backfillRun,
+		},
+		{
+			"telemetry.drop",
+			func(ctx context.Context, h *gorm.DB) error {
+				return h.WithContext(ctx).Where("day = ?", day(1)).Delete(&store.DropCountRow{}).Error
+			},
+			func(t *testing.T, ctx context.Context, h *gorm.DB) {
+				if err := store.ApplyDrops(ctx, h, []queue.Drop{{Day: day(0), Reason: telemetry.DropOversize, Count: 1}}); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+	reasons := []telemetry.DropReason{telemetry.DropOversize, telemetry.DropQueueFull, telemetry.DropNoSequence, telemetry.DropWriteFailed}
+	for _, tc := range cases {
+		for _, mutation := range []string{"cleanup", "backfill"} {
+			t.Run(tc.kind+"/"+mutation, func(t *testing.T) {
+				h := openDB(t)
+				ctx := tenanttest.Enter(t, t.Context(), tenantA)
+				var drops []queue.Drop
+				for i, run := range []string{"run-1", "run-2", "run-3", "run-4"} {
+					mustApply(t, ctx, h, ids.RunID(run), bashEvent(run, 1), bashEvent(run, 2))
+					drops = append(drops, queue.Drop{Day: day(i + 1), Reason: reasons[i], Count: 1})
+				}
+				if err := store.ApplyDrops(ctx, h, drops); err != nil {
+					t.Fatal(err)
+				}
+				k := kindsByName(t, read.New(h, newCounter()), &fakeCompleter{})[tc.kind]
+				full := ids2(list(t, ctx, k, nil))
+
+				first, err := k.List(ctx, nil, querykind.ListRequest{Limit: 2})
+				if err != nil || first.Next == "" {
+					t.Fatalf("page one: next %q, err %v", first.Next, err)
+				}
+				if got := ids2(first); !slices.Equal(got, full[:2]) {
+					t.Fatalf("page one = %v, want %v", got, full[:2])
+				}
+				if mutation == "cleanup" {
+					if err := tc.cleanup(ctx, h); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					tc.backfill(t, ctx, h)
+				}
+
+				var got []string
+				cursor := first.Next
+				for pages := 0; cursor != ""; pages++ {
+					if pages > 10 {
+						t.Fatal("cursor never ends")
+					}
+					p, err := k.List(ctx, nil, querykind.ListRequest{Cursor: cursor, Limit: 2})
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = append(got, ids2(p)...)
+					cursor = p.Next
+				}
+				if !slices.Equal(got, full[2:]) {
+					t.Errorf("pages after page one = %v, want %v", got, full[2:])
+				}
+			})
+		}
+	}
+}
+
 // TestInvalidFilterRejected checks that a filter key, value or cursor a kind
 // does not accept is ErrInvalidFilter, and that a call without a tenant fails.
 func TestInvalidFilterRejected(t *testing.T) {
@@ -414,7 +523,11 @@ func TestInvalidFilterRejected(t *testing.T) {
 				t.Errorf("%s List(%v): %v, want ErrInvalidFilter", name, f, err)
 			}
 		}
-		for _, c := range []string{"!!!", "bm9wZQ", "by0x"} {
+		cursors := []string{"!!!", "bm9wZQ", "by0x"}
+		for _, s := range []string{`[]`, `{"k":1}`, `[1]`, `["a","b","c"]`} {
+			cursors = append(cursors, base64.RawURLEncoding.EncodeToString([]byte(s)))
+		}
+		for _, c := range cursors {
 			if _, err := k.List(ctx, nil, querykind.ListRequest{Cursor: c, Limit: 10}); !errors.Is(err, querykind.ErrInvalidFilter) {
 				t.Errorf("%s List with cursor %q: %v, want ErrInvalidFilter", name, c, err)
 			}
