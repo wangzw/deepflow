@@ -114,10 +114,10 @@ func TestExecWiringEntry(t *testing.T) {
 	}
 }
 
-// TestExecWired checks that an assembly of the production wiring list with
-// the stand-in for external delivers exec's capabilities and its query kind,
-// and that exec's startup check ran in the single tenant and wrote its record
-// to the service log.
+// TestExecWired checks that an assembly of the production wiring list, with
+// external wired, delivers exec's capabilities and its query kind, and that
+// exec's startup check ran in the single tenant and wrote its record to the
+// service log.
 func TestExecWired(t *testing.T) {
 	cfg := asmConfig(t)
 	var kinds, participants []string
@@ -149,7 +149,7 @@ func TestExecWired(t *testing.T) {
 	if !slices.Contains(kinds, "exec.credential_fetch") {
 		t.Errorf("query kinds %v, want exec.credential_fetch among them", kinds)
 	}
-	for _, name := range []string{exec.ModuleName, exec.ModuleName + ".sandboxes", exec.ModuleName + ".credential-uses", asmStubPrefix + external.ModuleName} {
+	for _, name := range []string{exec.ModuleName, exec.ModuleName + ".sandboxes", exec.ModuleName + ".credential-uses", external.ModuleName} {
 		if !slices.Contains(participants, name) {
 			t.Errorf("participants %v, want %s among them", participants, name)
 		}

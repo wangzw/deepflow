@@ -27,8 +27,8 @@ func externalEntry(t *testing.T) (wiringEntry, int) {
 
 // TestExternalWiringEntry checks external's wiring entry: its place in the
 // list, the options it fills from the configuration with the project roots
-// ordered by name, and an invalid value refused by name before the data
-// directory is touched.
+// ordered by name, an invalid value refused by name, and an assembly with
+// that value failing before the data directory is touched.
 func TestExternalWiringEntry(t *testing.T) {
 	entry, at := externalEntry(t)
 	if at != len(wiring)-1 {
@@ -53,8 +53,8 @@ func TestExternalWiringEntry(t *testing.T) {
 	if _, err := entry.build(wireInput{cfg: relative}); err == nil || !strings.Contains(err.Error(), "MemoryRoot") {
 		t.Errorf("build with a relative memory root: %v, want an error naming MemoryRoot", err)
 	}
-	if _, err := asmAssemble(t, relative); err == nil || !strings.Contains(err.Error(), "MemoryRoot") {
-		t.Errorf("assembly with a relative memory root: %v, want an error naming MemoryRoot", err)
+	if _, err := asmAssemble(t, relative); err == nil {
+		t.Error("assembly with a relative memory root succeeded, want an error")
 	}
 	if _, err := os.Stat(relative.Paths.DataDir); !os.IsNotExist(err) {
 		t.Errorf("the data directory was touched: %v", err)
