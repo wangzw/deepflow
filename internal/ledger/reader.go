@@ -42,19 +42,22 @@ type Reader interface {
 	TaskVerdicts(ctx context.Context, tx *gorm.DB, tasks []ids.ItemID) ([]TaskVerdict, error)
 
 	// Constraints returns the dependencies and waits f selects, with their
-	// values.
+	// values, in ascending order of Key.Waiting, Key.Counterpart, Key.Kind,
+	// Key.Until, Key.Blocks and then RegisteredAt.
 	Constraints(ctx context.Context, tx *gorm.DB, f ConstraintFilter) ([]Constraint, error)
 
 	// Waiters returns, for each given item, the items that have a live
 	// dependency or wait on it or on one of its work items, each once and
-	// whatever their status. An item nothing waits on is absent.
+	// whatever their status, in ascending order of identifier. An item
+	// nothing waits on is absent.
 	Waiters(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error)
 
-	// Holds returns the holds f selects.
+	// Holds returns the holds f selects in ascending order of identifier.
 	Holds(ctx context.Context, tx *gorm.DB, f HoldFilter) ([]HoldRecord, error)
 
 	// HoldsNaming returns, for each given item, the holds not released that
-	// name it as their counterpart. An item no such hold names is absent.
+	// name it as their counterpart, in ascending order of identifier. An item
+	// no such hold names is absent.
 	HoldsNaming(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]HoldRecord, error)
 
 	// Decisions returns a page of the decisions f selects.

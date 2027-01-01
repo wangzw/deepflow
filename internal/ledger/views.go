@@ -67,7 +67,8 @@ type PlanVersion struct {
 type Submission struct {
 	SubmissionRecord
 	// Deleted reports whether its submitted event was deleted.
-	Deleted   bool
+	Deleted bool
+	// Returns and Approvals leave out deleted returned and approved events.
 	Returns   []Return
 	Approvals []Approval
 }

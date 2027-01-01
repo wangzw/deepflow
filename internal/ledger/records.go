@@ -123,9 +123,9 @@ type HoldAwaiting struct {
 	Change  string
 }
 
-// ItemRecord is an item as created. Exactly the part of its Kind is set: Task
-// for a task, Unit for a unit, WorkItem for a work item. Parent is zero for a
-// task.
+// ItemRecord is an item with its current attributes, as UpdateItem last changed
+// them. Exactly the part of its Kind is set: Task for a task, Unit for a unit,
+// WorkItem for a work item. Parent is zero for a task.
 type ItemRecord struct {
 	ID        ids.ItemID
 	Kind      ItemKind
@@ -176,7 +176,7 @@ type EventRecord struct {
 	By      By
 	At      time.Time
 	// CauseDeleted marks a cause that was deleted after this event was
-	// registered.
+	// registered. It is filled when the event is read and is not stored.
 	CauseDeleted bool
 	Deleted      *Deletion
 	Corrections  []CorrectionRecord
