@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -448,5 +449,37 @@ func TestDoublesConcurrentUse(t *testing.T) {
 				t.Errorf("recorded %d calls, want %d", n, workers*len(ms))
 			}
 		})
+	}
+}
+
+func TestLedgerDecisions(t *testing.T) {
+	a, b := ids.ItemID("0190a0b2-0000-7000-8000-000000000f01"), ids.ItemID("0190a0b2-0000-7000-8000-000000000f02")
+	all := []port.DecisionValue{
+		{ID: "d1", Item: a, Choice: "one"},
+		{ID: "d2", Item: b, Choice: "two"},
+		{ID: "d3", Item: a, Choice: "three"},
+		{ID: "d4", Choice: "no item"},
+	}
+	led := &Ledger{DecisionsFunc: DecisionsOf(all)}
+	ctx := tenantCtx(t)
+	got, err := led.Decisions(ctx, nil, []ids.ItemID{a})
+	if err != nil {
+		t.Fatalf("Decisions: %v", err)
+	}
+	if want := []port.DecisionValue{all[0], all[2]}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Decisions(a) = %v, want %v", got, want)
+	}
+	got, err = led.Decisions(ctx, nil, []ids.ItemID{b, a})
+	if err != nil {
+		t.Fatalf("Decisions: %v", err)
+	}
+	if want := []port.DecisionValue{all[0], all[1], all[2]}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Decisions(b, a) = %v, want registration order %v", got, want)
+	}
+	if got, _ := led.Decisions(ctx, nil, nil); len(got) != 0 {
+		t.Fatalf("Decisions(nil) = %v, want none", got)
+	}
+	if calls := led.Calls(); len(calls) != 3 || calls[0].Method != "Decisions" {
+		t.Fatalf("Calls = %v", calls)
 	}
 }

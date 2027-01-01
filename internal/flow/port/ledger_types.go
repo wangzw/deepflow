@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
@@ -813,6 +814,24 @@ type Origin struct {
 type Basis struct {
 	Grant   string
 	Pending ids.PendingID
+}
+
+// DecisionValue is a decision as the query "决策" gives it. Basis is nil when
+// the decision has none; RejectedIssues are the ids of the review issues it
+// rejects; At is when it was registered.
+type DecisionValue struct {
+	ID             ids.DecisionID
+	Project        ids.ProjectID
+	Item           ids.ItemID
+	Source         DecisionSource
+	Question       string
+	Options        []string
+	Choice         string
+	Rationale      string
+	Undo           string
+	Basis          *Basis
+	RejectedIssues []string
+	At             time.Time
 }
 
 // HoldAwaiting is what a hold waits for: a pending item, or a change that

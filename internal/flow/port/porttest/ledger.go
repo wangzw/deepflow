@@ -2,6 +2,7 @@ package porttest
 
 import (
 	"context"
+	"slices"
 
 	"gorm.io/gorm"
 
@@ -17,6 +18,7 @@ type Ledger struct {
 	ItemsFunc           func(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]port.ItemInfo, error)
 	OpenItemsFunc       func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]port.ItemInfo, error)
 	UnitsFunc           func(ctx context.Context, tx *gorm.DB, units []ids.ItemID) ([]port.UnitValues, error)
+	DecisionsFunc       func(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]port.DecisionValue, error)
 	TasksFunc           func(ctx context.Context, tx *gorm.DB, tasks []ids.ItemID) ([]port.TaskValues, error)
 	WaitersFunc         func(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error)
 	HoldsNamingFunc     func(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error)
@@ -80,6 +82,29 @@ func (l *Ledger) Units(ctx context.Context, tx *gorm.DB, units []ids.ItemID) ([]
 		return nil, err
 	}
 	return f(ctx, tx, units)
+}
+
+// Decisions implements port.Ledger.
+func (l *Ledger) Decisions(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]port.DecisionValue, error) {
+	f := l.DecisionsFunc
+	if err := l.rec.enter(ctx, "Decisions", tx, f != nil, items); err != nil {
+		return nil, err
+	}
+	return f(ctx, tx, items)
+}
+
+// DecisionsOf returns a DecisionsFunc that serves all: the decisions about
+// the items asked for, in the order of all, which is the registration order.
+func DecisionsOf(all []port.DecisionValue) func(context.Context, *gorm.DB, []ids.ItemID) ([]port.DecisionValue, error) {
+	return func(_ context.Context, _ *gorm.DB, items []ids.ItemID) ([]port.DecisionValue, error) {
+		var out []port.DecisionValue
+		for _, d := range all {
+			if slices.Contains(items, d.Item) {
+				out = append(out, d)
+			}
+		}
+		return out, nil
+	}
 }
 
 // Tasks implements port.Ledger.

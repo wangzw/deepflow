@@ -34,6 +34,11 @@ type LedgerReader interface {
 	// *NotFoundError.
 	Units(ctx context.Context, tx *gorm.DB, units []ids.ItemID) ([]UnitValues, error)
 
+	// Decisions returns the decisions about the given items, in the order they
+	// were registered; a decision about no item is not returned. An item
+	// without decisions adds none.
+	Decisions(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]DecisionValue, error)
+
 	// Tasks returns one TaskValues per given task, in the order given; a task
 	// of another project is answered as well. An unknown id fails with
 	// *NotFoundError.
