@@ -70,7 +70,8 @@ func StatusEvent(b *model.Book, id ids.ItemID) (ledger.EventRecord, bool, error)
 }
 
 // Attributes returns the attributes of the item that UpdateItem changes, its
-// live dependencies in the order of Book.Constraints.
+// live dependencies in the order of ledger.Reader.Constraints, whatever the
+// order of Book.Constraints.
 func Attributes(b *model.Book, id ids.ItemID) (ledger.ItemAttributes, error) {
 	rec, err := record(b, id)
 	if err != nil {
@@ -83,14 +84,28 @@ func Attributes(b *model.Book, id ids.ItemID) (ledger.ItemAttributes, error) {
 	if u := rec.Unit; u != nil {
 		attrs.Priority, attrs.Urgent, attrs.Theme, attrs.IntroducedBy = u.Priority, u.Urgent, u.Theme, u.IntroducedBy
 	}
+	var live []ledger.ConstraintRecord
 	for _, c := range b.Constraints {
 		if c.Key.Kind == ledger.ConstraintDependency && c.Key.Waiting == id && c.Removed == nil {
-			attrs.Dependencies = append(attrs.Dependencies, ledger.DependencySpec{
-				On: c.Key.Counterpart, Until: c.Key.Until, Blocks: c.Key.Blocks, Reason: c.Reason,
-			})
+			live = append(live, c)
 		}
 	}
+	slices.SortFunc(live, byReaderKey)
+	for _, c := range live {
+		attrs.Dependencies = append(attrs.Dependencies, ledger.DependencySpec{
+			On: c.Key.Counterpart, Until: c.Key.Until, Blocks: c.Key.Blocks, Reason: c.Reason,
+		})
+	}
 	return attrs, nil
+}
+
+// byReaderKey orders constraints as ledger.Reader.Constraints lists them.
+func byReaderKey(x, y ledger.ConstraintRecord) int {
+	a, b := x.Key, y.Key
+	return cmp.Or(
+		cmp.Compare(a.Waiting, b.Waiting), cmp.Compare(a.Counterpart, b.Counterpart), cmp.Compare(a.Kind, b.Kind),
+		cmp.Compare(a.Until, b.Until), cmp.Compare(a.Blocks, b.Blocks), x.RegisteredAt.Compare(y.RegisteredAt),
+	)
 }
 
 func record(b *model.Book, id ids.ItemID) (ledger.ItemRecord, error) {

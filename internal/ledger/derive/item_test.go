@@ -173,7 +173,7 @@ func TestItemViewIncomplete(t *testing.T) {
 }
 
 // TestAttributes checks the attributes of a task, a unit and a work item, and
-// that only the item's live dependencies are listed, in the Book's order.
+// that only the item's live dependencies are listed, in key order.
 func TestAttributes(t *testing.T) {
 	f := newFixture()
 	f.task("task-t")
@@ -199,7 +199,7 @@ func TestAttributes(t *testing.T) {
 		"unit-v": {
 			Title: "title of unit-v", Priority: ledger.PriorityHigh, Urgent: true, Theme: true,
 			IntroducedBy: unit.Unit.IntroducedBy,
-			Dependencies: []ledger.DependencySpec{spec(board, "boards after unit-u"), spec(start, "uses unit-u's code")},
+			Dependencies: []ledger.DependencySpec{spec(start, "uses unit-u's code"), spec(board, "boards after unit-u")},
 		},
 		"unit-u": {Title: "title of unit-u", Priority: ledger.PriorityNormal},
 		"work-w": {Title: "title of work-w", Dependencies: []ledger.DependencySpec{spec(work, "needs unit-u landed")}},
@@ -208,6 +208,45 @@ func TestAttributes(t *testing.T) {
 		got, err := Attributes(f.book, id)
 		if err != nil || !reflect.DeepEqual(got, w) {
 			t.Errorf("Attributes(%s) = %+v, %v; want %+v", id, got, err, w)
+		}
+	}
+}
+
+// TestAttributesKeyOrder checks that the Book Apply appends a dependency to
+// and the Book Load reads back in key order give the same attributes: two
+// UpdateItem writes add unit-a's dependency on unit-c, then on unit-b.
+func TestAttributesKeyOrder(t *testing.T) {
+	f := newFixture()
+	f.task("task-t")
+	f.unit("unit-a", "task-t")
+	f.unit("unit-b", "task-t")
+	f.unit("unit-c", "task-t")
+	applied := f.book
+	for _, on := range []ids.ItemID{"unit-c", "unit-b"} {
+		w := model.Writes{Constraints: []ledger.ConstraintRecord{{
+			Key:          dependency("unit-a", on, ledger.UntilStarted, ledger.BlocksStart),
+			Reason:       "needs " + string(on),
+			RegisteredAt: f.tick(), RegisteredBy: fixtureEngine,
+		}}}
+		var err error
+		if applied, err = Apply(applied, w); err != nil {
+			t.Fatalf("Apply(dependency on %s): %v", on, err)
+		}
+	}
+	if got := applied.Constraints; len(got) != 2 || got[0].Key.Counterpart != "unit-c" {
+		t.Fatalf("Apply's constraints = %+v; want unit-c's dependency, then unit-b's", got)
+	}
+	reloaded := *applied
+	reloaded.Constraints = []ledger.ConstraintRecord{applied.Constraints[1], applied.Constraints[0]}
+
+	want := []ledger.DependencySpec{
+		{On: "unit-b", Until: ledger.UntilStarted, Blocks: ledger.BlocksStart, Reason: "needs unit-b"},
+		{On: "unit-c", Until: ledger.UntilStarted, Blocks: ledger.BlocksStart, Reason: "needs unit-c"},
+	}
+	for name, b := range map[string]*model.Book{"applied": applied, "reloaded": &reloaded} {
+		got, err := Attributes(b, "unit-a")
+		if err != nil || !slices.Equal(got.Dependencies, want) {
+			t.Errorf("Attributes(unit-a) on the %s Book = %+v, %v; want dependencies %+v", name, got.Dependencies, err, want)
 		}
 	}
 }

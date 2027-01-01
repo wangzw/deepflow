@@ -548,12 +548,12 @@ func TestCompareOrder(t *testing.T) {
 		dependency(a1, b, ledger.UntilLanded, ledger.BlocksBoard),
 		dependency(a1, b, ledger.UntilApproved, ledger.BlocksStart),
 	}
-	var deps []ledger.DependencySpec
 	for _, k := range keys {
 		f.constraint(k, "needs b")
-		if k.Waiting == a1 && k.Kind == ledger.ConstraintDependency {
-			deps = append(deps, ledger.DependencySpec{On: b, Until: k.Until, Blocks: k.Blocks, Reason: "needs b"})
-		}
+	}
+	var deps []ledger.DependencySpec
+	for _, k := range []ledger.ConstraintKey{keys[4], keys[3], keys[2]} {
+		deps = append(deps, ledger.DependencySpec{On: b, Until: k.Until, Blocks: k.Blocks, Reason: "needs b"})
 	}
 	for _, h := range []ledger.HoldRecord{{ID: "hold-b", Item: a2}, {ID: "hold-a", Item: a1}} {
 		h.Counterpart, h.Reason, h.PlacedAt = b, "waiting-for-user", f.tick()
