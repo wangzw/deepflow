@@ -61,11 +61,15 @@ func TestListDepth(t *testing.T) {
 	}
 }
 
+// TestBlockPartLimits checks that each part of a block field passes at its limit
+// and fails one over, with the part and line reported, whatever the line ends.
 func TestBlockPartLimits(t *testing.T) {
 	x := func(n int) string { return strings.Repeat("x", n) }
 	ok := []string{
 		x(400),
 		strings.Repeat(x(100)+"\n", 3) + x(100),
+		strings.Repeat(x(100)+"\r\n", 3) + x(100),
+		strings.Repeat(x(100)+"\r", 3) + x(100),
 		"> " + x(400),
 		"- " + x(150) + "\n\n  " + x(150),
 		"- " + x(300),
@@ -90,6 +94,8 @@ func TestBlockPartLimits(t *testing.T) {
 		{"paragraph", x(401), "paragraph 1", 1, 401, 400, TooLong},
 		{"second paragraph", "a\n\n" + x(401), "paragraph 2", 3, 401, 400, TooLong},
 		{"lines summed", strings.Repeat(x(100)+"\n", 4) + "y", "paragraph 1", 1, 401, 400, TooLong},
+		{"lines summed CRLF", strings.Repeat(x(100)+"\r\n", 3) + x(100) + "y", "paragraph 1", 1, 401, 400, TooLong},
+		{"lines summed CR", strings.Repeat(x(100)+"\r", 3) + x(100) + "y", "paragraph 1", 1, 401, 400, TooLong},
 		{"quoted", "> " + x(401), "paragraph 1", 1, 401, 400, TooLong},
 		{"item two paragraphs", "- " + x(150) + "\n\n  " + x(151), "item 1 of list 1", 1, 301, 300, TooLong},
 		{"item", "- ok\n- " + x(301), "item 2 of list 1", 2, 301, 300, TooLong},
