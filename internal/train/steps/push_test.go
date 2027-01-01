@@ -52,10 +52,7 @@ func (f *fixture) plantBeforePush(ref, commit string) (exe, marker string) {
 	script := "#!/bin/sh\nif [ \"$1\" = push ]; then\n" +
 		"\t" + shellQuote(real) + " --git-dir=" + shellQuote(f.remote) + " update-ref " + ref + " " + commit + " || exit 97\n" +
 		"\t: > " + shellQuote(marker) + "\nfi\nexec " + shellQuote(real) + " \"$@\"\n"
-	f.write(filepath.Dir(exe), "git", script)
-	if err := os.Chmod(exe, 0o755); err != nil {
-		f.t.Fatal(err)
-	}
+	f.program(exe, script)
 	return exe, marker
 }
 

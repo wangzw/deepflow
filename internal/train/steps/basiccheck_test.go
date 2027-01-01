@@ -3,7 +3,6 @@ package steps
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -117,21 +116,7 @@ func (f *fixture) blockingGit(sub string, at int, reached string) string {
 	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = %s ]; then\n\tn=$(( $(cat %s 2>/dev/null || echo 0) + 1 ))\n\techo \"$n\" > %s\n\tif [ \"$n\" -eq %d ]; then : > %s; exec sleep 60; fi\nfi\nexec %s \"$@\"\n",
 		sub, count, count, at, shellQuote(reached), shellQuote(real))
 	path := filepath.Join(f.root, "blocking-git")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		f.t.Fatal(err)
-	}
-	// A parallel test that forks between the write and the close holds the file open for
-	// writing until its child executes, and exec then fails with ETXTBSY.
-	for deadline := time.Now().Add(30 * time.Second); ; {
-		err := exec.Command(path, "--version").Run()
-		if !errors.Is(err, syscall.ETXTBSY) {
-			break
-		}
-		if time.Now().After(deadline) {
-			f.t.Fatal(err)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	f.program(path, script)
 	return path
 }
 

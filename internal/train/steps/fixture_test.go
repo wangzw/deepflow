@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/vislake/speed/pkg/config"
@@ -143,6 +144,25 @@ func (f *fixture) write(dir, path, content string) {
 		f.t.Fatal(err)
 	}
 	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// program writes an executable file holding syscall.ForkLock for reading: a process forked
+// while the file is open for writing keeps the descriptor until it executes, and an exec of
+// the file in that window fails with ETXTBSY.
+func (f *fixture) program(path, content string) {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(path, []byte(content), 0o644)
+	syscall.ForkLock.RUnlock()
+	if err == nil {
+		err = os.Chmod(path, 0o755)
+	}
+	if err != nil {
 		f.t.Fatal(err)
 	}
 }
