@@ -295,9 +295,10 @@ type memberDetail struct {
 }
 
 // batch adds the batch when its No is 0, as the store numbers it, and
-// otherwise replaces the stored batch with that No; a failed member is one
-// whose conclusion is MemberFailed, a member's note is its detail, and the
-// interface lists of the batch are the version of a member row of its task.
+// otherwise replaces the stored batch with that No, its members' notes whole;
+// a failed member is one whose conclusion is MemberFailed, a member's note is
+// its detail, and the version of the task's interface list in the batch is
+// the version of a member row of its task.
 func (a *applier) batch(w core.BatchWrite) error {
 	b := w.Batch
 	pb := store.PlanBatch{Project: a.project}
@@ -312,13 +313,9 @@ func (a *applier) batch(w core.BatchWrite) error {
 		}
 		pb = stored[i]
 	}
-	old := pb.Members
 	pb.Members = make([]store.BatchMember, len(b.Members))
 	for i, m := range b.Members {
 		pb.Members[i] = store.BatchMember{Unit: m.Unit, Version: m.Version}
-		if j := slices.IndexFunc(old, func(o store.BatchMember) bool { return o.Unit == m.Unit }); j >= 0 {
-			pb.Members[i].Detail = old[j].Detail
-		}
 		if slices.Contains(b.Failed, m.Unit) {
 			pb.Members[i].Conclusion = MemberFailed
 		}

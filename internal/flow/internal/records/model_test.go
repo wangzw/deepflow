@@ -99,6 +99,7 @@ func TestModelApplyMatchesStore(t *testing.T) {
 			Approval: "approval-a", Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain,
 		}},
 		core.BatchWrite{Batch: batch},
+		core.BatchWrite{Batch: core.Batch{No: 1, Task: "task-a", Stage: flow.BatchPassed, Members: batch.Members, Since: at(1), Run: "run-d"}},
 		core.BatchWrite{Batch: core.Batch{Task: "task-a", Stage: flow.BatchValidating, Members: []flow.BatchUnit{{Unit: "unit-a", Version: 3}}, Since: at(50)}},
 		core.DispatcherWrite{Entry: collate, Settled: true},
 		core.DispatcherWrite{Entry: core.DispatcherEntry{Kind: flow.DispatcherFaultInvestigation, Branch: "main", Since: at(50)}},

@@ -288,8 +288,8 @@ func TestWriteBatchesDispatcherAndFaults(t *testing.T) {
 
 // TestWriteBatchPlanFields checks that a batch stores its run, reasons,
 // members' notes and interface count, the interface count as a member row of
-// the batch's task, and keeps a member's stored detail when a later write
-// carries no note for it.
+// the batch's task, and replaces the notes whole: a later write without a
+// note for a member clears that member's stored detail.
 func TestWriteBatchPlanFields(t *testing.T) {
 	r := open(t)
 	batch := core.Batch{
@@ -323,12 +323,11 @@ func TestWriteBatchPlanFields(t *testing.T) {
 		t.Errorf("details %s and %s, want a note for unit-a and none for unit-b", b.Members[0].Detail, b.Members[1].Detail)
 	}
 
-	noted := b.Members[0].Detail
 	batch.No, batch.Notes, batch.Interfaces = 1, nil, 0
 	r.apply(at(2), core.BatchWrite{Batch: batch})
 	got, err = r.s.PlanBatches(r.ctx, nil, store.BatchFilter{})
-	if err != nil || len(got) != 1 || len(got[0].Members) != 2 || string(got[0].Members[0].Detail) != string(noted) {
-		t.Errorf("batch after a write without notes: %+v, %v, want two members and unit-a's detail kept", got, err)
+	if err != nil || len(got) != 1 || len(got[0].Members) != 2 || len(got[0].Members[0].Detail) != 0 {
+		t.Errorf("batch after a write without notes: %+v, %v, want two members and unit-a's detail cleared", got, err)
 	}
 
 	batch.Notes = []core.MemberNote{{Unit: "unit-z"}}
