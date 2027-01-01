@@ -40,10 +40,11 @@ func onReadWithSegment(f reconcile.SegmentFact) reconciletest.SnapshotOption {
 
 // TestDirectWaits checks that each source adds its wait to the object it
 // names and nothing else: an item, a train entry, a session (its recorded
-// waits, its runs and an action starting a session of its owner) and a merge
-// segment. It also checks that a wait for an answer is dated from its pending
-// item, that a released hold, an answered pending item and a ledger
-// dependency add nothing, and that a target appears once per object.
+// waits and its runs) and a merge segment. It also checks that a wait for an
+// answer is dated from its pending item, that a released hold, an answered
+// pending item and a ledger dependency add nothing, that an action starting a
+// session is a wait of the session only when flow records it for the session,
+// and that a target appears once per object.
 func TestDirectWaits(t *testing.T) {
 	u1 := onReadObj("p1", reconcile.ObjectItem, "u1")
 	u2 := onReadObj("p1", reconcile.ObjectItem, "u2")
@@ -181,24 +182,26 @@ func TestDirectWaits(t *testing.T) {
 				onReadWithSession(reconcile.SessionFact{Object: arch, Owner: t1}),
 				reconciletest.WithAction(reconcile.FlowAction{ID: "a1", Item: t1, CreatedAt: onReadAt(6), StartsSession: true}),
 			},
+			arch, nil,
+		},
+		{
+			"action starting one of two sessions of the owner",
+			[]reconciletest.SnapshotOption{
+				onReadWithSession(reconcile.SessionFact{Object: s1, Owner: u1}),
+				onReadWithSession(reconcile.SessionFact{Object: onReadObj("p1", reconcile.ObjectSession, "rv"), Owner: u1}),
+				reconciletest.WithAction(reconcile.FlowAction{ID: "a1", Item: u1, CreatedAt: onReadAt(6), StartsSession: true}),
+			},
+			s1, nil,
+		},
+		{
+			"action recorded by flow for the session it starts",
+			[]reconciletest.SnapshotOption{
+				onReadWithSession(reconcile.SessionFact{Object: arch, Owner: t1}),
+				onReadWithSessionWaits(reconcile.SessionWaitFact{Object: arch, Waits: []reconcile.WaitFact{recordedAction}}),
+				reconciletest.WithAction(reconcile.FlowAction{ID: "a1", Item: t1, CreatedAt: onReadAt(6), StartsSession: true}),
+			},
 			arch,
-			[]reconcile.WaitFact{onReadWait(reconcile.WaitAction, a1, onReadAt(6))},
-		},
-		{
-			"action on the owner starting no session",
-			[]reconciletest.SnapshotOption{
-				onReadWithSession(reconcile.SessionFact{Object: arch, Owner: t1}),
-				reconciletest.WithAction(reconcile.FlowAction{ID: "a1", Item: t1, CreatedAt: onReadAt(6)}),
-			},
-			arch, nil,
-		},
-		{
-			"action starting a session of another owner",
-			[]reconciletest.SnapshotOption{
-				onReadWithSession(reconcile.SessionFact{Object: arch, Owner: t1}),
-				reconciletest.WithAction(reconcile.FlowAction{ID: "a1", Item: u2, CreatedAt: onReadAt(6), StartsSession: true}),
-			},
-			arch, nil,
+			[]reconcile.WaitFact{recordedAction},
 		},
 		{
 			"run recorded for a session and shown by a fact",

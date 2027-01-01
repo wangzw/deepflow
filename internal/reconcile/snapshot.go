@@ -122,6 +122,8 @@ type FlowItem struct {
 
 // SessionWaitFact is the waits that flow records for a session. DirectWaits
 // derives the direct waits of the session from them and from other facts.
+// Waits name the action not done that starts or resumes the session, which
+// no other fact ties to the session.
 type SessionWaitFact struct {
 	// Object is an object of kind ObjectSession.
 	Object Object

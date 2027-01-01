@@ -24,9 +24,11 @@ func (x WaitIndex) Of(o Object) []WaitFact { return slices.Clone(x.waits[o]) }
 // item these are an active hold and an unanswered pending item naming it,
 // dated from the pending item, a run in progress of a session it owns, an
 // action not done on it and an architect queue entry naming it; for a
-// session, its runs in progress and an action not done that starts a session
-// of its owner. Each target appears once per object, the recorded wait first.
-// A dependency of the ledger adds nothing by itself.
+// session, its runs in progress. The action that starts or resumes a session
+// is a wait of the session only as flow records it in SessionWaitFact.Waits:
+// an action is not tied to a session by its item. Each target appears once
+// per object, the recorded wait first. A dependency of the ledger adds
+// nothing by itself.
 func DirectWaits(s Snapshot) WaitIndex {
 	x := WaitIndex{waits: map[Object][]WaitFact{}}
 	add := func(o Object, w WaitFact) {
@@ -76,12 +78,10 @@ func DirectWaits(s Snapshot) WaitIndex {
 		}
 	}
 	owners := map[Object]Object{}
-	sessionsOf := map[Object][]Object{}
 	for _, f := range s.Agent.Sessions {
 		if f.Owner.Kind == ObjectItem {
 			owners[f.Object] = f.Owner
 		}
-		sessionsOf[f.Owner] = append(sessionsOf[f.Owner], f.Object)
 	}
 	for _, r := range s.Agent.Runs {
 		session := Object{Project: r.Project, Kind: ObjectSession, ID: string(r.Session)}
@@ -94,13 +94,7 @@ func DirectWaits(s Snapshot) WaitIndex {
 	}
 	for _, a := range s.Flow.Actions {
 		action := Object{Project: a.Item.Project, Kind: ObjectAction, ID: a.ID}
-		w := WaitFact{Target: WaitTarget{Kind: WaitAction, Object: action}, Since: a.CreatedAt}
-		add(a.Item, w)
-		if a.StartsSession {
-			for _, session := range sessionsOf[a.Item] {
-				add(session, w)
-			}
-		}
+		add(a.Item, WaitFact{Target: WaitTarget{Kind: WaitAction, Object: action}, Since: a.CreatedAt})
 	}
 	for _, e := range s.Flow.QueueEntries {
 		session := Object{Project: e.Object.Project, Kind: ObjectSession, ID: string(e.Session)}
