@@ -8,7 +8,9 @@ import (
 
 // Filter selects rows of the duration and period queries. Project is
 // required, an empty Target means every target, and a zero Since or Until is
-// an open end. Since after Until is an invalid request.
+// an open end. The window is half-open, [Since, Until): a duration ending at
+// Since is kept and one ending at Until is not; a period is kept when it
+// overlaps the window. Since after Until is an invalid request.
 type Filter struct {
 	Project ids.ProjectID
 	Target  string
