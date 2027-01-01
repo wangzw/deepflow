@@ -46,17 +46,17 @@ func fullBriefs() map[core.RunPurpose]core.SessionBrief {
 	}
 	return map[core.RunPurpose]core.SessionBrief{
 		core.PurposeEngineerImplement: with(common(core.PurposeEngineerImplement, engineerItem()), func(b *core.SessionBrief) {
-			b.PlanVersion, b.Worktree = 2, true
+			b.PlanVersion, b.Checkout, b.Worktree = 2, true, true
 			b.Start = &core.BranchStart{Commit: "abc", Included: []ids.ItemID{ids.New[ids.ItemID]()}}
 		}),
 		core.PurposeEngineerCollate: with(common(core.PurposeEngineerCollate, engineerItem()), func(b *core.SessionBrief) {
-			b.PlanVersion, b.Worktree = 2, true
+			b.PlanVersion, b.Checkout, b.Worktree = 2, true, true
 		}),
-		core.PurposeEngineerHandleReport: with(common(core.PurposeEngineerHandleReport, engineerItem()), func(b *core.SessionBrief) { b.Worktree = true }),
+		core.PurposeEngineerHandleReport: with(common(core.PurposeEngineerHandleReport, engineerItem()), func(b *core.SessionBrief) { b.Checkout, b.Worktree = true, true }),
 		core.PurposeEngineerReplyOnly: with(common(core.PurposeEngineerReplyOnly,
-			core.CarriedItem{Kind: core.CarriedDelivery, Delivery: core.DeliveryAnswer, Ref: "q1"}), func(b *core.SessionBrief) { b.Worktree = true }),
-		core.PurposeReview:             with(reviewer(core.PurposeReview), func(b *core.SessionBrief) { b.PlanVersion = 4 }),
-		core.PurposeReReview:           with(reviewer(core.PurposeReReview), func(b *core.SessionBrief) { b.PlanVersion = 4 }),
+			core.CarriedItem{Kind: core.CarriedDelivery, Delivery: core.DeliveryAnswer, Ref: "q1"}), func(b *core.SessionBrief) { b.Checkout, b.Worktree = true, true }),
+		core.PurposeReview:             with(reviewer(core.PurposeReview), func(b *core.SessionBrief) { b.PlanVersion, b.Checkout = 4, true }),
+		core.PurposeReReview:           with(reviewer(core.PurposeReReview), func(b *core.SessionBrief) { b.PlanVersion, b.Checkout = 4, true }),
 		core.PurposeFixCheck:           reviewer(core.PurposeFixCheck),
 		core.PurposeArchitectWork:      architect(core.PurposeArchitectWork),
 		core.PurposeArchitectReplyOnly: architect(core.PurposeArchitectReplyOnly),
@@ -118,6 +118,50 @@ func TestRunPurpose(t *testing.T) {
 	}
 }
 
+// briefFieldSetters sets each optional field of a SessionBrief to a
+// non-zero value, by the name Validate gives it.
+var briefFieldSetters = map[string]func(*core.SessionBrief){
+	"Submission":     func(b *core.SessionBrief) { b.Submission = "s" },
+	"PlanVersion":    func(b *core.SessionBrief) { b.PlanVersion = 1 },
+	"Checkout":       func(b *core.SessionBrief) { b.Checkout = true },
+	"Worktree":       func(b *core.SessionBrief) { b.Worktree = true },
+	"Reason":         func(b *core.SessionBrief) { b.Reason = "why" },
+	"Task":           func(b *core.SessionBrief) { b.Task = "what" },
+	"Carried":        func(b *core.SessionBrief) { b.Carried = []core.CarriedItem{queueEntry()} },
+	"Materials":      func(b *core.SessionBrief) { b.Materials = []core.Material{{Name: "n", Text: "t"}} },
+	"EndedArchitect": func(b *core.SessionBrief) { b.EndedArchitect = port.EndedArchitectReopen },
+	"Start":          func(b *core.SessionBrief) { b.Start = &core.BranchStart{} },
+	"Matter":         func(b *core.SessionBrief) { b.Matter = "m" },
+	"Origin":         func(b *core.SessionBrief) { b.Origin = flow.OriginQuestion },
+	"Units":          func(b *core.SessionBrief) { b.Units = []ids.ItemID{ids.New[ids.ItemID]()} },
+	"Ref":            func(b *core.SessionBrief) { b.Ref = "r" },
+	"First":          func(b *core.SessionBrief) { b.First = true },
+	"DispatcherKind": func(b *core.SessionBrief) { b.DispatcherKind = flow.DispatcherCollation },
+	"Batches":        func(b *core.SessionBrief) { b.Batches = []int64{1} },
+}
+
+// briefFieldsUsed lists, per purpose, the optional fields it uses; every other
+// field is refused.
+func briefFieldsUsed() map[core.RunPurpose][]string {
+	common := []string{"Reason", "Task", "Carried", "Materials"}
+	with := func(more ...string) []string { return append(append([]string{}, common...), more...) }
+	architect := with("Checkout", "EndedArchitect", "Matter", "Origin", "Units", "Ref", "First")
+	return map[core.RunPurpose][]string{
+		core.PurposeEngineerImplement:     with("PlanVersion", "Checkout", "Worktree", "Start"),
+		core.PurposeEngineerCollate:       with("PlanVersion", "Checkout", "Worktree"),
+		core.PurposeEngineerHandleReport:  with("Checkout", "Worktree"),
+		core.PurposeEngineerReplyOnly:     with("Checkout", "Worktree"),
+		core.PurposeReview:                with("Submission", "PlanVersion", "Checkout", "Worktree"),
+		core.PurposeReReview:              with("Submission", "PlanVersion", "Checkout", "Worktree"),
+		core.PurposeFixCheck:              with("Submission", "Worktree"),
+		core.PurposeArchitectWork:         architect,
+		core.PurposeArchitectReplyOnly:    architect,
+		core.PurposeDispatcherCollate:     with("Checkout", "PlanVersion", "DispatcherKind", "Batches"),
+		core.PurposeDispatcherInvestigate: with("Checkout", "DispatcherKind"),
+		core.PurposeTriage:                with("Checkout"),
+	}
+}
+
 func TestSessionBriefValidate(t *testing.T) {
 	for p, b := range fullBriefs() {
 		if err := b.Validate(); err != nil {
@@ -125,6 +169,27 @@ func TestSessionBriefValidate(t *testing.T) {
 		}
 		if err := (core.SessionBrief{Purpose: p}).Validate(); err != nil {
 			t.Errorf("%s: bare brief refused: %v", p, err)
+		}
+	}
+	used := briefFieldsUsed()
+	if len(used) != len(fullBriefs()) {
+		t.Fatalf("briefFieldsUsed has %d purposes, fullBriefs %d", len(used), len(fullBriefs()))
+	}
+	for p, fields := range used {
+		inUse := map[string]bool{}
+		for _, f := range fields {
+			inUse[f] = true
+		}
+		for name, set := range briefFieldSetters {
+			b := core.SessionBrief{Purpose: p}
+			set(&b)
+			err := b.Validate()
+			switch {
+			case inUse[name] && errors.Is(err, core.ErrInvalid) && strings.Contains(err.Error(), "field "+name):
+				t.Errorf("%s: field %s refused, want allowed: %v", p, name, err)
+			case !inUse[name] && (!errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "field "+name)):
+				t.Errorf("%s: field %s: Validate = %v, want ErrInvalid naming the field", p, name, err)
+			}
 		}
 	}
 	bad := func(edit func(*core.SessionBrief)) core.SessionBrief {
@@ -139,7 +204,6 @@ func TestSessionBriefValidate(t *testing.T) {
 		"purpose not valid":       {core.SessionBrief{Purpose: "nope"}, "purpose"},
 		"purpose missing":         {core.SessionBrief{}, "purpose"},
 		"submission for engineer": {bad(func(b *core.SessionBrief) { b.Submission = "s" }), "Submission"},
-		"checkout for engineer":   {bad(func(b *core.SessionBrief) { b.Checkout = true }), "Checkout"},
 		"matter for engineer":     {bad(func(b *core.SessionBrief) { b.Matter = "m" }), "Matter"},
 		"batches for engineer":    {bad(func(b *core.SessionBrief) { b.Batches = []int64{1} }), "Batches"},
 		"start for review": {func() core.SessionBrief {
