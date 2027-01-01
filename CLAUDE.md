@@ -4,7 +4,7 @@
 
 deepflow is a long-running service that drives software development work from a submitted requirement to landing and acceptance. A flow engine does every step whose outcome is determined by rules and current state; agent sessions (Claude Code in headless mode, inside sandboxes) are dispatched only for steps that need reasoning over code or documents. There is no standing coordinator session.
 
-The service is written in Go on top of speed's modules (configuration, logging, database, audit, HTTP, MCP, sandbox, credential). No module is implemented yet; the implementation status table at the end of `docs/design/architecture.md` is the record and is updated in the same commit as the code.
+The service is written in Go on top of speed's modules (configuration, logging, database, audit, HTTP, MCP, sandbox, credential). The implementation status table at the end of `docs/design/architecture.md` is the record of what is implemented and is updated in the same commit as the code.
 
 ## Documentation
 
@@ -95,8 +95,9 @@ These are the basic checks of this repository: mechanical checks that run no tes
 
 ## Release Build
 
-- `make dist` builds the program directories `dist/<arch>/` (`deepflow`, `deepflow-step`, `deepflow-check-result`, `supervisor`, `credential-helper`, plus `dist/deploy/` with the samples); `make dist-check` verifies them.
-- The real release build runs in the `scheduled-dist` job of `.github/workflows/scheduled.yml`. It is not part of the gate or of the basic checks, and it is not run locally as a suite; a plan may ask for one architecture once.
+- A program directory `dist/<arch>/` holds `deepflow`, `supervisor` and `credential-helper` at the top; every program a sandbox runs is under `bin/`. `make dist` builds the Go programs (the three at the top, `bin/deepflow-step`, `bin/deepflow-check-result`, `bin/deepflow-otel-headers`) and copies `deploy/` to `dist/deploy/`. The bundled programs (`bin/git`, `bin/ssh`, the platform CLI wrappers in `bin/`, `libexec/`, `share/`, `etc/ca-certificates.crt`) come from `tools/bundle.sh build dist/<arch> <arch>`, which writes only into an empty directory and therefore runs before `make dist`.
+- `make dist-check` verifies a complete program directory: `DIST_PROGRAMS` (static Go programs), `DIST_BUNDLED` (executables) and `DIST_FILES` (non-empty files), all relative to the program directory. A new program a sandbox runs goes into the `dist` recipe, `DIST_PROGRAMS` and host's required list in one change; a change to the layout of `tools/bundle.sh` updates `DIST_BUNDLED` and `DIST_FILES` with it. `TestRequiredProgramsInRelease` checks host's list against the `Makefile`.
+- The real release build runs in the `scheduled-dist` job of `.github/workflows/scheduled.yml`, per architecture on a native runner, with the bundle that `scheduled-bundle-build` built for that architecture. It is not part of the gate or of the basic checks, and it is not run locally as a suite; a plan may ask for one architecture once.
 - The gate covers the targets with stand-in programs in `tools/dist-test.sh`.
 - The layout of a program directory is in `docs/design/modules/design-exec.md`, section "自带程序".
 
