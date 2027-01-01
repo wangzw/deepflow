@@ -1,0 +1,4350 @@
+{
+  "components": {
+    "schemas": {
+      "EntryNo": {
+        "format": "int64",
+        "type": "integer"
+      },
+      "Problem": {
+        "additionalProperties": true,
+        "description": "An RFC 9457 problem document. Beside the members listed here it may carry extension members, top-level members whose names and meaning the problem type defines; a client ignores those it does not know. This is the entry point's default error shape, which a host-supplied ErrorResponder may replace.",
+        "properties": {
+          "detail": {
+            "description": "A longer explanation of this occurrence, present only when the answering module has one to give. It may be a sentence rendered in the request language or a language-neutral token such as \"forbidden\", so clients must not parse it.",
+            "type": "string"
+          },
+          "instance": {
+            "description": "A URI identifying this occurrence; absent when there is none to give.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status code the response is written with, repeated from the status line.",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short summary of the kind of problem. A module that sets none gets the standard English status text for the status code.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The machine-readable code identifying the kind of problem. A module that sets none gets the RFC 9457 default about:blank; codes this platform defines are URNs of the form urn:speed:<capability>:<code>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "status"
+        ],
+        "type": "object"
+      },
+      "Record": {
+        "additionalProperties": {},
+        "type": "object"
+      },
+      "addInstructionOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "answerPendingOut": {
+        "properties": {
+          "earlierAnswer": {
+            "type": "string"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "grant": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "missingCredentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "cancelUnitOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "landed": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "controlGrantIn": {
+        "properties": {
+          "credentials": {
+            "description": "Names of the credentials the grant lets the work use.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "description": "What the grant allows.",
+            "type": "string"
+          },
+          "until": {
+            "description": "When the grant ends, RFC 3339. Give this or untilRevoked, not both.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "untilRevoked": {
+            "description": "True when the grant lasts until it is revoked. Give this or until, not both.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "controlOutcomeOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "decisionBasisIn": {
+        "properties": {
+          "grant": {
+            "description": "Identifier of the grant the action rests on.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "Identifier of the pending item whose answer the action rests on.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "decisionFixIn": {
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/decisionBasisIn",
+            "description": "The decision's new basis; set exactly one member."
+          },
+          "choice": {
+            "description": "The decision's new choice.",
+            "type": "string"
+          },
+          "options": {
+            "description": "The decision's new options.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "question": {
+            "description": "The decision's new question.",
+            "type": "string"
+          },
+          "rationale": {
+            "description": "The decision's new rationale.",
+            "type": "string"
+          },
+          "undo": {
+            "description": "The decision's new way to undo it.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "deleteInstructionOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "dependencyAddIn": {
+        "properties": {
+          "blocks": {
+            "description": "What the dependency holds back: plan, start or board.",
+            "type": "string"
+          },
+          "on": {
+            "description": "Identifier of the item the unit depends on.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the dependency is added; required.",
+            "type": "string"
+          },
+          "until": {
+            "description": "What the other item must reach: started, submitted, approved, boarded, landed or completed.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "dependencyRemoveIn": {
+        "properties": {
+          "blocks": {
+            "description": "The blocks value of the dependency to remove.",
+            "type": "string"
+          },
+          "on": {
+            "description": "Identifier of the item of the dependency to remove.",
+            "type": "string"
+          },
+          "until": {
+            "description": "The until value of the dependency to remove.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "eventCauseIn": {
+        "properties": {
+          "control": {
+            "description": "Key of the control that caused it.",
+            "type": "string"
+          },
+          "decision": {
+            "description": "Identifier of the decision that caused it.",
+            "type": "string"
+          },
+          "event": {
+            "description": "Identifier of the event that caused it.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "Identifier of the pending item that caused it.",
+            "type": "string"
+          },
+          "run": {
+            "description": "Identifier of the run that caused it.",
+            "type": "string"
+          },
+          "trainReport": {
+            "description": "Number of the merge train report that caused it; positive.",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "eventFixIn": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/eventCauseIn",
+            "description": "The event's new cause; set exactly one member."
+          },
+          "issueTexts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "New texts of returned issues, by issue identifier.",
+            "type": "object"
+          },
+          "reason": {
+            "description": "The event's new reason.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "giveGrantOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "grant": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "missingCredentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryAnomalyListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/queryAnomalyOut"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryAnomalyOut": {
+        "properties": {
+          "affected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stops_dispatch": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryDispatchOut": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stopped": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryFieldOut": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryFilterOut": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "queryGapOut": {
+        "properties": {
+          "from": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "queryGetOut": {
+        "properties": {
+          "record": {
+            "$ref": "#/components/schemas/Record"
+          },
+          "truncated": {
+            "items": {
+              "$ref": "#/components/schemas/queryTruncated"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "queryItemOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryKindOut": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/queryFieldOut"
+            },
+            "type": "array"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/queryFilterOut"
+            },
+            "type": "array"
+          },
+          "module": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryKindsOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/queryKindOut"
+            },
+            "type": "array"
+          },
+          "omitted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/queryItemOut"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryOutputOut": {
+        "properties": {
+          "ended": {
+            "type": "boolean"
+          },
+          "from": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/queryGapOut"
+            },
+            "type": "array"
+          },
+          "log_gap": {
+            "type": "boolean"
+          },
+          "next": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "next_position": {
+            "type": "string"
+          },
+          "position": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryOverviewOut": {
+        "properties": {
+          "anomalies": {
+            "$ref": "#/components/schemas/queryAnomalyListOut"
+          },
+          "dispatch": {
+            "items": {
+              "$ref": "#/components/schemas/queryDispatchOut"
+            },
+            "type": "array"
+          },
+          "dispatch_truncated": {
+            "type": "boolean"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/queryPendingListOut"
+          },
+          "project": {
+            "type": "string"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/queryStateOut"
+            },
+            "type": "array"
+          },
+          "states_truncated": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/queryWaitingListOut"
+          }
+        },
+        "type": "object"
+      },
+      "queryPendingListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/queryPendingOut"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryPendingOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "raised_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryStateOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "queryTruncated": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "next": {
+            "type": "integer"
+          },
+          "omitted": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "queryWaitingListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/queryWaitingOut"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "queryWaitingOut": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "waits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "registerProjectOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "revokeGrantOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "setPolicyOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "missingCredentials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "submitRequirementOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requirement": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "tellOut": {
+        "properties": {
+          "id": {
+            "description": "The identifier of the words: query_get with kind intake.tells and this id returns them with every answer.",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "delivered, handed-to-engine or ended.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the words got this outcome, when one was given; always for ended.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "withdrawRequirementOut": {
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/EntryNo"
+          },
+          "key": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "intake tools",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/tools/intake/control/add_instruction": {
+      "post": {
+        "description": "Adds an instruction of the user to a project. The instruction is stored in the user's own words, which the system attaches. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_add_instruction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "Identifier of the project the instruction is for.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/addInstructionOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Add a project instruction",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/alight_unit": {
+      "post": {
+        "description": "Takes a held unit off the merge train; it keeps its approval. Applies to a held unit only. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control cannot be undone: ask the user before calling it. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_alight_unit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "Identifier of the unit.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Take a unit off the merge train",
+        "x-speed-mcp": {
+          "destructive": true,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/answer_pending": {
+      "post": {
+        "description": "Answers a pending item with the user's choice or words, and may give a grant along with the answer. An item already answered or withdrawn is not applied and the reply carries the earlier answer. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_answer_pending",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "choice": {
+                    "description": "The option the user chose. Give choice, content or both.",
+                    "type": "string"
+                  },
+                  "content": {
+                    "description": "The user's answer in words. Give choice, content or both.",
+                    "type": "string"
+                  },
+                  "grant": {
+                    "$ref": "#/components/schemas/controlGrantIn",
+                    "description": "A grant the user gives along with the answer."
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "pending": {
+                    "description": "Identifier of the pending item.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/answerPendingOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Answer a pending item",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/cancel_unit": {
+      "post": {
+        "description": "Cancels a unit. A unit that is landing is not cancelled: the outcome says so, possibly only later. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control cannot be undone: ask the user before calling it. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_cancel_unit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "Identifier of the unit.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/cancelUnitOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Cancel a unit",
+        "x-speed-mcp": {
+          "destructive": true,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/change_dependency": {
+      "post": {
+        "description": "Adds and removes the dependencies of a unit in one call; changing a dependency is removing the old one and adding the new one together. Each entry names the other item (on), what it must reach (until: started, submitted, approved, boarded, landed or completed) and what the dependency holds back (blocks: plan, start or board); an added entry also gives the reason. A task as the other item only has until completed. Whether the values fit the other item, and cycles or missing items, are refused with a reason. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_change_dependency",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "add": {
+                    "description": "Dependencies to add.",
+                    "items": {
+                      "$ref": "#/components/schemas/dependencyAddIn"
+                    },
+                    "type": "array"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "remove": {
+                    "description": "Dependencies to remove.",
+                    "items": {
+                      "$ref": "#/components/schemas/dependencyRemoveIn"
+                    },
+                    "type": "array"
+                  },
+                  "unit": {
+                    "description": "Identifier of the unit.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change a unit's dependencies",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/correct_ledger": {
+      "post": {
+        "description": "Corrects one event or one decision of the ledger for a stated reason, and keeps the original. Give event with eventFix to change an event's reason, its cause or the texts of returned issues, or decision with decisionFix to change a decision's texts and basis. Members left out stay as they are. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_correct_ledger",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "decision": {
+                    "description": "Identifier of the decision to correct; give it with decisionFix.",
+                    "type": "string"
+                  },
+                  "decisionFix": {
+                    "$ref": "#/components/schemas/decisionFixIn",
+                    "description": "What to change of the decision."
+                  },
+                  "event": {
+                    "description": "Identifier of the event to correct; give it with eventFix.",
+                    "type": "string"
+                  },
+                  "eventFix": {
+                    "$ref": "#/components/schemas/eventFixIn",
+                    "description": "What to change of the event."
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Why the correction is made; required.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Correct the ledger",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/delete_event": {
+      "post": {
+        "description": "Deletes an event from the ledger for a stated reason. Creation, a unit's start and landing cannot be deleted; submissions and approvals only while the unit is idle. Anything else is refused with a reason. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control cannot be undone: ask the user before calling it. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_delete_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "event": {
+                    "description": "Identifier of the event to delete.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Why the event is deleted; required.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Delete a ledger event",
+        "x-speed-mcp": {
+          "destructive": true,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/delete_instruction": {
+      "post": {
+        "description": "Deletes an instruction of a project. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_delete_instruction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "instruction": {
+                    "description": "Identifier of the instruction.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/deleteInstructionOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Delete a project instruction",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/discard_session": {
+      "post": {
+        "description": "Discards a session that is not running, so that a new session redoes its work. It does not apply to assistant sessions. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control cannot be undone: ask the user before calling it. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_discard_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "description": "Identifier of the session.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Discard a session",
+        "x-speed-mcp": {
+          "destructive": true,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/give_grant": {
+      "post": {
+        "description": "Gives a project a grant for actions that need the user's permission, for a period or until it is revoked. Credential names missing from the credential directory are reported, they do not make the control fail. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_give_grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentials": {
+                    "description": "Names of the credentials the grant lets the work use.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "Identifier of the project the grant is for.",
+                    "type": "string"
+                  },
+                  "scope": {
+                    "description": "What the grant allows.",
+                    "type": "string"
+                  },
+                  "until": {
+                    "description": "When the grant ends, RFC 3339. Give this or untilRevoked, not both.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "untilRevoked": {
+                    "description": "True when the grant lasts until it is revoked. Give this or until, not both.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/giveGrantOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Give a grant",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/halt_unit": {
+      "post": {
+        "description": "Halts a unit: it waits for its architect's new plan or decision before it goes on. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_halt_unit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "Identifier of the unit.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Halt a unit",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/hold_item": {
+      "post": {
+        "description": "Places a user pause hold on a unit or task: no new work starts on it until the hold is released. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_hold_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "item": {
+                    "description": "Identifier of the unit or task.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Hold an item",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/interrupt_run": {
+      "post": {
+        "description": "Interrupts a run. Interrupt first; terminate only when interrupting did not work. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_interrupt_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "run": {
+                    "description": "Identifier of the run.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Interrupt a run",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/mark_known": {
+      "post": {
+        "description": "Marks an anomaly as known: it stays listed but no longer counts as needing action. The anomaly's key comes from the anomaly queries. Repeating it updates the reason. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_mark_known",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "anomaly": {
+                    "description": "Key of the anomaly, as the anomaly queries show it.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "One sentence on why the anomaly is known.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Mark an anomaly as known",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/pause_project": {
+      "post": {
+        "description": "Pauses a project: all its work stops. Assistant sessions are not affected. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_pause_project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "Identifier of the project; required.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Pause a project",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/register_project": {
+      "post": {
+        "description": "Registers a project by its directory on the host. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_register_project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "directory": {
+                    "description": "Absolute path of the project's directory on the host.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/registerProjectOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Register a project",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/release_hold": {
+      "post": {
+        "description": "Removes the user pause hold from a unit or task; it removes that hold only, not other reasons the item waits. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_release_hold",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "item": {
+                    "description": "Identifier of the unit or task.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Release a hold",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/reopen_task": {
+      "post": {
+        "description": "Reopens a finished task. It fails for a task whose requirement was withdrawn. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_reopen_task",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "task": {
+                    "description": "Identifier of the task.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Reopen a task",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/resume_project": {
+      "post": {
+        "description": "Resumes a paused project. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_resume_project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "Identifier of the project; required.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Resume a project",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/retry": {
+      "post": {
+        "description": "Retries one thing that stopped: an action (action), a session stopped at its limit (session) or a project whose dispatch stopped (dispatch). Give exactly one. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_retry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "description": "Key of the action to retry, as the action's record shows it.",
+                    "type": "string"
+                  },
+                  "dispatch": {
+                    "description": "Identifier of a project whose dispatch stopped.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "description": "Identifier of a session that stopped at its limit.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Retry what stopped",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/revoke_grant": {
+      "post": {
+        "description": "Revokes a grant: work that relied on it is not given the permission again. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_revoke_grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "grant": {
+                    "description": "Identifier of the grant.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/revokeGrantOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Revoke a grant",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/set_policy": {
+      "post": {
+        "description": "Changes a project's policy parameters and its merge train parameters; the parameters not named stay as they are. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_set_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "parameters": {
+                    "description": "The policy parameters to set, a JSON object passed on as it is; the query tools tell which parameters exist and their current values."
+                  },
+                  "project": {
+                    "description": "Identifier of the project.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/setPolicyOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set policy parameters",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/set_priority": {
+      "post": {
+        "description": "Sets a unit's priority to high or normal. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_set_priority",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "priority": {
+                    "description": "The new priority: high or normal.",
+                    "type": "string"
+                  },
+                  "unit": {
+                    "description": "Identifier of the unit.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Change a unit's priority",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/submit_requirement": {
+      "post": {
+        "description": "Submits a requirement to a project. The user's words are attached by the system; do not paste them into the statement. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control can be undone. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_submit_requirement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "completionCriteria": {
+                    "description": "When the requirement counts as done.",
+                    "type": "string"
+                  },
+                  "designDocument": {
+                    "description": "Design document the requirement refers to.",
+                    "type": "string"
+                  },
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "Identifier of the project; a project assistant's own project when omitted, required for the global assistant.",
+                    "type": "string"
+                  },
+                  "statement": {
+                    "description": "The requirement as it is to be worked on.",
+                    "type": "string"
+                  },
+                  "targetBranch": {
+                    "description": "Branch the work is to land on.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/submitRequirementOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Submit a requirement",
+        "x-speed-mcp": {
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/terminate_run": {
+      "post": {
+        "description": "Terminates a run by force. Use it only when interrupting the run did not work. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control cannot be undone: ask the user before calling it. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_terminate_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "run": {
+                    "description": "Identifier of the run.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/controlOutcomeOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Terminate a run",
+        "x-speed-mcp": {
+          "destructive": true,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/control/withdraw_requirement": {
+      "post": {
+        "description": "Withdraws a requirement: its unfinished units are cancelled and cleaned up. The control is recorded in the conversation with the user's words and then handed over. `key` is yours to choose: give a new key to every control, and repeat the same key to retry a call that failed or got no answer; the same key never takes effect twice. This control cannot be undone: ask the user before calling it. The outcome is `applied`, `not-applied` with a reason, or `pending`; `pending` means the result comes later and is found by the key.",
+        "operationId": "control_withdraw_requirement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your key for this control.",
+                    "type": "string"
+                  },
+                  "requirement": {
+                    "description": "Identifier of the requirement.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/withdrawRequirementOut"
+                }
+              }
+            },
+            "description": "The control's outcome."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Withdraw a requirement",
+        "x-speed-mcp": {
+          "destructive": true,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/query/get": {
+      "post": {
+        "description": "Returns the whole record; long text fields are cut and listed in truncated, and an answer over 32 KiB is cut further.",
+        "operationId": "query_get",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "field": {
+                    "description": "A text field to read on from a cut; with from.",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "Byte offset in field to continue from, as a truncated entry gives it as next.",
+                    "type": "integer"
+                  },
+                  "id": {
+                    "description": "The id of the record, as query_list shows it.",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "description": "The kind of the record, as query_kinds names it.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "The kind, the id and, to read on from a cut, the field and offset.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/queryGetOut"
+                }
+              }
+            },
+            "description": "The record."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The kind is unknown (intake.unknown-kind), or the record does not exist (intake.not-found)."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The module that keeps the kind failed; the detail names the module."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Read one record of a kind",
+        "x-speed-mcp": {
+          "description": "Read one whole record of a kind by id. A text field longer than 8 KiB is cut; truncated lists each cut field with its size and next, and a second call with field and from=next returns the rest. An answer over 32 KiB is cut further: a large value that is not text is left out and listed in truncated with omitted true.",
+          "destructive": false,
+          "idempotent": true,
+          "read_only": true,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/query/kinds": {
+      "get": {
+        "description": "Returns every kind the query tools accept, sorted by name, with the fields of its records and the filters it accepts.",
+        "operationId": "query_kinds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/queryKindsOut"
+                }
+              }
+            },
+            "description": "Every kind."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the query kinds",
+        "x-speed-mcp": {
+          "description": "List every kind of record the query tools can reach: its name, the module that keeps it, the fields of a full record and the filters query_list accepts. Call it before query_list and query_get. When the answer would exceed 32 KiB the last kinds are left out: truncated is true and omitted names them.",
+          "destructive": false,
+          "idempotent": true,
+          "read_only": true,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/query/list": {
+      "post": {
+        "description": "Returns one page of short summaries of the records of a kind that match the filter.",
+        "operationId": "query_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor": {
+                    "description": "The next value of the previous page; empty for the first page.",
+                    "type": "string"
+                  },
+                  "filter": {
+                    "additionalProperties": {},
+                    "description": "Filter keys and values as the kind's filters declare them.",
+                    "type": "object"
+                  },
+                  "kind": {
+                    "description": "The kind to list, as query_kinds names it.",
+                    "type": "string"
+                  },
+                  "limit": {
+                    "description": "Page size: 0 means 50, at most 100.",
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "The kind, the filter and the page.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/queryListOut"
+                }
+              }
+            },
+            "description": "One page of summaries."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The kind is unknown (intake.unknown-kind), or the record does not exist (intake.not-found)."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The module that keeps the kind failed; the detail names the module."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the records of a kind",
+        "x-speed-mcp": {
+          "description": "List the records of one kind, newest first where the kind has an order, as short summaries (id, title, status, time). Use query_kinds for the kinds and their filters, and query_get for a whole record.",
+          "destructive": false,
+          "idempotent": true,
+          "read_only": true,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/query/output": {
+      "post": {
+        "description": "Returns up to 32 KiB of the saved output of a command, of a run, or of the service log; the encoded answer is at most 32 KiB.",
+        "operationId": "query_output",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "description": "The command whose output to read.",
+                    "type": "string"
+                  },
+                  "contains": {
+                    "description": "Log only: keep the records that contain this text, such as a run or command id.",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "Byte offset to start at, the next of the previous answer; not with log.",
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "log": {
+                    "description": "True to read the service log.",
+                    "type": "boolean"
+                  },
+                  "module": {
+                    "description": "Log only: keep the records of this module.",
+                    "type": "string"
+                  },
+                  "position": {
+                    "description": "Log only: the next_position of the previous answer; empty starts at the oldest record.",
+                    "type": "string"
+                  },
+                  "run": {
+                    "description": "The run of a session whose output to read.",
+                    "type": "string"
+                  },
+                  "since": {
+                    "description": "Log only: RFC 3339 time, inclusive.",
+                    "type": "string"
+                  },
+                  "stream": {
+                    "description": "stdout (default) or stderr; not with log.",
+                    "type": "string"
+                  },
+                  "until": {
+                    "description": "Log only: RFC 3339 time, exclusive.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "The target and where to start.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/queryOutputOut"
+                }
+              }
+            },
+            "description": "A piece of the output."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The kind is unknown (intake.unknown-kind), or the record does not exist (intake.not-found)."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The module that keeps the kind failed; the detail names the module."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Read saved output",
+        "x-speed-mcp": {
+          "description": "Read the saved output of a command (command), of one run of a session (run), or of the service log (log: true), at most 32 KiB per call counted as encoded, so text full of quotes, newlines or control characters comes in smaller pieces; truncated true tells that the answer stopped early. Pass the next of the answer as from (next_position as position for the log) to read on; ended tells that no more output will come.",
+          "destructive": false,
+          "idempotent": true,
+          "read_only": true,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/query/overview": {
+      "post": {
+        "description": "Returns item counts by state, pending items without an answer, current anomalies, waiting units and whether dispatch is stopped.",
+        "operationId": "query_overview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "project": {
+                    "description": "The project; empty for every project.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "description": "The project; no body or an empty project for every project."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/queryOverviewOut"
+                }
+              }
+            },
+            "description": "The overview."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A module the overview reads failed; the detail names the module."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Overview of a project or of every project",
+        "x-speed-mcp": {
+          "description": "Overview of one project, or of every project when project is empty: item counts by state, pending items without an answer, current anomalies, the waiting units and what each waits for, and whether dispatch is stopped. Each list holds at most 100 entries, titles and summaries at most 200 characters, and the answer at most 32 KiB; a list that lost entries carries truncated true, and the answer does too when the size cut it.",
+          "destructive": false,
+          "idempotent": true,
+          "read_only": true,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    },
+    "/api/tools/intake/session/tell": {
+      "post": {
+        "description": "Registers the words in the user's name and hands them to the session; answers at once with their identifier and outcome.",
+        "operationId": "session_tell",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "description": "Your identifier for these words, unique in this conversation: a call repeated with the same key returns the first result and says nothing again. At most 218 bytes, no blanks or control characters.",
+                    "type": "string"
+                  },
+                  "session": {
+                    "description": "The identifier of the session to speak to.",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "The words to say.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "session",
+                  "text"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Your key, the target session and the words.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/tellOut"
+                }
+              }
+            },
+            "description": "The identifier and outcome of the words."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request carries no recognised run."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller is not an assistant session."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The caller's conversation is being or has been discarded."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body is over the endpoint's limit"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "flow failed to take the words; try again with the same key."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Say something to another session",
+        "x-speed-mcp": {
+          "description": "Say something to another session in the user's name. It answers at once, without waiting for a reply: delivered (the session is running and got the words), handed-to-engine (it is not running and gets them when it resumes) or ended (it cannot get them; reason says why). An answer arrives later in this conversation; query_get with kind intake.tells and the returned id shows the words with every answer. Use a new key for new words; after a failure, call again with the same key.",
+          "destructive": false,
+          "idempotent": true,
+          "read_only": false,
+          "servers": [
+            "deepflow"
+          ]
+        }
+      }
+    }
+  }
+}

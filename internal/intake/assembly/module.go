@@ -20,6 +20,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/intake/migrations"
+	"github.com/wangzw/deepflow/internal/intake/openapi"
 	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/reconcile"
 )
@@ -96,7 +97,7 @@ func Module(o Options) core.Module {
 		},
 		Resources: []any{
 			db.Migrations{FS: migrations.FS},
-			speedhttp.Spec{Endpoint: o.ToolsEndpoint},
+			speedhttp.Spec{Endpoint: o.ToolsEndpoint, Document: openapi.Tools},
 			// Instructions reads no field of the assembly.
 			mcp.Instructions{Server: intake.MCPServerName, Text: (*intake.Assembly)(nil).Instructions()},
 		},
