@@ -777,6 +777,7 @@ sequenceDiagram
 | 核对凭证、同步凭证目录和启动之前取值 | 已实现 | `internal/exec/internal/cred` |
 | 汇总自设的变量和检查凭证的名字 | 已实现 | `internal/exec/internal/cred` |
 | 取用凭证的记录 | 已实现 | `internal/exec/credentialuses`：按沙箱读出审计里的取用和签名，签名和助手程序的应答在同一次查询里按对象读，对象为空的旧记录另按明细读，按指纹反查主机名；`internal/exec/kinds` 的 `exec.credential_fetch`：查 `exec` 自己记的取用记录 |
+| 查沙箱和命令的种类 | 已实现 | `internal/exec/kinds` 的 `exec.sandbox` 和 `exec.command`：查 `exec` 的沙箱记录、以前的后端标识和命令记录 |
 | 读写文件 | 已实现 | `internal/exec/internal/files`、`internal/exec/internal/hostfs` |
 | 服务启动时的核对 | 已实现 | `internal/exec/internal/startup`：排队的记为丢失，其余没有结束的按登记的先后接上或重发；`internal/exec/assembly`：在依赖 `exec` 的模块启动之前做完 |
 | 模块的装配和接入 host | 已实现 | `internal/exec/assembly`：模块的几份描述、对 `external` 的适配器、启动时声明自设的变量；`internal/host/wire_exec.go`：接入 host |

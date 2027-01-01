@@ -482,7 +482,7 @@ func TestModuleKinds(t *testing.T) {
 		if len(sources) != 1 {
 			return fmt.Errorf("%d query kind sources, want 1", len(sources))
 		}
-		if got, want := kindNames(sources[0].Kinds()), []string{"exec.credential_fetch"}; !slices.Equal(got, want) {
+		if got, want := kindNames(sources[0].Kinds()), []string{"exec.command", "exec.credential_fetch", "exec.sandbox"}; !slices.Equal(got, want) {
 			return fmt.Errorf("kinds %v, want %v", got, want)
 		}
 		for _, k := range sources[0].Kinds() {
