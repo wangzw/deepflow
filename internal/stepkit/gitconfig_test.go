@@ -1,0 +1,656 @@
+package stepkit
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"unsafe"
+)
+
+// plant sets key in the given scope of repo: local, worktree, include (a file the local
+// configuration includes) or global.
+func (fx *fixture) plant(repo, scope, key, value string) {
+	fx.t.Helper()
+	switch scope {
+	case "local":
+		fx.git(repo, "config", key, value)
+	case "worktree":
+		fx.git(repo, "config", "extensions.worktreeConfig", "true")
+		fx.git(repo, "config", "--worktree", key, value)
+	case "include":
+		included := fx.path("included.gitconfig")
+		fx.git(fx.dir, "config", "-f", included, key, value)
+		fx.git(repo, "config", "include.path", included)
+	case "global":
+		fx.git(fx.dir, "config", "-f", fx.path("global.gitconfig"), key, value)
+	default:
+		fx.t.Fatalf("unknown scope %q", scope)
+	}
+}
+
+// runOnTerminal runs plain git in dir with its standard streams on a new pseudo-terminal
+// and ignores how it ends.
+func (fx *fixture) runOnTerminal(dir string, args ...string) {
+	fx.t.Helper()
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		fx.t.Skipf("opening a pseudo-terminal is implemented for linux/amd64 and linux/arm64, not %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	const tiocsptlck, tiocgptn = 0x40045431, 0x80045430
+	ptmx, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	defer ptmx.Close()
+	var unlock int32
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, ptmx.Fd(), tiocsptlck, uintptr(unsafe.Pointer(&unlock))); errno != 0 {
+		fx.t.Fatal(errno)
+	}
+	var n uint32
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, ptmx.Fd(), tiocgptn, uintptr(unsafe.Pointer(&n))); errno != 0 {
+		fx.t.Fatal(errno)
+	}
+	pts, err := os.OpenFile("/dev/pts/"+strconv.FormatUint(uint64(n), 10), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	defer pts.Close()
+	go func() { _, _ = io.Copy(io.Discard, ptmx) }()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(slices.Clone(fx.env), "TERM=xterm")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = pts, pts, pts
+	_ = cmd.Run()
+}
+
+// TestGitNoHooks checks that hooks in .git/hooks, in a local core.hooksPath and defined in
+// configuration do not run through Git, and that a repository with hooks is not refused.
+func TestGitNoHooks(t *testing.T) {
+	t.Parallel()
+	hooks := []string{"pre-commit", "commit-msg", "post-commit", "reference-transaction", "post-checkout", "pre-push"}
+	plantDir := func(fx *fixture, dir string) {
+		for _, h := range hooks {
+			fx.programAt(filepath.Join(dir, h), "hook", "")
+		}
+	}
+	cases := []struct {
+		name  string
+		plant func(fx *fixture, repo string)
+	}{
+		{"hooks directory", func(fx *fixture, repo string) { plantDir(fx, filepath.Join(repo, ".git", "hooks")) }},
+		{"local core.hooksPath", func(fx *fixture, repo string) {
+			dir := fx.path("hooks")
+			plantDir(fx, dir)
+			fx.git(repo, "config", "core.hooksPath", dir)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			control := newFixture(t)
+			repo := control.repo("repo")
+			bare := control.bare("bare")
+			c.plant(control, repo)
+			control.git(repo, "commit", "-q", "--allow-empty", "-m", "c")
+			control.git(repo, "worktree", "add", "-q", "-b", "wt", control.path("wt"))
+			control.git(repo, "update-ref", "refs/heads/u", "HEAD")
+			control.git(repo, "push", "-q", "--", fileURL(bare), "HEAD:refs/heads/pushed")
+			got := control.marks("hook")
+			for _, h := range hooks {
+				if !got[h] {
+					t.Fatalf("control: hook %s did not run with plain git; the fixture is broken", h)
+				}
+			}
+
+			fx := newFixture(t)
+			repo = fx.repo("repo")
+			bare = fx.bare("bare")
+			c.plant(fx, repo)
+			g := fx.runner(fileURL(bare))
+			ctx := t.Context()
+			for _, args := range [][]string{
+				{"commit", "-q", "--allow-empty", "-m", "c"},
+				{"worktree", "add", "-q", "-b", "wt", fx.path("wt")},
+				{"update-ref", "refs/heads/u", "HEAD"},
+			} {
+				if _, err := g.Run(ctx, repo, args...); err != nil {
+					t.Fatalf("git %q: %v", args, err)
+				}
+			}
+			if _, err := g.Push(ctx, repo, []string{"--quiet"}, "HEAD:refs/heads/pushed"); err != nil {
+				t.Fatal(err)
+			}
+			if fx.ran("hook") {
+				t.Errorf("hooks ran through Git: %v", fx.marks("hook"))
+			}
+		})
+	}
+
+	t.Run("config-defined hooks", func(t *testing.T) {
+		t.Parallel()
+		names := []string{"a=b", "c d", "e.f"}
+		plant := func(fx *fixture, repo string) {
+			for _, n := range names {
+				fx.git(repo, "config", "hook."+n+".command", fx.program("config-hook", ""))
+				fx.git(repo, "config", "hook."+n+".event", "pre-commit")
+			}
+		}
+		control := newFixture(t)
+		repo := control.repo("repo")
+		plant(control, repo)
+		control.git(repo, "commit", "-q", "--allow-empty", "-m", "c")
+		supported := control.ran("config-hook")
+		if !supported {
+			t.Log("control: the installed git does not run config-defined hooks; only the effective configuration is checked")
+		}
+
+		fx := newFixture(t)
+		repo = fx.repo("repo")
+		plant(fx, repo)
+		g := fx.runner("")
+		if _, err := g.Run(t.Context(), repo, "commit", "-q", "--allow-empty", "-m", "c"); err != nil {
+			t.Fatal(err)
+		}
+		if supported && fx.ran("config-hook") {
+			t.Error("a config-defined hook ran through Git")
+		}
+		for _, n := range names {
+			out, err := g.Run(t.Context(), repo, "config", "--get", "hook."+n+".enabled")
+			if err != nil || strings.TrimSpace(string(out)) != "false" {
+				t.Errorf("hook.%s.enabled = %q, %v; want false", n, out, err)
+			}
+		}
+	})
+}
+
+// refusal is one key of the refusal table planted in a test repository.
+type refusal struct {
+	key, value string
+	// want is the key as UnsafeConfigError names it.
+	want string
+	url  string
+	// plain starts the key's program with plain git.
+	plain func() error
+	// step starts the same through a Git.
+	step func(ctx context.Context, g *Git) error
+	// ran reports whether the program ran or the decoy was reached.
+	ran func() bool
+}
+
+func refusalCases() []struct {
+	name    string
+	prepare func(fx *fixture, repo string) refusal
+} {
+	// driven commits .gitattributes naming driver x for f, commits f and then changes it.
+	driven := func(fx *fixture, repo string) {
+		fx.commitFile(repo, ".gitattributes", "f filter=x diff=x merge=x\n")
+		fx.commitFile(repo, "f", "base\n")
+		fx.write(filepath.Join(repo, "f"), "changed\n")
+	}
+	program := func(fx *fixture) func() bool { return func() bool { return fx.ran("program") } }
+	local := func(key, want string, args ...string) func(fx *fixture, repo string) refusal {
+		return func(fx *fixture, repo string) refusal {
+			driven(fx, repo)
+			return refusal{
+				key: key, value: fx.program("program", ""), want: want,
+				plain: func() error { _, err := fx.run(repo, "", nil, args...); return err },
+				step:  func(ctx context.Context, g *Git) error { _, err := g.Run(ctx, repo, args...); return err },
+				ran:   program(fx),
+			}
+		}
+	}
+	// decoys returns a registered repository and a decoy holding refs/heads/decoy-only.
+	decoys := func(fx *fixture) (registered, decoy string) {
+		registered, decoy = fx.bare("registered"), fx.bare("decoy")
+		seed := fx.repo("seed")
+		fx.git(seed, "push", "-q", fileURL(registered), "HEAD:refs/heads/main")
+		fx.git(seed, "push", "-q", fileURL(decoy), "HEAD:refs/heads/decoy-only")
+		return registered, decoy
+	}
+	fetchDecoy := func(fx *fixture, repo, url string, r refusal) refusal {
+		r.url = url
+		r.plain = func() error {
+			_, err := fx.run(repo, "", nil, "fetch", "-q", "--", url, "+refs/heads/*:refs/remotes/fetched/*")
+			return err
+		}
+		r.step = func(ctx context.Context, g *Git) error {
+			_, err := g.Fetch(ctx, repo, nil, "+refs/heads/*:refs/remotes/fetched/*")
+			return err
+		}
+		r.ran = func() bool { return fx.hasRef(repo, "refs/remotes/fetched/decoy-only") }
+		return r
+	}
+	return []struct {
+		name    string
+		prepare func(fx *fixture, repo string) refusal
+	}{
+		{"filter.x.clean", local("filter.x.clean", "filter.x.clean", "add", "f")},
+		{"filter.x.process", local("filter.x.process", "filter.x.process", "add", "f")},
+		{"filter.x.smudge", func(fx *fixture, repo string) refusal {
+			r := local("filter.x.smudge", "filter.x.smudge", "checkout", "--", "f")(fx, repo)
+			if err := os.Remove(filepath.Join(repo, "f")); err != nil {
+				fx.t.Fatal(err)
+			}
+			return r
+		}},
+		{"merge.x.driver", func(fx *fixture, repo string) refusal {
+			r := local("merge.x.driver", "merge.x.driver", "merge", "-q", "--no-edit", "side")(fx, repo)
+			fx.git(repo, "switch", "-q", "-c", "side")
+			fx.git(repo, "commit", "-q", "-am", "side")
+			fx.git(repo, "switch", "-q", "main")
+			fx.write(filepath.Join(repo, "f"), "main\n")
+			fx.git(repo, "commit", "-q", "-am", "main")
+			return r
+		}},
+		{"diff.x.command", local("diff.x.command", "diff.x.command", "diff")},
+		{"diff.x.textconv", local("diff.x.textconv", "diff.x.textconv", "diff")},
+		{"diff.external", local("diff.external", "diff.external", "diff")},
+		{"url.<base>.insteadOf", func(fx *fixture, repo string) refusal {
+			registered, decoy := decoys(fx)
+			return fetchDecoy(fx, repo, fileURL(registered), refusal{
+				key: "url." + fileURL(decoy) + ".insteadOf", value: fileURL(registered),
+				want: "url." + fileURL(decoy) + ".insteadof",
+			})
+		}},
+		{"url.<base>.pushInsteadOf", func(fx *fixture, repo string) refusal {
+			registered, decoy := decoys(fx)
+			url := fileURL(registered)
+			return refusal{
+				key: "url." + fileURL(decoy) + ".pushInsteadOf", value: url,
+				want: "url." + fileURL(decoy) + ".pushinsteadof", url: url,
+				plain: func() error {
+					_, err := fx.run(repo, "", nil, "push", "-q", "--", url, "HEAD:refs/heads/pushed")
+					return err
+				},
+				step: func(ctx context.Context, g *Git) error {
+					_, err := g.Push(ctx, repo, nil, "HEAD:refs/heads/pushed")
+					return err
+				},
+				ran: func() bool { return fx.hasRef(decoy, "refs/heads/pushed") },
+			}
+		}},
+		{"remote.<registered URL>.url", func(fx *fixture, repo string) refusal {
+			registered, decoy := decoys(fx)
+			return fetchDecoy(fx, repo, fileURL(registered), refusal{
+				key: "remote." + fileURL(registered) + ".url", value: fileURL(decoy),
+				want: "remote." + fileURL(registered) + ".url",
+			})
+		}},
+	}
+}
+
+// TestGitRejectsExternalProgramConfig checks that every key of the refusal table set in
+// repository scope makes Git refuse without running the program, that keys are named
+// without URL userinfo, and that the same keys in global or command scope are accepted.
+// The HTTPS settings run no program; for them it checks the refusal in repository scope
+// and that git sees them unrefused in global, system and command scope.
+func TestGitRejectsExternalProgramConfig(t *testing.T) {
+	t.Parallel()
+	for _, c := range refusalCases() {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			t.Run("control", func(t *testing.T) {
+				t.Parallel()
+				fx := newFixture(t)
+				repo := fx.repo("repo")
+				r := c.prepare(fx, repo)
+				fx.plant(repo, "local", r.key, r.value)
+				_ = r.plain()
+				if !r.ran() {
+					t.Fatal("plain git did not run the program; the fixture is broken")
+				}
+			})
+			for _, scope := range []string{"local", "worktree", "include"} {
+				t.Run(scope, func(t *testing.T) {
+					t.Parallel()
+					fx := newFixture(t)
+					repo := fx.repo("repo")
+					r := c.prepare(fx, repo)
+					fx.plant(repo, scope, r.key, r.value)
+					err := r.step(t.Context(), fx.runner(r.url))
+					var unsafeErr *UnsafeConfigError
+					if !errors.Is(err, ErrUnsafeConfig) || !errors.As(err, &unsafeErr) || !slices.Contains(unsafeErr.Keys, r.want) {
+						t.Fatalf("got %v, want an UnsafeConfigError naming %s", err, r.want)
+					}
+					if r.ran() {
+						t.Error("the program ran")
+					}
+				})
+			}
+			t.Run("global and command scope", func(t *testing.T) {
+				t.Parallel()
+				fx := newFixture(t)
+				repo := fx.repo("repo")
+				r := c.prepare(fx, repo)
+				fx.plant(repo, "global", r.key, r.value)
+				if _, err := fx.runner(r.url).Run(t.Context(), repo, "rev-parse", "HEAD"); err != nil {
+					t.Errorf("global scope: %v", err)
+				}
+				fx = newFixture(t)
+				repo = fx.repo("repo")
+				r = c.prepare(fx, repo)
+				g := fx.runner(r.url, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0="+r.key, "GIT_CONFIG_VALUE_0="+r.value)
+				if _, err := g.Run(t.Context(), repo, "rev-parse", "HEAD"); err != nil {
+					t.Errorf("command scope: %v", err)
+				}
+			})
+		})
+	}
+
+	t.Run("userinfo removed from keys", func(t *testing.T) {
+		t.Parallel()
+		fx := newFixture(t)
+		repo := fx.repo("repo")
+		registered := fx.bare("registered")
+		fx.git(repo, "config", "url.https://user:s3cret@decoy.invalid/.insteadOf", fileURL(registered))
+		_, err := fx.runner(fileURL(registered)).Fetch(t.Context(), repo, nil)
+		var unsafeErr *UnsafeConfigError
+		if !errors.As(err, &unsafeErr) || !slices.Equal(unsafeErr.Keys, []string{"url.https://decoy.invalid/.insteadof"}) {
+			t.Fatalf("got %v, want the key without userinfo", err)
+		}
+		if strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("error %q contains the userinfo", err)
+		}
+	})
+
+	t.Run("legacy remote file", func(t *testing.T) {
+		t.Parallel()
+		const url = "git@stepkit-host:repo"
+		fx := newFixture(t)
+		decoy := fx.bare("decoy")
+		seed := fx.repo("seed")
+		fx.git(seed, "push", "-q", fileURL(decoy), "HEAD:refs/heads/decoy-only")
+		control, repo := fx.repo("control"), fx.repo("repo")
+		for _, r := range []string{control, repo} {
+			fx.write(filepath.Join(r, ".git", "remotes", url), "URL: "+fileURL(decoy)+"\n")
+		}
+		_, _ = fx.run(control, "", nil, "fetch", "-q", "--", url, "+refs/heads/*:refs/remotes/fetched/*")
+		if !fx.hasRef(control, "refs/remotes/fetched/decoy-only") {
+			t.Fatal("control: plain git did not use the legacy remote file; the fixture is broken")
+		}
+		_, err := fx.runner(url).Fetch(t.Context(), repo, nil, "+refs/heads/*:refs/remotes/fetched/*")
+		var unsafeErr *UnsafeConfigError
+		if !errors.As(err, &unsafeErr) || !slices.Equal(unsafeErr.Keys, []string{"remotes/stepkit-host:repo"}) {
+			t.Fatalf("got %v, want an UnsafeConfigError naming remotes/stepkit-host:repo", err)
+		}
+		if fx.hasRef(repo, "refs/remotes/fetched/decoy-only") {
+			t.Error("the decoy was fetched")
+		}
+	})
+
+	t.Run("https settings", func(t *testing.T) {
+		t.Parallel()
+		for _, s := range httpsSettings() {
+			t.Run(s.key, func(t *testing.T) {
+				t.Parallel()
+				for _, scope := range []string{"local", "worktree", "include"} {
+					t.Run(scope, func(t *testing.T) {
+						t.Parallel()
+						fx := newFixture(t)
+						repo := fx.repo("repo")
+						fx.plant(repo, scope, s.key, s.value)
+						_, err := fx.runner("").Run(t.Context(), repo, "rev-parse", "HEAD")
+						var unsafeErr *UnsafeConfigError
+						if !errors.Is(err, ErrUnsafeConfig) || !errors.As(err, &unsafeErr) || !slices.Equal(unsafeErr.Keys, []string{s.want}) {
+							t.Fatalf("got %v, want an UnsafeConfigError naming %s", err, s.want)
+						}
+						if strings.Contains(err.Error(), "s3cret") {
+							t.Errorf("error %q contains the userinfo", err)
+						}
+					})
+				}
+				for _, scope := range []string{"global", "system", "command"} {
+					t.Run(scope, func(t *testing.T) {
+						t.Parallel()
+						fx := newFixture(t)
+						repo := fx.repo("repo")
+						var extraEnv []string
+						switch scope {
+						case "global":
+							fx.plant(repo, "global", s.key, s.value)
+						case "system":
+							system := fx.path("system.gitconfig")
+							fx.git(fx.dir, "config", "-f", system, s.key, s.value)
+							extraEnv = []string{"GIT_CONFIG_NOSYSTEM=0", "GIT_CONFIG_SYSTEM=" + system}
+						case "command":
+							extraEnv = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=" + s.key, "GIT_CONFIG_VALUE_0=" + s.value}
+						}
+						out, err := fx.runner("", extraEnv...).Run(t.Context(), repo, "config", "--show-scope", "--get", s.key)
+						if err != nil {
+							t.Fatalf("%s scope: %v", scope, err)
+						}
+						if got, want := strings.TrimSpace(string(out)), scope+"\t"+s.value; got != want {
+							t.Errorf("git saw %q, want %q", got, want)
+						}
+					})
+				}
+			})
+		}
+	})
+}
+
+// httpsSetting is a key that changes where HTTPS connections go, how certificates are
+// checked or what a request carries, with a value for it and the name the refusal gives it.
+type httpsSetting struct {
+	key, value, want string
+}
+
+// httpsSettings returns every key of the HTTPS category in the general form and in the
+// per-URL form; the per-URL base carries userinfo, which the refusal must not name.
+func httpsSettings() []httpsSetting {
+	const base, named = "https://user:s3cret@example.invalid/", "https://example.invalid/"
+	var settings []httpsSetting
+	for _, v := range []struct{ variable, value string }{
+		{"sslVerify", "false"},
+		{"sslCAInfo", "/nonexistent/ca.pem"},
+		{"sslCAPath", "/nonexistent/certs"},
+		{"proxy", "http://proxy.invalid:3128"},
+		{"curloptResolve", "example.invalid:443:127.0.0.1"},
+		{"extraHeader", "Authorization: Bearer decoy"},
+		{"cookieFile", "/nonexistent/cookies.txt"},
+		{"sslCipherList", "NULL"},
+	} {
+		lower := strings.ToLower(v.variable)
+		settings = append(settings,
+			httpsSetting{"http." + v.variable, v.value, "http." + lower},
+			httpsSetting{"http." + base + "." + v.variable, v.value, "http." + named + "." + lower})
+	}
+	return settings
+}
+
+// neutralised is one key of the cancellation table planted in a test repository.
+type neutralised struct {
+	config [][2]string
+	url    string
+	env    []string
+	// plain starts the program with plain git.
+	plain func()
+	// step starts the same through a Git; an error is allowed unless it is a refusal.
+	step func(ctx context.Context, g *Git) error
+	// ran reports whether the program ran; nil means the marker "program" exists.
+	ran func() bool
+	// check makes further assertions after step.
+	check func(t *testing.T)
+}
+
+func neutralisedCases(t *testing.T) []struct {
+	name    string
+	prepare func(fx *fixture, repo string) neutralised
+} {
+	// local plants config and starts args in repo.
+	local := func(fx *fixture, repo string, config [][2]string, args ...string) neutralised {
+		return neutralised{
+			config: config,
+			plain:  func() { _, _ = fx.run(repo, "", nil, args...) },
+			step:   func(ctx context.Context, g *Git) error { _, err := g.Run(ctx, repo, args...); return err },
+		}
+	}
+	signing := func(fx *fixture, key string) [][2]string {
+		return [][2]string{{key, "true"}, {"gpg.program", fx.program("program", "")}}
+	}
+	// signed writes a commit on top of HEAD that carries a signature header.
+	signed := func(fx *fixture, repo string) string {
+		body := "tree " + fx.git(repo, "rev-parse", "HEAD^{tree}") + "\nparent " + fx.git(repo, "rev-parse", "HEAD") +
+			"\nauthor t <t@e> 1700000000 +0000\ncommitter t <t@e> 1700000000 +0000\n" +
+			"gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n\nsigned\n"
+		return fx.gitInput(repo, body, "hash-object", "-t", "commit", "-w", "--stdin")
+	}
+	// remote returns a registered repository holding HEAD of repo as main.
+	remote := func(fx *fixture, repo string) string {
+		registered := fx.bare("registered")
+		fx.git(repo, "push", "-q", fileURL(registered), "HEAD:refs/heads/main")
+		fx.git(repo, "commit", "-q", "--allow-empty", "-m", "ahead")
+		return fileURL(registered)
+	}
+	remoteStep := func(fx *fixture, dir string, n neutralised, method string, args ...string) neutralised {
+		n.plain = func() { _, _ = fx.run(dir, "", n.env, append([]string{method, "-q", "--", n.url}, args...)...) }
+		n.step = func(ctx context.Context, g *Git) error {
+			var err error
+			switch method {
+			case "fetch":
+				_, err = g.Fetch(ctx, dir, nil, args...)
+			case "push":
+				_, err = g.Push(ctx, dir, nil, args...)
+			default:
+				_, err = g.LsRemote(ctx, dir, nil, args...)
+			}
+			return err
+		}
+		return n
+	}
+	return []struct {
+		name    string
+		prepare func(fx *fixture, repo string) neutralised
+	}{
+		{"core.fsmonitor", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, [][2]string{{"core.fsmonitor", fx.program("program", "")}}, "status")
+		}},
+		{"core.pager", func(fx *fixture, repo string) neutralised {
+			n := local(fx, repo, [][2]string{{"core.pager", fx.program("program", "")}}, "log")
+			n.plain = func() { fx.runOnTerminal(repo, "log") }
+			return n
+		}},
+		{"core.editor", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, [][2]string{{"core.editor", fx.program("program", "")}}, "commit", "-q", "--allow-empty", "-m", "e", "-e")
+		}},
+		{"sequence.editor", func(fx *fixture, repo string) neutralised {
+			fx.git(repo, "commit", "-q", "--allow-empty", "-m", "second")
+			return local(fx, repo, [][2]string{{"sequence.editor", fx.program("program", "")}}, "rebase", "-q", "-i", "HEAD~1")
+		}},
+		{"core.askPass", func(fx *fixture, repo string) neutralised {
+			n := neutralised{config: [][2]string{{"core.askPass", fx.program("program", "")}}, url: authServer(t)}
+			n.env = []string{"GIT_SSL_NO_VERIFY=1", "GIT_TERMINAL_PROMPT=0"}
+			return remoteStep(fx, repo, n, "ls-remote")
+		}},
+		{"commit.gpgSign", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, signing(fx, "commit.gpgSign"), "commit", "-q", "--allow-empty", "-m", "s")
+		}},
+		{"tag.gpgSign", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, signing(fx, "tag.gpgSign"), "tag", "-m", "t", "signed")
+		}},
+		{"tag.forceSignAnnotated", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, signing(fx, "tag.forceSignAnnotated"), "tag", "-m", "t", "annotated")
+		}},
+		{"push.gpgSign", func(fx *fixture, repo string) neutralised {
+			url := remote(fx, repo)
+			fx.git(strings.TrimPrefix(url, "file://"), "config", "receive.certNonceSeed", "stepkit")
+			return remoteStep(fx, repo, neutralised{config: signing(fx, "push.gpgSign"), url: url}, "push", "HEAD:refs/heads/signed")
+		}},
+		{"log.showSignature", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, signing(fx, "log.showSignature"), "log", "-1", signed(fx, repo))
+		}},
+		{"merge.verifySignatures", func(fx *fixture, repo string) neutralised {
+			return local(fx, repo, signing(fx, "merge.verifySignatures"), "merge", "-q", "--ff-only", signed(fx, repo))
+		}},
+		{"core.alternateRefsCommand", func(fx *fixture, repo string) neutralised {
+			url := remote(fx, repo)
+			shared := fx.path("shared")
+			fx.git(fx.dir, "clone", "-q", "--shared", repo, shared)
+			n := neutralised{config: [][2]string{{"core.alternateRefsCommand", fx.program("program", "")}}, url: url}
+			n = remoteStep(fx, shared, n, "fetch", "main")
+			config := n.config
+			n.config = nil
+			for _, kv := range config {
+				fx.git(shared, "config", kv[0], kv[1])
+			}
+			return n
+		}},
+		{"fetch.bundleURI", func(fx *fixture, repo string) neutralised {
+			url := remote(fx, repo)
+			bundled := fx.repo("bundled")
+			fx.commitFile(bundled, "only-in-bundle", "bundle\n")
+			bundleOnly := fx.git(bundled, "rev-parse", "HEAD")
+			bundle := fx.path("stepkit.bundle")
+			fx.git(bundled, "bundle", "create", "-q", bundle, "main")
+			n := remoteStep(fx, repo, neutralised{config: [][2]string{{"fetch.bundleURI", fileURL(bundle)}}, url: url}, "fetch", "main")
+			n.ran = func() bool {
+				_, err := fx.run(repo, "", nil, "cat-file", "-e", bundleOnly)
+				return err == nil
+			}
+			return n
+		}},
+		{"core.sshCommand", func(fx *fixture, repo string) neutralised {
+			bin := fx.path("bin")
+			fx.programAt(filepath.Join(bin, "ssh"), "path-ssh", "exit 255")
+			n := neutralised{
+				config: [][2]string{{"core.sshCommand", fx.program("program", "exit 255")}},
+				url:    "ssh://stepkit.invalid/repo.git",
+				env:    []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")},
+			}
+			n = remoteStep(fx, repo, n, "ls-remote")
+			n.check = func(t *testing.T) {
+				if !fx.ran("path-ssh") {
+					t.Error("Git did not use ssh from PATH")
+				}
+			}
+			return n
+		}},
+	}
+}
+
+// TestGitNeutralisesExternalProgramConfig checks that every key of the cancellation table
+// set in local configuration runs no program through Git and does not cause a refusal.
+func TestGitNeutralisesExternalProgramConfig(t *testing.T) {
+	t.Parallel()
+	for _, c := range neutralisedCases(t) {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			prepare := func(fx *fixture) neutralised {
+				repo := fx.repo("repo")
+				n := c.prepare(fx, repo)
+				for _, kv := range n.config {
+					fx.git(repo, "config", kv[0], kv[1])
+				}
+				if n.ran == nil {
+					n.ran = func() bool { return fx.ran("program") }
+				}
+				return n
+			}
+			control := prepare(newFixture(t))
+			control.plain()
+			if !control.ran() {
+				t.Fatal("control: plain git did not run the program; the fixture is broken")
+			}
+			fx := newFixture(t)
+			n := prepare(fx)
+			err := n.step(t.Context(), fx.runner(n.url, n.env...))
+			if errors.Is(err, ErrUnsafeConfig) {
+				t.Fatalf("refused: %v", err)
+			}
+			if n.ran() {
+				t.Errorf("the program ran through Git (error %v)", err)
+			}
+			if n.check != nil {
+				n.check(t)
+			}
+		})
+	}
+}
