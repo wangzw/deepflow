@@ -150,15 +150,19 @@ func DecodeConfig(ctx context.Context, data []byte) (Config, error) {
 	return cfg, nil
 }
 
-// readConfigFile reads file through a root opened on its directory, so that a
-// symbolic link to a file outside that directory is refused.
+// readConfigFile resolves symbolic links in file, then reads the file it names
+// through a root opened on its directory.
 func readConfigFile(file string) ([]byte, error) {
-	root, err := os.OpenRoot(filepath.Dir(file))
+	resolved, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(resolved))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return root.ReadFile(filepath.Base(file))
+	return root.ReadFile(filepath.Base(resolved))
 }
 
 func fileProblem(err error) ConfigProblem {
