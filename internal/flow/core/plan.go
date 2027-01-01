@@ -217,10 +217,12 @@ type PolicyWrite struct {
 }
 
 // PauseWrite starts a user's pause of the project at At, or with Resumed ends
-// the pause in force at At (row 项目的暂停).
+// the pause in force at At (row 项目的暂停). Control is the control that asked
+// for it, stored with the pause or with its end.
 type PauseWrite struct {
 	At      time.Time
 	Resumed bool
+	Control ids.IdempotencyKey
 }
 
 // DispatchStopWrite starts the stop of Stop.Reason or updates its retry time,

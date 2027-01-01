@@ -339,6 +339,41 @@ func HoldNaming(counterpart ids.ItemID, released bool) UnitEdit {
 	}
 }
 
+// HoldOf adds an open hold of the reason on the unit, with mark as what the
+// engine recorded about it. The hold's identifier is made from the reason and
+// the number of holds the unit has.
+func HoldOf(reason flow.HoldReason, mark core.HoldMark) UnitEdit {
+	return func(u *core.UnitView) {
+		id := port.HoldID(fmt.Sprintf("hold-%s-%d", reason, len(u.Ledger.Holds)))
+		u.Ledger.Holds = append(u.Ledger.Holds, port.Hold{ID: id, Item: u.Ledger.ID, Reason: string(reason)})
+		if u.Flow.Engine.Holds == nil {
+			u.Flow.Engine.Holds = map[port.HoldID]core.HoldMark{}
+		}
+		u.Flow.Engine.Holds[id] = mark
+	}
+}
+
+// TaskHoldOf adds an open hold of the reason on the task.
+func TaskHoldOf(reason flow.HoldReason) TaskEdit {
+	return func(t *core.TaskView) {
+		id := port.HoldID(fmt.Sprintf("hold-%s-%d", reason, len(t.Ledger.Holds)))
+		t.Ledger.Holds = append(t.Ledger.Holds, port.Hold{ID: id, Item: t.Ledger.ID, Reason: string(reason)})
+	}
+}
+
+// PausedProject pauses the project from since.
+func PausedProject(since time.Time) Option {
+	return func(s *core.Snapshot) { s.ProjectView.PausedSince = &since }
+}
+
+// WithDispatchStop adds a stop of dispatch for the reason, begun at the
+// snapshot's time with no retry time.
+func WithDispatchStop(reason flow.DispatchStopReason) Option {
+	return func(s *core.Snapshot) {
+		s.ProjectView.DispatchStops = append(s.ProjectView.DispatchStops, core.DispatchStop{Reason: reason, Since: s.Now})
+	}
+}
+
 // WithSession adds the session id of the role on the object, not ended and
 // without a run; edits change it. A later option with the same identifier
 // replaces it.

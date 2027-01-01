@@ -1,6 +1,7 @@
 package coretest_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -365,5 +366,51 @@ func TestWithHeldDelivery(t *testing.T) {
 			}()
 			coretest.NewSnapshot(project, now, coretest.WithHeldDelivery(bad))
 		})
+	}
+}
+
+// TestHoldOf checks that a hold added to a unit or a task reads back with its
+// reason and mark, and that it changes neither state.
+func TestHoldOf(t *testing.T) {
+	mark := core.HoldMark{Report: 7, ReReview: true}
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithUnit(unit, flow.UnitImplementing,
+			coretest.HoldOf(flow.HoldHalted, mark), coretest.HoldOf(flow.HoldAwaitingReReview, core.HoldMark{})),
+		coretest.WithTask(task, flow.TaskAwaitingUnits, coretest.TaskHoldOf(flow.HoldHalted)),
+	)
+	u := s.Units[unit]
+	if len(u.Ledger.Holds) != 2 || u.Ledger.Holds[0].ID == u.Ledger.Holds[1].ID {
+		t.Fatalf("holds = %+v, want two with different identifiers", u.Ledger.Holds)
+	}
+	h := u.Ledger.Holds[0]
+	if h.Reason != string(flow.HoldHalted) || h.Item != unit || h.ReleasedAt != nil {
+		t.Errorf("hold = %+v", h)
+	}
+	if got := u.Flow.Engine.Holds[h.ID]; !reflect.DeepEqual(got, mark) {
+		t.Errorf("mark = %+v, want %+v", got, mark)
+	}
+	if st, err := s.UnitState(unit); err != nil || st != flow.UnitImplementing {
+		t.Errorf("unit state %q, %v", st, err)
+	}
+	th := s.Tasks[task].Ledger.Holds
+	if len(th) != 1 || th[0].Reason != string(flow.HoldHalted) || th[0].Item != task || th[0].ReleasedAt != nil {
+		t.Errorf("task holds = %+v", th)
+	}
+	if st, err := s.TaskState(task); err != nil || st != flow.TaskAwaitingUnits {
+		t.Errorf("task state %q, %v", st, err)
+	}
+}
+
+// TestPausedProject checks the project pause and dispatch stop options.
+func TestPausedProject(t *testing.T) {
+	since := now.Add(-time.Hour)
+	s := coretest.NewSnapshot(project, now,
+		coretest.PausedProject(since), coretest.WithDispatchStop(flow.DispatchStopUsageLimit))
+	if p := s.ProjectView.PausedSince; p == nil || !p.Equal(since) {
+		t.Errorf("PausedSince = %v, want %v", p, since)
+	}
+	ds := s.ProjectView.DispatchStops
+	if len(ds) != 1 || ds[0].Reason != flow.DispatchStopUsageLimit || !ds[0].Since.Equal(now) || ds[0].RetryAt != nil {
+		t.Errorf("DispatchStops = %+v", ds)
 	}
 }
