@@ -583,7 +583,8 @@ func yieldedIn(events []Event, cause YieldCause) bool {
 // left out, since it only ever hands out one not in use. Ended segments are written only while a result in flight
 // can still reach them (keptSegments), and, in a scenario that gives NoChange, what it reads of the voided ones
 // (voidedTips). The actions in flight and the pushed branches are written as multisets.
-// keyRules lists the fields left out or reduced; a report's times are reduced to its expiry.
+// keyRules lists the fields left out or reduced; a report's times are reduced to its expiry, a segment's poll time
+// to whether a read is due, and the branch's check usage to the usage a claim gets from it.
 func (sc *scenario) key(w world, buf []byte) []byte {
 	k := sc.keyWriter(buf)
 	k.world(&w)
@@ -648,6 +649,7 @@ var keyRules = map[keyField]keyRule{
 	fieldOf[BoardingEntry]("BlockingSince"): keyPresence,
 	fieldOf[Segment]("StatusTimes"):         keySkip,
 	fieldOf[Segment]("Position"):            keyRank,
+	fieldOf[Segment]("PolledAt"):            keySkip,
 	fieldOf[Check]("Started"):               keySkip,
 	fieldOf[Check]("Finished"):              keySkip,
 	fieldOf[TrainReport]("IssuedAt"):        keySkip,
@@ -800,6 +802,9 @@ func (k *keyWriter) world(w *world) {
 	for i := range w.State.Reports {
 		k.buf = append(k.buf, expiry(w, &w.State.Reports[i]))
 	}
+	for _, i := range keptSegments(&w.State, w.Flights) {
+		k.bool(w.State.pollDue(&w.State.Segments[i], w.Now))
+	}
 }
 
 func (k *keyWriter) state(s *State, flights []Action) {
@@ -810,6 +815,7 @@ func (k *keyWriter) state(s *State, flights []Action) {
 	k.str(string(b.FailingCommit))
 	k.str(string(b.LastPassingCommit))
 	k.bool(b.WaiveRefused)
+	k.int(int64(max(b.CheckUsage, 1)))
 	k.actionKey(b.TipRead)
 	k.str(string(b.FetchedTip))
 	k.str(string(b.FetchedAgainst))
@@ -863,6 +869,8 @@ func (k *keyWriter) state(s *State, flights []Action) {
 		k.actionKey(p.CredentialsKey)
 		k.bool(p.CredentialsChecked)
 	}
+	k.bool(s.Capacity.Provided)
+	k.int(int64(s.Capacity.Grant))
 	k.int(int64(s.NextSequence))
 	k.int(int64(s.NextReport))
 	units := slices.Sorted(maps.Keys(s.ForeignLanded))

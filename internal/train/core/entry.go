@@ -66,7 +66,7 @@ func Apply(s State, in Input, now time.Time) Decision {
 }
 
 // Round runs one round of processing of the target branch at time now and returns the decision. It does not
-// modify s.
+// modify s. Checks start within s.Capacity, and the returned state's grant is lowered by what they use.
 func Round(s State, now time.Time) Decision {
 	d := &decider{state: s.Clone(), now: now}
 	// Keep this order: each step relies on the tip read, conclusions and landings of the steps before it.

@@ -184,6 +184,8 @@ type State struct {
 	BaseChecks []BaseCheck
 	// YieldPreparation is the preparation under way for voiding held segments for a priority entry; nil when none.
 	YieldPreparation *YieldPreparation
+	// Capacity is the check capacity the runtime grants the branch for this round.
+	Capacity CapacityGrant
 	// NextSequence is the project-wide sequence number the next boarding entry gets.
 	NextSequence SequenceNumber
 	// NextReport is the project-wide number the next train report gets.
@@ -209,6 +211,9 @@ type TargetBranch struct {
 	LastPassingCommit CommitRef
 	// WaiveRefused tells that protection rules refused a landing after a waive, so waives are no longer accepted.
 	WaiveRefused bool
+	// CheckUsage is the number of checks in the latest check request of the branch whose conclusion was taken over;
+	// zero before any.
+	CheckUsage int
 	// TipRead is the key of the tip read in flight; empty when none.
 	TipRead ActionKey
 	// FetchedTip is the tip a fetch found for the branch when it differed from the recorded tip, then
@@ -377,6 +382,8 @@ type Segment struct {
 	CheckRequestLink string
 	// Checks are the checks of the check request.
 	Checks []Check
+	// PolledAt is when a read of the conclusion last found it pending; zero when none has.
+	PolledAt time.Time
 	// Retries counts the check retries of this segment.
 	Retries int
 	// Waiver is the waive of this segment; nil when not waived.
