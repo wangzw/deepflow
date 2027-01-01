@@ -579,7 +579,7 @@ func TestDispatchAdoptsRunHoldingKey(t *testing.T) {
 			if e := storedRow(t, ctx, r.h, conv, words); e.RunID != "run-1" {
 				t.Errorf("words given to run %q, want run-1", e.RunID)
 			}
-			if w := intake.LiveWatches(r.live); !slices.Contains(w, intake.LiveWatch{Conv: string(conv), Run: "run-1"}) {
+			if w := intake.LiveWatches(r.live); !slices.Contains(w, intake.FakeLiveWatch{Conv: string(conv), Run: "run-1"}) {
 				t.Errorf("watches = %+v, want run-1 followed", w)
 			}
 			if defects := r.logs.Records(slog.LevelError, "defect", `"run":"run-1"`, `"session":"session-1"`); len(defects) != 1 {
@@ -882,21 +882,21 @@ func TestDispatchWatchesLiveOutput(t *testing.T) {
 		r := newDispatchLineRig(t)
 		ctx, conv := r.talking(t, "hello")
 		r.wake(t, conv)
-		want := []intake.LiveWatch{{Conv: string(conv), Run: "run-1"}}
+		want := []intake.FakeLiveWatch{{Conv: string(conv), Run: "run-1"}}
 		if got := intake.LiveWatches(r.live); !slices.Equal(got, want) {
 			t.Fatalf("watches = %+v, want %+v", got, want)
 		}
 		_, ended := r.talking(t, "hello")
 		r.wake(t, ended)
 		r.apply(t, ctx, dispatchOutcome("run-2", dispatchValid()))
-		want = append(want, intake.LiveWatch{Conv: string(ended), Run: "run-2"})
+		want = append(want, intake.FakeLiveWatch{Conv: string(ended), Run: "run-2"})
 		calls := len(r.agent.Calls())
 
 		r.stopDispatcher(t, r.d)
 		r.d = r.startDispatcher(t)
 		dispatchSettled(t, "the watch at start", func() bool { return len(intake.LiveWatches(r.live)) > len(want) })
 		r.settle(t)
-		want = append(want, intake.LiveWatch{Conv: string(conv), Run: "run-1"})
+		want = append(want, intake.FakeLiveWatch{Conv: string(conv), Run: "run-1"})
 		if got := intake.LiveWatches(r.live); !slices.Equal(got, want) {
 			t.Errorf("watches = %+v, want %+v", got, want)
 		}

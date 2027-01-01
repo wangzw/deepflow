@@ -15,9 +15,6 @@ import (
 type (
 	DispatchConfig = dispatchConfig
 	RelayedReply   = relayedReply
-	DigestPosition = digestPosition
-	Digest         = digest
-	DigestRequest  = digestRequest
 	FakeDigester   = fakeDigester
 	FakeLive       = fakeLiveReplies
 	FakeSeq        = fakeSeq
@@ -180,17 +177,17 @@ type RenderCall struct {
 // NewFakeLive returns the live reply double of the intake tests.
 func NewFakeLive() *fakeLiveReplies { return &fakeLiveReplies{} }
 
-// LiveWatch is one watch call of the live reply double.
-type LiveWatch struct {
+// FakeLiveWatch is one watch call of the live reply double.
+type FakeLiveWatch struct {
 	Conv, Run string
 }
 
 // LiveWatches returns the watch calls in order.
-func LiveWatches(l *fakeLiveReplies) []LiveWatch {
+func LiveWatches(l *fakeLiveReplies) []FakeLiveWatch {
 	calls := l.watchCalls()
-	out := make([]LiveWatch, len(calls))
+	out := make([]FakeLiveWatch, len(calls))
 	for i, c := range calls {
-		out[i] = LiveWatch{Conv: string(c.Conv), Run: string(c.Run)}
+		out[i] = FakeLiveWatch{Conv: string(c.Conv), Run: string(c.Run)}
 	}
 	return out
 }
