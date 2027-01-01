@@ -93,12 +93,13 @@ func Modules(o exec.Options) []core.Module {
 				ctx, _ = log.ContextFor(ctx, reg, exec.ModuleName)
 				return m.start(ctx)
 			},
-			Stop: func(_ context.Context, _ *core.Registry, instance any) error {
+			Stop: func(ctx context.Context, reg *core.Registry, instance any) error {
 				m, err := asModule(instance)
 				if err != nil {
 					return err
 				}
-				return m.stop()
+				ctx, _ = log.ContextFor(ctx, reg, exec.ModuleName)
+				return m.stop(ctx)
 			},
 		},
 		{
