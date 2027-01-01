@@ -9,7 +9,8 @@ import (
 const (
 	// ProgramDir is where the service's program directory is mounted, read-only, in every sandbox.
 	ProgramDir = "/opt/deepflow"
-	// ProgramBinDir holds the bundled programs; it comes first on PATH of every command exec starts.
+	// ProgramBinDir holds the bundled programs; commands reach them through
+	// the preparation's links in /usr/local/bin.
 	ProgramBinDir = "/opt/deepflow/bin"
 )
 

@@ -84,9 +84,8 @@ type Delivery interface {
 
 // Tools prepares the bundled programs in a sandbox.
 type Tools interface {
-	// Declare adds to a backend declaration what the bundled programs need
-	// beyond the program mount and PATH: the root-time preparation the
-	// backend offers and the CA variable.
+	// Declare sets only the preparation's content; the CA variables come
+	// from Env().
 	Declare(d *sandbox.Declaration) error
 
 	// Prepare runs after every create, rebuild and resume, before delivery,
@@ -98,7 +97,7 @@ type Tools interface {
 	// Env returns the variables added to every command at launch; it may be empty.
 	Env() map[string]string
 
-	// Variables returns the names Declare and Env set.
+	// Variables returns the names Env sets.
 	Variables() []string
 }
 
