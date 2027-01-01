@@ -817,7 +817,7 @@ flowchart LR
 | [dashboard](modules/design-dashboard.md) | 部分实现 |
 | [intake](modules/design-intake.md) | 已实现 |
 | [stats](modules/design-stats.md) | 已实现 |
-| [reconcile](modules/design-reconcile.md) | 部分实现 |
+| [reconcile](modules/design-reconcile.md) | 已实现 |
 | [flow](modules/design-flow.md) | 部分实现 |
 | [telemetry](modules/design-telemetry.md) | 已实现 |
 | [agent](modules/design-agent.md) | 已实现 |

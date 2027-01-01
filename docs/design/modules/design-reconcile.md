@@ -620,7 +620,7 @@ architect 对这件事提出待定事项或向别的 architect 提问的，这�
 | 所属的会话已经结束 | 从会话结束的时刻起超过宽限的，销毁 |
 | `exec` 完全没有记录 | 提出异常，不销毁，因为不知道它是谁建立的 |
 
-宽限的时长是服务一级的设置。项目的专用沙箱长期保留，不因没有会话而算作遗留。
+宽限的时长是服务一级的设置。项目的专用沙箱长期保留，不因没有会话而算作遗留。会话还没有结束或运行还在跑的，它引用的沙箱不销毁；宽限从引用它的会话或运行最晚的结束时刻算起。
 
 ## 错误与失败语义
 
@@ -642,12 +642,12 @@ architect 对这件事提出待定事项或向别的 architect 提问的，这�
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 定时核对和不计时的时段 | 部分实现 | `internal/reconcile`、`internal/reconcile/internal/store`、`internal/reconcile/internal/check` |
-| 停滞的判定 | 部分实现 | `internal/reconcile` |
+| 定时核对和不计时的时段 | 已实现 | `internal/reconcile`、`internal/reconcile/internal/store`、`internal/reconcile/internal/check`、`internal/reconcile/assembly`、`internal/host` |
+| 停滞的判定 | 已实现 | `internal/reconcile`、`internal/reconcile/assembly` |
 | 停住的运行的提出和撤掉 | 已实现 | `internal/reconcile`、`internal/reconcile/internal/check`、`internal/reconcile/assembly` |
 | 追到头和找圈 | 已实现 | `internal/reconcile`、`internal/reconcile/internal/check` |
 | 当前的异常的合成和记录 | 已实现 | `internal/reconcile`、`internal/reconcile/internal/store`、`internal/reconcile/internal/check` |
 | 标成已知 | 已实现 | `internal/reconcile/internal/store` |
 | 等变化 | 已实现 | `internal/reconcile/internal/store` |
-| 可以查询的种类 | 部分实现 | `internal/reconcile/internal/querykinds` |
-| 遗留的沙箱 | 部分实现 | `internal/reconcile`、`internal/reconcile/internal/check` |
+| 可以查询的种类 | 已实现 | `internal/reconcile/internal/querykinds`、`internal/reconcile/assembly` |
+| 遗留的沙箱 | 已实现 | `internal/reconcile`、`internal/reconcile/internal/check`、`internal/reconcile/assembly` |
