@@ -516,6 +516,61 @@ func TestWaits(t *testing.T) {
 	wantKinds(t, ch, port.LedgerChangeWaitCancelled)
 }
 
+func TestCycleThroughWorkItemStart(t *testing.T) {
+	r := newRig(t)
+	task := r.task()
+	u, x := r.unit(task), r.unit(task)
+	w := r.work(u)
+	r.depend(x, w, port.UntilCompleted, port.BlocksStart)
+	_, ch, err := r.try(port.UpdateItem{Item: u, By: by, AddDependencies: []port.DependencySpec{
+		{On: x, Until: port.UntilApproved, Blocks: port.BlocksStart, Reason: "needs it"},
+	}})
+	var cycle *port.CycleError
+	if !errors.As(err, &cycle) || len(ch) != 0 || !slices.Equal(cycle.Items, []ids.ItemID{u, x, w}) {
+		t.Errorf("err = %v with %d changes, want the cycle %s, %s, %s", err, len(ch), u, x, w)
+	}
+}
+
+// TestCycleCheckOnlyOnAddedConstraint checks that a write adding no
+// constraint goes through although its item is on a cycle: a and b depend
+// on each other since the cancellation of b, under which b's dependency was
+// added, was deleted.
+func TestCycleCheckOnlyOnAddedConstraint(t *testing.T) {
+	onCycle := func(t *testing.T) (*rig, ids.ItemID, ids.ItemID, ids.ItemID) {
+		r := newRig(t)
+		task := r.task()
+		a, b, c := r.unit(task), r.unit(task), r.unit(task)
+		r.do(port.StartWait{Unit: a, On: c, By: by})
+		r.depend(a, b, port.UntilApproved, port.BlocksStart)
+		cancelled, _ := r.ev(b, port.Cancelled{})
+		r.do(port.CreateItems{Project: proj, By: by, Dependencies: []port.NewDependency{{
+			Waiting: port.ItemRef{ID: b}, On: port.ItemRef{ID: a}, Until: port.UntilApproved, Blocks: port.BlocksStart, Reason: "needs it",
+		}}})
+		r.do(port.DeleteEvent{Event: cancelled.Event, By: by})
+		if g := r.l.graph(); !slices.Contains(g[a], b) || !slices.Contains(g[b], a) {
+			t.Fatalf("graph = %v, want %s and %s waiting for each other", g, a, b)
+		}
+		return r, a, b, c
+	}
+	t.Run("title", func(t *testing.T) {
+		r, a, _, _ := onCycle(t)
+		_, ch := r.do(port.UpdateItem{Item: a, Title: ptr("renamed"), By: by})
+		wantKinds(t, ch, port.LedgerChangeItemUpdated)
+	})
+	t.Run("dependency reason", func(t *testing.T) {
+		r, a, b, _ := onCycle(t)
+		_, ch := r.do(port.UpdateItem{Item: a, By: by, AddDependencies: []port.DependencySpec{
+			{On: b, Until: port.UntilApproved, Blocks: port.BlocksStart, Reason: "other"},
+		}})
+		wantKinds(t, ch, port.LedgerChangeItemUpdated)
+	})
+	t.Run("wait reason", func(t *testing.T) {
+		r, a, _, c := onCycle(t)
+		_, ch := r.do(port.StartWait{Unit: a, On: c, By: port.By{Reason: "again"}})
+		wantKinds(t, ch, port.LedgerChangeWaitStarted)
+	})
+}
+
 func TestHolds(t *testing.T) {
 	r := newRig(t)
 	task := r.task()

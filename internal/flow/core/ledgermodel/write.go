@@ -373,7 +373,7 @@ func (t *txn) createItems(w port.CreateItems) (port.WriteResult, error) {
 			return res, missing(port.TargetRoleCounterpart, port.RecordKindItem, string(on))
 		}
 		d := port.Dependency{Kind: port.ConstraintKindDependency, Waiting: from, Counterpart: on, Until: n.Until, Blocks: n.Blocks}
-		changed, err := t.constrain(d, n.Reason)
+		added, changed, err := t.constrain(d, n.Reason)
 		if err != nil {
 			return res, err
 		}
@@ -381,7 +381,9 @@ func (t *txn) createItems(w port.CreateItems) (port.WriteResult, error) {
 			updated[from] = true
 			t.addFor(from, port.LedgerChangeItemUpdated, port.ChangeDetail{Fields: []string{"dependencies"}})
 		}
-		waiting = append(waiting, from)
+		if added {
+			waiting = append(waiting, from)
+		}
 	}
 	return res, t.checkCycles(waiting)
 }
@@ -402,45 +404,46 @@ func (t *txn) checkIntroducedBy(b *port.IntroducedBy) error {
 }
 
 // constrain registers the dependency or wait d with its reason, or only
-// updates the reason of a live one, and reports whether anything changed.
-func (t *txn) constrain(d port.Dependency, reason string) (bool, error) {
+// updates the reason of a live one. It reports whether it registered d and
+// whether anything changed.
+func (t *txn) constrain(d port.Dependency, reason string) (added, changed bool, err error) {
 	l := t.l
-	if err := d.Validate(); err != nil {
-		return false, fmt.Errorf("%w: %w", port.ErrForm, err)
+	if err = d.Validate(); err != nil {
+		return false, false, fmt.Errorf("%w: %w", port.ErrForm, err)
 	}
 	if blank(reason) {
-		return false, form("a %s of %s needs a reason", d.Kind, d.Waiting)
+		return false, false, form("a %s of %s needs a reason", d.Kind, d.Waiting)
 	}
 	waiting, err := l.item(d.Waiting, "")
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	cp, ok := l.items[d.Counterpart]
 	if !ok {
-		return false, missing(port.TargetRoleCounterpart, port.RecordKindItem, string(d.Counterpart))
+		return false, false, missing(port.TargetRoleCounterpart, port.RecordKindItem, string(d.Counterpart))
 	}
 	switch {
 	case d.Kind == port.ConstraintKindWait:
 		if waiting.Kind != port.ItemKindUnit || cp.Kind != port.ItemKindUnit {
-			return false, form("a wait is between units, not %s and %s", waiting.Kind, cp.Kind)
+			return false, false, form("a wait is between units, not %s and %s", waiting.Kind, cp.Kind)
 		}
 	case waiting.Kind == port.ItemKindTask:
-		return false, form("a task has no dependencies")
+		return false, false, form("a task has no dependencies")
 	case waiting.Kind == port.ItemKindWorkItem && d.Blocks != port.BlocksStart,
 		!slices.Contains(untilsOf(cp.Kind), d.Until):
-		return false, form("a %s cannot wait for %s of a %s or block %s", waiting.Kind, d.Until, cp.Kind, d.Blocks)
+		return false, false, form("a %s cannot wait for %s of a %s or block %s", waiting.Kind, d.Until, cp.Kind, d.Blocks)
 	}
 	if i := l.findConstraint(d); i >= 0 {
 		if l.constraints[i].Reason == reason {
-			return false, nil
+			return false, false, nil
 		}
 		c := l.constraints[i]
 		c.Reason = reason
 		l.constraints[i] = c
-		return true, nil
+		return false, true, nil
 	}
 	l.constraints = append(l.constraints, constraint{Dependency: d, Reason: reason, RegisteredAt: t.now})
-	return true, nil
+	return true, true, nil
 }
 
 // unconstrain ends the live constraint d and reports whether there was one;
@@ -461,7 +464,8 @@ func (t *txn) unconstrain(d port.Dependency) (bool, error) {
 }
 
 // graph returns, for every item that waits, the items it waits for, the
-// descendants of a counterpart included.
+// descendants of a counterpart included. A work item not ended waits for
+// its unit if the unit has not ended: it starts after the unit starts.
 func (l *Ledger) graph() map[ids.ItemID][]ids.ItemID {
 	g := map[ids.ItemID][]ids.ItemID{}
 	var below func(id ids.ItemID) []ids.ItemID
@@ -474,6 +478,11 @@ func (l *Ledger) graph() map[ids.ItemID][]ids.ItemID {
 		}
 		return out
 	}
+	for _, id := range slices.Sorted(maps.Keys(l.items)) {
+		if rec := l.items[id]; rec.Kind == port.ItemKindWorkItem && !l.ended(id) && !l.ended(rec.Parent) {
+			g[id] = append(g[id], rec.Parent)
+		}
+	}
 	for _, c := range l.constraints {
 		d := c.Dependency
 		if c.RemovedSeq == 0 && !l.ended(d.Waiting) {
@@ -483,8 +492,9 @@ func (l *Ledger) graph() map[ids.ItemID][]ids.ItemID {
 	return g
 }
 
-// checkCycles fails with *port.CycleError when one of the items waits,
-// through the constraints of items not ended, for itself.
+// checkCycles fails with *port.CycleError when one of the items waits for
+// itself in the graph. The items are the waiting items of the constraints
+// the write registers; a write that registers none is not checked.
 func (t *txn) checkCycles(items []ids.ItemID) error {
 	if len(items) == 0 {
 		return nil
@@ -693,7 +703,7 @@ func (t *txn) updateItem(w port.UpdateItem) error {
 		set("introduced-by", !reflect.DeepEqual(rec.IntroducedBy, w.IntroducedBy), func() { rec.IntroducedBy = w.IntroducedBy })
 	}
 	l.items[w.Item] = rec
-	changed, err := t.updateDependencies(w)
+	added, changed, err := t.updateDependencies(w)
 	if err != nil {
 		return err
 	}
@@ -704,12 +714,16 @@ func (t *txn) updateItem(w port.UpdateItem) error {
 		return nil
 	}
 	t.addFor(w.Item, port.LedgerChangeItemUpdated, port.ChangeDetail{Fields: fields})
+	if !added {
+		return nil
+	}
 	return t.checkCycles([]ids.ItemID{w.Item})
 }
 
 // updateDependencies adds and removes the dependencies of w; a dependency
-// both removed and added stays, with the reason of the addition.
-func (t *txn) updateDependencies(w port.UpdateItem) (bool, error) {
+// both removed and added stays, with the reason of the addition. It reports
+// whether it registered a dependency and whether anything changed.
+func (t *txn) updateDependencies(w port.UpdateItem) (added, changed bool, err error) {
 	key := func(s port.DependencySpec) port.Dependency {
 		return port.Dependency{Kind: port.ConstraintKindDependency, Waiting: w.Item, Counterpart: s.On, Until: s.Until, Blocks: s.Blocks}
 	}
@@ -721,28 +735,28 @@ func (t *txn) updateDependencies(w port.UpdateItem) (bool, error) {
 		}
 		adding[key(s)] = s.Reason
 	}
-	changed := false
 	for _, s := range w.RemoveDependencies {
 		if _, stays := adding[key(s)]; stays {
 			continue
 		}
 		if blank(s.Reason) {
-			return false, form("removing a dependency of %s needs a reason", w.Item)
+			return false, false, form("removing a dependency of %s needs a reason", w.Item)
 		}
 		done, err := t.unconstrain(key(s))
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		changed = changed || done
 	}
 	for _, d := range order {
-		done, err := t.constrain(d, adding[d])
+		registered, done, err := t.constrain(d, adding[d])
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
+		added = added || registered
 		changed = changed || done
 	}
-	return changed, nil
+	return added, changed, nil
 }
 
 func (t *txn) startWait(w port.StartWait) error {
@@ -754,11 +768,14 @@ func (t *txn) startWait(w port.StartWait) error {
 		return errEnded(w.Unit)
 	}
 	d := port.Dependency{Kind: port.ConstraintKindWait, Waiting: w.Unit, Counterpart: w.On}
-	changed, err := t.constrain(d, w.By.Reason)
+	added, changed, err := t.constrain(d, w.By.Reason)
 	if err != nil || !changed {
 		return err
 	}
 	t.addFor(w.Unit, port.LedgerChangeWaitStarted, port.ChangeDetail{Counterpart: w.On}, ref(port.RecordKindConstraint, constraintID(d)))
+	if !added {
+		return nil
+	}
 	return t.checkCycles([]ids.ItemID{w.Unit})
 }
 
