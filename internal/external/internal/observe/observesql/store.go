@@ -88,36 +88,8 @@ func (s *Store) save(ctx context.Context, id ids.ProjectID, changes []external.C
 		if err := write(tx); err != nil {
 			return err
 		}
-		return appendChanges(tx, changes)
+		return store.AppendChanges(tx, changes)
 	})
-}
-
-// appendChanges numbers changes from one more than the tenant's highest.
-// Speed's SQLite begins every write transaction IMMEDIATE, so the numbers
-// follow commit order.
-func appendChanges(tx *gorm.DB, changes []external.Change) error {
-	if len(changes) == 0 {
-		return nil
-	}
-	var highest int64
-	if err := tx.Model(&store.ChangeRow{}).Select("COALESCE(MAX(number), 0)").Scan(&highest).Error; err != nil {
-		return err
-	}
-	rows := make([]store.ChangeRow, len(changes))
-	for i, c := range changes {
-		content, err := store.ContentOf(c).Encode()
-		if err != nil {
-			return err
-		}
-		rows[i] = store.ChangeRow{
-			Number:     highest + int64(i) + 1,
-			ProjectID:  string(c.Project),
-			Kind:       string(c.Kind),
-			AppendedAt: c.At.UTC(),
-			Content:    content,
-		}
-	}
-	return tx.Create(&rows).Error
 }
 
 // setProgress sets columns of the project's progress row, creating the row

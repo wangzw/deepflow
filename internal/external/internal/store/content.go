@@ -55,8 +55,9 @@ func DecodeChangeContent(s string) (ChangeContent, error) {
 	return c, nil
 }
 
-// ContentOf returns the content of change c. ContentOf and ChangeOf are the
-// only mapping between a change and its row.
+// ContentOf returns the content column of change c. AppendChanges, which
+// builds a change's row, and ChangeOf, which reads it back, are the only
+// mapping between a change and its row.
 func ContentOf(c external.Change) ChangeContent {
 	content := ChangeContent{
 		CloseReason:  c.CloseReason,

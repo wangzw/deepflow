@@ -160,3 +160,30 @@ func TestAppendChangesNumbering(t *testing.T) {
 		t.Errorf("sequence after the concurrent writers = %d, want %d", n, 2+writers)
 	}
 }
+
+// TestAppendChangesWithoutBump checks that AppendChanges numbers changes on
+// from the tenant's highest number and leaves ChangesAppended alone.
+func TestAppendChangesWithoutBump(t *testing.T) {
+	s, f := openStore(t)
+	moved := external.Change{
+		Project: ids.New[ids.ProjectID](), Kind: external.ChangeBranchMoved,
+		At: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Branch: "main", NewHead: "b2",
+	}
+	for _, fn := range []func(ctx context.Context, tx *gorm.DB) error{
+		func(ctx context.Context, tx *gorm.DB) error {
+			return s.appendChanges(ctx, tx, []external.Change{moved})
+		},
+		func(_ context.Context, tx *gorm.DB) error { return AppendChanges(tx, []external.Change{moved, moved}) },
+	} {
+		if err := db.Transact(f.ctx, f.db.DB(), fn); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+	rows := rowsOf[ChangeRow](t, f, f.ctx, "number")
+	if len(rows) != 3 || rows[1].Number != 2 || rows[2].Number != 3 {
+		t.Fatalf("rows = %+v, want numbers 1 to 3", rows)
+	}
+	if n := s.ChangesAppended().ChangeSeq(); n != 1 {
+		t.Errorf("sequence = %d, want 1: AppendChanges grew it", n)
+	}
+}

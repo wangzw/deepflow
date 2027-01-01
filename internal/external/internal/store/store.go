@@ -39,14 +39,27 @@ func (s *Store) transact(ctx context.Context, fn func(ctx context.Context, tx *g
 }
 
 // appendChanges appends changes in tx, the transaction db.Transact handed to
-// the caller with ctx, numbering them in order from one more than the highest
-// number of the tenant, and has ChangesAppended grow once after the
-// transaction commits. Each change's Number is ignored. A transaction calls it
-// at most once, with all the changes it appends.
+// the caller with ctx, with AppendChanges, and has ChangesAppended grow once
+// after the transaction commits. A transaction calls it at most once, with
+// all the changes it appends.
+func (s *Store) appendChanges(ctx context.Context, tx *gorm.DB, changes []external.Change) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	if err := AppendChanges(tx, changes); err != nil {
+		return err
+	}
+	return changeseq.BumpAfterCommit(ctx, s.changes)
+}
+
+// AppendChanges appends changes in the write transaction tx, numbering them in
+// order from one more than the highest number of the tenant; each change's
+// Number is ignored. It moves no change sequence: the caller makes the
+// appended changes known after the transaction commits.
 //
 // The numbers follow commit order because writers are serialised: speed's
 // SQLite begins every write transaction IMMEDIATE.
-func (s *Store) appendChanges(ctx context.Context, tx *gorm.DB, changes []external.Change) error {
+func AppendChanges(tx *gorm.DB, changes []external.Change) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -68,8 +81,5 @@ func (s *Store) appendChanges(ctx context.Context, tx *gorm.DB, changes []extern
 			Content:    content,
 		}
 	}
-	if err := tx.Create(&rows).Error; err != nil {
-		return err
-	}
-	return changeseq.BumpAfterCommit(ctx, s.changes)
+	return tx.Create(&rows).Error
 }
