@@ -104,6 +104,13 @@ func (l StopLevel) Valid() bool {
 	return false
 }
 
+var stopLevels = []StopLevel{StopLevelStop, StopLevelInterrupt, StopLevelTerminate}
+
+// ParseStopLevel accepts exactly the constants' text.
+func ParseStopLevel(s string) (StopLevel, error) {
+	return parseEnum("stop level", s, stopLevels)
+}
+
 // BeginRun is the input of Store.BeginRun.
 type BeginRun struct {
 	Key             ids.IdempotencyKey
