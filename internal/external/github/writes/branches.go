@@ -41,8 +41,7 @@ func checkBranchOp(repo forge.Repo, branch string, commits ...string) (repositor
 	return r, nil
 }
 
-// sendRef sends one write to a git reference and returns the reply's status
-// and body. A reply without error whose status is not 2xx gives an error that
+// sendRef sends one write and returns the reply's status and body. A reply without error whose status is not 2xx gives an error that
 // wraps no sentinel.
 func (w *Writer) sendRef(ctx context.Context, method, path string, payload any) (int, []byte, error) {
 	status, body, err := w.transport.Send(ctx, method, path, payload)

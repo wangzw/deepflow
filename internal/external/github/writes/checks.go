@@ -264,15 +264,15 @@ func rerunCount(runs []runReply) int {
 }
 
 // sendRuns sends POST .../actions/runs/{id}/{action} for each run and returns
-// how many were accepted and the errors of the others. An error wrapping
-// external.ErrRejected is returned only when keepRefusals is set.
-func (w *Writer) sendRuns(ctx context.Context, r repository, runs []runReply, action string, keepRefusals bool) (accepted int, errs []error) {
+// how many were accepted and the errors of the others. A refusal with status
+// ignored (0 for none) is neither accepted nor an error.
+func (w *Writer) sendRuns(ctx context.Context, r repository, runs []runReply, action string, ignored int) (accepted int, errs []error) {
 	for _, run := range runs {
-		_, err := w.sendOK(ctx, http.MethodPost, r.path("actions", "runs", strconv.FormatInt(run.ID, 10), action), nil)
+		status, _, err := w.sendRef(ctx, http.MethodPost, r.path("actions", "runs", strconv.FormatInt(run.ID, 10), action), nil)
 		switch {
 		case err == nil:
 			accepted++
-		case errors.Is(err, external.ErrRejected) && !keepRefusals:
+		case status == ignored && errors.Is(err, external.ErrRejected):
 		default:
 			errs = append(errs, err)
 		}
@@ -309,7 +309,7 @@ func (w *Writer) applyRetryCheck(ctx context.Context, repo forge.Repo, op forge.
 	if err != nil {
 		return forge.Outcome{}, err
 	}
-	accepted, errs := w.sendRuns(ctx, r, failed, "rerun-failed-jobs", true)
+	accepted, errs := w.sendRuns(ctx, r, failed, "rerun-failed-jobs", 0)
 	if accepted > 0 {
 		return forge.Outcome{}, nil
 	}
@@ -328,7 +328,8 @@ func (w *Writer) verifyRetryCheck(ctx context.Context, repo forge.Repo, op forge
 }
 
 // applyCancelCheck cancels every unfinished workflow run of the request. A
-// refusal is ignored: the run completed meanwhile.
+// 409 refusal is ignored: the run completed meanwhile. Any other refusal, such
+// as 403 without permission, is returned.
 func (w *Writer) applyCancelCheck(ctx context.Context, repo forge.Repo, op forge.Op) (forge.Outcome, error) {
 	runs, err := w.requestRuns(ctx, repo, op.Request)
 	if err != nil {
@@ -339,7 +340,7 @@ func (w *Writer) applyCancelCheck(ctx context.Context, repo forge.Repo, op forge
 		return forge.Outcome{}, err
 	}
 	open := slices.DeleteFunc(runs, func(run runReply) bool { return !run.unfinishedRun() })
-	_, errs := w.sendRuns(ctx, r, open, "cancel", false)
+	_, errs := w.sendRuns(ctx, r, open, "cancel", http.StatusConflict)
 	return forge.Outcome{}, firstError(errs)
 }
 

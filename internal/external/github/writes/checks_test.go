@@ -477,6 +477,17 @@ func TestCancelRun(t *testing.T) {
 			t.Errorf("writes = %v, want %v", got, want)
 		}
 	})
+	t.Run("no permission returned", func(t *testing.T) {
+		w, tr := newCheckWriter(t)
+		scriptRequest(t, tr, 7, specs[1:3]...)
+		tr.on(http.MethodPost, runPath(11)+"/cancel", nil, refusal(http.StatusForbidden, "Resource not accessible by integration"))
+		tr.on(http.MethodPost, runPath(12)+"/cancel", nil, reply(http.StatusAccepted, "{}"))
+		_, err := applyCheck(w, ctx, testRepo, requestOp(forge.OpCancelCheck, 7))
+		var rejected *external.RejectedError
+		if !errors.Is(err, external.ErrRejected) || !errors.As(err, &rejected) || rejected.Text != "Resource not accessible by integration" {
+			t.Errorf("err = %v, want the 403 refusal", err)
+		}
+	})
 	t.Run("unknown first", func(t *testing.T) {
 		w, tr := newCheckWriter(t)
 		scriptRequest(t, tr, 7, specs[1:4]...)
