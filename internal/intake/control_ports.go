@@ -40,7 +40,8 @@ type controlReply struct {
 // transaction. The same o.Key returns the first reply and does not take effect
 // again. A refusal is a reply with ControlNotApplied and a reason; an error
 // means flow did not record the control, and the caller retries with the same
-// key.
+// key. The adapter validates flow's reply with ControlReply.Validate(kind)
+// before mapping it; a reply that fails is an error.
 type flowControls interface {
 	registerProject(ctx context.Context, o controlOrigin, directory string) (projectRegistration, error)
 	// setPolicy passes parameters, a JSON object, verbatim; flow decodes and
@@ -214,7 +215,11 @@ type controlRunner interface {
 	// ErrConversationNotFound or ErrConversationDiscarded for the caller's
 	// conversation, and ErrInvalidRequest for a key toolKey refuses or one
 	// already used in the conversation for another control or target. An
-	// error of Invoke is returned unchanged and leaves the entry pending.
+	// error of Invoke is returned unchanged and leaves the entry pending. An
+	// invalid reply is an error and leaves the entry pending too: an outcome
+	// other than ControlApplied, ControlNotApplied and ControlPending,
+	// ControlNotApplied without a reason, or ControlPending from
+	// register-project, which returns its final outcome.
 	run(ctx context.Context, c Caller, call controlCall) (controlRecord, error)
 }
 
