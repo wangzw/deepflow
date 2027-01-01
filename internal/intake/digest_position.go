@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// digestPositionVersion starts every encoded position. A change of the
-// digest's sources bumps it, and decoding then still accepts the older
-// versions.
+// digestPositionVersion starts every encoded position. Decoding accepts only
+// this version, so a change of the digest's sources bumps it and positions
+// encoded before are rejected as errDigestPosition.
 const digestPositionVersion = "v1:"
 
 // errDigestPosition is matched by every error for a position the digester
