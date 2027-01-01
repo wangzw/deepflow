@@ -411,11 +411,12 @@ func history(tip CommitRef) []CommitRef {
 }
 
 // landedTip returns what a landed boarding entry's content is checked by after a rollback: its landed segment's
-// tip, or the base it ended as landed on; fromTrain tells that the segment was on the train when it landed.
+// tip, or the base it ended as landed on; fromTrain tells that the segment was on the train when it landed, that is,
+// it was never voided.
 func landedTip(s *State, e *BoardingEntry) (tip CommitRef, fromTrain, asLanded bool) {
 	for i := range s.Segments {
 		if g := &s.Segments[i]; g.Entry == e.Sequence && g.Status == SegmentLanded {
-			return g.Tip, g.VoidReason == "", false
+			return g.Tip, g.StatusTimes[SegmentVoided].IsZero(), false
 		}
 	}
 	return e.LandAsLandedBase, false, true
@@ -425,14 +426,14 @@ func landedTip(s *State, e *BoardingEntry) (tip CommitRef, fromTrain, asLanded b
 // has any, the higher sequence number first.
 func landedPage(w world, a CheckLandedPage) LandedPageChecked {
 	s := &w.State
-	var top TipUpdate
+	top, found := TipUpdate(0), false
 	for i := range s.Entries {
 		if e := &s.Entries[i]; e.Status == EntryLanded && e.LandedAt < a.Below {
-			top = max(top, e.LandedAt)
+			top, found = max(top, e.LandedAt), true
 		}
 	}
 	in := LandedPageChecked{Key: a.Key()}
-	for i := len(s.Entries) - 1; i >= 0 && top > 0; i-- {
+	for i := len(s.Entries) - 1; i >= 0 && found; i-- {
 		e := &s.Entries[i]
 		if e.Status != EntryLanded || e.LandedAt != top {
 			continue

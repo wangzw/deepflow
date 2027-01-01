@@ -320,7 +320,8 @@ type BoardingEntry struct {
 	RestorePending bool
 	// GoneReported tells, for a landed entry, that its content was reported as no longer on the target branch.
 	GoneReported bool
-	// LandedAt is the update of the recorded tip at which the entry was recorded landed; zero unless landed.
+	// LandedAt is the update of the recorded tip at which the entry was recorded landed; zero for an entry not landed
+	// and for one recorded landed before the first update.
 	LandedAt TipUpdate
 }
 
@@ -447,8 +448,7 @@ type Segment struct {
 	Waiver *Waiver
 	// WaitingForAhead tells whether the segment waits for the segments ahead before it retries.
 	WaitingForAhead bool
-	// VoidReason is why the segment was voided; empty unless voided. A voided segment whose tip was later found on
-	// the target branch is landed and keeps its reason.
+	// VoidReason is why the segment was voided; empty unless voided, so a voided segment that lands loses it.
 	VoidReason VoidReason
 	// StatusTimes holds when the segment last entered each status.
 	StatusTimes map[SegmentStatus]time.Time

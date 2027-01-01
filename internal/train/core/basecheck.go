@@ -138,7 +138,8 @@ func (d *decider) reportContentOnBase(e *BoardingEntry) {
 func (d *decider) landVoided(e *BoardingEntry, g *Segment) {
 	d.setSegmentStatus(g, SegmentLanded)
 	g.VoidReason = ""
-	e.Status, e.Since, e.Build, e.StepFailures = EntryLanded, d.now, nil, 0
+	d.recordLanded(e)
+	e.Build, e.StepFailures = nil, 0
 	e.Held, e.HeldAt, e.BlockingSince = false, time.Time{}, time.Time{}
 	d.events = append(d.events, Landed{
 		Unit: e.Unit, Approval: e.Approval, Segment: g.ID, Base: g.Base, Tip: g.Tip,

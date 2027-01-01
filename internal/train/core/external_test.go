@@ -275,7 +275,7 @@ func TestExternalAdvance(t *testing.T) {
 		h.apply(readResult(h, "T0", []CommitRef{"T0"}, BranchTip{Branch: "train/1"}))
 		d := h.apply(readResult(h, "V1", []CommitRef{"U1", "V1", "T0"}))
 		wantEvents(t, d, landedU, Landed{Unit: "V", Approval: "ap-V", Segment: 2, Base: "U1", Tip: "V1", CheckRequest: "cr2"})
-		if g := h.segment(1); g.Status != SegmentLanded || g.VoidReason != VoidBranchChanged || h.state.Branch.RecordedTip != "V1" {
+		if g := h.segment(1); g.Status != SegmentLanded || g.VoidReason != "" || h.state.Branch.RecordedTip != "V1" {
 			t.Fatalf("segment %+v, recorded tip %q", g, h.state.Branch.RecordedTip)
 		}
 		wantEntry(t, h.entry(2), EntryLanded, 2)

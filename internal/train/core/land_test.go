@@ -176,3 +176,45 @@ func TestFastForwardProtected(t *testing.T) {
 		}
 	})
 }
+
+// TestEveryLandingIsRecorded covers the landings that do not go through the train's fast-forward: a voided segment
+// found on the target branch after the replay found the content on the base, and an entry ended as landed on its
+// base. Each records the update of the recorded tip it landed at and counts its unit as landed since the last
+// passing commit, as a landing of the train does.
+func TestEveryLandingIsRecorded(t *testing.T) {
+	t.Run("a voided segment found on the target branch after the content was on the base", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.build("U1")
+		h.apply(CheckStartDone{Key: only[StartCheck](t, h.round()).Key(), Request: "cr1"})
+		h.apply(CheckFailed{
+			Key:      only[ReadConclusion](t, h.round()).Key(),
+			Failures: []CheckFailure{{Check: "unit", Files: []string{"a.go"}}}, ChangedFiles: []string{"a.go"},
+		})
+		h.apply(RebuildAnswer{Report: 1})
+		h.fetched(only[Fetch](t, h.round()).Key())
+		read := only[CheckContains](t, h.apply(NoChange{Key: only[Replay](t, h.round()).Key()}))
+		h.state.Branch.Updates = 3
+		h.apply(ContainsChecked{Key: read.Key(), On: []CommitRef{"U1"}})
+		wantRecordedLanded(t, h, 1, 3, "U")
+	})
+	t.Run("an entry ended as landed on its base", func(t *testing.T) {
+		s := reported(ReasonContentOnBase, Evidence{Base: "T0"})
+		s.Branch.Updates = 3
+		h := newHarness(t, s)
+		h.apply(LandAsLandedAnswer{Report: 1})
+		wantRecordedLanded(t, h, 1, 3, "U")
+	})
+}
+
+// wantRecordedLanded fails unless entry seq has landed at update at and units are the units landed since the last
+// passing commit.
+func wantRecordedLanded(t *testing.T, h *harness, seq SequenceNumber, at TipUpdate, units ...UnitRef) {
+	t.Helper()
+	if e := h.entry(seq); e.Status != EntryLanded || e.LandedAt != at {
+		t.Fatalf("entry %+v, want landed at update %d", e, at)
+	}
+	if b := h.state.Branch; !reflect.DeepEqual(b.LandedSincePass, units) {
+		t.Fatalf("units landed since the last pass %v, want %v", b.LandedSincePass, units)
+	}
+}

@@ -168,6 +168,6 @@ func (s *State) baseLanded(b CommitRef) bool {
 }
 
 func (d *decider) endAsLanded(e *BoardingEntry) {
-	e.Status, e.Since = EntryLanded, d.now
+	d.recordLanded(e)
 	d.events = append(d.events, Landed{Unit: e.Unit, Approval: e.Approval, Base: e.LandAsLandedBase, AsLanded: true})
 }

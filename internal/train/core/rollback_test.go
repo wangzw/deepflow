@@ -10,16 +10,16 @@ import (
 // has any, with whether each landed tip is among on.
 func pageOf(h *harness, a CheckLandedPage, on ...CommitRef) LandedPageChecked {
 	s := &h.state
-	var top TipUpdate
+	top, found := TipUpdate(0), false
 	for i := range s.Entries {
 		if e := &s.Entries[i]; e.Status == EntryLanded && e.LandedAt < a.Below {
-			top = max(top, e.LandedAt)
+			top, found = max(top, e.LandedAt), true
 		}
 	}
 	in := LandedPageChecked{Key: a.Key()}
 	for i := range s.Entries {
 		e := &s.Entries[i]
-		if top == 0 || e.Status != EntryLanded || e.LandedAt != top {
+		if !found || e.Status != EntryLanded || e.LandedAt != top {
 			continue
 		}
 		tip, fromTrain, asLanded := landedTip(s, e)
