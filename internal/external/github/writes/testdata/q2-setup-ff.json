@@ -1,0 +1,10 @@
+{
+  "ref": "refs/heads/main",
+  "node_id": "REF_kwDOWpuGhq9yZWZzL2hlYWRzL21haW4",
+  "url": "https://api.github.com/repos/probe-owner/probe-repo/git/refs/heads/main",
+  "object": {
+    "sha": "1782ec833afa44d365b93ccea65a256b052137e3",
+    "type": "commit",
+    "url": "https://api.github.com/repos/probe-owner/probe-repo/git/commits/1782ec833afa44d365b93ccea65a256b052137e3"
+  }
+}
