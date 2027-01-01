@@ -1,0 +1,169 @@
+package coretest_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const (
+	project      = ids.ProjectID("0190a0b2-0000-7000-8000-000000000001")
+	otherProject = ids.ProjectID("0190a0b2-0000-7000-8000-000000000002")
+	unit         = ids.ItemID("0190a0b2-0000-7000-8000-000000000011")
+	task         = ids.ItemID("0190a0b2-0000-7000-8000-000000000012")
+	report       = ids.ReportID("0190a0b2-0000-7000-8000-000000000013")
+	run          = ids.RunID("0190a0b2-0000-7000-8000-000000000014")
+	session      = ids.SessionID("0190a0b2-0000-7000-8000-000000000015")
+)
+
+var now = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+
+// TestBuilderStates checks that a unit, a task and a report built in each
+// state have that state, that a counterpart of another project has it too,
+// and that later options replace earlier ones and add the rest of the
+// snapshot.
+func TestBuilderStates(t *testing.T) {
+	for _, state := range []flow.UnitState{
+		flow.UnitAwaitingPlan, flow.UnitPlanPending, flow.UnitAwaitingStart, flow.UnitImplementing,
+		flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport, flow.UnitEnded,
+	} {
+		t.Run("unit "+string(state), func(t *testing.T) {
+			s := coretest.NewSnapshot(project, now, coretest.WithUnit(unit, state))
+			if got, err := s.UnitState(unit); err != nil || got != state {
+				t.Fatalf("UnitState = %q, %v; want %q", got, err, state)
+			}
+			s = coretest.NewSnapshot(project, now, coretest.WithUnit(unit, state, coretest.OfProject(otherProject)))
+			if got, err := s.UnitState(unit); err != nil || got != state {
+				t.Fatalf("counterpart UnitState = %q, %v; want %q", got, err, state)
+			}
+			if got := s.Units[unit].Ledger.Project; got != otherProject {
+				t.Errorf("counterpart project %q, want %q", got, otherProject)
+			}
+		})
+	}
+	for _, state := range []flow.TaskState{
+		flow.TaskEnded, flow.TaskWithdrawing, flow.TaskDecomposing, flow.TaskAwaitingUnits, flow.TaskVerifying,
+	} {
+		t.Run("task "+string(state), func(t *testing.T) {
+			s := coretest.NewSnapshot(project, now, coretest.WithTask(task, state))
+			if got, err := s.TaskState(task); err != nil || got != state {
+				t.Fatalf("TaskState = %q, %v; want %q", got, err, state)
+			}
+		})
+	}
+	for _, progress := range []flow.ReportProgress{
+		flow.ReportTriaging, flow.ReportAwaitingUser, flow.ReportAccepted, flow.ReportExistingItem,
+		flow.ReportDeclined, flow.ReportWithdrawn, flow.ReportCompleted,
+	} {
+		t.Run("report "+string(progress), func(t *testing.T) {
+			s := coretest.NewSnapshot(project, now, coretest.WithReport(report, progress))
+			if got, err := s.ReportProgress(report); err != nil || got != progress {
+				t.Fatalf("ReportProgress = %q, %v; want %q", got, err, progress)
+			}
+		})
+	}
+
+	t.Run("options", func(t *testing.T) {
+		paused := now.Add(-time.Hour)
+		s := coretest.NewSnapshot(project, now,
+			coretest.WithUnit(unit, flow.UnitImplementing),
+			coretest.WithUnit(unit, flow.UnitInReview, coretest.OfTask(task), coretest.WithPriority(port.PriorityHigh)),
+			coretest.WithProjectView(func(v *core.ProjectView) { v.PausedSince = &paused }),
+			coretest.WithBranch("main", port.TargetBranchState{Exists: true, Broken: true}),
+		)
+		if got, _ := s.UnitState(unit); got != flow.UnitInReview {
+			t.Errorf("later option: state %q, want %q", got, flow.UnitInReview)
+		}
+		if u := s.Units[unit].Ledger; u.Task != task || u.Priority != port.PriorityHigh {
+			t.Errorf("unit edits not applied: task %q, priority %q", u.Task, u.Priority)
+		}
+		if s.ProjectView.PausedSince == nil || !s.ProjectView.PausedSince.Equal(paused) {
+			t.Errorf("project view edit not applied")
+		}
+		if b := s.Branches["main"]; b.Target != "main" || !b.Broken {
+			t.Errorf("branch = %+v", b)
+		}
+	})
+
+	for name, f := range map[string]func(){
+		"unit":   func() { coretest.WithUnit(unit, "nonsense")(coretest.NewSnapshot(project, now)) },
+		"task":   func() { coretest.WithTask(task, "nonsense")(coretest.NewSnapshot(project, now)) },
+		"report": func() { coretest.WithReport(report, "nonsense") },
+	} {
+		t.Run("invalid "+name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("no panic for a state that is not valid")
+				}
+			}()
+			f()
+		})
+	}
+}
+
+// TestBuiltInputsValid checks that every constructor returns an input that
+// passes Validate, that the constructors cover every source, and that the
+// kind follows the content where it is not given.
+func TestBuiltInputsValid(t *testing.T) {
+	question := port.QuestionRecord{ID: "question-1", Run: run, Session: session, Text: "which branch?"}
+	answered := question
+	answered.Answer = &port.Answer{Text: "main"}
+	obj := core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
+
+	cases := map[string]core.Input{
+		"control": coretest.Control(project, now, "conversation-1:pause", flow.PauseProject{Project: project}),
+		"discard": coretest.Control("", now, "page-1", flow.DiscardConversation{Conversation: coretest.Conversation, Session: session}),
+		"run":     coretest.Run(project, now, run, session, &kinds.EngineerWait{}),
+		"stopped": coretest.Run(project, now, run, session, nil),
+		"asked":   coretest.Question(project, now, question),
+		"answer":  coretest.Question(project, now, answered),
+		"action": coretest.ActionResult(project, now,
+			core.ActionRef{Kind: core.ActionStartEngineer, Key: "start-engineer:unit-1", Object: obj},
+			core.ActionOutcome{Status: core.StatusNoSandboxPlace}),
+		"train": coretest.Train(project, now, port.TrainEvent{
+			Seq: 8, Kind: port.TrainEventYielded, Payload: port.YieldedPayload{},
+		}),
+		"ledger": coretest.Ledger(project, now, port.LedgerChange{
+			Number: 41, Kind: port.LedgerChangeConstraintMet,
+		}),
+		"external": coretest.External(project, now, port.ExternalChange{
+			Number: 3, Kind: port.ExternalChangeKindIssueClosed,
+		}),
+		"situation":           coretest.Situation(core.InputSituationNotStopping, project, now, run, session),
+		"assistant situation": coretest.Situation(core.InputSituationAssistantInvalid, "", now, run, session),
+		"assistant run":       coretest.AssistantRunEnded(now, run, session),
+		"delivery": coretest.Delivery(core.InputDeliveryReport, project, now, core.DeliveryInput{
+			Report: report, Number: 1, From: otherProject, Task: task, Content: "add an option",
+		}),
+		"timer": coretest.Timer(core.InputTimerRevisit, project, now, "revisit:unit-1:1", obj),
+	}
+	covered := make(map[core.Source]bool)
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := in.Validate(); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+		})
+		covered[in.Payload.Source()] = true
+	}
+	for _, s := range core.Source("").Values() {
+		if !covered[s] {
+			t.Errorf("no constructor for source %s", s)
+		}
+	}
+	if got := cases["answer"].Kind; got != core.InputQuestionAnswered {
+		t.Errorf("kind of an answered question %s", got)
+	}
+	if got := cases["stopped"].Payload.(core.RunInput).Outcome.Kind; got != port.OutcomeStopped {
+		t.Errorf("outcome of a run without result %s", got)
+	}
+	if got := cases["train"].Payload.(core.TrainInput).Event.Project; got != project {
+		t.Errorf("event project %q, want the input's", got)
+	}
+}
