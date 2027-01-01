@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/vislake/speed/pkg v0.0.0
+	github.com/yuin/goldmark v1.8.7
 	gorm.io/gorm v1.31.2
 )
 
