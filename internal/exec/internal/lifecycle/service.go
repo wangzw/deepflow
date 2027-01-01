@@ -38,6 +38,9 @@ type Service struct {
 	// programSource is the name of the mount source whose root is cfg.ProgramDir.
 	programSource string
 	turns         turnTable
+	signers       signerArgvs
+	// signerPoll is how often cancelSigner asks whether the signing helper has ended.
+	signerPoll time.Duration
 }
 
 // New returns a Service, or an error naming every problem of c.
@@ -68,7 +71,13 @@ func New(c Config) (*Service, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Service{cfg: c, programSource: program, turns: turnTable{m: map[ids.SandboxID]*turn{}}}, nil
+	return &Service{
+		cfg:           c,
+		programSource: program,
+		turns:         turnTable{m: map[ids.SandboxID]*turn{}},
+		signers:       signerArgvs{m: map[ids.SandboxID][]string{}},
+		signerPoll:    defaultSignerPoll,
+	}, nil
 }
 
 func programSource(dir string, sources []exec.MountSource) (string, bool) {
@@ -111,6 +120,24 @@ func (s *Service) resolve(ctx context.Context, ref exec.SandboxRef) (SandboxReco
 		return err
 	})
 	return rec, err
+}
+
+// take waits for the sandbox's turn, reads its record in it and returns the function that ends the
+// turn; on an error the turn is not held.
+func (s *Service) take(ctx context.Context, id ids.SandboxID) (SandboxRecord, func(), error) {
+	if err := requireTenant(ctx); err != nil {
+		return SandboxRecord{}, nil, err
+	}
+	release, err := s.turns.acquire(ctx, id)
+	if err != nil {
+		return SandboxRecord{}, nil, err
+	}
+	rec, err := s.resolve(ctx, exec.ByID(id))
+	if err != nil {
+		release()
+		return SandboxRecord{}, nil, err
+	}
+	return rec, release, nil
 }
 
 // turn is the queue of one sandbox id: ch holds the token of the running operation.

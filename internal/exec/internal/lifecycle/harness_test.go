@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -180,3 +181,128 @@ func (h *harness) enter(name string) context.Context {
 
 // ctx returns a context carrying the tenant "tenant-a".
 func (h *harness) ctx() context.Context { return h.enter("tenant-a") }
+
+// restart replaces the service with a new one over the same double, records and stubs, as after a
+// restart of the process.
+func (h *harness) restart() {
+	h.t.Helper()
+	svc, err := New(h.cfg)
+	if err != nil {
+		h.t.Fatalf("New: %v", err)
+	}
+	h.svc = svc
+}
+
+// spySandboxes wraps the double: it records the specs Run receives and, while holdCancel is set,
+// answers Cancel without ending the command.
+type spySandboxes struct {
+	*sandboxfake.Fake
+	mu         sync.Mutex
+	specs      []sandbox.CommandSpec
+	cancelled  []string
+	holdCancel bool
+}
+
+func (s *spySandboxes) Run(ctx context.Context, id string, spec sandbox.CommandSpec) (sandbox.Command, error) {
+	s.mu.Lock()
+	s.specs = append(s.specs, spec)
+	s.mu.Unlock()
+	return s.Fake.Run(ctx, id, spec)
+}
+
+func (s *spySandboxes) Cancel(ctx context.Context, id string) error {
+	s.mu.Lock()
+	s.cancelled = append(s.cancelled, id)
+	hold := s.holdCancel
+	s.mu.Unlock()
+	if hold {
+		return nil
+	}
+	return s.Fake.Cancel(ctx, id)
+}
+
+func (s *spySandboxes) seen() ([]sandbox.CommandSpec, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.specs), slices.Clone(s.cancelled)
+}
+
+// spy puts a spySandboxes over the harness's double under a new service and returns it.
+func (h *harness) spy() *spySandboxes {
+	h.t.Helper()
+	sp := &spySandboxes{Fake: h.sandbox}
+	h.cfg.Sandboxes = sp
+	h.restart()
+	return sp
+}
+
+// seedRunning records a sandbox running in a new backend sandbox of the double and returns its
+// record.
+func (h *harness) seedRunning(ctx context.Context) SandboxRecord {
+	h.t.Helper()
+	rec := mustCreateRecord(h.t, h.records, ctx, newRecord(string(ids.New[ids.SandboxID]())))
+	h.addBackend(ctx, rec.ID, 1)
+	h.transition(ctx, rec.ID, StateCreating, StateRunning)
+	return getRecord(h.t, h.records, ctx, rec.ID)
+}
+
+// addBackend creates the sandbox's backend sandbox number seq in the double and makes it current.
+func (h *harness) addBackend(ctx context.Context, id ids.SandboxID, seq int) string {
+	h.t.Helper()
+	sb, err := h.sandbox.Create(ctx, sandbox.Declaration{IdempotencyKey: backendKey(id, seq), Image: "img"})
+	if err != nil {
+		h.t.Fatalf("backend Create: %v", err)
+	}
+	if err := update(h.t, h.records, ctx, func(tx RecordTx) error {
+		return tx.SetBackend(id, sb.ID, h.clock.Now().UTC())
+	}); err != nil {
+		h.t.Fatalf("SetBackend: %v", err)
+	}
+	return sb.ID
+}
+
+// transition moves the record from one state to another at the clock's time.
+func (h *harness) transition(ctx context.Context, id ids.SandboxID, from, to RecordState) {
+	h.t.Helper()
+	if err := update(h.t, h.records, ctx, func(tx RecordTx) error {
+		if from == StateRunning && to == StateSuspending {
+			return tx.BeginSuspend(id)
+		}
+		return tx.TransitionSandbox(id, []RecordState{from}, to, h.clock.Now().UTC())
+	}); err != nil {
+		h.t.Fatalf("%s -> %s: %v", from, to, err)
+	}
+}
+
+// commandsOf returns the double's commands of a backend sandbox.
+func (h *harness) commandsOf(ctx context.Context, backendID string) []sandbox.Command {
+	h.t.Helper()
+	cs, err := h.sandbox.Commands(ctx, backendID, sandbox.CommandQuery{})
+	if err != nil {
+		h.t.Fatalf("Commands: %v", err)
+	}
+	return cs
+}
+
+// turnRefs returns how many operations hold or wait for the sandbox's turn.
+func (h *harness) turnRefs(id ids.SandboxID) int {
+	tt := &h.svc.turns
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
+	if e := tt.m[id]; e != nil {
+		return e.refs
+	}
+	return 0
+}
+
+// waitFor fails the test when cond does not hold within five seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}

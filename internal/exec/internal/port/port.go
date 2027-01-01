@@ -110,6 +110,21 @@ type Signer interface {
 	EnsureRunning(ctx context.Context, sandbox ids.SandboxID) error
 }
 
+// Lifecycle brings a sandbox's record in line with the sandbox module.
+type Lifecycle interface {
+	// Observe asks the sandbox module for the state of the sandbox's current
+	// backend sandbox and brings the record in line: a running record whose
+	// backend sandbox is suspended becomes suspended at the sandbox module's
+	// suspension time; a running or suspending record whose backend sandbox
+	// the sandbox module no longer has becomes suspended at the current time;
+	// a suspending record becomes suspended or running as its backend sandbox
+	// is. Records in other states are left alone. It runs in turn with the
+	// sandbox's other lifecycle operations. Errors: exec.ErrNoSuchSandbox, an
+	// error wrapping exec.ErrBackendUnavailable, and
+	// tenant.ErrNoTenantInContext for a context without a tenant.
+	Observe(ctx context.Context, sandbox ids.SandboxID) error
+}
+
 // Project is a registered project as exec needs it.
 type Project struct {
 	Root, Remote string
