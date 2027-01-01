@@ -494,10 +494,10 @@ GitHub 拒绝更新引用时，不论原因一律答复 422，也不附结构化
 | 定时观察、外部情况和外部变化 | 已实现 | `internal/external/internal/observe`：一轮观察、读取位置、按项目的循环、外部情况和外部变化的读取；`internal/external/internal/observe/observesql`：读写 `external` 的表 |
 | issue 的写操作 | 已实现 | `internal/external/internal/writes` `Service`：开、关、重新打开 issue，关联和取消关联；`internal/external/github/writes`：GitHub 上的写法和看有没有生效 |
 | 检查的发起、结论、重试和取消 | 已实现 | `internal/external/internal/writes` `Service`：发起、重试、取消检查，关闭检查请求，当场取结论和容量；`internal/external/github/reads`：读 GitHub 上的检查；`internal/external/github/conclude`：判定结论和证据；`internal/external/github`：把读到的检查交给判定 |
-| 重试目标分支末端的检查 | 已实现 | `internal/external/internal/writes` `Service`：记录和防重复，末端上没有失败而能重跑的检查时不发出；`internal/external/github/writes`：重跑目标分支上这个提交的 workflow run 里失败的 job |
+| 重试目标分支末端的检查 | 已实现 | `internal/external/internal/writes` `Service`：记录和防重复；`internal/external/github/writes`：重跑目标分支上这个提交的 workflow run 里失败的 job |
 | 分支的读取、快进和删除 | 已实现 | `internal/external/internal/writes` `Service`：读末端、判断提交是否在分支上、快进、删分支；`internal/external/github/reads`、`internal/external/github/writes`：GitHub 上的读法和写法 |
 | 分支的链接 | 已实现 | `internal/external/registry`：按登记的仓库给出分支的链接；`internal/external/github/identity`：GitHub 上链接的写法 |
-| 写操作的防重复 | 已实现 | `internal/external/internal/writes`：记录的状态机、串行、限流暂停时不发出；`internal/external/internal/writes/writesql`：记录的存储 |
+| 写操作的防重复 | 已实现 | `internal/external/internal/writes`：记录的状态机、串行、限流暂停时不发出，重试检查（检查请求的和目标分支末端的）没有失败而能重跑的检查时不发出；`internal/external/internal/writes/writesql`：记录的存储 |
 | 取令牌，更新凭据模块里的凭据，发现失效和恢复 | 已实现 | `internal/external/token`：取令牌、凭据的处理、令牌的状态和记录；`internal/external/assembly`：启动时读出存着的令牌状态，之后令牌的状态一变就补记，每分钟也补记一次 |
 | 限流的处理 | 已实现 | `internal/external/github/rest`：从 GitHub 的答复认出限流和平台不承认令牌，把额度报告给请求的闸门；`internal/external/token`：请求的闸门；`internal/external/internal/observe`：额度紧时拉长观察的间隔 |
 | 模块的装配和接入 host | 已实现 | `internal/external/github`：组成 GitHub 的实现；`internal/external/assembly`：模块的描述，一个实例交付对外的六个接口和查询种类，启动和停止观察与令牌状态的补记；`internal/host/wire_external.go`：接入 host |
