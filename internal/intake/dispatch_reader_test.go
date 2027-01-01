@@ -270,13 +270,17 @@ func TestReaderWaitsForRunRecord(t *testing.T) {
 			t.Errorf("informational records of run-1 = %q, want one", infos)
 		}
 	}
-	// readAgain lets the read after a wait come three times while the start
-	// is held.
+	// readAgain checks that the read is made again three times while the
+	// start is held and the position stays at pos.
 	readAgain := func(t *testing.T, r *dispatchRig, ctx context.Context, pos string) {
 		t.Helper()
-		for range 3 {
+		for i := range 3 {
+			reads := len(r.agent.Reads())
 			r.clock.Advance(intake.DefaultRetryAfter)
 			synctest.Wait()
+			if n := len(r.agent.Reads()); n <= reads {
+				t.Errorf("reads of agent's stream after round %d = %d, want more than %d", i+1, n, reads)
+			}
 		}
 		if got := dispatchPosition(t, ctx, r.h); got != pos {
 			t.Errorf("position after reading again = %q, want %q", got, pos)
