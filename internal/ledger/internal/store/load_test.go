@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,6 +226,34 @@ func TestLoadUnknownIsAbsent(t *testing.T) {
 		Items: []ids.ItemID{ids.New[ids.ItemID](), w.v}, Events: []ids.EventID{ids.New[ids.EventID]()},
 	})
 	checkKeys(t, "Items", mixed.Items, w.v)
+}
+
+// TestLoadSessionRunDecisions checks that an empty session run selects none of
+// the decisions the engine or a user registered, and that the decisions of a
+// session run are read with the index ledger_decisions_run.
+func TestLoadSessionRunDecisions(t *testing.T) {
+	tn := openLoadTenants(t)
+	w := seedWalkthrough(t, newFixture(t, tn.first))
+	record := recordQueries(t, tn.first)
+
+	empty := mustLoad(t, tn.store, tn.ctx1, nil, model.Scope{SessionRuns: []ids.RunID{""}})
+	checkKeys(t, "Decisions of an empty run", empty.Decisions)
+
+	var book *model.Book
+	statements := record(func() { book = mustLoad(t, tn.store, tn.ctx1, nil, model.Scope{SessionRuns: []ids.RunID{w.run}}) })
+	checkKeys(t, "Decisions of the run", book.Decisions, w.runDecision)
+	var byRun []recorded
+	for _, s := range statements {
+		if strings.Contains(s.sql, "registered_run") {
+			byRun = append(byRun, s)
+		}
+	}
+	if len(byRun) != 1 {
+		t.Fatalf("statements on registered_run = %+v, want one", byRun)
+	}
+	if used := sortedKeys(checkPlans(t, tn.first, byRun)); !slices.Equal(used, []string{"ledger_decisions_run"}) {
+		t.Errorf("indexes used to read the decisions of a run = %q, want ledger_decisions_run", used)
+	}
 }
 
 // TestLoadCompleteRecords checks that records come complete: deleted events,

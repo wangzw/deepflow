@@ -280,7 +280,12 @@ func (l *loader) loadDecisions(named []ids.DecisionID, runs []ids.RunID) ([]ledg
 	if err != nil {
 		return nil, err
 	}
-	byRun, err := selectIn[decisionRow](l.tx, "registered_run", runs, nil)
+	// The condition repeats the WHERE of ledger_decisions_run so that SQLite
+	// uses that partial index, and an empty run selects no decision of the
+	// engine or a user.
+	byRun, err := selectIn[decisionRow](l.tx, "registered_run", runs, func(q *gorm.DB) *gorm.DB {
+		return q.Where("registered_run <> ''")
+	})
 	if err != nil {
 		return nil, err
 	}
