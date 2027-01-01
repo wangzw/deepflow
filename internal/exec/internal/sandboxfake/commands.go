@@ -15,6 +15,7 @@ type command struct {
 	cmd         sandbox.Command
 	sandbox     *box
 	started     bool
+	noTimeout   bool
 	stdin       bytes.Buffer
 	stdinClosed bool
 	streams     map[sandbox.Stream]*stream
@@ -59,29 +60,33 @@ func (f *Fake) finish(c *command, reason sandbox.Reason, exit int) {
 	f.broadcast()
 }
 
-func sameSpec(c sandbox.Command, s sandbox.CommandSpec) bool {
-	if c.Dir != s.Dir || c.Timeout != s.Timeout || c.Stdin != s.Stdin || c.NoOutput != s.NoOutput {
+func sameSpec(c *command, s sandbox.CommandSpec) bool {
+	if c.noTimeout != s.NoTimeout || c.cmd.Dir != s.Dir || c.cmd.Timeout != s.Timeout || c.cmd.Stdin != s.Stdin || c.cmd.NoOutput != s.NoOutput {
 		return false
 	}
-	if !slices.Equal(c.Argv, s.Argv) {
+	if !slices.Equal(c.cmd.Argv, s.Argv) {
 		return false
 	}
-	if (c.TTY == nil) != (s.TTY == nil) {
+	if (c.cmd.TTY == nil) != (s.TTY == nil) {
 		return false
 	}
-	return c.TTY == nil || *c.TTY == *s.TTY
+	return c.cmd.TTY == nil || *c.cmd.TTY == *s.TTY
 }
 
 // Run starts a command in a running sandbox. A command under the same key
-// with the same Argv, Dir, Timeout, Stdin, TTY and NoOutput is returned
+// with the same Argv, Dir, Timeout, NoTimeout, Stdin, TTY and NoOutput is returned
 // again; any other content is an ErrIdempotencyConflict (Env is not
 // compared). While the backend is unreachable the command is recorded but not
 // started, and it is returned with an error wrapping ErrRuntimeUnavailable.
+// NoTimeout together with a non-zero Timeout is an ErrInvalidRequest.
 func (f *Fake) Run(_ context.Context, id string, spec sandbox.CommandSpec) (sandbox.Command, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.enter(MethodRun); err != nil {
 		return sandbox.Command{}, err
+	}
+	if spec.NoTimeout && spec.Timeout != 0 {
+		return sandbox.Command{}, fmt.Errorf("sandboxfake: NoTimeout with a timeout: %w", sandbox.ErrInvalidRequest)
 	}
 	b := f.live(id)
 	if b == nil {
@@ -96,7 +101,7 @@ func (f *Fake) Run(_ context.Context, id string, spec sandbox.CommandSpec) (sand
 			if c.cmd.IdempotencyKey != spec.IdempotencyKey {
 				continue
 			}
-			if !sameSpec(c.cmd, spec) {
+			if !sameSpec(c, spec) {
 				return sandbox.Command{}, fmt.Errorf("sandboxfake: key %q: %w", spec.IdempotencyKey, sandbox.ErrIdempotencyConflict)
 			}
 			if err := f.backendErr(); err != nil {
@@ -111,8 +116,9 @@ func (f *Fake) Run(_ context.Context, id string, spec sandbox.CommandSpec) (sand
 	}
 	f.nextID++
 	c := &command{
-		sandbox: b,
-		streams: map[sandbox.Stream]*stream{sandbox.Stdout: {}, sandbox.Stderr: {}},
+		sandbox:   b,
+		noTimeout: spec.NoTimeout,
+		streams:   map[sandbox.Stream]*stream{sandbox.Stdout: {}, sandbox.Stderr: {}},
 		cmd: sandbox.Command{
 			ID:             "cmd-" + strconv.Itoa(f.nextID),
 			SandboxID:      id,
@@ -160,7 +166,9 @@ func (f *Fake) Command(_ context.Context, commandID string) (sandbox.Command, er
 	return cloneCommand(c.cmd), nil
 }
 
-// Commands lists the sandbox's commands in start order.
+// Commands lists the sandbox's commands in start order. With IdempotencyKey
+// it returns at most the command of the sandbox holding that key, and starts
+// nothing.
 func (f *Fake) Commands(_ context.Context, id string, q sandbox.CommandQuery) ([]sandbox.Command, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -180,6 +188,9 @@ func (f *Fake) Commands(_ context.Context, id string, q sandbox.CommandQuery) ([
 		}
 		c := f.commands[cid]
 		if q.State != "" && c.cmd.State != q.State {
+			continue
+		}
+		if q.IdempotencyKey != "" && c.cmd.IdempotencyKey != q.IdempotencyKey {
 			continue
 		}
 		if q.Limit > 0 && len(out) >= q.Limit {

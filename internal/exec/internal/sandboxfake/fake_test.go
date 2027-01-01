@@ -499,3 +499,62 @@ func TestFakeInjectedErrors(t *testing.T) {
 		t.Fatalf("RemoveFile: %v", err)
 	}
 }
+
+func TestFakeNoTimeout(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	spec := sandbox.CommandSpec{IdempotencyKey: "n", Argv: []string{"a"}, NoTimeout: true}
+	a := mustRun(t, f, sb.ID, spec)
+	if b := mustRun(t, f, sb.ID, spec); a.ID != b.ID {
+		t.Fatalf("same no-timeout spec gave %s and %s", a.ID, b.ID)
+	}
+	withdrawn := spec
+	withdrawn.NoTimeout = false
+	if _, err := f.Run(ctx, sb.ID, withdrawn); !errors.Is(err, sandbox.ErrIdempotencyConflict) {
+		t.Fatalf("NoTimeout dropped under the same key: %v", err)
+	}
+	both := sandbox.CommandSpec{IdempotencyKey: "m", Argv: []string{"a"}, NoTimeout: true, Timeout: time.Minute}
+	if _, err := f.Run(ctx, sb.ID, both); !errors.Is(err, sandbox.ErrInvalidRequest) {
+		t.Fatalf("NoTimeout with Timeout: %v", err)
+	}
+	if got, err := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "m"}); err != nil || len(got) != 0 {
+		t.Fatalf("refused command was recorded: %v %v", got, err)
+	}
+}
+
+func TestFakeCommandsByKey(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	sb := mustCreate(t, f, decl(""))
+	other := mustCreate(t, f, decl("other"))
+	a := mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "k1", Argv: []string{"a"}})
+	mustRun(t, f, sb.ID, sandbox.CommandSpec{IdempotencyKey: "k2", Argv: []string{"b"}})
+	mustRun(t, f, other.ID, sandbox.CommandSpec{IdempotencyKey: "k1", Argv: []string{"c"}})
+	got, err := f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "k1"})
+	if err != nil || len(got) != 1 || got[0].ID != a.ID {
+		t.Fatalf("by key: %+v %v", got, err)
+	}
+	got, err = f.Commands(ctx, sb.ID, sandbox.CommandQuery{IdempotencyKey: "absent"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("absent key: %+v %v", got, err)
+	}
+	if n := len(f.commands); n != 3 {
+		t.Fatalf("the query started a command: %d commands", n)
+	}
+}
+
+func TestFakePing(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	if err := f.Ping(ctx); err != nil {
+		t.Fatalf("reachable: %v", err)
+	}
+	f.SetUnreachable(true)
+	if err := f.Ping(ctx); !errors.Is(err, sandbox.ErrRuntimeUnavailable) {
+		t.Fatalf("unreachable: %v", err)
+	}
+	if f.Calls(MethodPing) != 2 {
+		t.Fatalf("Ping calls: %d", f.Calls(MethodPing))
+	}
+}

@@ -18,7 +18,10 @@ import (
 	"github.com/vislake/speed/pkg/sandbox"
 )
 
-var _ sandbox.Sandboxes = (*Fake)(nil)
+var (
+	_ sandbox.Sandboxes = (*Fake)(nil)
+	_ sandbox.Pinger    = (*Fake)(nil)
+)
 
 // Method names a method of sandbox.Sandboxes for FailNext and Calls.
 type Method string
@@ -42,6 +45,7 @@ const (
 	MethodWriteFile     Method = "WriteFile"
 	MethodReadFile      Method = "ReadFile"
 	MethodRemoveFile    Method = "RemoveFile"
+	MethodPing          Method = "Ping"
 )
 
 // Option configures a Fake.
@@ -142,6 +146,17 @@ func (f *Fake) SetUnreachable(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.unreachable = v
+}
+
+// Ping answers nil while the backend is reachable and an error wrapping
+// ErrRuntimeUnavailable while SetUnreachable is on.
+func (f *Fake) Ping(_ context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.enter(MethodPing); err != nil {
+		return err
+	}
+	return f.backendErr()
 }
 
 // LoseInstance makes a running sandbox's compute instance disappear: the
