@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/clock"
 	"github.com/vislake/speed/pkg/clock/clocktest"
 	"github.com/vislake/speed/pkg/core"
 	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
@@ -16,9 +17,13 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/external"
+	"github.com/wangzw/deepflow/internal/external/externaltest"
 	"github.com/wangzw/deepflow/internal/external/forge"
+	"github.com/wangzw/deepflow/internal/external/forge/forgetest"
 	"github.com/wangzw/deepflow/internal/external/internal/store"
 	"github.com/wangzw/deepflow/internal/external/internal/writes"
 	"github.com/wangzw/deepflow/internal/external/internal/writes/writesql"
@@ -27,9 +32,11 @@ import (
 )
 
 const (
-	tenantA tenant.ID     = "t_alpha"
-	tenantB tenant.ID     = "t_beta"
-	proj    ids.ProjectID = "project-1"
+	tenantA  tenant.ID     = "t_alpha"
+	tenantB  tenant.ID     = "t_beta"
+	proj     ids.ProjectID = "project-1"
+	forgeURL               = "https://forge.test"
+	remote                 = "https://forge.test/acme/app.git"
 )
 
 var epoch = time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
@@ -64,6 +71,39 @@ func rows[T any](t *testing.T, gdb *gorm.DB, ctx context.Context, query string, 
 		t.Fatal(err)
 	}
 	return out
+}
+
+// service returns a Service over s whose fake forge holds one repository,
+// with proj registered on it.
+func service(t *testing.T, s writes.Store, clk clock.Clock) (*writes.Service, *forgetest.Forge, forge.Repo) {
+	t.Helper()
+	fg := forgetest.NewForge(forgeURL, clk)
+	fg.AddRepo(remote, forge.RepoInfo{ID: "repo-1", DefaultBranch: "main"})
+	repo, ok := fg.Recognize(remote)
+	if !ok {
+		t.Fatalf("the forge does not recognize %s", remote)
+	}
+	projects := externaltest.New()
+	projects.AddProject(external.Project{ID: proj, Name: "app", DefaultBranch: "main"}, remote)
+	svc, err := writes.New(writes.Options{
+		Store: s, Projects: projects, Forges: []forge.Forge{fg}, Gate: forgetest.NewGate(), Clock: clk,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc, fg, repo
+}
+
+// kindNamed returns external's query kind called name.
+func kindNamed(t *testing.T, name string) querykind.Kind {
+	t.Helper()
+	for _, k := range store.Kinds() {
+		if k.Descriptor().Name == name {
+			return k
+		}
+	}
+	t.Fatalf("no query kind %s", name)
+	return nil
 }
 
 func sameRecord(a, b writes.Record) bool {
@@ -238,6 +278,42 @@ func TestSQLStoreStampsRecordTimes(t *testing.T) {
 		case !step.finished && row.FinishedAt != nil:
 			t.Errorf("finished_at after a %q Put = %v, want none", step.state, row.FinishedAt)
 		}
+	}
+}
+
+// TestUnsentRecordShowsNoSendTime checks that external.write_records shows no
+// send time for a write that succeeded without a send, and the send time of
+// one that was sent.
+func TestUnsentRecordShowsNoSendTime(t *testing.T) {
+	gdb := open(t)
+	clk := clocktest.New(epoch)
+	svc, fg, repo := service(t, writesql.New(gdb, clk), clk)
+	ctx := enter(t, tenantA)
+	issue := fg.AddIssue(repo, forge.Issue{Open: true}).Ref
+	if err := svc.ReopenIssue(ctx, "k-unsent", proj, issue); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CloseIssue(ctx, "k-sent", proj, issue, external.CloseCompleted); err != nil {
+		t.Fatal(err)
+	}
+	kind := kindNamed(t, "external.write_records")
+	err := dbtx.ReadOnly(ctx, gdb, nil, func(tx *gorm.DB) error {
+		for _, c := range []struct {
+			key  string
+			want any
+		}{{"k-unsent", nil}, {"k-sent", epoch.Format(time.RFC3339Nano)}} {
+			rec, err := kind.Get(ctx, tx, c.key)
+			if err != nil {
+				return err
+			}
+			if got := rec["sent_at"]; got != c.want {
+				t.Errorf("sent_at of %s = %v, want %v", c.key, got, c.want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

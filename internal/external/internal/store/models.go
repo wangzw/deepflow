@@ -156,7 +156,8 @@ type WriteRecordRow struct {
 	// empty until the operation succeeded.
 	Op    string
 	State string
-	// SentAt is when the intent was committed.
+	// SentAt is when the intent was committed; the zero time for a record
+	// that succeeded without a send.
 	SentAt time.Time
 	// Reruns is the re-run count read before a retry-check was sent.
 	Reruns       int

@@ -51,7 +51,8 @@ type Record struct {
 	// State is the record's state.
 	State State
 	// Sent is when the intent was committed and, for retry-check, the re-run
-	// count read before the send.
+	// count read before the send. Sent.At is zero for a record that was never
+	// sent.
 	Sent forge.Sent
 	// Outcome is set for StateSucceeded.
 	Outcome forge.Outcome

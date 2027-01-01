@@ -136,6 +136,15 @@ func stampPtr(t *time.Time) any {
 	return stamp(*t)
 }
 
+// stampSet is nil for the zero time, which a NOT NULL column holds for an
+// instant that has not happened.
+func stampSet(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return stamp(t)
+}
+
 func orZero(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
@@ -467,7 +476,7 @@ func writeRecordsKind() querykind.Kind {
 				field("request_ref", querykind.FieldString, "Check request reference."),
 				field("digest", querykind.FieldString, "Digest of the operation's content."),
 				field("state", querykind.FieldString, "sent, succeeded or failed."),
-				field("sent_at", querykind.FieldTime, "When the intent was committed."),
+				field("sent_at", querykind.FieldTime, "When the intent was committed; absent when the operation succeeded without a send."),
 				field("reruns", querykind.FieldInteger, "Re-run count read before the send."),
 				field("outcome", querykind.FieldText, "Outcome as JSON text; empty until the operation succeeded."),
 				field("failure_cause", querykind.FieldString, "Why the operation failed."),
@@ -490,7 +499,7 @@ func writeRecordsKind() querykind.Kind {
 			return querykind.Record{
 				"idempotency_key": r.IdempotencyKey, "project": r.ProjectID, "op_kind": r.OpKind,
 				"item": r.ItemID, "request_ref": r.RequestRef, "digest": r.Digest, "state": r.State,
-				"sent_at": stamp(r.SentAt), "reruns": int64(r.Reruns), "outcome": r.Outcome,
+				"sent_at": stampSet(r.SentAt), "reruns": int64(r.Reruns), "outcome": r.Outcome,
 				"failure_cause": r.FailureCause, "failure_text": r.FailureText,
 				"finished_at": stampPtr(r.FinishedAt), "updated_at": stampPtr(r.UpdatedAt),
 			}
