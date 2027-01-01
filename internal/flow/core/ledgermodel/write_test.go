@@ -468,7 +468,33 @@ func TestUpdateItem(t *testing.T) {
 		t.Errorf("err = %v, want a cycle through %s and %s", err, u, v)
 	}
 	r.ev(v, port.Cancelled{})
-	r.fails(port.UpdateItem{Item: v, Title: ptr("x"), By: by}, port.ErrEnded)
+	_, ch = r.do(port.UpdateItem{Item: v, Title: ptr("x"), By: by})
+	wantKinds(t, ch, port.LedgerChangeItemUpdated)
+}
+
+func TestUpdateItemOnEndedItem(t *testing.T) {
+	t.Run("landed fix unit", func(t *testing.T) {
+		r := newRig(t)
+		task := r.task()
+		cause := r.unit(task)
+		res, _ := r.do(port.CreateItems{Project: proj, By: by, Units: []port.NewUnit{{
+			Ref: "f", Task: port.ItemRef{ID: task}, Title: "fix", Priority: port.PriorityNormal, Fix: true,
+		}}})
+		fix := res.Items["f"]
+		r.ev(fix, port.Landed{Base: "a", Tip: "b"})
+		res, ch := r.do(port.UpdateItem{Item: fix, IntroducedBy: &port.IntroducedBy{Units: []ids.ItemID{cause}}, By: by})
+		wantKinds(t, ch, port.LedgerChangeItemUpdated)
+		if !slices.Equal(ch[0].Detail.Fields, []string{"introduced-by"}) || !slices.Equal(res.Changed, []ids.ItemID{fix}) {
+			t.Errorf("fields %v changed %v, want introduced-by of %s", ch[0].Detail.Fields, res.Changed, fix)
+		}
+	})
+	t.Run("completed task", func(t *testing.T) {
+		r := newRig(t)
+		task := r.task()
+		r.ev(task, port.Completed{})
+		_, ch := r.do(port.UpdateItem{Item: task, Scope: ptr("narrower"), By: by})
+		wantKinds(t, ch, port.LedgerChangeItemUpdated)
+	})
 }
 
 func TestWaits(t *testing.T) {

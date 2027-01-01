@@ -638,9 +638,6 @@ func (t *txn) updateItem(w port.UpdateItem) error {
 	if err != nil {
 		return err
 	}
-	if rec.Kind != port.ItemKindWorkItem && l.ended(w.Item) {
-		return errEnded(w.Item)
-	}
 	var fields []string
 	set := func(name string, differs bool, apply func()) {
 		if differs {
