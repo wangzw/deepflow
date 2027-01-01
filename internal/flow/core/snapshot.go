@@ -52,6 +52,9 @@ type UnitRecords struct {
 	// Advancing is the unit's unfinished advancing action, nil when there is
 	// none (动作记录).
 	Advancing *ActionRef
+	// Advanced is the number of advancing actions ever recorded about the
+	// unit (动作记录).
+	Advanced int
 	// Run is the state of the run of the unit's engineer or review session
 	// (动作记录).
 	Run flow.RunState
@@ -285,6 +288,9 @@ type TaskView struct {
 	// Advancing is the task's unfinished advancing action, nil when there is
 	// none (动作记录).
 	Advancing *ActionRef
+	// Advanced is the number of advancing actions ever recorded about the
+	// task (动作记录).
+	Advanced int
 	// Deliveries are the delivery states of the questions, answers and
 	// user's words of the architect's session (投递状态).
 	Deliveries []Delivery
@@ -359,6 +365,9 @@ type ReportView struct {
 	// Advancing is the report's unfinished advancing action, nil when there
 	// is none (动作记录).
 	Advancing *ActionRef
+	// Advanced is the number of advancing actions ever recorded about the
+	// report (动作记录).
+	Advanced int
 }
 
 // ProjectView is the project's own state.
@@ -374,6 +383,9 @@ type ProjectView struct {
 	// Advancing is the unfinished start or resume of a dispatcher session,
 	// nil when there is none (动作记录).
 	Advancing *ActionRef
+	// Advanced is the number of advancing actions ever recorded about the
+	// project (动作记录).
+	Advanced int
 	// DispatcherQueue are the entries of the dispatcher queue not settled,
 	// in the order they were queued (调度的队列).
 	DispatcherQueue []DispatcherEntry

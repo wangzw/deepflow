@@ -81,7 +81,7 @@ func advancingOnce(next nextFunc) nextFunc {
 		if err != nil || !ok || n.Action == nil {
 			return n, ok, err
 		}
-		slot, serr := (&World{Snapshot: s}).advancing(n.Action.Object)
+		slot, _, serr := (&World{Snapshot: s}).advancing(n.Action.Object)
 		if serr == nil && slot != nil && *slot != nil && **slot != n.Action.Ref() {
 			a := n.Action
 			return n, ok, fmt.Errorf("property 2: the next step of row %s records %s %s about %s %s, which has the unfinished advancing action %s",

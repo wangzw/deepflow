@@ -392,7 +392,8 @@ func stallKey(w core.StallWrite) string {
 // with equal content keeps its record; another content under its key, or a
 // second unfinished advancing action about one object of one project, is an
 // error. A new advancing action becomes its object's unfinished advancing
-// action; a requirement has no field for it.
+// action and adds one to the object's Advanced, as the executor adds to its
+// sequence; a requirement has no field for either.
 func (w *World) record(actions []core.Action, out *Applied) error {
 	for _, a := range actions {
 		if err := w.recordOne(cloneOf(a)); err != nil {
@@ -419,7 +420,7 @@ func (w *World) recordOne(a core.Action) error {
 				return fmt.Errorf("a second unfinished advancing action about %s %s", a.Object.Kind, a.Object.ID)
 			}
 		}
-		slot, err := w.advancing(a.Object)
+		slot, advanced, err := w.advancing(a.Object)
 		if err != nil {
 			return err
 		}
@@ -429,6 +430,7 @@ func (w *World) recordOne(a core.Action) error {
 			}
 			ref := a.Ref()
 			*slot = &ref
+			*advanced++
 		}
 	}
 	w.Actions = append(w.Actions, ActionRecord{Action: a, Phase: PhaseRecorded})
@@ -445,29 +447,30 @@ func (w *World) action(key ids.IdempotencyKey) int {
 	return slices.IndexFunc(w.Actions, func(r ActionRecord) bool { return r.Action.Key == key })
 }
 
-// advancing returns the snapshot field holding the unfinished advancing
-// action of o, nil for an object without one.
-func (w *World) advancing(o core.ObjectRef) (**core.ActionRef, error) {
+// advancing returns the snapshot fields holding the unfinished advancing
+// action of o and the number of advancing actions recorded about it, nil for
+// an object without them.
+func (w *World) advancing(o core.ObjectRef) (**core.ActionRef, *int, error) {
 	s := w.Snapshot
 	switch o.Kind {
 	case core.ObjectUnit:
 		if u := s.Units[ids.ItemID(o.ID)]; u != nil {
-			return &u.Flow.Advancing, nil
+			return &u.Flow.Advancing, &u.Flow.Advanced, nil
 		}
 	case core.ObjectTask:
 		if t := s.Tasks[ids.ItemID(o.ID)]; t != nil {
-			return &t.Advancing, nil
+			return &t.Advancing, &t.Advanced, nil
 		}
 	case core.ObjectReport:
 		if r := s.Reports[ids.ReportID(o.ID)]; r != nil {
-			return &r.Advancing, nil
+			return &r.Advancing, &r.Advanced, nil
 		}
 	case core.ObjectProject:
-		return &s.ProjectView.Advancing, nil
+		return &s.ProjectView.Advancing, &s.ProjectView.Advanced, nil
 	default:
-		return nil, nil
+		return nil, nil, nil
 	}
-	return nil, fmt.Errorf("%s %s is not in the snapshot", o.Kind, o.ID)
+	return nil, nil, fmt.Errorf("%s %s is not in the snapshot", o.Kind, o.ID)
 }
 
 // finish finishes the record at i: it no longer counts as unfinished and
@@ -475,7 +478,7 @@ func (w *World) advancing(o core.ObjectRef) (**core.ActionRef, error) {
 func (w *World) finish(i int) {
 	r := &w.Actions[i]
 	r.Phase = PhaseFinished
-	if slot, err := w.advancing(r.Action.Object); err == nil && slot != nil && *slot != nil && **slot == r.Action.Ref() {
+	if slot, _, err := w.advancing(r.Action.Object); err == nil && slot != nil && *slot != nil && **slot == r.Action.Ref() {
 		*slot = nil
 	}
 }

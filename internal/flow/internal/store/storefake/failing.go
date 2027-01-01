@@ -350,6 +350,13 @@ func (w *Failing) Actions(ctx context.Context, tx *gorm.DB, f store.ActionFilter
 	return w.next.Actions(ctx, tx, f)
 }
 
+func (w *Failing) ActionSequences(ctx context.Context, tx *gorm.DB, f store.SequenceFilter) (r0 []store.ActionSequence, err error) {
+	if err = w.hit("ActionSequences"); err != nil {
+		return
+	}
+	return w.next.ActionSequences(ctx, tx, f)
+}
+
 func (w *Failing) Timers(ctx context.Context, tx *gorm.DB, f store.TimerFilter) (r0 []store.Timer, err error) {
 	if err = w.hit("Timers"); err != nil {
 		return
@@ -383,6 +390,13 @@ func (w *Failing) PruneActions(ctx context.Context, tx *gorm.DB, project ids.Pro
 		return
 	}
 	return w.next.PruneActions(ctx, tx, project, before)
+}
+
+func (w *Failing) BumpActionSequence(ctx context.Context, tx *gorm.DB, project ids.ProjectID, o store.Object) (r0 int, err error) {
+	if err = w.hit("BumpActionSequence"); err != nil {
+		return
+	}
+	return w.next.BumpActionSequence(ctx, tx, project, o)
 }
 
 func (w *Failing) PutTimer(ctx context.Context, tx *gorm.DB, t store.Timer) (err error) {
