@@ -788,27 +788,52 @@ func TestApplyBatchCounterOverflowKeepsNothing(t *testing.T) {
 	}
 }
 
-// TestApplyBatchToolUsageOverflow checks the same for the duration sum of a
-// tool's usage row.
+// TestApplyBatchToolUsageOverflow checks the same for the call count and the
+// duration sum of a tool's usage row.
 func TestApplyBatchToolUsageOverflow(t *testing.T) {
 	const run ids.RunID = "run-1"
-	h := openDB(t)
-	ctx := enter(t, tenantA)
-	if err := applyInTx(ctx, h, run, toolResult(1, t0, "", "Bash", "toolu_1", telemetry.ResultSuccess, math.MaxInt64)); err != nil {
-		t.Fatalf("first batch: %v", err)
-	}
-	before := read(t, ctx, h)
+	for _, tc := range []struct {
+		name string
+		// firstMs is the duration of the first call; calls, when not zero, is
+		// the call count the stored row is then given.
+		firstMs int64
+		calls   int64
+	}{
+		{name: "calls", firstMs: 20, calls: math.MaxInt64},
+		{name: "duration", firstMs: math.MaxInt64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := openDB(t)
+			ctx := enter(t, tenantA)
+			if err := applyInTx(ctx, h, run, toolResult(1, t0, "", "Bash", "toolu_1", telemetry.ResultSuccess, tc.firstMs)); err != nil {
+				t.Fatalf("first batch: %v", err)
+			}
+			if tc.calls != 0 {
+				err := db.Transact(ctx, h, func(ctx context.Context, tx *gorm.DB) error {
+					return tx.WithContext(ctx).Model(&store.ToolUsageRow{}).
+						Where("run_id = ? AND tool = ?", run, "Bash").Update("calls", tc.calls).Error
+				})
+				if err != nil {
+					t.Fatalf("set the stored call count: %v", err)
+				}
+			}
+			before := read(t, ctx, h)
+			if tc.calls != 0 && (len(before.Tools) != 1 || before.Tools[0].Calls != tc.calls) {
+				t.Fatalf("stored tool usage %+v, want one row with %d calls", before.Tools, tc.calls)
+			}
 
-	err := applyInTx(ctx, h, run, toolResult(2, t0.Add(time.Second), "", "Bash", "toolu_2", telemetry.ResultFailure, 1))
-	if !errors.Is(err, store.ErrOverflow) {
-		t.Fatalf("second batch: %v, want store.ErrOverflow", err)
-	}
-	for _, want := range []string{string(run), `"Bash"`} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not name %s", err, want)
-		}
-	}
-	if after := read(t, ctx, h); !reflect.DeepEqual(after, before) {
-		t.Errorf("tables after the refused batch:\n got %+v\nwant %+v", after, before)
+			err := applyInTx(ctx, h, run, toolResult(2, t0.Add(time.Second), "", "Bash", "toolu_2", telemetry.ResultFailure, 1))
+			if !errors.Is(err, store.ErrOverflow) {
+				t.Fatalf("second batch: %v, want store.ErrOverflow", err)
+			}
+			for _, want := range []string{string(run), `"Bash"`} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not name %s", err, want)
+				}
+			}
+			if after := read(t, ctx, h); !reflect.DeepEqual(after, before) {
+				t.Errorf("tables after the refused batch:\n got %+v\nwant %+v", after, before)
+			}
+		})
 	}
 }
