@@ -10,8 +10,9 @@
 //     for a read-only transaction it opens with dbtx.ReadOnly.
 //   - A write takes the ctx and tx that the store's Transact handed to the
 //     caller's function, or values derived from them, and returns
-//     ErrOutsideTransact for any other ctx before a statement runs. A write
-//     never opens, commits or rolls back a transaction.
+//     ErrOutsideTransact for any other ctx, or a tx that is not that
+//     Transact's transaction, before a statement runs. A write never opens,
+//     commits or rolls back a transaction.
 //   - The store reads no clock, calls nothing outside the database and keeps
 //     no cache; every time is the caller's and is stored as given.
 //   - A kind, step, state or reason is the text of flow's type, which the

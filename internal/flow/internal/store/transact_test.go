@@ -13,6 +13,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow/internal/store/storetest"
 )
 
 var errFn = errors.New("fn failed")
@@ -210,18 +211,21 @@ func TestNestedTransactBumps(t *testing.T) {
 }
 
 // TestWriteOutsideTransactRefused checks that a write refuses a ctx that is not
-// from an open Transact of its store, and a tx that is not a transaction,
-// without running a statement.
+// from an open Transact of its store, and a tx that is not that Transact's own
+// transaction, without running a statement.
 func TestWriteOutsideTransactRefused(t *testing.T) {
 	tn := openTenants(t)
-	s, other := newSeqStore(t, tn.db), newSeqStore(t, tn.db)
+	farDB := storetest.Open(t)
+	s, other, far := newSeqStore(t, tn.db), newSeqStore(t, tn.db), newSeqStore(t, farDB)
 	var statements atomic.Int64
-	cb := tn.db.Callback()
-	for _, p := range []interface {
-		Register(name string, fn func(*gorm.DB)) error
-	}{cb.Create(), cb.Query(), cb.Update(), cb.Delete(), cb.Row(), cb.Raw()} {
-		if err := p.Register("test:statements", func(*gorm.DB) { statements.Add(1) }); err != nil {
-			t.Fatalf("register the statement counter: %v", err)
+	for _, handle := range []*gorm.DB{tn.db, farDB} {
+		cb := handle.Callback()
+		for _, p := range []interface {
+			Register(name string, fn func(*gorm.DB)) error
+		}{cb.Create(), cb.Query(), cb.Update(), cb.Delete(), cb.Row(), cb.Raw()} {
+			if err := p.Register("test:statements", func(*gorm.DB) { statements.Add(1) }); err != nil {
+				t.Fatalf("register the statement counter: %v", err)
+			}
 		}
 	}
 	var endedCtx context.Context
@@ -252,6 +256,20 @@ func TestWriteOutsideTransactRefused(t *testing.T) {
 		{"a Transact that returned", func() error {
 			_, err := addInput(endedCtx, s, endedTx, projectA)
 			return err
+		}},
+		{"an open Transact with the transaction of one that returned", func() error {
+			return inTransact(s, func(ctx context.Context, _ *gorm.DB) error {
+				_, err := addInput(ctx, s, endedTx, projectA)
+				return err
+			})
+		}},
+		{"an open Transact with an open transaction on another database", func() error {
+			return far.Transact(tn.first, func(_ context.Context, farTx *gorm.DB) error {
+				return inTransact(s, func(ctx context.Context, _ *gorm.DB) error {
+					_, err := addInput(ctx, s, farTx, projectA)
+					return err
+				})
+			})
 		}},
 		{"a handle that is not a transaction", func() error {
 			return inTransact(s, func(ctx context.Context, _ *gorm.DB) error {

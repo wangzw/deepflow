@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 
 	"github.com/vislake/speed/pkg/db"
@@ -67,15 +68,15 @@ func (sc *writeScope) close() {
 
 // write is the guard of every write function: before fn runs it refuses with
 // ErrOutsideTransact a ctx without an open scope of this store and a tx that is
-// not a transaction, and after the scope's first fn that succeeds it registers
-// the increment of the change sequence.
+// not the scope's own transaction, and after the scope's first fn that
+// succeeds it registers the increment of the change sequence.
 func (s *Store) write(ctx context.Context, tx *gorm.DB, what string, fn func(tx *gorm.DB) error) error {
 	sc := s.openScope(ctx)
 	if sc == nil || tx == nil {
 		return fmt.Errorf("%w: writing %s", ErrOutsideTransact, what)
 	}
-	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
-		return fmt.Errorf("%w: writing %s on a handle that is not a transaction", ErrOutsideTransact, what)
+	if !samePool(tx.Statement.ConnPool, sc.tx.Statement.ConnPool) {
+		return fmt.Errorf("%w: writing %s on a handle that is not the transaction of its Transact", ErrOutsideTransact, what)
 	}
 	if err := fn(tx.WithContext(ctx)); err != nil {
 		return fmt.Errorf("flow store: writing %s: %w", what, err)
@@ -90,6 +91,17 @@ func (s *Store) write(ctx context.Context, tx *gorm.DB, what string, fn func(tx 
 	}
 	sc.bumped = true
 	return nil
+}
+
+// samePool reports whether a and b are the same connection, a transaction's
+// when a handle is in one. It compares them only when both are of one
+// comparable type, since == on an incomparable one panics.
+func samePool(a, b gorm.ConnPool) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	return va.Type() == vb.Type() && va.Comparable() && a == b
 }
 
 // nextNumber returns one more than the largest value of column in model's
