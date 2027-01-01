@@ -33,11 +33,11 @@ type External interface {
 	TipConclusion(ctx context.Context, project ids.ProjectID, target string, tip train.Commit) (Conclusion, error)
 
 	// RetryCheck reruns the failed checks of a check request, sent at most
-	// once per key; see ErrNotApplied.
+	// once per key; nothing left to re-run returns nil. See ErrNotApplied.
 	RetryCheck(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
 
 	// RetryTipCheck reruns the failed checks of tip on target, sent at most
-	// once per key; see ErrNotApplied.
+	// once per key; nothing left to re-run returns nil. See ErrNotApplied.
 	RetryTipCheck(ctx context.Context, project ids.ProjectID, target string, tip train.Commit, key ids.IdempotencyKey) error
 
 	// CancelCheck cancels the running checks of a check request.
