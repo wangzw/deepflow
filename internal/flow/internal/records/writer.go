@@ -259,14 +259,23 @@ func (a *applier) dispatchStop(w core.DispatchStopWrite) error {
 	case i < 0 && w.End != nil:
 		return fmt.Errorf("%w: no dispatch stop for %s in force", store.ErrNotFound, reason)
 	case i < 0:
-		_, err := a.repo.StartDispatchStop(a.ctx, a.tx, store.DispatchStop{
-			Project: a.project, Reason: reason, StartedAt: w.Stop.Since, NextTryAt: w.Stop.RetryAt,
-		})
+		d := store.DispatchStop{Project: a.project, Reason: reason, StartedAt: w.Stop.Since}
+		retry(&d, w.Stop)
+		_, err := a.repo.StartDispatchStop(a.ctx, a.tx, d)
 		return err
 	}
 	d := stops[i]
-	d.NextTryAt, d.EndedAt = w.Stop.RetryAt, w.End
+	d.EndedAt = w.End
+	retry(&d, w.Stop)
 	return a.repo.PutDispatchStop(a.ctx, a.tx, d)
+}
+
+// retry puts the retry time, reset time, detail and trial of s on d.
+func retry(d *store.DispatchStop, s core.DispatchStop) {
+	d.NextTryAt, d.ResetAt, d.Detail, d.Trial, d.TrialAt = s.RetryAt, s.ResetAt, s.Detail, store.Object{}, s.TrialAt
+	if s.Trial != nil {
+		d.Trial = store.Object{Kind: string(s.Trial.Kind), ID: s.Trial.ID}
+	}
 }
 
 // encode returns encoding/json of v, or nothing when empty.

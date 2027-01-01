@@ -17,6 +17,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/internal/records"
+	"github.com/wangzw/deepflow/internal/flow/internal/store"
 	"github.com/wangzw/deepflow/internal/flow/port"
 	"github.com/wangzw/deepflow/internal/flow/port/porttest"
 )
@@ -313,4 +314,57 @@ func TestLoadHeldDeliveryWithoutItem(t *testing.T) {
 			t.Errorf("Load %+v: %v, want an invalid-class error naming the delivery q-none", scope, err)
 		}
 	}
+}
+
+// TestLoadNamedRecords checks that a load holds the action records its scope
+// names, on a project line and on the service line, each with its kind, key,
+// object, purpose, latest status and whether it finished; that a named key
+// the store does not hold is left out; and that a scope naming none holds
+// none.
+func TestLoadNamedRecords(t *testing.T) {
+	r := open(t)
+	stop := store.Action{
+		Key: "stop-run/run-a", Project: project, Kind: string(core.ActionStopRun), Object: obj(flow.ObjectSession, "session-a"),
+		Purpose: "run-a", Status: string(core.StatusDone), Tries: 1, RecordedAt: at(1), FinishedAt: ptr(at(2)),
+	}
+	end := store.Action{
+		Key: "end-session/session-b", Kind: string(core.ActionEndSession), Object: obj(flow.ObjectSession, "session-b"),
+		Status: "pending", RecordedAt: at(3),
+	}
+	for _, a := range []store.Action{stop, end} {
+		if err := r.tx(func(ctx context.Context, tx *gorm.DB) error { _, _, err := r.s.AddAction(ctx, tx, a); return err }); err != nil {
+			t.Fatalf("AddAction %s: %v", a.Key, err)
+		}
+	}
+	session := func(id string) core.ObjectRef { return core.ObjectRef{Kind: core.ObjectSession, ID: id} }
+
+	s := r.loadIn(project, ledgerItems{}.port(), agentRuns(), branches(), core.Scope{Actions: []ids.IdempotencyKey{stop.Key, "stop-run/run-gone"}})
+	sameJSON(t, "actions of the project line", s.Actions, map[ids.IdempotencyKey]*core.ActionView{stop.Key: {
+		Ref: core.ActionRef{Kind: core.ActionStopRun, Key: stop.Key, Object: session("session-a")}, For: "run-a",
+		Status: core.StatusDone, Finished: true,
+	}})
+	s = r.loadIn("", &porttest.Ledger{}, &porttest.Agent{}, &porttest.Train{}, core.Scope{Actions: []ids.IdempotencyKey{end.Key}})
+	sameJSON(t, "actions of the service line", s.Actions, map[ids.IdempotencyKey]*core.ActionView{end.Key: {
+		Ref: core.ActionRef{Kind: core.ActionEndSession, Key: end.Key, Object: session("session-b")},
+	}})
+	if s = r.loadIn(project, ledgerItems{}.port(), agentRuns(), branches(), core.Scope{}); len(s.Actions) != 0 {
+		t.Errorf("a scope naming no action holds actions %v, want none", s.Actions)
+	}
+}
+
+// TestLoadProjectPendings checks that a project's view holds the pending
+// items about the project itself as the ledger gives them, an answered one
+// with its answer and a withdrawn one included.
+func TestLoadProjectPendings(t *testing.T) {
+	r := open(t)
+	pendings := []port.PendingValue{
+		{
+			ID: "pending-a", Subject: port.PendingSubject{Project: project, Credential: "npm"}, Kind: port.PendingKindBlocker, RaisedAt: at(1),
+			Answered: true, AnsweredAt: ptr(at(3)), Answer: "placed",
+		},
+		{ID: "pending-b", Subject: port.PendingSubject{Project: project}, Kind: port.PendingKindDecision, RaisedAt: at(2)},
+		{ID: "pending-c", Subject: port.PendingSubject{Project: project, TargetBranch: "main"}, Kind: port.PendingKindBlocker, RaisedAt: at(2), Withdrawn: true},
+	}
+	s := r.loadIn(project, ledgerItems{pendings: pendings}.port(), agentRuns(), branches(), core.Scope{})
+	sameJSON(t, "pending items of the project", s.ProjectView.Pendings, pendings)
 }

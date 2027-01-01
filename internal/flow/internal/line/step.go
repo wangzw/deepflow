@@ -139,7 +139,8 @@ func sameInput(a, b *core.Input) bool {
 
 // register applies the registration of in route by route, each on the
 // snapshot read before it or, once an earlier route wrote, on a new read of
-// the remaining routes' objects, and returns it, checked with
+// the remaining routes' objects, every read with the records in names, and
+// returns it, checked with
 // core.Registration.Validate, with that first snapshot. An impossible cell
 // writes a stall record about the route's object (design-flow
 // "不会出现的输入"). Finish runs after the first read, which must show the
@@ -150,7 +151,7 @@ func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, no
 	if reg.Routes, err = p.Router.Route(ctx, tx, in); err != nil {
 		return reg, nil, err
 	}
-	if pre, err = p.Loader.Load(ctx, tx, p.project, scopeOf(reg.Routes), now); err != nil {
+	if pre, err = p.Loader.Load(ctx, tx, p.project, named(in, reg.Routes), now); err != nil {
 		return reg, nil, err
 	}
 	if err = p.apply.finish(ctx, tx, in, out); err != nil {
@@ -169,7 +170,7 @@ func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, no
 			continue
 		}
 		if stale {
-			if s, err = p.Loader.Load(ctx, tx, p.project, scopeOf(reg.Routes[i:]), now); err != nil {
+			if s, err = p.Loader.Load(ctx, tx, p.project, named(in, reg.Routes[i:]), now); err != nil {
 				return reg, nil, err
 			}
 		}
@@ -286,6 +287,14 @@ func scopeOf(routes []core.Route) core.Scope {
 		}
 		s.Dispatcher = s.Dispatcher || r.Table == core.TableDispatcher
 	}
+	return s
+}
+
+// named returns the scope of routes with the records in names (core.Names),
+// the scope of a registration's loads.
+func named(in core.Input, routes []core.Route) core.Scope {
+	s, n := scopeOf(routes), core.Names(in)
+	s.Sessions, s.Runs, s.Actions = n.Sessions, n.Runs, n.Actions
 	return s
 }
 

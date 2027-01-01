@@ -92,7 +92,10 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.ReportWrite{Record: core.ReportView{ID: "report-b", FromProject: otherProject, FromTask: "task-o", Content: "add", Progress: flow.ReportTriaging}},
 		core.PolicyWrite{Policy: flow.Policy{Engineers: 2, Retention: time.Hour}},
 		core.PauseWrite{At: at(50)},
-		core.DispatchStopWrite{Stop: core.DispatchStop{Reason: flow.DispatchStopUsageLimit, Since: at(50), RetryAt: ptr(at(60))}},
+		core.DispatchStopWrite{Stop: core.DispatchStop{
+			Reason: flow.DispatchStopUsageLimit, Since: at(50), RetryAt: ptr(at(60)), ResetAt: ptr(at(60)), Detail: "rate limited",
+			Trial: ptr(unitRef("unit-a")), TrialAt: ptr(at(50)),
+		}},
 		core.QueueWrite{Task: "task-a", Entry: entry},
 		core.MailboxWrite{Task: "task-a", Entry: mail, Removed: true},
 		core.MailboxWrite{Task: "task-a", Entry: core.MailboxEntry{Kind: flow.MailboxLanded, Units: units, Since: at(50)}},
@@ -103,9 +106,12 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.QueueWrite{Task: "task-a", Entry: core.QueueEntry{Origin: flow.OriginNeverMet, Units: units, Dependency: &dependsOn, Since: at(50)}},
 		core.DeliveryWrite{State: question, Item: "unit-a"},
 		core.DeliveryWrite{State: held, Item: "unit-a"},
-		core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a"}, Item: "unit-a"},
+		core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a", Delivered: true, DeliveredRun: "run-e"}, Item: "unit-a"},
 		core.WorktreeWrite{Unit: "unit-a", Record: core.WorktreeRecord{Needed: true, Ready: true, StartCommit: "c0ffee"}},
-		core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2, UrgentBranch: "main"}},
+		core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{
+			HandedPlanVersion: 2, UrgentBranch: "main", Withheld: core.WithheldCredentials{Version: 2, Names: []string{"npm"}},
+			Holds: map[port.HoldID]core.HoldMark{"hold-c": {Credentials: []string{"npm"}}},
+		}},
 		core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true},
 		core.TrainRecordWrite{Unit: "unit-a", Record: core.TrainRecord{
 			Approval: "approval-a", Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain,

@@ -141,6 +141,57 @@ func applyFrom(t *testing.T, handle *gorm.DB, file string) {
 	}
 }
 
+// TestMigrationTrialAndCredentialMarks checks that migration 0007, with the
+// later migrations, applies to a dispatch stop, a unit record and a hold mark
+// stored before it, which read back without a trial, withheld credentials or
+// credential names, and gives the new columns their types and defaults.
+func TestMigrationTrialAndCredentialMarks(t *testing.T) {
+	const file = "0007_dispatch_trial_and_credential_marks.sql"
+	handle := openBefore(t, file)
+	inserts := []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO flow_dispatch_stops (tenant_id, project_id, no, reason, started_at)
+			VALUES ('tenant-one', 'project-a', 1, 'sandbox-backend', ?)`, []any{at(1)}},
+		{`INSERT INTO flow_unit_records (tenant_id, unit_id, project_id, updated_at)
+			VALUES ('tenant-one', 'unit-a', 'project-a', ?)`, []any{at(1)}},
+		{`INSERT INTO flow_hold_marks (tenant_id, hold_id, project_id, unit_id)
+			VALUES ('tenant-one', 'hold-a', 'project-a', 'unit-a')`, nil},
+	}
+	for _, in := range inserts {
+		if err := handle.Exec(in.sql, in.args...).Error; err != nil {
+			t.Fatalf("%s: %v", in.sql, err)
+		}
+	}
+	applyFrom(t, handle, file)
+
+	for sql, want := range map[string]string{
+		`SELECT trial_kind || '|' || trial_id || '|' || ifnull(trial_at, 'NULL') FROM flow_dispatch_stops`: "||NULL",
+		`SELECT ifnull(withheld_credentials, 'NULL') FROM flow_unit_records`:                               "NULL",
+		`SELECT ifnull(credentials, 'NULL') FROM flow_hold_marks`:                                          "NULL",
+	} {
+		var got []string
+		query(t, handle, &got, sql)
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("%s = %q, want [%q]", sql, got, want)
+		}
+	}
+	columns := flowColumns(t, handle)
+	for _, c := range []string{
+		"flow_dispatch_stops.trial_kind TEXT 1 '' 0", "flow_dispatch_stops.trial_id TEXT 1 '' 0",
+		"flow_dispatch_stops.trial_at TIMESTAMP 0 NULL 0", "flow_unit_records.withheld_credentials TEXT 0 NULL 0",
+		"flow_hold_marks.credentials TEXT 0 NULL 0",
+	} {
+		if !slices.Contains(columns, c) {
+			t.Errorf("no column %q after migrating", c)
+		}
+	}
+	if want := flowColumns(t, storetest.Open(t)); !slices.Equal(columns, want) {
+		t.Errorf("columns after migrating:\n%q\nwant those of a fresh database:\n%q", columns, want)
+	}
+}
+
 // TestMigration0005KeepsRowsWithoutIDs checks that migration 0005, with the
 // later migrations, applies to grants and directives stored before it, leaves
 // them without an ID, and from then on refuses a repeated ID in a tenant.

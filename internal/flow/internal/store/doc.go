@@ -20,7 +20,7 @@
 //   - A json.RawMessage field is opaque: nil is stored as NULL and reads back
 //     nil, anything else must be valid JSON. A list reads back nil when it was
 //     nil or empty.
-//   - No field holds a credential value or repository code: grants and the
-//     policy hold credential names, and commits, branches and paths are
-//     references.
+//   - No field holds a credential value or repository code: grants, the
+//     policy, unit records and hold marks hold credential names, and commits,
+//     branches and paths are references.
 package store

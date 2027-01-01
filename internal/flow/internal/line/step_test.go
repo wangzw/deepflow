@@ -826,3 +826,53 @@ func TestServiceLineStep(t *testing.T) {
 		t.Errorf("service positions %v, want own 1", p)
 	}
 }
+
+// TestRegisterLoadsNamedRecords checks that registration loads, with the
+// objects of its routes, the records its input names, on the first load and
+// on the reload after a route that wrote, on a project line and on the
+// service line, and that the load of the next steps names none.
+func TestRegisterLoadsNamedRecords(t *testing.T) {
+	s := newStepRig(t)
+	s.mustStep(t)
+	before := len(s.loader.Loads())
+	ref := core.ActionRef{
+		Kind: core.ActionStopRun, Key: ids.IdempotencyKey("stop-run/" + string(run)),
+		Object: core.ObjectRef{Kind: core.ObjectSession, ID: string(session)},
+	}
+	s.addInputs(t, coretest.ActionResult(project, at(50), ref, core.ActionOutcome{Status: core.StatusDone}))
+	s.router.Func = func(context.Context, *gorm.DB, core.Input) ([]core.Route, error) {
+		return []core.Route{unitRoute(unitRef, 0), unitRoute(unit2Ref, 1)}, nil
+	}
+	s.onUnits(t, func(_ *core.Snapshot, _ core.Input, o core.ObjectRef) core.Plan {
+		p := core.Plan{Row: row, Verdict: core.VerdictApply}
+		if o == unitRef {
+			p.Flow = []core.FlowWrite{timerWrite("named")}
+		}
+		return p
+	})
+	s.ln = nil
+	s.mustStep(t)
+	sessions, actions := []ids.SessionID{session}, []ids.IdempotencyKey{ref.Key}
+	want := []core.Scope{
+		{Units: []ids.ItemID{unit, unit2}, Sessions: sessions, Actions: actions},
+		{Units: []ids.ItemID{unit2}, Sessions: sessions, Actions: actions},
+		{Whole: true},
+	}
+	if got := scopes(s.loader.Loads()[before:]); !reflect.DeepEqual(got, want) {
+		t.Errorf("project line loaded scopes %+v, want %+v", got, want)
+	}
+
+	const name = core.TableInput("服务一级的输入")
+	svc := newStepRig(t, core.Route{Table: core.TableOther, Input: name, Object: core.ObjectRef{Kind: core.ObjectService}})
+	svc.addInputs(t, coretest.Situation(core.InputSituationNoOutput, "", at(2), run, session))
+	if err := svc.rules.Other.Add(name, row, planRule(core.Plan{Row: row, Verdict: core.VerdictApply})); err != nil {
+		t.Fatalf("Other.Add: %v", err)
+	}
+	if _, _, err := line.NewLine(svc.parts(), "").Next(svc.ctx); err != nil {
+		t.Fatalf("service line Next: %v", err)
+	}
+	want = []core.Scope{{Sessions: sessions, Runs: []ids.RunID{run}}}
+	if got := scopes(svc.loader.Loads()); !reflect.DeepEqual(got, want) {
+		t.Errorf("service line loaded scopes %+v, want %+v", got, want)
+	}
+}

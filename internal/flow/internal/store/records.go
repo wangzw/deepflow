@@ -148,6 +148,10 @@ type DispatchStop struct {
 	// ResetAt is the reset time a rate-limit error gave.
 	ResetAt *time.Time
 	Detail  string
+	// Trial is the object the latest retry dispatched, the zero Object
+	// before the first retry; TrialAt is when it was dispatched.
+	Trial   Object `gorm:"embedded;embeddedPrefix:trial_"`
+	TrialAt *time.Time
 }
 
 // Position is how far a project's line, or the service line with an empty
@@ -467,7 +471,17 @@ type UnitRecord struct {
 	// UrgentBranch is the target branch the unit boards urgently on, empty
 	// when the unit is not urgent; the record keeps it until the unit ends.
 	UrgentBranch string
-	UpdatedAt    time.Time `gorm:"autoUpdateTime:false"`
+	// WithheldCredentials are the credentials the architect's mailbox holds
+	// as named by the plan and not handed to the engineer, nil for none.
+	WithheldCredentials *WithheldCredentials `gorm:"serializer:flowjson"`
+	UpdatedAt           time.Time            `gorm:"autoUpdateTime:false"`
+}
+
+// WithheldCredentials are credential names of one plan version; names only,
+// never values.
+type WithheldCredentials struct {
+	Version int      `json:"version"`
+	Names   []string `json:"names,omitempty"`
 }
 
 // TaskRecord is the engine record of an unfinished task (design-flow
@@ -513,4 +527,7 @@ type HoldMark struct {
 	ReReview bool
 	// Loop is the loop of an iteration-limit hold.
 	Loop string
+	// Credentials are the names of the credentials a hold placed because a
+	// credential could not be obtained waits for, never values.
+	Credentials []string `gorm:"serializer:flowjson"`
 }

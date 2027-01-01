@@ -164,9 +164,10 @@ func (r *reading) urgentChain(units []ids.ItemID) error {
 }
 
 // projectView fills the project's own state: the pause in force, the stops
-// of dispatch in force, the dispatcher queue and the plan batches not
-// settled, the current faults and the urgent units; a failed batch member is
-// one whose conclusion is MemberFailed.
+// of dispatch in force, the pending items about the project itself, the
+// dispatcher queue and the plan batches not settled, the current faults and
+// the urgent units; a failed batch member is one whose conclusion is
+// MemberFailed.
 func (r *reading) projectView() error {
 	p, projects := &r.s.ProjectView, []ids.ProjectID{r.s.Project}
 	pauses, err := r.repo.Pauses(r.ctx, r.tx, store.PeriodFilter{Projects: projects, OpenOnly: true})
@@ -181,7 +182,17 @@ func (r *reading) projectView() error {
 		return err
 	}
 	for _, d := range stops {
-		p.DispatchStops = append(p.DispatchStops, core.DispatchStop{Reason: flow.DispatchStopReason(d.Reason), Since: d.StartedAt, RetryAt: d.NextTryAt})
+		v := core.DispatchStop{
+			Reason: flow.DispatchStopReason(d.Reason), Since: d.StartedAt, RetryAt: d.NextTryAt, ResetAt: d.ResetAt, Detail: d.Detail,
+			TrialAt: d.TrialAt,
+		}
+		if d.Trial.Kind != "" {
+			v.Trial = &core.ObjectRef{Kind: core.ObjectKind(d.Trial.Kind), ID: d.Trial.ID}
+		}
+		p.DispatchStops = append(p.DispatchStops, v)
+	}
+	if p.Pendings, err = r.ledger.ProjectPendings(r.ctx, r.tx, r.s.Project); err != nil {
+		return err
 	}
 	entries, err := r.repo.DispatchEntries(r.ctx, r.tx, store.DispatchFilter{Projects: projects, OpenOnly: true})
 	if err != nil {

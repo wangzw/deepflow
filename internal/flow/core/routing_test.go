@@ -598,7 +598,10 @@ func resultCases() []routeCase {
 		p.Outcome.Kind = port.OutcomeStopped
 		return routed(core.InputRunOutcome, p)
 	}
-	const start = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+	const (
+		start   = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+		backend = "因沙箱后端连不上而没有执行的动作"
+	)
 	return []routeCase{
 		{
 			"engineer submits with a pending item", runIn(rEngineer, &kinds.EngineerSubmit{Pending: pending}),
@@ -687,6 +690,11 @@ func resultCases() []routeCase {
 			[]core.Route{otherRoute("服务重启后重发启动之前取不到凭证，按凭证取不到而没有启动处理", objectOf(core.ObjectUnit, string(rUnit)))},
 		},
 		{"architect without a place", endedIn(rArchitect, notStarted(port.NotStartedNoCapacity)), []core.Route{otherRoute(start, task)}},
+		{
+			"engineer whose sandbox backend is unreachable", endedIn(rEngineer, notStarted(port.NotStartedBackendUnreachable)),
+			[]core.Route{otherRoute(backend, objectOf(core.ObjectUnit, string(rUnit)))},
+		},
+		{"architect whose sandbox backend is unreachable", endedIn(rArchitect, notStarted(port.NotStartedBackendUnreachable)), []core.Route{otherRoute(backend, task)}},
 
 		{
 			"engineer asks its task", questionIn(core.InputQuestionAsked, rEngineer),
@@ -760,7 +768,7 @@ func actionCases() []routeCase {
 		act(core.ActionOpenTaskIssue, core.StatusDone, task, otherRoute(issue, task)),
 		act(core.ActionSetTrainParams, core.StatusDone, project, otherRoute("设定列车参数", project)),
 		act(core.ActionPauseProjectOnTrain, core.StatusDone, project, otherRoute("暂停和恢复", project)),
-		act(core.ActionCreateProjectSandbox, core.StatusSandboxBackendUnreachable, project,
+		act(core.ActionCreateProjectSandbox, core.StatusNoSandboxPlace, project,
 			otherRoute("建立、恢复、挂起和另建专用沙箱，其中建立和恢复同样有没有名额和沙箱后端连不上两种", project)),
 		act(core.ActionFetchTargetBranch, core.StatusDone, objectOf(core.ObjectTargetBranch, "main"), otherRoute(fetch, objectOf(core.ObjectTargetBranch, "main"))),
 		act(core.ActionStopRun, core.StatusDone, objectOf(core.ObjectSession, string(rEngineer)),
@@ -818,6 +826,83 @@ func TestRouteEveryActionResult(t *testing.T) {
 			t.Errorf("%s %s: RouteInput = %+v, %v", p.Action.Kind, p.Outcome.Status, got, err)
 		}
 	}
+}
+
+// resultCase is the case of the result of an action of kind k about o with
+// outcome out, on the project line, routed to want.
+func resultCase(k core.ActionKind, o core.ObjectRef, out core.ActionOutcome, want core.Route) routeCase {
+	p := core.ActionResultInput{Action: core.ActionRef{Kind: k, Key: ids.IdempotencyKey(string(k) + ":1"), Object: o}, Outcome: out, Try: 1}
+	name := fmt.Sprintf("%s %s %s", k, out.Status, out.Cause)
+	return routeCase{name, routed(core.InputActionResult, p), []core.Route{want}}
+}
+
+func checkRoutes(t *testing.T, cases []routeCase) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.in.Validate(); err != nil {
+				t.Fatalf("input: %v", err)
+			}
+			got, err := core.RouteInput(c.in, routingProject())
+			if err != nil || !reflect.DeepEqual(got, c.want) {
+				t.Errorf("RouteInput = %+v, %v\nwant %+v", got, err, c.want)
+			}
+		})
+	}
+}
+
+// TestRouteCheckCredentialsResult checks that every outcome of reading the
+// credential directory again goes to the input outside the tables named
+// after it, about the project.
+func TestRouteCheckCredentialsResult(t *testing.T) {
+	const name = "用户答复凭证已经放好之后再读一次凭证目录"
+	project := objectOf(core.ObjectProject, "")
+	var cases []routeCase
+	for _, st := range []core.ActionStatus{core.StatusDone, core.StatusFailed, core.StatusRetryLimit} {
+		cases = append(cases, resultCase(core.ActionCheckCredentials, project, core.ActionOutcome{Status: st}, otherRoute(name, project)))
+	}
+	checkRoutes(t, cases)
+}
+
+// TestRouteSandboxBackendResults checks that an action of any kind that did
+// not execute because the sandbox backend was unreachable, or whose start is
+// unknown for that cause, goes to the one input outside the tables for it,
+// about the action's object, and that a start unknown for no such cause
+// keeps the action's own row or name.
+func TestRouteSandboxBackendResults(t *testing.T) {
+	const (
+		backend = "因沙箱后端连不上而没有执行的动作"
+		start   = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+	)
+	unit, project := objectOf(core.ObjectUnit, string(rUnit)), objectOf(core.ObjectProject, "")
+	unreachable := core.ActionOutcome{Status: core.StatusSandboxBackendUnreachable, Cause: "sandbox-backend"}
+	unknown := core.ActionOutcome{Status: core.StatusStartUnknown, Cause: "sandbox-backend"}
+	checkRoutes(t, []routeCase{
+		resultCase(core.ActionStartEngineer, unit, unreachable, otherRoute(backend, unit)),
+		resultCase(core.ActionPrepareWorktree, unit, unreachable, otherRoute(backend, unit)),
+		resultCase(core.ActionCreateProjectSandbox, project, unreachable, otherRoute(backend, project)),
+		resultCase(core.ActionStartEngineer, unit, unknown, otherRoute(backend, unit)),
+		resultCase(core.ActionCheckSubmission, unit, unknown, otherRoute(backend, unit)),
+		resultCase(core.ActionStartEngineer, unit, core.ActionOutcome{Status: core.StatusStartUnknown}, otherRoute(start, unit)),
+		resultCase(core.ActionCheckSubmission, unit, core.ActionOutcome{Status: core.StatusStartUnknown}, unitRoute("送审核对的结果", rUnit)),
+	})
+}
+
+// TestRouteServiceLineEndSession checks that every outcome of ending a
+// session on the service line, which ends only assistant sessions, goes to
+// the discard of an assistant conversation, about the session, and that
+// ending a session of a project keeps the name of session starts and ends.
+func TestRouteServiceLineEndSession(t *testing.T) {
+	const start = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+	assistant, engineer := objectOf(core.ObjectSession, string(rAssist)), objectOf(core.ObjectSession, string(rEngineer))
+	var cases []routeCase
+	for _, st := range []core.ActionStatus{core.StatusDone, core.StatusFailed, core.StatusRetryLimit} {
+		c := resultCase(core.ActionEndSession, assistant, core.ActionOutcome{Status: st}, otherRoute("丢弃助理对话", assistant))
+		c.in = serviceLevel(c.in)
+		cases = append(cases, c)
+	}
+	cases = append(cases, resultCase(core.ActionEndSession, engineer, core.ActionOutcome{Status: core.StatusDone}, otherRoute(start, engineer)))
+	checkRoutes(t, cases)
 }
 
 // TestRouteInputErrors checks that an invalid input and a failing read are

@@ -120,9 +120,10 @@ func (a *applier) delivery(w core.DeliveryWrite) error {
 	switch {
 	case !s.Delivered:
 		d.DeliveredAt = nil
-	case d.DeliveredAt == nil:
+	case d.DeliveredAt == nil || d.DeliveredRun != s.DeliveredRun:
 		d.DeliveredAt = ptr(a.at)
 	}
+	d.DeliveredRun = s.DeliveredRun
 	switch {
 	case !s.Answered:
 		d.Reply = nil
@@ -172,6 +173,9 @@ func (a *applier) engineRecord(w core.EngineRecordWrite) error {
 	for _, f := range r.CheckFailures {
 		rec.CheckFailures = append(rec.CheckFailures, store.CheckFailure{At: f.At, Reason: f.Reason})
 	}
+	if wh := r.Withheld; wh.Version != 0 || len(wh.Names) > 0 {
+		rec.WithheldCredentials = &store.WithheldCredentials{Version: wh.Version, Names: wh.Names}
+	}
 	if err := a.repo.PutUnitRecord(a.ctx, a.tx, rec); err != nil {
 		return err
 	}
@@ -190,6 +194,7 @@ func (a *applier) engineRecord(w core.EngineRecordWrite) error {
 		m := r.Holds[hold]
 		err := a.repo.PutHoldMark(a.ctx, a.tx, store.HoldMark{
 			Project: a.project, Unit: w.Unit, Hold: string(hold), Report: m.Report, ReReview: m.ReReview, Loop: string(m.Loop),
+			Credentials: m.Credentials,
 		})
 		if err != nil {
 			return err

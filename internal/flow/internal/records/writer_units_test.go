@@ -378,3 +378,58 @@ func TestWriteDeliveryHeldFor(t *testing.T) {
 	r.apply(at(2), core.DeliveryWrite{State: answer, Item: "unit-a"})
 	heldFor("")
 }
+
+// unitALedger holds unit-a of task-a started in project.
+func unitALedger() ledgerItems {
+	return ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted)},
+		tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))},
+	}
+}
+
+// TestWriteWithheldAndHoldCredentials checks that a unit's engine record
+// keeps the withheld credential names with the plan version they come from,
+// and each hold mark the credential names its hold waits for, as the loader
+// reads them back, and that a later record without them clears them. Only
+// names are written.
+func TestWriteWithheldAndHoldCredentials(t *testing.T) {
+	r := open(t)
+	load := func() core.EngineRecord {
+		return r.load(unitALedger(), agentRuns(), core.Scope{Units: units}).Units["unit-a"].Flow.Engine
+	}
+	withheld := core.EngineRecord{
+		HandedPlanVersion: 2,
+		Withheld:          core.WithheldCredentials{Version: 2, Names: []string{"deploy-key", "npm"}},
+		Holds:             map[port.HoldID]core.HoldMark{"hold-a": {Credentials: []string{"deploy-key"}}, "hold-b": {Report: 7}},
+	}
+	cleared := core.EngineRecord{HandedPlanVersion: 3, Holds: map[port.HoldID]core.HoldMark{"hold-a": {}}}
+	for i, rec := range []core.EngineRecord{withheld, cleared} {
+		r.apply(at(i+1), core.EngineRecordWrite{Unit: "unit-a", Record: rec})
+		sameJSON(t, "engine record", load(), rec)
+	}
+}
+
+// TestWriteDeliveredRun checks that words delivered to a run keep the run
+// and the time they reached it, that a repeated write keeps that time, that
+// handing them to another run replaces both, and that words not delivered
+// keep neither.
+func TestWriteDeliveredRun(t *testing.T) {
+	r := open(t)
+	words := core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a"}
+	first, again := words, words
+	first.Delivered, first.DeliveredRun = true, "run-a"
+	again.Delivered, again.DeliveredRun = true, "run-b"
+	for i, s := range []struct {
+		state core.Delivery
+		at    *time.Time
+	}{{words, nil}, {first, ptr(at(2))}, {first, ptr(at(2))}, {again, ptr(at(4))}, {words, nil}} {
+		r.apply(at(i+1), core.DeliveryWrite{State: s.state, Item: "unit-a"})
+		got := r.load(unitALedger(), agentRuns(), core.Scope{Units: units}).Units["unit-a"].Flow.Deliveries
+		sameJSON(t, "deliveries", got, []core.Delivery{s.state})
+		stored, err := r.s.Deliveries(r.ctx, nil, store.DeliveryFilter{Projects: []ids.ProjectID{project}})
+		if err != nil || len(stored) != 1 || (stored[0].DeliveredAt == nil) != (s.at == nil) ||
+			s.at != nil && !stored[0].DeliveredAt.Equal(*s.at) {
+			t.Errorf("write %d: stored %+v, %v; want one delivery delivered at %v", i, stored, err, s.at)
+		}
+	}
+}

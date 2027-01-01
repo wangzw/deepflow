@@ -44,6 +44,9 @@ func (r *reading) unitRecords() error {
 		for _, c := range rec.CheckFailures {
 			e.CheckFailures = append(e.CheckFailures, core.CheckFailure{At: c.At, Reason: c.Reason})
 		}
+		if wh := rec.WithheldCredentials; wh != nil {
+			e.Withheld = core.WithheldCredentials{Version: wh.Version, Names: wh.Names}
+		}
 	}
 	marks, err := r.repo.HoldMarks(r.ctx, r.tx, store.HoldMarkFilter{UnitFilter: f})
 	if err != nil {
@@ -54,7 +57,7 @@ func (r *reading) unitRecords() error {
 		if e.Holds == nil {
 			e.Holds = map[port.HoldID]core.HoldMark{}
 		}
-		e.Holds[port.HoldID(m.Hold)] = core.HoldMark{Report: m.Report, ReReview: m.ReReview, Loop: core.LoopKind(m.Loop)}
+		e.Holds[port.HoldID(m.Hold)] = core.HoldMark{Report: m.Report, ReReview: m.ReReview, Loop: core.LoopKind(m.Loop), Credentials: m.Credentials}
 	}
 	timers, err := r.repo.Timers(r.ctx, r.tx, store.TimerFilter{
 		Objects: r.objects[:len(r.units)], Kinds: []string{string(core.InputTimerRevisit)},
@@ -222,7 +225,7 @@ func (r *reading) deliveries() error {
 func deliveryView(d store.Delivery) (core.Delivery, error) {
 	v := core.Delivery{
 		Kind: core.DeliveryKind(d.Kind), Ref: d.Ref, Session: d.Session, Held: d.Status == DeliveryHeld,
-		Delivered: d.DeliveredAt != nil, Answered: d.Reply != nil,
+		Delivered: d.DeliveredAt != nil, DeliveredRun: d.DeliveredRun, Answered: d.Reply != nil,
 	}
 	if len(d.HeldFor) > 0 {
 		if err := json.Unmarshal(d.HeldFor, &v.HeldFor); err != nil {

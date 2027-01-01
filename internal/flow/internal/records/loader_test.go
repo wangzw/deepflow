@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -24,12 +25,14 @@ import (
 const otherProject ids.ProjectID = "project-b"
 
 // ledgerItems answers the ledger's reads from the items it holds and fails
-// for any other item; open are the project's open items.
+// for any other item; open are the project's open items, pendings its
+// pending items about the project itself.
 type ledgerItems struct {
-	units map[ids.ItemID]port.UnitValues
-	tasks map[ids.ItemID]port.TaskValues
-	work  map[ids.ItemID]port.ItemInfo
-	open  []port.ItemInfo
+	units    map[ids.ItemID]port.UnitValues
+	tasks    map[ids.ItemID]port.TaskValues
+	work     map[ids.ItemID]port.ItemInfo
+	open     []port.ItemInfo
+	pendings []port.PendingValue
 }
 
 func (l ledgerItems) port() *porttest.Ledger {
@@ -38,6 +41,12 @@ func (l ledgerItems) port() *porttest.Ledger {
 	}
 	return &porttest.Ledger{
 		OpenItemsFunc: func(context.Context, *gorm.DB, ids.ProjectID) ([]port.ItemInfo, error) { return l.open, nil },
+		ProjectPendingsFunc: func(_ context.Context, _ *gorm.DB, p ids.ProjectID) ([]port.PendingValue, error) {
+			if p != project {
+				return nil, fmt.Errorf("pending items of project %q, want %q", p, project)
+			}
+			return l.pendings, nil
+		},
 		UnitsFunc: func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.UnitValues, error) {
 			return lookup(l.units, list)
 		},
@@ -467,6 +476,9 @@ func TestLoadReadFailure(t *testing.T) {
 		}},
 		{"open items", true, func(lp *porttest.Ledger, _ *porttest.Agent, _ *porttest.Train) {
 			lp.OpenItemsFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.ItemInfo, error) { return nil, boom }
+		}},
+		{"project pendings", false, func(lp *porttest.Ledger, _ *porttest.Agent, _ *porttest.Train) {
+			lp.ProjectPendingsFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.PendingValue, error) { return nil, boom }
 		}},
 		{"branches", false, func(_ *porttest.Ledger, _ *porttest.Agent, tp *porttest.Train) {
 			tp.TargetBranchesFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.TargetBranchState, error) { return nil, boom }

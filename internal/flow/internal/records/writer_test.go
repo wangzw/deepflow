@@ -261,3 +261,22 @@ func TestWriteRefusesOtherKinds(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteDispatchStopTrial checks that a dispatch stop is written with its
+// reset time and detail, that an update of the open stop replaces its retry
+// time, reset time, detail and trial, the project standing for the
+// dispatcher queue, and that the loader reads each back.
+func TestWriteDispatchStopTrial(t *testing.T) {
+	r := open(t)
+	started := core.DispatchStop{Reason: flow.DispatchStopUsageLimit, Since: at(1), RetryAt: ptr(at(5)), ResetAt: ptr(at(5)), Detail: "rate limited"}
+	tried := started
+	tried.RetryAt, tried.ResetAt, tried.Detail = ptr(at(9)), nil, ""
+	tried.Trial, tried.TrialAt = &core.ObjectRef{Kind: core.ObjectUnit, ID: "unit-a"}, ptr(at(5))
+	queue := tried
+	queue.Trial, queue.TrialAt = &core.ObjectRef{Kind: core.ObjectProject}, ptr(at(9))
+	for i, stop := range []core.DispatchStop{started, tried, queue} {
+		r.apply(at(i+1), core.DispatchStopWrite{Stop: stop})
+		s := r.loadIn(project, ledgerItems{}.port(), agentRuns(), branches(), core.Scope{})
+		sameJSON(t, "dispatch stops", s.ProjectView.DispatchStops, []core.DispatchStop{stop})
+	}
+}

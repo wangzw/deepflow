@@ -50,7 +50,8 @@ type LedgerReader interface {
 	HoldsNaming(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID][]ids.ItemID, error)
 
 	// ProjectPendings returns the pending items whose subject is project
-	// itself, with no item, that are neither answered nor withdrawn.
+	// itself, with no item, in the order raised, answered and withdrawn ones
+	// included.
 	ProjectPendings(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]PendingValue, error)
 
 	// Pending returns the pending item id with its subject, whether or not

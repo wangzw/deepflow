@@ -2,6 +2,7 @@ package records
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -60,7 +61,8 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 //     whatever the scope.
 //
 // For the service level, whose project is empty, it holds the policy alone.
-// It returns the errors of the reads wrapped.
+// At both levels it also holds the action records that scope.Actions names
+// and the store holds. It returns the errors of the reads wrapped.
 func (l *Loader) Load(ctx context.Context, tx *gorm.DB, project ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
 	r := &reading{Loader: l, ctx: ctx, tx: tx, s: &core.Snapshot{
 		Project: project, Now: now, Units: map[ids.ItemID]*core.UnitView{}, Tasks: map[ids.ItemID]*core.TaskView{},
@@ -110,7 +112,10 @@ type reading struct {
 // and the reports Load holds, then flow's records and the runs of everything
 // held, the project's own state and train's target branches.
 func (r *reading) load(scope core.Scope) error {
-	if err := r.policy(); err != nil || r.s.Project == "" {
+	if err := r.policy(); err != nil {
+		return err
+	}
+	if err := r.actions(scope.Actions); err != nil || r.s.Project == "" {
 		return err
 	}
 	if scope.Whole {
@@ -171,6 +176,33 @@ func (r *reading) load(scope core.Scope) error {
 	for _, read := range reads {
 		if err := read(); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// actions holds the action record of each of keys that the store holds; a
+// status that is no core.ActionStatus, as before the first outcome, reads as
+// none.
+func (r *reading) actions(keys []ids.IdempotencyKey) error {
+	for _, key := range keys {
+		a, err := r.repo.Action(r.ctx, r.tx, key)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		status := core.ActionStatus(a.Status)
+		if !status.Valid() {
+			status = ""
+		}
+		if r.s.Actions == nil {
+			r.s.Actions = map[ids.IdempotencyKey]*core.ActionView{}
+		}
+		r.s.Actions[key] = &core.ActionView{
+			Ref: core.ActionRef{Kind: core.ActionKind(a.Kind), Key: a.Key, Object: core.ObjectRef{Kind: core.ObjectKind(a.Object.Kind), ID: a.Object.ID}},
+			For: a.Purpose, Status: status, Finished: a.FinishedAt != nil,
 		}
 	}
 	return nil

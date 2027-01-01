@@ -142,9 +142,10 @@ var inputList = map[string]map[string]reach{
 	"任何一次运行": {
 		"结果里另带的对提问的答复和对用户的话的答复": in(core.InputRunOutcome),
 		"已经停下": in(core.InputRunOutcome),
-		"没有合法的结果，包括没有交回、不合法、丢失和服务端错误":    in(core.InputRunOutcome),
-		"因登录过期、限流或额度用完而失败":               in(core.InputRunOutcome),
-		"服务重启后重发启动之前取不到凭证，按凭证取不到而没有启动处理": in(core.InputActionResult),
+		"没有合法的结果，包括没有交回、不合法、丢失和服务端错误":                         in(core.InputRunOutcome),
+		"因登录过期、限流或额度用完而失败":                                    in(core.InputRunOutcome),
+		"服务重启后重发启动之前取不到凭证，按凭证取不到而没有启动处理":                      in(core.InputActionResult),
+		"因沙箱后端连不上而没有启动，包括启动的结果未知之后才知道的结局，按因沙箱后端连不上而没有执行的动作处理": in(core.InputRunOutcome),
 	},
 	"提问和答复": {
 		"engineer 的提问":          in(core.InputQuestionAsked),

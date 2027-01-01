@@ -5,6 +5,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -32,6 +33,12 @@ const (
 	nameSend    TableInput = "停下的消息，中断和终止，投递"
 	nameFetch   TableInput = "更新远端跟踪引用，定时抓取也在内，发现下车之后合并段由外部合入的写明是哪些单元"
 	nameSandbox TableInput = "建立、恢复、挂起和另建专用沙箱，其中建立和恢复同样有没有名额和沙箱后端连不上两种"
+	nameBackend TableInput = "因沙箱后端连不上而没有执行的动作"
+	nameReread  TableInput = "用户答复凭证已经放好之后再读一次凭证目录"
+
+	// causeSandboxBackend is the marker of an unreachable sandbox backend in
+	// the column 原因的标记 of design-flow "执行和结局".
+	causeSandboxBackend = "sandbox-backend"
 )
 
 var (
@@ -83,6 +90,7 @@ var (
 		ActionDeliverToProject: nameSend, ActionUpdateRemoteRefs: nameFetch, ActionFetchTargetBranch: nameFetch,
 		ActionCreateProjectSandbox: nameSandbox, ActionResumeProjectSandbox: nameSandbox,
 		ActionSuspendProjectSandbox: nameSandbox, ActionRebuildProjectSandbox: nameSandbox,
+		ActionCheckCredentials: nameReread,
 	}
 )
 
@@ -105,6 +113,8 @@ func (rt router) outcome(p RunInput) ([]Route, error) {
 		return route("因登录过期、限流或额度用完而失败", nil)
 	case out.Kind != port.OutcomeNotStarted:
 		return route("没有合法的结果，包括没有交回、不合法、丢失和服务端错误", invalidRows)
+	case out.NotStartedReason == port.NotStartedBackendUnreachable:
+		return route(nameBackend, nil)
 	case out.NotStartedReason != port.NotStartedCredentialsMissing:
 		return route(nameStart, nil)
 	case kind == port.SessionKindEngineer:
@@ -272,12 +282,22 @@ func (rt router) question(k InputKind, q port.QuestionRecord, project ids.Projec
 	return one(ownedRoute(q.Session, kind, o, name, answerRows))
 }
 
-// actionRoute routes an action's result to its row in the table of the
-// action's object. At the retry limit only a unit has a row, and without
-// credentials only an engineer's start; any other result goes to TableOther
-// by the action's name.
-func actionRoute(p ActionResultInput) Route {
+// actionRoute routes an action's result on the line of project to its row in
+// the table of the action's object. An action of any kind that did not
+// execute because the sandbox backend was unreachable, or whose start is
+// unknown for that cause, goes to TableOther by the name for it; the end of
+// a session on the service line, which ends only assistant sessions, to the
+// discard of an assistant conversation. At the retry limit only a unit has a
+// row, and without credentials only an engineer's start; any other result
+// goes to TableOther by the action's name.
+func actionRoute(p ActionResultInput, project ids.ProjectID) Route {
 	a, st := p.Action, p.Outcome.Status
+	switch {
+	case a.Kind == ActionEndSession && project == "":
+		return otherRoute(controlNames[flow.ControlDiscardConversation], a.Object)
+	case st == StatusSandboxBackendUnreachable, st == StatusStartUnknown && p.Outcome.Cause == causeSandboxBackend:
+		return otherRoute(nameBackend, a.Object)
+	}
 	row, ok := actionRows[a.Kind]
 	switch {
 	case st == StatusRetryLimit:

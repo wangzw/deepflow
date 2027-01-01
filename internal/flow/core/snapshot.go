@@ -497,8 +497,8 @@ type ProjectView struct {
 	Urgent map[string][]ids.ItemID
 	// Stalls are the open stall records of the project (停滞记录).
 	Stalls []StallView
-	// Pendings are the pending items about the project itself that are not
-	// withdrawn (ledger ProjectPendings).
+	// Pendings are the pending items about the project itself, answered and
+	// withdrawn ones included (ledger ProjectPendings).
 	Pendings []port.PendingValue
 }
 
