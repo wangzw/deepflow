@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -46,12 +47,18 @@ func (d *digestService) render(ctx context.Context, tx *gorm.DB, req digestReque
 		{"Controls of other conversations", items.OtherControls, "", "", ""},
 	}
 	if text, ok := fullDigest(views); ok {
-		return digest{Text: text}, nil
+		return digest{Text: text, Truncated: digestCapped(views)}, nil
 	}
 	return digest{Text: shortDigest(views), Truncated: true}, nil
 }
 
-// fullDigest lays out every item. It reports false when the text would exceed
+// digestCapped reports whether any category's source was read to the cap.
+func digestCapped(views []digestCategoryView) bool {
+	return slices.ContainsFunc(views, func(v digestCategoryView) bool { return v.items.Capped })
+}
+
+// fullDigest lays out every item, with a pointer to query_list when a source
+// was read to the cap. It reports false when the text would exceed
 // digestMaxBytes.
 func fullDigest(views []digestCategoryView) (string, bool) {
 	var b strings.Builder
@@ -73,7 +80,10 @@ func fullDigest(views []digestCategoryView) (string, bool) {
 	if !listed {
 		b.WriteString("\nNothing has changed since your last message.\n")
 	}
-	return b.String(), true
+	if digestCapped(views) {
+		b.WriteString("\nA source has more changes than the digest reads; use the query_list tool for the rest.\n")
+	}
+	return b.String(), b.Len() <= digestMaxBytes
 }
 
 // shortDigest lists the still-open pending items and anomalies, as many as
