@@ -476,7 +476,7 @@ type Evidence struct {
 	ChangedFiles []string
 	// Basis is the basis of the train's classification of the failure.
 	Basis string
-	// Retryable tells whether there is a failed item and every failed item can be retried.
+	// Retryable tells whether no failed item is one that cannot be retried.
 	Retryable bool
 	// Waivable tells whether the segment can be waived: it has a failed conclusion and the branch still accepts
 	// waives.

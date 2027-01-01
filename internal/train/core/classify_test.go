@@ -98,7 +98,7 @@ func TestFailureClassification(t *testing.T) {
 		},
 		{
 			name:   "row 2: no failed item",
-			reason: ReasonCheckFailedUnclear, basis: "the evidence names no failed item", waivable: true,
+			reason: ReasonCheckFailedUnclear, basis: "the evidence names no failed item", retryable: true, waivable: true,
 		},
 		{
 			name:     "row 2: an item of no class",
