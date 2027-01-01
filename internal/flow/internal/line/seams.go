@@ -60,6 +60,16 @@ type Preparer interface {
 	Prepare(ctx context.Context, in core.Input) (core.Input, error)
 }
 
+// Checker answers, inside the line's transaction and before registration,
+// the checks an input's rules need, such as whether the dependencies of a
+// plan make a cycle (design-flow "计划的生效").
+type Checker interface {
+	// Check returns in with the answers in its Prepared; Kind, Identity and
+	// Project are unchanged. pre is the snapshot of the step's first Load.
+	// It reads only the database, in tx, and writes nothing.
+	Check(ctx context.Context, tx *gorm.DB, pre *core.Snapshot, in core.Input) (core.Input, error)
+}
+
 // ActionRecorder keeps the action records (design-flow "核心数据结构", row
 // 动作记录) in the line's transaction.
 type ActionRecorder interface {

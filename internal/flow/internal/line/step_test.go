@@ -30,6 +30,10 @@ var (
 	unit2Ref    = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit2)}
 	taskRef     = core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}
 	errInjected = errors.New("injected failure")
+	// checked is the Prepared the step tests' Checker puts on the input.
+	checked = &core.Prepared{Checks: []core.ConstraintCheck{{Key: core.CheckResult, Cycle: true, CycleItems: []ids.ItemID{unit, unit2}}}}
+	// queued is the write of the dispatcher queue's next step in the step tests.
+	queued = core.DispatcherWrite{Entry: core.DispatcherEntry{No: 1, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: stepAt}}
 )
 
 // stepRig is a rig with a line's seams: the linetest doubles, the rules a
@@ -46,6 +50,7 @@ type stepRig struct {
 	actions linetest.ActionRecorder
 	waker   linetest.ActionWaker
 	prep    *linetest.Preparer
+	checker *linetest.Checker
 	decide  line.DecideFunc
 	failing *storefake.Failing
 	ln      *line.Line
@@ -80,6 +85,9 @@ func (s *stepRig) parts() line.Parts {
 	}
 	if s.prep != nil {
 		p.Preparer = s.prep
+	}
+	if s.checker != nil {
+		p.Checker = s.checker
 	}
 	return p
 }
@@ -544,6 +552,106 @@ func TestStepPrepareOutsideTransaction(t *testing.T) {
 	}
 }
 
+// TestStepChecksBeforeRegistration checks that the Checker is called once, in
+// the line's transaction with the snapshot read before registration, after
+// that read and before the first route is registered, and that the rule of
+// every route and the registration get the input it returned.
+func TestStepChecksBeforeRegistration(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0), unitRoute(unit2Ref, 1))
+	var order []string
+	var txs []*gorm.DB
+	load := s.loader.Func
+	s.loader.Func = func(ctx context.Context, tx *gorm.DB, p ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
+		order, txs = append(order, "load"), append(txs, tx)
+		return load(ctx, tx, p, scope, now)
+	}
+	s.checker = &linetest.Checker{Func: func(_ context.Context, _ *gorm.DB, _ *core.Snapshot, in core.Input) (core.Input, error) {
+		order = append(order, "check")
+		in.Prepared = checked
+		return in, nil
+	}}
+	var saw []*core.Prepared
+	s.onUnits(t, func(_ *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
+		order, saw = append(order, "register"), append(saw, in.Prepared)
+		return core.Plan{Row: row, Verdict: core.VerdictApply}
+	})
+	var reg core.Registration
+	s.decide = func(_ context.Context, _ *gorm.DB, _ *core.Snapshot, r core.Registration) (core.Scope, error) {
+		reg = r
+		return core.Scope{}, nil
+	}
+	s.mustStep(t)
+	if want := []string{"load", "check", "register", "register", "load"}; !slices.Equal(order, want) {
+		t.Errorf("order %v, want %v", order, want)
+	}
+	calls, loads := s.checker.Calls(), s.loader.Loads()
+	if len(calls) != 1 || len(loads) == 0 || calls[0].Tx != txs[0] || calls[0].Snapshot != loads[0].Snapshot ||
+		calls[0].Input.Identity != pauseControl(1).Identity {
+		t.Fatalf("checks %+v, want one of own input 1 with the first load's transaction and snapshot", calls)
+	}
+	if !reflect.DeepEqual(saw, []*core.Prepared{checked, checked}) || reg.Input.Prepared != checked {
+		t.Errorf("rules saw %v, registration has %v; want the checked input in both", saw, reg.Input.Prepared)
+	}
+}
+
+// TestStepCheckFailureCommitsNothing checks that a failed check fails the
+// input with its error and rolls back the whole step, and that the next step
+// handles the input again once.
+func TestStepCheckFailureCommitsNothing(t *testing.T) {
+	s := newStepRig(t, unitRoute(unitRef, 0))
+	want := s.registerAll(t)
+	fail := true
+	s.checker = &linetest.Checker{Func: func(_ context.Context, _ *gorm.DB, _ *core.Snapshot, in core.Input) (core.Input, error) {
+		if fail {
+			return core.Input{}, errInjected
+		}
+		return in, nil
+	}}
+	if _, err := s.step(t); !errors.Is(err, errInjected) {
+		t.Fatalf("Step = %v, want the injected failure", err)
+	}
+	s.check(t, state{Positions: map[flow.InputSource]int64{}})
+	fail = false
+	if e := s.mustStep(t); e.Source != flow.SourceOwn || e.Position != 1 {
+		t.Fatalf("entry after the failure %+v, want own input 1 again", e)
+	}
+	s.check(t, want)
+	if n := len(s.checker.Calls()); n != 2 {
+		t.Errorf("%d checks, want one per attempt", n)
+	}
+}
+
+// TestStepCheckerKeepsIdentity checks that a check that changes the kind,
+// identity or project of the input fails it with core.ErrInvalid before any
+// route is registered and commits nothing.
+func TestStepCheckerKeepsIdentity(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(*core.Input)
+	}{
+		{"kind", func(in *core.Input) { in.Kind = core.InputControlResumeProject }},
+		{"identity", func(in *core.Input) { in.Identity += "-changed" }},
+		{"project", func(in *core.Input) { in.Project = project2 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStepRig(t, unitRoute(unitRef, 0))
+			registered := false
+			s.onUnits(t, func(*core.Snapshot, core.Input, core.ObjectRef) core.Plan {
+				registered = true
+				return core.Plan{Row: row, Verdict: core.VerdictApply, Flow: []core.FlowWrite{timerWrite("registered")}}
+			})
+			s.checker = &linetest.Checker{Func: func(_ context.Context, _ *gorm.DB, _ *core.Snapshot, in core.Input) (core.Input, error) {
+				c.change(&in)
+				return in, nil
+			}}
+			if _, err := s.step(t); !errors.Is(err, core.ErrInvalid) || registered {
+				t.Fatalf("Step = %v, a route registered: %v; want core.ErrInvalid before registration", err, registered)
+			}
+			s.check(t, state{Positions: map[flow.InputSource]int64{}})
+		})
+	}
+}
+
 // TestStepWakesExecutorAfterCommit checks that the executor is woken after a
 // commit that recorded an action or changed a timer, and not before it,
 // after a rollback or for other writes.
@@ -615,6 +723,77 @@ func TestSettleWholeProject(t *testing.T) {
 		t.Errorf("next steps of %+v, want unit, unit2 and task", *got)
 	}
 	s.check(t, state{Records: []linetest.Write{stepOf(unitRef), stepOf(unit2Ref), stepOf(taskRef)}, Positions: map[flow.InputSource]int64{}})
+}
+
+// dispatcherRule registers the dispatcher queue's next step, which writes
+// queued, and returns the snapshots it was called on.
+func (s *stepRig) dispatcherRule(t *testing.T) *[]*core.Snapshot {
+	t.Helper()
+	got := new([]*core.Snapshot)
+	err := s.rules.SetDispatcherNext(func(snap *core.Snapshot, _ func(core.ActionKind) bool) (core.Next, bool) {
+		*got = append(*got, snap)
+		return core.Next{Object: projectRef, Row: row, Flow: []core.FlowWrite{queued}}, true
+	})
+	if err != nil {
+		t.Fatalf("SetDispatcherNext: %v", err)
+	}
+	return got
+}
+
+// TestStepDecidesDispatcherQueue checks that the next-step stage decides the
+// dispatcher queue after the units and tasks, on their snapshot, when the
+// decided scope has the queue or is the whole project, and not otherwise.
+func TestStepDecidesDispatcherQueue(t *testing.T) {
+	items := core.Scope{Units: []ids.ItemID{unit, unit2}, Tasks: []ids.ItemID{task}}
+	queue := items
+	queue.Dispatcher = true
+	for _, c := range []struct {
+		name  string
+		scope *core.Scope
+		want  bool
+	}{
+		{"dispatcher", &queue, true},
+		{"whole project", nil, true},
+		{"without dispatcher", &items, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStepRig(t)
+			if c.scope != nil {
+				scope := *c.scope
+				s.decide = func(context.Context, *gorm.DB, *core.Snapshot, core.Registration) (core.Scope, error) {
+					return scope, nil
+				}
+			}
+			s.nextRows(t, flow.UnitImplementing)
+			saw := s.dispatcherRule(t)
+			s.mustStep(t)
+			records, calls := []linetest.Write{stepOf(unitRef), stepOf(unit2Ref), stepOf(taskRef)}, 0
+			if c.want {
+				records, calls = append(records, linetest.Write{Project: project, Write: queued, At: stepAt}), 1
+			}
+			s.check(t, state{Records: records, Positions: map[flow.InputSource]int64{flow.SourceOwn: 1}})
+			loads := s.loader.Loads()
+			if len(*saw) != calls || (calls > 0 && (*saw)[0] != loads[len(loads)-1].Snapshot) {
+				t.Errorf("dispatcher queue decided on %v, want %d time(s) on the next-step load", *saw, calls)
+			}
+		})
+	}
+}
+
+// TestSettleDecidesDispatcherQueue checks that the start-up pass decides the
+// dispatcher queue on its whole-project load, after the units and tasks.
+func TestSettleDecidesDispatcherQueue(t *testing.T) {
+	s := newStepRig(t)
+	s.nextRows(t, flow.UnitImplementing)
+	saw := s.dispatcherRule(t)
+	if err := line.NewLine(s.parts(), project).Settle(s.ctx); err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+	if loads := s.loader.Loads(); len(loads) != 1 || len(*saw) != 1 || (*saw)[0] != loads[0].Snapshot {
+		t.Errorf("dispatcher queue decided on %v, want once on the whole-project load", *saw)
+	}
+	queue := linetest.Write{Project: project, Write: queued, At: stepAt}
+	s.check(t, state{Records: []linetest.Write{stepOf(unitRef), stepOf(unit2Ref), stepOf(taskRef), queue}, Positions: map[flow.InputSource]int64{}})
 }
 
 // TestServiceLineStep checks that the service line registers its input on a

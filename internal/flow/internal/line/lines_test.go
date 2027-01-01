@@ -140,7 +140,13 @@ func (r *linesRig) config(t *testing.T) line.Config {
 // start returns started lines; they are stopped when the test ends.
 func (r *linesRig) start(t *testing.T) *line.Lines {
 	t.Helper()
-	l, err := line.New(r.config(t))
+	return r.startWith(t, r.config(t))
+}
+
+// startWith returns lines started from c; they are stopped when the test ends.
+func (r *linesRig) startWith(t *testing.T, c line.Config) *line.Lines {
+	t.Helper()
+	l, err := line.New(c)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -465,6 +471,31 @@ func TestWakeStartsNewProjectLine(t *testing.T) {
 	want := []string{lineName(tenantOne, string(project)), lineName(tenantOne, "service"), lineName(tenantTwo, "service")}
 	if got := l.Names(); !slices.Equal(got, want) {
 		t.Errorf("lines %v, want %v", got, want)
+	}
+}
+
+// TestNewCheckerOptional checks that New builds lines from a Config without a
+// Checker, still refuses one without a part it needs, and that lines built
+// with a Checker check each input.
+func TestNewCheckerOptional(t *testing.T) {
+	r := newLinesRig(t)
+	missing := r.config(t)
+	missing.Router = nil
+	if _, err := line.New(missing); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "Router") {
+		t.Errorf("New without a router = %v, want core.ErrInvalid naming it", err)
+	}
+	if _, err := line.New(r.config(t)); err != nil {
+		t.Errorf("New without a checker: %v", err)
+	}
+	var checker linetest.Checker
+	c := r.config(t)
+	c.Checker = &checker
+	l := r.startWith(t, c)
+	r.addInputs(t, pauseControl(1))
+	l.Wake(r.ctx, project)
+	r.await(t, "the project's input", func() bool { return r.own(t, project) == 1 })
+	if calls := checker.Calls(); len(calls) != 1 || calls[0].Input.Identity != pauseControl(1).Identity {
+		t.Errorf("checks %+v, want one of own input 1", calls)
 	}
 }
 

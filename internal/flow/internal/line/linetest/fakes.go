@@ -1,6 +1,7 @@
 // Package linetest holds doubles of the processing line's seams for tests:
 // a scripted Router and Loader, and a LedgerWriter, RecordWriter,
-// ActionRecorder, Preparer and ActionWaker that record what they are given.
+// ActionRecorder, Preparer, Checker and ActionWaker that record what they are
+// given.
 //
 // The LedgerWriter, RecordWriter and ActionRecorder take a call made in a
 // transaction of speed's db.Transact and keep it only once that transaction
@@ -31,6 +32,7 @@ var (
 	_ line.RecordWriter   = (*RecordWriter)(nil)
 	_ line.ActionRecorder = (*ActionRecorder)(nil)
 	_ line.Preparer       = (*Preparer)(nil)
+	_ line.Checker        = (*Checker)(nil)
 	_ line.ActionWaker    = (*ActionWaker)(nil)
 )
 
@@ -234,6 +236,40 @@ func (p *Preparer) Inputs() []core.Input {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.inputs)
+}
+
+// Check is one call of Checker.Check.
+type Check struct {
+	Tx       *gorm.DB
+	Snapshot *core.Snapshot
+	Input    core.Input
+}
+
+// Checker checks with Func, or returns the input as it is when Func is nil,
+// and keeps every call at once.
+type Checker struct {
+	Func func(ctx context.Context, tx *gorm.DB, pre *core.Snapshot, in core.Input) (core.Input, error)
+
+	mu    sync.Mutex
+	calls []Check
+}
+
+// Check returns what Func returns.
+func (c *Checker) Check(ctx context.Context, tx *gorm.DB, pre *core.Snapshot, in core.Input) (core.Input, error) {
+	c.mu.Lock()
+	c.calls = append(c.calls, Check{Tx: tx, Snapshot: pre, Input: in})
+	c.mu.Unlock()
+	if c.Func == nil {
+		return in, nil
+	}
+	return c.Func(ctx, tx, pre, in)
+}
+
+// Calls returns the calls of Check, in order.
+func (c *Checker) Calls() []Check {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.calls)
 }
 
 // ActionWaker counts its wakes.

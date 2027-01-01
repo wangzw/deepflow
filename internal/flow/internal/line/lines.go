@@ -30,7 +30,8 @@ import (
 
 var _ inputs.Waker = (*Lines)(nil)
 
-// Config is what New builds the lines from; Decide, Preparer, Waker may be nil.
+// Config is what New builds the lines from; Decide, Preparer, Checker, Waker
+// may be nil.
 type Config struct {
 	Store    store.Repository
 	Ledger   port.Ledger
@@ -45,6 +46,7 @@ type Config struct {
 	Actions  ActionRecorder
 	Decide   DecideFunc
 	Preparer Preparer
+	Checker  Checker
 	Waker    ActionWaker
 	Roster   Roster
 	Clock    clock.Clock
@@ -88,7 +90,7 @@ type lineKey struct {
 func New(c Config) (*Lines, error) {
 	v := reflect.ValueOf(c)
 	for i, f := range reflect.VisibleFields(v.Type()) {
-		optional := f.Name == "Decide" || f.Name == "Preparer" || f.Name == "Waker" || f.Name == "Options"
+		optional := f.Name == "Decide" || f.Name == "Preparer" || f.Name == "Checker" || f.Name == "Waker" || f.Name == "Options"
 		if !optional && v.Field(i).IsNil() {
 			return nil, fmt.Errorf("%w: flow lines: %s is missing", core.ErrInvalid, f.Name)
 		}
@@ -104,7 +106,7 @@ func New(c Config) (*Lines, error) {
 		pt: parts{
 			Store: c.Store, Ledger: c.Ledger, External: c.External, Train: c.Train, Agent: c.Agent,
 			Rules: c.Rules, Router: c.Router, Loader: c.Loader, Records: c.Records, Actions: c.Actions,
-			Decide: c.Decide, Preparer: c.Preparer, Waker: c.Waker, Clock: c.Clock,
+			Decide: c.Decide, Preparer: c.Preparer, Checker: c.Checker, Waker: c.Waker, Clock: c.Clock,
 		},
 		roster: c.Roster, opts: o, lines: map[lineKey]*line{},
 	}, nil

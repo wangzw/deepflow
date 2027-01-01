@@ -17,8 +17,8 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-// parts are what the lines of a tenant are built from. Decide, Preparer and
-// Waker may be nil.
+// parts are what the lines of a tenant are built from. Decide, Preparer,
+// Checker and Waker may be nil.
 type parts struct {
 	Store    store.Repository
 	Ledger   port.Ledger
@@ -32,6 +32,7 @@ type parts struct {
 	Actions  ActionRecorder
 	Decide   DecideFunc
 	Preparer Preparer
+	Checker  Checker
 	Waker    ActionWaker
 	Clock    clock.Clock
 }
@@ -142,7 +143,8 @@ func sameInput(a, b *core.Input) bool {
 // core.Registration.Validate, with that first snapshot. An impossible cell
 // writes a stall record about the route's object (design-flow
 // "不会出现的输入"). Finish runs after the first read, which must show the
-// action unfinished.
+// action unfinished; the Checker, when there is one, runs after Finish on
+// that first snapshot, and the input it returns is the one registered.
 func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, now time.Time, out *applied) (reg core.Registration, pre *core.Snapshot, err error) {
 	reg.Input = in
 	if reg.Routes, err = p.Router.Route(ctx, tx, in); err != nil {
@@ -153,6 +155,12 @@ func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, no
 	}
 	if err = p.apply.finish(ctx, tx, in, out); err != nil {
 		return reg, nil, err
+	}
+	if p.Checker != nil {
+		if in, err = p.check(ctx, tx, pre, in); err != nil {
+			return reg, nil, err
+		}
+		reg.Input = in
 	}
 	reg.Plans = make([]core.Plan, len(reg.Routes))
 	s, stale := pre, false
@@ -186,10 +194,24 @@ func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, no
 	return reg, pre, reg.Validate()
 }
 
+// check returns what the Checker made of in on pre. One that changed the
+// kind, identity or project of in is core.ErrInvalid.
+func (p *processor) check(ctx context.Context, tx *gorm.DB, pre *core.Snapshot, in core.Input) (core.Input, error) {
+	got, err := p.Checker.Check(ctx, tx, pre, in)
+	switch {
+	case err != nil:
+		return core.Input{}, err
+	case !sameInput(&got, &in):
+		return core.Input{}, fmt.Errorf("%w: checking input %s changed what identifies it", core.ErrInvalid, in.Kind)
+	}
+	return got, nil
+}
+
 // nextSteps loads scope and applies, on that one snapshot, the next step of
 // each unit and then each task of scope in id order; with scope.Whole, of
 // each unit and task of the project the snapshot holds, not the
-// counterparts of other projects.
+// counterparts of other projects. Then, with scope.Dispatcher or
+// scope.Whole, it applies the project's, the dispatcher queue's.
 func (p *processor) nextSteps(ctx context.Context, tx *gorm.DB, scope core.Scope, now time.Time, out *applied) error {
 	s, err := p.Loader.Load(ctx, tx, p.project, scope, now)
 	if err != nil {
@@ -209,7 +231,11 @@ func (p *processor) nextSteps(ctx context.Context, tx *gorm.DB, scope core.Scope
 			}
 		}
 	}
-	for _, o := range append(refs(core.ObjectUnit, units), refs(core.ObjectTask, tasks)...) {
+	objects := append(refs(core.ObjectUnit, units), refs(core.ObjectTask, tasks)...)
+	if scope.Dispatcher || scope.Whole {
+		objects = append(objects, core.ObjectRef{Kind: core.ObjectProject})
+	}
+	for _, o := range objects {
 		n, ok, err := p.Rules.NextStep(s, o)
 		if err == nil && ok {
 			err = p.apply.next(ctx, tx, p.project, n, now, out)
