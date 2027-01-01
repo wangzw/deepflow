@@ -19,9 +19,9 @@ import (
 // and no recorded action left to execute, is compared with each quiescent
 // world reached before it with the same facts at the same time: each unit's
 // derived state, the reasons of its holds not released and who holds its
-// worktree, and each report's progress must be equal. Time is part of what
-// is compared because a timer that fell due is an input the facts do not
-// name.
+// worktree, each task's derived state and each report's progress must be
+// equal. Time is part of what is compared because a timer that fell due is
+// an input the facts do not name.
 type Order struct {
 	// Excuse reports whether the quiescent worlds first and then, reached in
 	// that order with the same facts at the same time, may differ: the
@@ -102,7 +102,8 @@ func quiescent(w *World) bool {
 // outcomeOf returns what property 5 compares of w, one line per object in
 // order: a unit's derived state, the reasons of its holds not released and
 // who holds its worktree, train when its train record says so, the engine
-// when it has a worktree record, none otherwise; a report's progress.
+// when it has a worktree record, none otherwise; a task's derived state; a
+// report's progress.
 func outcomeOf(w *World) ([]string, error) {
 	s := w.Snapshot
 	var lines []string
@@ -127,6 +128,13 @@ func outcomeOf(w *World) ([]string, error) {
 			owner = string(core.WorktreeWithEngine)
 		}
 		lines = append(lines, fmt.Sprintf("unit %s: %s, holds %q, worktree %s", id, state, holds, owner))
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.Tasks)) {
+		state, err := s.TaskState(id)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, fmt.Sprintf("task %s: %s", id, state))
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.Reports)) {
 		p, err := s.ReportProgress(id)

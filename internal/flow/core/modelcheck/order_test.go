@@ -17,14 +17,19 @@ import (
 // orderFlow is the scenario of property 5: both toy units implement with
 // their engineers' runs in progress, so the two submissions may arrive and
 // be processed in either order. With firstWins, a submission registers only
-// while no unit has one, a rule whose outcome depends on the order. The
-// scenario ends once both runs' results are processed. Only a unit left
-// implementing under firstWins is decided while implementing, so the rows
-// listed leave out the engineer's row.
+// while no unit has one, a rule whose outcome depends on the order. With
+// firstMarksTask, the first submission also sends the task back to
+// decomposing unless it is the first toy unit's, so only the task's state
+// depends on the order. The scenario ends once both runs' results are
+// processed. Only a unit left implementing under firstWins is decided while
+// implementing, so the rows listed leave out the engineer's row.
 type orderFlow struct {
-	firstWins bool
-	excuse    func(first, then *modelcheck.World) bool
+	firstWins      bool
+	firstMarksTask bool
+	excuse         func(first, then *modelcheck.World) bool
 }
+
+var decomposeRow = toyRow("任务的判定表", "toy-decompose")
 
 func (c orderFlow) scenario(t *testing.T) modelcheck.Scenario {
 	t.Helper()
@@ -34,6 +39,7 @@ func (c orderFlow) scenario(t *testing.T) modelcheck.Scenario {
 		r.UnitNext.Add(flow.UnitImplementing, 1, engineerRow, wait("engineer", engineerRow)),
 		r.UnitNext.Add(flow.UnitInReview, 1, reviewRow, wait("review", reviewRow)),
 		r.TaskNext.Add(flow.TaskAwaitingUnits, 1, unitsRow, wait("units", unitsRow)),
+		r.TaskNext.Add(flow.TaskDecomposing, 1, decomposeRow, wait("architect", decomposeRow)),
 	} {
 		if err != nil {
 			t.Fatalf("registering the order flow: %v", err)
@@ -45,7 +51,7 @@ func (c orderFlow) scenario(t *testing.T) modelcheck.Scenario {
 		ceiling = 19
 	}
 	return modelcheck.Scenario{
-		Name:    fmt.Sprintf("two units submitting, first wins %v", c.firstWins),
+		Name:    fmt.Sprintf("two units submitting, first wins %v, first marks the task %v", c.firstWins, c.firstMarksTask),
 		World:   orderWorld(t),
 		Rules:   r,
 		Stages:  modelcheck.Stages{Routes: toyRoutes, Decided: core.DecidedSet},
@@ -87,10 +93,15 @@ func orderWorld(t *testing.T) *modelcheck.World {
 // runRule registers an engineer's submission; under firstWins only while no
 // unit has one.
 func (c orderFlow) runRule(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
-	if c.firstWins && submitted(s) > 0 {
+	first := submitted(s) == 0
+	if c.firstWins && !first {
 		return discard(runRow)
 	}
-	return toyFlow{}.runRule(s, in, o)
+	p := toyFlow{}.runRule(s, in, o)
+	if c.firstMarksTask && first {
+		p.Flow = append(p.Flow, core.TaskRecordWrite{Task: task, ArchitectReturned: o.ID == string(toyUnits[0].id)})
+	}
+	return p
 }
 
 // submitted counts the units with a valid submission.
@@ -113,24 +124,35 @@ func oneSubmitted(first, then *modelcheck.World) bool {
 // TestOrderIndependence checks property 5 on the order flow: registering
 // every submission, the outcome does not depend on the order they arrive
 // in; under the first-wins rule the two orders are reported with the
-// shortest trace of each world, the unit in review in each named; the
-// declared exception excuses the pair.
+// shortest trace of each world, the unit in review in each named, and
+// under the rule that marks the task, the task's state in each named; the
+// declared exception excuses the first-wins pair.
 func TestOrderIndependence(t *testing.T) {
 	modelcheck.Run(t, orderFlow{}.scenario(t))
 
-	f := &failures{TB: t}
-	modelcheck.Run(f, orderFlow{firstWins: true}.scenario(t))
 	u1, u2 := string(toyUnits[0].id), string(toyUnits[1].id)
-	want := []string{
+	orderFailure(t, orderFlow{firstWins: true},
 		"property 5: after the facts [u1 submits, u2 submits]",
-		"first unit " + u1 + ": in-review", "then unit " + u1 + ": implementing",
-		"first unit " + u2 + ": implementing", "then unit " + u2 + ": in-review",
+		"first unit "+u1+": in-review", "then unit "+u1+": implementing",
+		"first unit "+u2+": implementing", "then unit "+u2+": in-review",
 		"shortest trace, 5 steps:", "the world it differs from\nshortest trace, 5 steps:",
-	}
+	)
+	orderFailure(t, orderFlow{firstMarksTask: true},
+		"property 5: after the facts [u1 submits, u2 submits]",
+		"first task "+string(task)+": awaiting-units", "then task "+string(task)+": decomposing",
+	)
+
+	modelcheck.Run(t, orderFlow{firstWins: true, excuse: oneSubmitted}.scenario(t))
+}
+
+// orderFailure runs c's scenario and requires one failure containing each of
+// want.
+func orderFailure(t *testing.T, c orderFlow, want ...string) {
+	t.Helper()
+	f := &failures{TB: t}
+	modelcheck.Run(f, c.scenario(t))
 	if len(f.errs) != 1 || slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(f.errs[0], w) }) {
 		t.Fatalf("reported %q, want one failure with each of %q", f.errs, want)
 	}
 	t.Log(f.errs[0])
-
-	modelcheck.Run(t, orderFlow{firstWins: true, excuse: oneSubmitted}.scenario(t))
 }
