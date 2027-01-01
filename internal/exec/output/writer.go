@@ -61,6 +61,8 @@ func (w *Writer) Append(offset int64, data []byte) error {
 		return fmt.Errorf("output: offset %d with %d bytes overflows", offset, len(data))
 	}
 
+	// Each record is synced before the next is written, so a power loss can
+	// tear only the last record written.
 	var added []entry
 	pos := w.size
 	for rest, at := data, offset; len(rest) > 0; {
@@ -69,13 +71,13 @@ func (w *Writer) Append(offset int64, data []byte) error {
 		if _, err := w.f.WriteAt(rec, pos); err != nil {
 			return w.rollback(fmt.Errorf("write %s: %w", w.st.path, err))
 		}
+		if err := w.f.Sync(); err != nil {
+			return w.rollback(fmt.Errorf("sync %s: %w", w.st.path, err))
+		}
 		added = append(added, entry{offset: at, length: n, pos: pos})
 		pos += int64(len(rec))
 		at += int64(n)
 		rest = rest[n:]
-	}
-	if err := w.f.Sync(); err != nil {
-		return w.rollback(fmt.Errorf("sync %s: %w", w.st.path, err))
 	}
 
 	w.size = pos

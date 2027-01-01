@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -29,37 +30,50 @@ func openWriter(t *testing.T, s *Store) *Writer {
 	return w
 }
 
-// faultFile wraps a file and fails chosen operations: a write or a sync
-// fails once, a truncate fails until the flag is cleared. onSync, when set,
-// runs before every sync.
+// faultFile wraps a file, records the operations in ops and fails chosen
+// ones: while failWrite is set every write fails, after skipWrites more
+// successful writes; when failSync is set one sync fails, after skipSyncs
+// more successful syncs; a truncate fails until failTrunc is cleared.
+// onSync, when set, runs before every sync.
 type faultFile struct {
 	file
+	ops                            []string
 	syncs                          int
+	skipWrites, skipSyncs          int
 	failWrite, failSync, failTrunc bool
 	onSync                         func()
 }
 
 func (f *faultFile) WriteAt(p []byte, off int64) (int, error) {
+	f.ops = append(f.ops, "write")
 	if f.failWrite {
-		n, _ := f.file.WriteAt(p[:len(p)/2], off)
-		return n, errors.New("injected write failure")
+		if f.skipWrites == 0 {
+			n, _ := f.file.WriteAt(p[:len(p)/2], off)
+			return n, errors.New("injected write failure")
+		}
+		f.skipWrites--
 	}
 	return f.file.WriteAt(p, off)
 }
 
 func (f *faultFile) Sync() error {
+	f.ops = append(f.ops, "sync")
 	f.syncs++
 	if f.onSync != nil {
 		f.onSync()
 	}
 	if f.failSync {
-		f.failSync = false
-		return errors.New("injected sync failure")
+		if f.skipSyncs == 0 {
+			f.failSync = false
+			return errors.New("injected sync failure")
+		}
+		f.skipSyncs--
 	}
 	return f.file.Sync()
 }
 
 func (f *faultFile) Truncate(n int64) error {
+	f.ops = append(f.ops, "truncate")
 	if f.failTrunc {
 		return errors.New("injected truncate failure")
 	}
@@ -136,8 +150,21 @@ func TestAppendSync(t *testing.T) {
 }
 
 func TestAppendFailureRollsBack(t *testing.T) {
-	for _, mode := range []string{"write", "sync"} {
-		t.Run(mode, func(t *testing.T) {
+	// skip operations of the failing kind succeed first; with n above
+	// MaxSegment the Append writes two records and skip 1 fails the second.
+	cases := []struct {
+		name  string
+		write bool
+		skip  int
+		n     int
+	}{
+		{"write", true, 0, 4},
+		{"sync", false, 0, 4},
+		{"second record write", true, 1, MaxSegment + 1},
+		{"second record sync", false, 1, MaxSegment + 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			s := newTestStore(t)
 			ffp := instrument(s)
 			w := openWriter(t, s)
@@ -146,19 +173,24 @@ func TestAppendFailureRollsBack(t *testing.T) {
 				t.Fatal(err)
 			}
 			good := fileSize(t, s)
-			ff.failWrite, ff.failSync = mode == "write", mode == "sync"
-			if err := w.Append(3, []byte("defg")); err == nil || errors.Is(err, ErrWriterBroken) {
+			data := bytes.Repeat([]byte{'d'}, c.n)
+			if c.write {
+				ff.failWrite, ff.skipWrites = true, c.skip
+			} else {
+				ff.failSync, ff.skipSyncs = true, c.skip
+			}
+			if err := w.Append(3, data); err == nil || errors.Is(err, ErrWriterBroken) {
 				t.Fatalf("err = %v, want plain failure", err)
 			}
 			if w.End() != 3 || fileSize(t, s) != good {
 				t.Fatalf("End %d, size %d, want 3 and %d", w.End(), fileSize(t, s), good)
 			}
 			ff.failWrite, ff.failSync = false, false
-			if err := w.Append(3, []byte("defg")); err != nil {
+			if err := w.Append(3, data); err != nil {
 				t.Fatal(err)
 			}
-			if w.End() != 7 {
-				t.Fatalf("End = %d, want 7", w.End())
+			if want := 3 + int64(c.n); w.End() != want {
+				t.Fatalf("End = %d, want %d", w.End(), want)
 			}
 		})
 	}
@@ -240,10 +272,16 @@ func TestAppendOutOfOrder(t *testing.T) {
 
 func TestAppendSplitsLargeData(t *testing.T) {
 	s := newTestStore(t)
+	ffp := instrument(s)
 	w := openWriter(t, s)
 	data := bytes.Repeat([]byte{7}, 2*MaxSegment+5)
 	if err := w.Append(100, data); err != nil {
 		t.Fatal(err)
+	}
+	// Each record is synced before the next is written, so a power loss
+	// can tear only the last record written.
+	if ops, want := (*ffp).ops, []string{"write", "sync", "write", "sync", "write", "sync"}; !slices.Equal(ops, want) {
+		t.Fatalf("operations = %v, want %v", ops, want)
 	}
 	if w.End() != 100+int64(len(data)) {
 		t.Fatalf("End = %d", w.End())
