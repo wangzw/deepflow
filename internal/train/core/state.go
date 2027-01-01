@@ -145,14 +145,17 @@ const (
 	DependencyLanded  DependencyStep = "landed"
 )
 
-// BuildStep is a script step of a build.
+// BuildStep is a step of a build.
 type BuildStep string
 
 // Build steps.
 const (
-	StepFetch      BuildStep = "fetch"
-	StepReplay     BuildStep = "replay"
-	StepBasicCheck BuildStep = "basic_check"
+	StepFetch  BuildStep = "fetch"
+	StepReplay BuildStep = "replay"
+	// StepCredentials checks the build credentials before the basic check; it is not a script step on the build
+	// location.
+	StepCredentials BuildStep = "credentials"
+	StepBasicCheck  BuildStep = "basic_check"
 	// StepBaseCheck is the basic check on the build's base, after the basic check failed on the tip.
 	StepBaseCheck BuildStep = "base_check"
 	StepPush      BuildStep = "push"
@@ -179,6 +182,8 @@ type State struct {
 	Sandbox SandboxCondition
 	// BaseChecks are the results of the basic check on bases, at most one per base.
 	BaseChecks []BaseCheck
+	// YieldPreparation is the preparation under way for voiding held segments for a priority entry; nil when none.
+	YieldPreparation *YieldPreparation
 	// NextSequence is the project-wide sequence number the next boarding entry gets.
 	NextSequence SequenceNumber
 	// NextReport is the project-wide number the next train report gets.
@@ -314,6 +319,9 @@ type Build struct {
 	// ContainsKey is the key of the read in flight of whether the entry's voided segments are on the target branch,
 	// after the replay found the content already on the base; empty when none.
 	ContainsKey ActionKey
+	// CredentialsKey is the key of the check in flight of the build credentials, before the basic check; empty when
+	// none.
+	CredentialsKey ActionKey
 	// Branch is the branch the build pushed to; empty before the push.
 	Branch BranchRef
 }
@@ -324,6 +332,23 @@ type BaseCheck struct {
 	Base CommitRef
 	// Passed tells whether the basic check passed on Base.
 	Passed bool
+}
+
+// YieldPreparation resumes the project sandbox and checks the build credentials before the segments from the first
+// held one on the train are voided for a priority entry.
+type YieldPreparation struct {
+	// Entry is the sequence number of the priority entry the segments are to be voided for.
+	Entry SequenceNumber
+	// Segment is the first held segment on the train, where the void starts.
+	Segment SegmentID
+	// ResumeKey is the key of the ResumeSandbox in flight; empty when none.
+	ResumeKey ActionKey
+	// Resumed tells that the project sandbox was resumed.
+	Resumed bool
+	// CredentialsKey is the key of the CheckCredentials in flight; empty when none.
+	CredentialsKey ActionKey
+	// CredentialsChecked tells that every build credential was present.
+	CredentialsChecked bool
 }
 
 // Segment is one attempt of a boarding entry on one base.
@@ -490,6 +515,7 @@ func (s State) Clone() State {
 	c.Params.BuildCredentials = slices.Clone(s.Params.BuildCredentials)
 	c.Sandbox.MissingCredentials = slices.Clone(s.Sandbox.MissingCredentials)
 	c.BaseChecks = slices.Clone(s.BaseChecks)
+	c.YieldPreparation = clonePtr(s.YieldPreparation, identity[YieldPreparation])
 	c.ForeignLanded = maps.Clone(s.ForeignLanded)
 	return c
 }

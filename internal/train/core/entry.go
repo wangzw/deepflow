@@ -9,6 +9,7 @@ import (
 // result whose ActionKey s no longer waits for leaves the state unchanged and yields at most cleanup actions.
 func Apply(s State, in Input, now time.Time) Decision {
 	d := &decider{state: s.Clone(), now: now}
+	d.stepRan(in)
 	switch in := in.(type) {
 	case Submit:
 		d.submit(in)
@@ -30,6 +31,12 @@ func Apply(s State, in Input, now time.Time) Decision {
 		d.stepFailed(in)
 	case RestoreDone:
 		d.restoreDone(in)
+	case SandboxResumed:
+		d.sandboxResumed(in)
+	case CredentialsPresent:
+		d.credentialsPresent(in)
+	case ActionBlocked:
+		d.actionBlocked(in)
 	case PushDone:
 		d.pushDone(in)
 	case CheckStartDone:

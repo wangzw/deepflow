@@ -80,6 +80,40 @@ type RestoreDone struct {
 	Restored bool
 }
 
+// SandboxResumed is the success of a ResumeSandbox action.
+type SandboxResumed struct {
+	Key ActionKey
+}
+
+// CredentialsPresent is the result of a CheckCredentials action that found every build credential it names.
+type CredentialsPresent struct {
+	Key ActionKey
+}
+
+// BlockCause is why an action could not run in the project sandbox.
+type BlockCause string
+
+// Block causes.
+const (
+	// BlockBackend means the sandbox backend is unreachable or has no capacity.
+	BlockBackend BlockCause = "backend"
+	// BlockMountRefused means the project sandbox refused a mount when it was resumed.
+	BlockMountRefused BlockCause = "mount_refused"
+	// BlockCredentialsMissing means build credentials could not be obtained, at the check or at the launch of the
+	// basic check.
+	BlockCredentialsMissing BlockCause = "credentials_missing"
+)
+
+// ActionBlocked is the result of a script step, ResumeSandbox or CheckCredentials action that did not run. Directory
+// is the refused mount of BlockMountRefused; Credentials are the names of the credentials BlockCredentialsMissing
+// could not obtain.
+type ActionBlocked struct {
+	Key         ActionKey
+	Cause       BlockCause
+	Directory   string
+	Credentials []string
+}
+
 // PushDone is the success of a Push action; Branch is the branch that was pushed.
 type PushDone struct {
 	Key    ActionKey
@@ -194,3 +228,7 @@ func (CheckStartDone) input()   {}
 func (CheckConcluded) input()   {}
 func (FastForwardDone) input()  {}
 func (TipReadDone) input()      {}
+
+func (SandboxResumed) input()     {}
+func (CredentialsPresent) input() {}
+func (ActionBlocked) input()      {}

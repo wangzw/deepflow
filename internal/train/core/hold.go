@@ -117,10 +117,24 @@ func (d *decider) yieldsSlot(e *BoardingEntry) bool {
 	return h != nil && h.Priority == PriorityHigh && !h.Held && d.state.buildMayStart()
 }
 
-// yieldTrain voids the segments from the first held one on the train when a priority entry that is not held
-// would then be the queue head and could start, per the conditions of "上车队列".
-func (d *decider) yieldTrain() {
-	s := &d.state
+// yieldTrain voids the segments from the first held one on the train for a priority entry once the preparation has
+// succeeded. It reports whether the preparation is under way, during which no build may start.
+func (d *decider) yieldTrain() bool {
+	first, head := d.state.yieldTarget()
+	if first == nil {
+		d.state.YieldPreparation = nil
+		return false
+	}
+	if !d.prepared(first.ID, head) {
+		return true
+	}
+	d.voidFrom(first, VoidYieldedToPriority, NextRequeue)
+	return false
+}
+
+// yieldTarget returns the first held segment on the train and the priority entry the segments from it are to be
+// voided for, per the first three conditions of "上车队列"; a nil segment when they do not hold.
+func (s *State) yieldTarget() (*Segment, SequenceNumber) {
 	var first *Segment
 	for _, i := range s.trainOrder() {
 		if e := s.entryBySequence(s.Segments[i].Entry); e != nil && e.Held {
@@ -129,7 +143,7 @@ func (d *decider) yieldTrain() {
 		}
 	}
 	if first == nil || first.Landing != "" {
-		return
+		return nil, 0
 	}
 	t := s.Clone()
 	for _, i := range t.trainOrder() {
@@ -142,10 +156,11 @@ func (d *decider) yieldTrain() {
 			e.Status = EntryQueued
 		}
 	}
-	if h := t.queueHead(); h == nil || h.Priority != PriorityHigh || h.Held || !t.buildMayStart() {
-		return
+	h := t.queueHead()
+	if h == nil || h.Priority != PriorityHigh || h.Held || !t.buildMayStart() {
+		return nil, 0
 	}
-	d.voidFrom(first, VoidYieldedToPriority, NextRequeue)
+	return first, h.Sequence
 }
 
 // occupies tells whether e holds a place that others wait for: the build slot, a segment on the train, or the

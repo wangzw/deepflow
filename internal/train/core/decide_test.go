@@ -370,8 +370,8 @@ func TestQueueHeadSelection(t *testing.T) {
 		h.apply(Hold{Unit: "U"})
 		h.apply(submit("P", priority))
 		awaiting(h, 2)
-		if d := h.round(); len(voidedEvents(d)) != 0 || h.segment(1).Status == SegmentVoided {
-			t.Fatalf("voided: %+v", d.Events)
+		if d := h.round(); len(voidedEvents(d)) != 0 || h.segment(1).Status == SegmentVoided || len(find0[ResumeSandbox](d)) != 0 {
+			t.Fatalf("voided or prepared: %+v", d)
 		}
 	})
 }

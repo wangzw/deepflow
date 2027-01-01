@@ -22,6 +22,7 @@ func (d *decider) cleanup(request CheckRequestRef, branch BranchRef) {
 
 // advanceBuilding is step 7 of a round: move the build in progress one step, or else start the next build.
 func (d *decider) advanceBuilding() {
+	d.forgetRemovedCredentials()
 	for i := range d.state.Entries {
 		e := &d.state.Entries[i]
 		if e.Build == nil {
@@ -41,7 +42,9 @@ func (d *decider) advanceBuilding() {
 		d.requeueBuild(e)
 		break
 	}
-	d.yieldTrain()
+	if d.yieldTrain() {
+		return
+	}
 	d.startBuild()
 }
 
@@ -66,7 +69,7 @@ func (d *decider) newBuild(e *BoardingEntry) {
 func (d *decider) advanceBuild(e *BoardingEntry) {
 	b := e.Build
 	switch {
-	case b.StepKey != "" || b.ContainsKey != "":
+	case b.StepKey != "" || b.ContainsKey != "" || b.CredentialsKey != "":
 		return
 	case e.RestorePending:
 		d.restore(e)
@@ -82,10 +85,12 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 	case StepFetch:
 		b.Step = StepReplay
 	case StepReplay:
-		b.Step = StepBasicCheck
+		b.Step = StepCredentials
 		if d.state.Params.BasicCheckCommand == "" {
 			b.Step = StepPush
 		}
+	case StepCredentials:
+		b.Step = StepBasicCheck
 	case StepBasicCheck:
 		b.Step = StepPush
 	case StepBaseCheck:
@@ -104,6 +109,13 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 
 func (d *decider) emitStep(e *BoardingEntry) {
 	b := e.Build
+	if b.Step == StepCredentials {
+		if d.state.credentialsNeeded() {
+			d.checkCredentials(e)
+			return
+		}
+		b.Step = StepBasicCheck
+	}
 	b.StepKey = stepKey(b.Step, e, b)
 	k := keyed{b.StepKey}
 	switch b.Step {

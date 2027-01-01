@@ -338,6 +338,10 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		success(TipReadDone{Key: a.Key(), Tip: w.Tip}, nil)
 	case Restore:
 		success(RestoreDone{Key: a.Key(), Restored: true}, nil)
+	case ResumeSandbox:
+		success(SandboxResumed{Key: a.Key()}, nil)
+	case CheckCredentials:
+		success(CredentialsPresent{Key: a.Key()}, nil)
 	default:
 		return fmt.Errorf("the environment has no result for %T", a)
 	}
@@ -597,7 +601,7 @@ func (k *keyWriter) segment(id SegmentID) {
 // segment identifier. Keys of actions no input answers never reach the key.
 var actionKeyForms = []string{
 	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepBaseCheck), string(StepPush), "check",
-	"conclude", "ff", "tip", "restore", "contains",
+	"conclude", "ff", "tip", "restore", "contains", string(StepCredentials), "yield_resume", "yield_credentials",
 }
 
 func (k *keyWriter) actionKey(a ActionKey) {
@@ -742,6 +746,15 @@ func (k *keyWriter) state(s *State, flights []Action) {
 		k.str(string(c.Base))
 		k.bool(c.Passed)
 	}
+	k.bool(s.YieldPreparation != nil)
+	if p := s.YieldPreparation; p != nil {
+		k.int(int64(p.Entry))
+		k.segment(p.Segment)
+		k.actionKey(p.ResumeKey)
+		k.bool(p.Resumed)
+		k.actionKey(p.CredentialsKey)
+		k.bool(p.CredentialsChecked)
+	}
 	k.int(int64(s.NextSequence))
 	k.int(int64(s.NextReport))
 	units := slices.Sorted(maps.Keys(s.ForeignLanded))
@@ -784,6 +797,7 @@ func (k *keyWriter) entry(e *BoardingEntry) {
 		k.strs(b.ChangedFiles)
 		k.str(b.BasicCheckOutput)
 		k.actionKey(b.ContainsKey)
+		k.actionKey(b.CredentialsKey)
 		k.name(string(b.Branch))
 		k.bool(b.Redo)
 	}
@@ -930,6 +944,11 @@ func (k *keyWriter) action(a Action) {
 		k.buf = append(k.buf, 10)
 		k.name(string(a.Target))
 		k.commits(a.Commits)
+	case ResumeSandbox:
+		k.buf = append(k.buf, 11)
+	case CheckCredentials:
+		k.buf = append(k.buf, 12)
+		k.strs(a.Names)
 	default:
 		panic(fmt.Sprintf("canonical key: no encoding for action %T", a))
 	}
@@ -953,6 +972,8 @@ func keyFixture(t *testing.T) world {
 		ReadTip{keyed: keyed{"tip/7"}, Target: "main"},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
 		CheckContains{keyed: keyed{"contains/1/7"}, Target: "main", Commits: []CommitRef{"T0+a"}},
+		ResumeSandbox{keyed: keyed{"yield_resume/1/7"}},
+		CheckCredentials{keyed: keyed{"credentials/1/7"}, Names: []string{"k"}},
 	}
 	return w
 }

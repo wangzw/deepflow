@@ -280,12 +280,14 @@ func TestHeldYieldsToPriority(t *testing.T) {
 			t.Fatalf("decision %+v", d)
 		}
 	})
-	t.Run("on the train: voided for the priority entry, rebuilt after the release", func(t *testing.T) {
+	t.Run("on the train: voided for the priority entry after the sandbox is resumed, rebuilt after the release", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))
 		h.build("U1")
 		h.apply(Hold{Unit: "U"})
 		h.apply(submit("P", priority))
+		resume := only[ResumeSandbox](t, h.round())
+		quiet(t, h.apply(SandboxResumed{Key: resume.Key()}))
 		d := h.round()
 		got := voidedEvents(d)
 		if len(got) != 1 || got[0].Reason != VoidYieldedToPriority || got[0].Next != NextRequeue {
@@ -316,8 +318,8 @@ func TestHeldYieldsToPriority(t *testing.T) {
 		h.apply(Hold{Unit: "U"})
 		h.apply(submit("P", priority, dependsOn("U", DependencyBoarded)))
 		d := h.round()
-		if len(voidedEvents(d)) != 0 || h.segment(1).Status == SegmentVoided {
-			t.Fatalf("voided: %+v", d.Events)
+		if len(voidedEvents(d)) != 0 || h.segment(1).Status == SegmentVoided || h.state.YieldPreparation != nil {
+			t.Fatalf("voided or prepared: %+v", d)
 		}
 	})
 	t.Run("on the train: a landing intent prevents the void", func(t *testing.T) {
@@ -331,7 +333,8 @@ func TestHeldYieldsToPriority(t *testing.T) {
 		h.apply(Hold{Unit: "U"})
 		h.apply(submit("P", priority))
 		d := h.round()
-		if len(voidedEvents(d)) != 0 || h.segment(1).Status != SegmentPassed || h.segment(1).Landing == "" {
+		if len(voidedEvents(d)) != 0 || h.segment(1).Status != SegmentPassed || h.segment(1).Landing == "" ||
+			len(find0[ResumeSandbox](d)) != 0 {
 			t.Fatalf("decision %+v, segment %+v", d, h.segment(1))
 		}
 	})
@@ -340,8 +343,8 @@ func TestHeldYieldsToPriority(t *testing.T) {
 		failAt(h, 1, "a.go")
 		h.apply(Hold{Unit: "V"})
 		h.apply(submit("P", priority))
-		if d := h.round(); len(voidedEvents(d)) != 0 {
-			t.Fatalf("voided: %+v", d.Events)
+		if d := h.round(); len(voidedEvents(d)) != 0 || len(find0[ResumeSandbox](d)) != 0 {
+			t.Fatalf("voided or prepared: %+v", d)
 		}
 	})
 }

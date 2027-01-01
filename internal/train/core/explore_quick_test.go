@@ -43,7 +43,7 @@ func quickScenarios() []namedScenario {
 		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7950}},
 		{"hold-yield", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1},
-			ceiling: 2673,
+			ceiling: 2870,
 		}},
 	}
 }

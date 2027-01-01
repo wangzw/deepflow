@@ -403,10 +403,11 @@ func TestFetchedTipMismatch(t *testing.T) {
 		h.apply(Hold{Unit: "U"})
 		h.apply(submit("P", priority))
 		h.state.Branch.FetchedTip, h.state.Branch.FetchedAgainst = "T9", "T0"
-		if d := h.round(); len(voidedEvents(d)) != 0 || len(find0[Fetch](d)) != 0 {
+		if d := h.round(); len(voidedEvents(d)) != 0 || len(find0[Fetch](d)) != 0 || len(find0[ResumeSandbox](d)) != 0 {
 			t.Fatalf("round %+v", d)
 		}
 		h.state.Branch.FetchedAgainst = "T8"
+		h.apply(SandboxResumed{Key: only[ResumeSandbox](t, h.round()).Key()})
 		if d := h.round(); len(voidedEvents(d)) != 1 || len(find0[Fetch](d)) != 1 {
 			t.Fatalf("round %+v", d)
 		}

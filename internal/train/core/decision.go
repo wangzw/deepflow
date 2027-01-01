@@ -94,12 +94,22 @@ type Yielded struct {
 	NotRestored bool
 }
 
+// SandboxUnusable is appended when the project sandbox refused a mount or build credentials could not be obtained,
+// once for each condition until it clears. It belongs to the project: Directory is set for BlockMountRefused,
+// Credentials, names only, for BlockCredentialsMissing.
+type SandboxUnusable struct {
+	Cause       BlockCause
+	Directory   string
+	Credentials []string
+}
+
 func (Boarded) event()         {}
 func (AuthorNeeded) event()    {}
 func (JudgementNeeded) event() {}
 func (Voided) event()          {}
 func (Yielded) event()         {}
 func (Landed) event()          {}
+func (SandboxUnusable) event() {}
 
 type keyed struct{ key ActionKey }
 
@@ -151,6 +161,17 @@ type CheckContains struct {
 type Restore struct {
 	keyed
 	Location BuildLocationRef
+}
+
+// ResumeSandbox resumes the project sandbox.
+type ResumeSandbox struct {
+	keyed
+}
+
+// CheckCredentials checks that the build credentials Names can be obtained.
+type CheckCredentials struct {
+	keyed
+	Names []string
 }
 
 // Push pushes Tip to Branch.
