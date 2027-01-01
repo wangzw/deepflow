@@ -179,6 +179,22 @@ func TestConsistencyFindsPlantedErrors(t *testing.T) {
 		name: "next-step row with an unknown state",
 		edit: setCell("| 待开工 | 开工的条件不齐", 0, "待开始"),
 		want: []tablecheck.Problem{{Table: "单元的下一步", Row: "待开始", Cell: "待开始"}},
+	}, {
+		name: "task row listed twice",
+		edit: repeatRow("| 登记任务 |"),
+		want: []tablecheck.Problem{{Table: task, Row: "登记任务", Line: designLine(t, "| 登记任务 |") + 1}},
+	}, {
+		name: "dispatcher row listed twice",
+		edit: repeatRow("| 目标分支故障的起因 |"),
+		want: []tablecheck.Problem{{Table: task, Row: "目标分支故障的起因", Line: designLine(t, "| 目标分支故障的起因 |") + 1}},
+	}, {
+		name: "report row listed twice",
+		edit: repeatRow("| 报告到达 |"),
+		want: []tablecheck.Problem{{Table: "跨项目的报告的判定表", Row: "报告到达", Line: designLine(t, "| 报告到达 |") + 1}},
+	}, {
+		name: "fault row listed twice",
+		edit: repeatRow("| 目标分支恢复 |"),
+		want: []tablecheck.Problem{{Table: "目标分支故障", Row: "目标分支恢复", Line: designLine(t, "| 目标分支恢复 |") + 1}},
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parseDesign(t, tc.edit).Consistent()
@@ -188,15 +204,23 @@ func TestConsistencyFindsPlantedErrors(t *testing.T) {
 					t.Logf("%+v", p)
 				}
 			}
+			for _, w := range tc.want {
+				if w.Line != 0 && !slices.ContainsFunc(got, func(p tablecheck.Problem) bool { return key(p) == key(w) && p.Line == w.Line }) {
+					t.Errorf("no problem %q at line %d among %+v", key(w), w.Line, got)
+				}
+			}
 		})
 	}
 }
+
+// key names a problem by its table, row and cell.
+func key(p tablecheck.Problem) string { return p.Table + " | " + p.Row + " | " + p.Cell }
 
 // keys names each problem by its table, row and cell, sorted.
 func keys(ps []tablecheck.Problem) []string {
 	out := make([]string, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, p.Table+" | "+p.Row+" | "+p.Cell)
+		out = append(out, key(p))
 	}
 	slices.Sort(out)
 	return out
@@ -226,6 +250,36 @@ func addRow(prefix, row string) edit {
 		line := uniqueLine(t, doc, prefix)
 		return strings.Replace(doc, line, line+"\n"+row, 1)
 	}
+}
+
+// repeatRow adds a copy of the one line of the document that starts with
+// prefix right after it.
+func repeatRow(prefix string) edit {
+	return func(t *testing.T, doc string) string {
+		t.Helper()
+		line := uniqueLine(t, doc, prefix)
+		return strings.Replace(doc, line, line+"\n"+line, 1)
+	}
+}
+
+// designLine returns the number, counted from 1, of the one line of
+// design-flow that starts with prefix.
+func designLine(t *testing.T, prefix string) int {
+	t.Helper()
+	data, err := os.ReadFile(designFlow)
+	if err != nil {
+		t.Fatalf("read design-flow: %v", err)
+	}
+	line := uniqueLine(t, string(data), prefix)
+	n := 1
+	for l := range strings.Lines(string(data)) {
+		if strings.TrimSuffix(l, "\n") == line {
+			return n
+		}
+		n++
+	}
+	t.Fatalf("line %q not found", line)
+	return 0
 }
 
 func uniqueLine(t *testing.T, doc, prefix string) string {

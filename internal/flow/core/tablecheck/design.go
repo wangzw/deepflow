@@ -658,12 +658,17 @@ func readNext[S comparable](t *Tables, title string, n names[S], ended S) NextTa
 // input with a 通 cell has exactly one row in "各状态通用的规定" and every row
 // there has a 通 cell; every 列 cell has a row in the train tables, and a
 // cell of the event table the total table does not mark 列 says 迟到 for 迟
-// and 不会出现 for 否. It also returns what Parse could not read, including a
-// header that does not name every state of its table, a state other than
-// 已结束 without a row in a next-step table, and a "与<列>相同" naming no
-// column.
+// and 不会出现 for 否; the tables of tasks, the dispatcher queue, reports and
+// target-branch faults hold each input in one row. It also returns what
+// Parse could not read, including a header that does not name every state
+// of its table, a state other than 已结束 without a row in a next-step table,
+// and a "与<列>相同" naming no column.
 func (t *Tables) Consistent() []Problem {
 	r := slices.Clone(t.problems)
+	repeated(&r, t.Task.Heading, t.Task.Rows, func(x StateRow[flow.TaskState]) (core.TableInput, int) { return x.Input, x.Line })
+	repeated(&r, t.Dispatcher.Heading, t.Dispatcher.Rows, func(x DispatcherRow) (core.TableInput, int) { return x.Input, x.Line })
+	repeated(&r, t.Report.Heading, t.Report.Rows, func(x StateRow[flow.ReportProgress]) (core.TableInput, int) { return x.Input, x.Line })
+	repeated(&r, t.Fault.Heading, t.Fault.Rows, func(x StateRow[core.FaultStep]) (core.TableInput, int) { return x.Input, x.Line })
 	u := &t.Unit
 	u.listed(&r, u.Late, core.WhereLate, u.States)
 	u.listed(&r, u.Impossible, core.WhereImpossible, u.States)
@@ -683,6 +688,19 @@ func (t *Tables) Consistent() []Problem {
 	u.general(&r)
 	u.train(&r)
 	return r
+}
+
+// repeated reports each of rows, the rows of the table under title, whose
+// input an earlier row holds.
+func repeated[R any](r *report, title string, rows []R, input func(R) (core.TableInput, int)) {
+	seen := make(map[core.TableInput]bool, len(rows))
+	for _, row := range rows {
+		in, line := input(row)
+		if seen[in] {
+			r.add(title, string(in), "", line, "the input has another row")
+		}
+		seen[in] = true
+	}
 }
 
 // listed checks tbl, whose rows name cells of designation want: every cell a
