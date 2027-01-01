@@ -31,9 +31,15 @@ const (
 	readMinBackoff = time.Second
 )
 
-// errPositionMoved means the stored position changed between reading a batch
-// and applying it.
-var errPositionMoved = errors.New("intake: the position of agent's assistant stream moved")
+var (
+	// errPositionMoved means the stored position changed between reading a
+	// batch and applying it.
+	errPositionMoved = errors.New("intake: the position of agent's assistant stream moved")
+	// errRunNotRecorded means a change names a run no row records while a
+	// start or resume of the tenant is marked and not recorded, so the run
+	// may be that one's.
+	errRunNotRecorded = errors.New("intake: a change of agent's assistant stream names a run not recorded yet")
+)
 
 // dispatchReader is the reading of agent's assistant stream, guarded by the
 // dispatcher's mu.
@@ -68,6 +74,17 @@ func (d *assistantDispatcher) startReaderLocked() {
 			l.Wake()
 		}
 	}()
+}
+
+// wakeReader asks for a read as soon as possible, for a change that waits for
+// a start to be recorded or to end.
+func (d *assistantDispatcher) wakeReader() {
+	d.mu.Lock()
+	l := d.reader.loop
+	d.mu.Unlock()
+	if l != nil {
+		l.Wake()
+	}
 }
 
 // stop ends the reading, cancelling a read in progress, and waits within ctx
@@ -115,10 +132,13 @@ func (d *assistantDispatcher) readTenant(ctx context.Context, id tenant.ID) erro
 }
 
 // readBatch reads at most readBatch changes after the stored position. When
-// there are some, it applies them and stores the position of the last in one
-// transaction, bumps once after the commit and then does what the changes
-// left. A change naming a run no row records is logged and passed over; any
-// other failure rolls the batch back. It returns how many changes it read.
+// there are some, it applies them and stores the position of the last applied
+// in one transaction, bumps once after the commit and then does what the
+// changes left. A change naming a run no row records is logged and passed
+// over, unless a start or resume of the tenant is marked and not recorded:
+// then the batch ends before that change and readBatch fails with
+// errRunNotRecorded, so the change is read again. Any other failure rolls the
+// batch back. It returns how many changes it applied or passed over.
 func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int, error) {
 	var (
 		after   uint64
@@ -141,9 +161,10 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 	var (
 		done    []applied
 		skipped []AssistantChange
+		n       int
 	)
 	err = d.write(ctx, func(ctx context.Context, tx *gorm.DB) (bool, error) {
-		done, skipped = nil, nil
+		done, skipped, n = nil, nil, 0
 		pos, posErr := readAssistantPosition(ctx, tx)
 		if posErr != nil {
 			return false, posErr
@@ -155,15 +176,19 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 			a, applyErr := d.applyChange(ctx, tx, ch)
 			switch {
 			case errors.Is(applyErr, errRunUnknown):
+				waiting, waitErr := startsUnrecorded(ctx, tx)
+				if waitErr != nil || waiting {
+					return n > 0, d.endBatch(ctx, tx, changes[:n], waitErr)
+				}
 				skipped = append(skipped, ch)
 			case applyErr != nil:
 				return false, fmt.Errorf("intake: apply change %d of agent's assistant stream: %w", ch.Seq, applyErr)
 			default:
 				done = append(done, a)
 			}
+			n++
 		}
-		last := strconv.FormatUint(changes[len(changes)-1].Seq, 10)
-		return true, writePosition(ctx, tx, assistantChangesSource, last, d.c.Clock.Now())
+		return true, d.endBatch(ctx, tx, changes, nil)
 	})
 	if err != nil {
 		return 0, err
@@ -175,7 +200,32 @@ func (d *assistantDispatcher) readBatch(ctx context.Context, id tenant.ID) (int,
 	for _, a := range done {
 		d.afterApply(ctx, id, a)
 	}
-	return len(changes), nil
+	if n < len(changes) {
+		ch := changes[n]
+		return n, fmt.Errorf("%w: change %d names run %s", errRunNotRecorded, ch.Seq, ch.Run)
+	}
+	return n, nil
+}
+
+// endBatch stores the position of the last of applied, when there is one and
+// err is nil, and returns err.
+func (d *assistantDispatcher) endBatch(ctx context.Context, tx *gorm.DB, applied []AssistantChange, err error) error {
+	if err != nil || len(applied) == 0 {
+		return err
+	}
+	last := strconv.FormatUint(applied[len(applied)-1].Seq, 10)
+	return writePosition(ctx, tx, assistantChangesSource, last, d.c.Clock.Now())
+}
+
+// startsUnrecorded reports whether a row of the tenant of ctx is marked, not
+// recorded and open: a start or resume whose run agent may know already.
+func startsUnrecorded(ctx context.Context, tx *gorm.DB) (bool, error) {
+	var n int64
+	if err := tx.WithContext(ctx).Model(&runRow{}).
+		Where("outcome = '' AND dispatched_at IS NOT NULL AND run_id = ''").Count(&n).Error; err != nil {
+		return false, fmt.Errorf("intake: read the starts not recorded: %w", err)
+	}
+	return n > 0, nil
 }
 
 // readAssistantPosition returns the sequence of the last change of agent's

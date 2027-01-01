@@ -179,8 +179,9 @@ func TestReaderResumesFromPositionAfterRestart(t *testing.T) {
 	})
 }
 
-// TestReaderSkipsUnknownRun checks that a change naming a run no row records
-// is logged and passed over, the position moving past it.
+// TestReaderSkipsUnknownRun checks that a change naming a run no row records,
+// while no start waits to be recorded, is logged and passed over, the
+// position moving past it.
 func TestReaderSkipsUnknownRun(t *testing.T) {
 	r := newDispatchRig(t)
 	var logs bytes.Buffer
@@ -204,6 +205,71 @@ func TestReaderSkipsUnknownRun(t *testing.T) {
 			t.Errorf("log lacks the change of %s:\n%s", run, logs.String())
 		}
 	}
+}
+
+// TestReaderWaitsForRunRecord checks that changes naming the run of a start
+// that is marked and not yet recorded are applied once the run is recorded,
+// not passed over: while the start is in flight, and when a new dispatcher
+// sends it again at start.
+func TestReaderWaitsForRunRecord(t *testing.T) {
+	check := func(t *testing.T, r *dispatchRig, ctx context.Context, conv ids.ConversationID, words intake.EntryNo, last uint64) {
+		t.Helper()
+		r.readUpTo(t, ctx, last)
+		if runs := dispatchRuns(t, ctx, r.h, conv); len(runs) != 1 || runs[0].RunID != "run-1" || runs[0].Outcome != string(intake.OutcomeValidResult) {
+			t.Errorf("rows = %+v, want run-1 ended with a valid result", runs)
+		}
+		if e := storedRow(t, ctx, r.h, conv, words); e.Delivery != string(intake.DeliveryDelivered) || !e.Settled || e.RunID != "run-1" {
+			t.Errorf("words: delivery %q settled %v run %q, want delivered and settled by run-1", e.Delivery, e.Settled, e.RunID)
+		}
+		if replies := dispatchReplies(t, ctx, r.h, conv); len(replies) != 1 || replies[0].RunID != "run-1" {
+			t.Errorf("replies = %+v, want one of run-1", replies)
+		}
+	}
+	t.Run("start in flight", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchLineRig(t)
+			h := r.hold(t, "start")
+			ctx := inTenant(t, tenantA)
+			conv := ids.New[ids.ConversationID]()
+			r.conversation(t, ctx, conv)
+			words, _ := r.say(t, ctx, conv, "hello")
+			other := ids.New[ids.ConversationID]()
+			r.conversation(t, ctx, other)
+			r.say(t, ctx, other, "hello")
+			r.record(t, ctx, other, "session-9", "run-9")
+			intake.DispatchWake(r.d, conv)
+			h.next(t)
+			r.agent.Publish(tenantA, dispatchOutcome("run-9", dispatchValid()))
+			r.agent.Publish(tenantA, dispatchConfirmed("run-1", ""))
+			last := r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid()))
+			synctest.Wait()
+			if pos := dispatchPosition(t, ctx, r.h); pos != "1" {
+				t.Errorf("position while the start is in flight = %q, want 1", pos)
+			}
+			if replies := dispatchReplies(t, ctx, r.h, other); len(replies) != 1 {
+				t.Errorf("replies of the recorded run = %+v, want one", replies)
+			}
+			h.open()
+			check(t, r, ctx, conv, words, last)
+		})
+	})
+	t.Run("sent again at start", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newDispatchRig(t)
+			ctx := inTenant(t, tenantA)
+			conv := ids.New[ids.ConversationID]()
+			r.conversation(t, ctx, conv)
+			words, _ := r.say(t, ctx, conv, "hello")
+			r.mark(t, ctx, conv)
+			r.agent.Publish(tenantA, dispatchConfirmed("run-1", ""))
+			last := r.agent.Publish(tenantA, dispatchOutcome("run-1", dispatchValid()))
+			h := r.hold(t, "start")
+			r.d = r.startDispatcher(t)
+			h.next(t)
+			h.open()
+			check(t, r, ctx, conv, words, last)
+		})
+	})
 }
 
 // TestReaderPerTenant checks that each tenant's stream is applied in that
