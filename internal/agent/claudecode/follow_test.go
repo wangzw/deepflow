@@ -34,7 +34,7 @@ func initLine(servers ...string) string {
 }
 
 // otherEchoUUID is carried by no registered message.
-const otherEchoUUID = "0f109c92-c02d-493a-8bfc-8bdb1ef60316"
+const otherEchoUUID = "00000000-0000-4000-8000-000000000002"
 
 func echoLine(uuid string) string {
 	return `{"type":"user","message":{"role":"user","content":"hi"},"isReplay":true,"uuid":"` + uuid + `"}`
@@ -361,7 +361,7 @@ func TestFollowerInitAndResultAfterResult(t *testing.T) {
 		lineSubagent     = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"sub-done"}]},"parent_tool_use_id":"toolu_1"}`
 		lineBackground0  = `{"type":"system","subtype":"background_tasks_changed","tasks":[]}`
 		lineHandBackEcho = `{"type":"user","message":{"role":"user","content":"Another Claude session sent a message"},"parent_tool_use_id":null,` +
-			`"uuid":"68f91b2c-7345-43b2-9412-6f9e2a29c298","isReplay":true,"isSynthetic":true,"origin":{"kind":"peer","from":"a5dc6073b2d8e819f"}}`
+			`"uuid":"00000000-0000-4000-8000-000000000001","isReplay":true,"isSynthetic":true,"origin":{"kind":"peer","from":"a0123456789abcdef"}}`
 		usage            = `"modelUsage":{"claude-haiku-5-5":{"inputTokens":9,"outputTokens":40,"cacheReadInputTokens":70,"cacheCreationInputTokens":11}},"total_cost_usd":0.0074`
 		lineHandBackDone = `{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":1,` + usage + `}`
 		lineNoTurnResult = `{"type":"result","subtype":"success","is_error":false,"num_turns":0,` + usage + `}`
