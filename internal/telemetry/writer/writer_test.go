@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -556,6 +557,48 @@ func TestBumpAfterEachCommit(t *testing.T) {
 	r.flush()
 	if got := r.seq.ChangeSeq(); got != before {
 		t.Errorf("sequence %d after a rolled-back transaction, want %d", got, before)
+	}
+}
+
+// TestNoBumpWhenNothingWritten checks that a round in which every batch of a
+// tenant fails and its drop counts cannot be written either leaves the
+// sequence alone, and that the round which then writes the drop counts raises
+// it once.
+func TestNoBumpWhenNothingWritten(t *testing.T) {
+	r := newRig(t, tenantA)
+	var failDrops atomic.Bool
+	failDrops.Store(true)
+	const hook = "test:fail-drop-counts"
+	err := r.db.Callback().Create().Before("gorm:create").Register(hook, func(tx *gorm.DB) {
+		if failDrops.Load() && tx.Statement.Table == "telemetry_drop_counts" {
+			_ = tx.AddError(errors.New("drop counts refused"))
+		}
+	})
+	if err != nil {
+		t.Fatalf("register callback: %v", err)
+	}
+	ctx := log.WithLogger(t.Context(), slog.New(slog.NewTextHandler(testLog{t}, nil)))
+
+	r.offer(queue.Batch{Tenant: tenantA, Run: "run-bad", Events: []queue.Event{
+		request(1, t0, math.MaxInt64), request(2, t0, math.MaxInt64),
+	}})
+	r.q.RecordDrop(queue.Drop{Tenant: tenantA, Day: t0, Reason: telemetry.DropNoSequence, Count: 1})
+	before := r.seq.ChangeSeq()
+	r.w.round(ctx)
+	if got := r.seq.ChangeSeq(); got != before {
+		t.Errorf("sequence %d after a round that wrote nothing, want %d", got, before)
+	}
+	if got := r.drops(tenantA); len(got) != 0 {
+		t.Errorf("drops written = %+v, want none", got)
+	}
+
+	failDrops.Store(false)
+	r.w.round(ctx)
+	if got := r.seq.ChangeSeq(); got != before+1 {
+		t.Errorf("sequence %d after the round that wrote the drop counts, want %d", got, before+1)
+	}
+	if got := r.drops(tenantA); len(got) != 2 {
+		t.Errorf("drops written = %+v, want the no_sequence and write_failed counts", got)
 	}
 }
 
