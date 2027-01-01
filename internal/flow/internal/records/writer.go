@@ -1,5 +1,6 @@
 // Package records maps flow's own records between the decision core's values
-// and flow's store: Writer applies the changes a decision returns.
+// and flow's store: Writer applies the changes a decision returns, and Loader
+// reads the snapshot a decision reads.
 package records
 
 import (

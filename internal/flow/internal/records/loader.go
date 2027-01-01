@@ -1,0 +1,264 @@
+package records
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/vislake/speed/pkg/clock"
+	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/internal/store"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+// Loader reads the snapshot a decision of a project's processing line reads
+// (design-flow "现状的构成") from the ledger, agent's runs and flow's records
+// in the caller's transaction; it writes nothing. It is safe for concurrent
+// use.
+type Loader struct {
+	repo   store.Repository
+	ledger port.LedgerReader
+	agent  port.Agent
+	clock  clock.Clock
+}
+
+// NewLoader returns a Loader over repo and the reads of the ledger and of
+// agent; clk gives the time of the snapshots RecheckSnapshot returns.
+func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent, clk clock.Clock) *Loader {
+	return &Loader{repo: repo, ledger: ledger, agent: agent, clock: clk}
+}
+
+// Load returns the snapshot of project at now, read in tx, the caller's
+// transaction of the store's Transact. It holds the units and tasks of
+// scope, each with the ledger's values and flow's records, and with them:
+//
+//   - the task of each unit of scope, and the units of each task so held
+//     that have not ended;
+//   - the items that the dependencies, the waits and the unreleased holds of
+//     scope's units and tasks name as counterpart, in any project, a work
+//     item standing for its unit;
+//   - every unit of project whose engineer counts as running (design-flow
+//     "单元从开工到批准"): agent has a run of its engineer that has not
+//     ended, or it has an unfinished action to start its engineer or to
+//     prepare its worktree.
+//
+// It returns the errors of the reads wrapped.
+func (l *Loader) Load(ctx context.Context, tx *gorm.DB, project ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
+	r := &reading{Loader: l, ctx: ctx, tx: tx, s: &core.Snapshot{
+		Project: project, Now: now, Units: map[ids.ItemID]*core.UnitView{}, Tasks: map[ids.ItemID]*core.TaskView{},
+	}}
+	if err := r.load(scope.Units, scope.Tasks); err != nil {
+		return nil, fmt.Errorf("records: load: %w", err)
+	}
+	return r.s, nil
+}
+
+// RecheckSnapshot returns the snapshot of a's project at the clock's time
+// that Load returns for a scope of a's object, read in tx, for the re-check
+// of a before it is executed (design-flow "处理一条输入").
+func (l *Loader) RecheckSnapshot(ctx context.Context, tx *gorm.DB, a core.Action) (*core.Snapshot, error) {
+	var scope core.Scope
+	switch id := a.Object.ID; a.Object.Kind {
+	case core.ObjectUnit:
+		scope.Units = []ids.ItemID{ids.ItemID(id)}
+	case core.ObjectTask:
+		scope.Tasks = []ids.ItemID{ids.ItemID(id)}
+	case core.ObjectReport:
+		scope.Reports = []ids.ReportID{ids.ReportID(id)}
+	case core.ObjectProject:
+		scope.Dispatcher = true
+	case core.ObjectTargetBranch:
+		scope.Branches = []string{id}
+	}
+	return l.Load(ctx, tx, a.Project, scope, clock.NowUTC(l.clock))
+}
+
+// reading is one call of Load. units, tasks, items and objects list the
+// units and tasks held once the ledger's values are read, objects the units
+// first.
+type reading struct {
+	*Loader
+	ctx     context.Context
+	tx      *gorm.DB
+	s       *core.Snapshot
+	units   []ids.ItemID
+	tasks   []ids.ItemID
+	items   []ids.ItemID
+	objects []store.Object
+}
+
+// load reads the ledger's values of units, tasks and the items Load holds
+// with them, then flow's records and the runs of every item held.
+func (r *reading) load(units, tasks []ids.ItemID) error {
+	running, err := r.runningEngineers()
+	if err != nil {
+		return err
+	}
+	if err = r.ledgerUnits(units); err != nil {
+		return err
+	}
+	owners := slices.Clone(tasks)
+	for _, id := range units {
+		owners = append(owners, r.s.Units[id].Ledger.Task)
+	}
+	if err = r.ledgerTasks(owners); err != nil {
+		return err
+	}
+	more, moreTasks, err := r.counterparts(units, tasks)
+	if err != nil {
+		return err
+	}
+	for _, t := range r.s.Tasks {
+		for _, u := range t.Ledger.Units {
+			if !u.Status.Ended() {
+				more = append(more, u.ID)
+			}
+		}
+	}
+	if err = r.ledgerUnits(append(more, running...)); err != nil {
+		return err
+	}
+	if err = r.ledgerTasks(moreTasks); err != nil {
+		return err
+	}
+	r.units, r.tasks = keys(r.s.Units), keys(r.s.Tasks)
+	r.items = append(slices.Clone(r.units), r.tasks...)
+	for _, id := range r.units {
+		r.objects = append(r.objects, object(flow.ObjectUnit, id))
+	}
+	for _, id := range r.tasks {
+		r.objects = append(r.objects, object(flow.ObjectTask, id))
+	}
+	if len(r.items) == 0 {
+		return nil
+	}
+	for _, read := range []func() error{r.unitRecords, r.trainRecords, r.taskRecords, r.queues, r.deliveries, r.advancing, r.runs} {
+		if err := read(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runningEngineers returns the units of the project whose engineer counts as
+// running.
+func (r *reading) runningEngineers() ([]ids.ItemID, error) {
+	runs, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{Kinds: []port.SessionKind{port.SessionKindEngineer}, Running: true})
+	if err != nil {
+		return nil, err
+	}
+	var out []ids.ItemID
+	for _, run := range runs {
+		if run.Owner.Project == r.s.Project {
+			out = append(out, run.Owner.Item)
+		}
+	}
+	starts, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{
+		Projects: []ids.ProjectID{r.s.Project}, Unfinished: true,
+		Kinds: []string{string(core.ActionStartEngineer), string(core.ActionPrepareWorktree)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range starts {
+		out = append(out, ids.ItemID(a.Object.ID))
+	}
+	return out, nil
+}
+
+// counterparts returns the units and the tasks that the dependencies, the
+// waits and the unreleased holds of the given units and tasks name, a work
+// item standing for its unit.
+func (r *reading) counterparts(units, tasks []ids.ItemID) (cu, ct []ids.ItemID, err error) {
+	var named []ids.ItemID
+	holds := func(hs []port.Hold) {
+		for _, h := range hs {
+			if h.Counterpart != "" && h.ReleasedAt == nil {
+				named = append(named, h.Counterpart)
+			}
+		}
+	}
+	for _, id := range units {
+		v := &r.s.Units[id].Ledger
+		for _, d := range slices.Concat(v.Dependencies, v.Waits) {
+			named = append(named, d.Dependency.Counterpart)
+		}
+		holds(v.Holds)
+	}
+	for _, id := range tasks {
+		holds(r.s.Tasks[id].Ledger.Holds)
+	}
+	if named = unique(named); len(named) == 0 {
+		return nil, nil, nil
+	}
+	infos, err := r.ledger.Items(r.ctx, r.tx, named)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, in := range infos {
+		switch in.Kind {
+		case port.ItemKindUnit, port.ItemKindWorkItem:
+			cu = append(cu, in.Unit)
+		case port.ItemKindTask:
+			ct = append(ct, in.ID)
+		}
+	}
+	return cu, ct, nil
+}
+
+// ledgerUnits holds the units of list not held yet, with the ledger's values.
+func (r *reading) ledgerUnits(list []ids.ItemID) error {
+	if list = missing(list, r.s.Units); len(list) == 0 {
+		return nil
+	}
+	values, err := r.ledger.Units(r.ctx, r.tx, list)
+	if err != nil {
+		return err
+	}
+	for _, v := range values {
+		r.s.Units[v.ID] = &core.UnitView{Ledger: v, Flow: core.UnitRecords{Run: flow.RunNone}}
+	}
+	return nil
+}
+
+// ledgerTasks holds the tasks of list not held yet, with the ledger's values.
+func (r *reading) ledgerTasks(list []ids.ItemID) error {
+	if list = missing(list, r.s.Tasks); len(list) == 0 {
+		return nil
+	}
+	values, err := r.ledger.Tasks(r.ctx, r.tx, list)
+	if err != nil {
+		return err
+	}
+	for _, v := range values {
+		r.s.Tasks[v.ID] = &core.TaskView{Ledger: v, Run: flow.RunNone}
+	}
+	return nil
+}
+
+// missing returns the identifiers of list that are not empty and not keys of
+// held, sorted, each once.
+func missing[V any](list []ids.ItemID, held map[ids.ItemID]V) []ids.ItemID {
+	return slices.DeleteFunc(unique(list), func(id ids.ItemID) bool {
+		_, ok := held[id]
+		return ok || id == ""
+	})
+}
+
+// keys returns the keys of held sorted, and an empty list rather than nil,
+// which a store filter would read as no filter.
+func keys[V any](held map[ids.ItemID]V) []ids.ItemID {
+	out := slices.AppendSeq(make([]ids.ItemID, 0, len(held)), maps.Keys(held))
+	slices.Sort(out)
+	return out
+}
+
+func unique(list []ids.ItemID) []ids.ItemID {
+	return slices.Compact(slices.Sorted(slices.Values(list)))
+}
