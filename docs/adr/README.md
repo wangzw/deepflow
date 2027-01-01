@@ -30,3 +30,9 @@
 |---|
 | [凭证交给 speed 的凭据模块管理，Claude Code 的登录除外](adr-credential-module.md) |
 | [凭证的值在启动命令之前取出，放进启动请求的环境](adr-credential-value-at-launch.md) |
+
+## 服务的访问边界
+
+| 决策 |
+|---|
+| [浏览器用的接口只开在回环地址的监听上](adr-browser-listener-loopback.md) |

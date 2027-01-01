@@ -20,7 +20,7 @@
 - 每次启动时写入沙箱模块和凭据模块的运行期设置：沙箱里的进程数不设上限，助手程序的重试时限取自配置文件。
 - 由配置得出全部挂载源，交给沙箱模块。
 - 装配各模块，按次序启动，每个模块做完启动核对之后才启动下一个。
-- 打开唯一的监听，把各模块的处理函数按路径挂上去。
+- 打开会话的监听和浏览器的监听，把各模块的处理函数按路径挂上去。
 - 收到停止的信号后，按相反的次序停下各模块，不动沙箱和其中的命令。
 - 记下每次启动和正常停止；让助理会话能查到这些记录和服务的日志。
 
@@ -68,14 +68,14 @@
 
 ### 监听
 
-监听只有一个，浏览器和沙箱里会话的运行访问的是同一个地址上的服务，按路径分给下列处理函数，各类路径互不重叠：
+监听有两个。会话的监听开在沙箱访问服务用的地址上，只接给会话的工具和遥测；浏览器的监听只开在主机的回环地址上，接页面和浏览器用的接口，沙箱里连不到它（[ADR-browser-listener-loopback](../../adr/adr-browser-listener-loopback.md)）。要从别的机器打开页面，用 SSH 的端口转发。两个监听上的路径按下表分给处理函数，各类路径互不重叠：
 
-| 访问的一方 | 内容 | 提供处理函数的模块 |
-|---|---|---|
-| 浏览器 | 页面、页面用的接口和事件流，挂在根路径上 | [dashboard](design-dashboard.md#http-接口) |
-| 会话的运行 | MCP 服务，其中有查询、与会话交互和控制的工具 | [intake](design-intake.md#外部接口契约) |
-| 会话的运行 | 同一个 MCP 服务里提问、登记和更正决策、报告工作项的工具 | [agent](design-agent.md#给会话的工具) |
-| 会话的运行 | 遥测的接收地址 | [telemetry](design-telemetry.md#接收) |
+| 监听 | 访问的一方 | 内容 | 提供处理函数的模块 |
+|---|---|---|---|
+| 浏览器 | 浏览器 | 页面、页面用的接口和事件流，挂在根路径上 | [dashboard](design-dashboard.md#http-接口) |
+| 会话 | 会话的运行 | MCP 服务，其中有查询、与会话交互和控制的工具 | [intake](design-intake.md#外部接口契约) |
+| 会话 | 会话的运行 | 同一个 MCP 服务里提问、登记和更正决策、报告工作项的工具 | [agent](design-agent.md#给会话的工具) |
+| 会话 | 会话的运行 | 遥测的接收地址 | [telemetry](design-telemetry.md#接收) |
 
 `host` 不解读请求的内容。调用来自哪次运行、能不能用某个工具，由提供处理函数的模块判断。沙箱里的[助手程序](../../glossary.md)取平台的令牌、转交 SSH 的签名请求不经过监听，由沙箱模块转给凭据模块。
 
@@ -138,27 +138,28 @@ speed 的 MCP 模块以无状态方式应答，不发会话标识。服务重启
 
 ## UML 图
 
-下图是监听上的请求怎样分给各模块。虚线是从服务之外来的请求，实线是服务进程内的分派。
+下图是两个监听上的请求怎样分给各模块。虚线是从服务之外来的请求，实线是服务进程内的分派。
 
 ```mermaid
 flowchart LR
     browser["浏览器"]
     run["沙箱里会话的运行"]
     subgraph service["deepflow 服务"]
-        listener["host 的监听"]
+        browserListener["浏览器的监听"]
+        sessionListener["会话的监听"]
         mcp["MCP 服务"]
         dashboard["dashboard"]
         intake["intake"]
         agent["agent"]
         telemetry["telemetry"]
     end
-    browser -.->|页面、接口和事件流| listener
-    run -.->|工具调用、遥测| listener
-    listener --> dashboard
-    listener --> mcp
+    browser -.->|页面、接口和事件流| browserListener
+    run -.->|工具调用、遥测| sessionListener
+    browserListener --> dashboard
+    sessionListener --> mcp
     mcp --> intake
     mcp --> agent
-    listener --> telemetry
+    sessionListener --> telemetry
 ```
 
 下图是一次启动，画的是有一条点名了凭证的命令启动到一半的情形。凭证的值由 `exec` 在服务里取出，不经过监听（[ADR-credential-value-at-launch](../../adr/adr-credential-value-at-launch.md)），所以重发这条命令不必等监听打开。
@@ -212,7 +213,7 @@ sequenceDiagram
 
 | 设置 | 使用的模块 | 说明 |
 |---|---|---|
-| 监听的地址 | `host` | 浏览器和沙箱都要连得到 |
+| 监听的地址 | `host` | 见[监听](#监听) |
 | 沙箱访问服务用的地址 | `agent` | 与监听的地址分开写，两者可以不同：沙箱经主机在沙箱的网络上的网关地址访问主机，这里写这个网关地址和监听的端口。`agent` 用它填 MCP 和遥测的地址 |
 | 沙箱的网络 | speed 的沙箱模块 | 会话的沙箱接入的 Docker 网络的名字，有缺省值。部署者预先建好这个网络并固定它的网段，监听的地址写主机在这个网络上的网关地址 |
 | 停止时等待请求结束的时限 | `host` | 见[停止](#停止) |
