@@ -103,7 +103,7 @@ type Tell struct {
 
 // Answer are the fields of an EntryAnswer entry.
 type Answer struct {
-	// Session is the session that asked.
+	// Session is the session that answered.
 	Session  ids.SessionID
 	Item     ids.ItemID
 	Answers  EntryNo
