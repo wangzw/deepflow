@@ -67,13 +67,6 @@ type ID interface {
 		SandboxID | CommandID
 }
 
-const (
-	// RunHeader is the HTTP request header that carries the RunID on MCP tool calls from a run.
-	RunHeader = "Deepflow-Run"
-	// RunAttribute is the OTLP resource attribute that carries the RunID in a run's telemetry.
-	RunAttribute = "deepflow.run"
-)
-
 // ErrInvalid is matched by every error that Parse and ParseKey return.
 var ErrInvalid = errors.New("invalid identifier")
 

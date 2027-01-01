@@ -154,9 +154,3 @@ func TestParseKeyCharacterRule(t *testing.T) {
 		}
 	}
 }
-
-func TestWireNames(t *testing.T) {
-	if ids.RunHeader != "Deepflow-Run" || ids.RunAttribute != "deepflow.run" {
-		t.Fatalf("wire names changed: %q %q", ids.RunHeader, ids.RunAttribute)
-	}
-}
