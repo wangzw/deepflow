@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 )
 
 // ErrNotExist reports that a stream has no file.
@@ -177,10 +178,12 @@ func recoverFile(f *os.File) (scanResult, Recovery, error) {
 	return res, rec, nil
 }
 
-// scanPath scans the file at path for a reader. It never writes: a torn
-// tail is left out of the result. A missing file is ErrNotExist.
-func scanPath(path string) (scanResult, error) {
-	f, err := os.Open(path) //nolint:gosec // path comes from a validated Key
+// scanPath scans the file name, relative to root, for a reader. It never
+// writes: a torn tail is left out of the result. A missing file is
+// ErrNotExist.
+func scanPath(root *os.Root, name string) (scanResult, error) {
+	path := filepath.Join(root.Name(), name)
+	f, err := root.Open(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return scanResult{}, ErrNotExist
 	}

@@ -31,9 +31,14 @@ type file interface {
 	Truncate(size int64) error
 }
 
-// Store keeps the output streams under one root directory.
+// Store keeps the output streams under one root directory. It opens, creates
+// and syncs every file and directory through the root, so no path, not even
+// one through a symbolic link, leads outside it. A Store holds the root open
+// for its whole life and has no Close: a program keeps one Store per root for
+// as long as it uses the root.
 type Store struct {
 	root string
+	dir  *os.Root
 	// wrap lets tests replace the file operations of a newly opened stream.
 	wrap func(*os.File) file
 
@@ -74,8 +79,13 @@ func NewStore(root string) (*Store, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("output: %s is not a directory", root)
 	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", root, err)
+	}
 	return &Store{
 		root: root,
+		dir:  dir,
 		wrap: func(f *os.File) file { return f },
 		live: make(map[string]*stream),
 	}, nil
@@ -85,16 +95,17 @@ func NewStore(root string) (*Store, error) {
 // directories when missing, cuts off a torn tail and returns ErrWriterBusy
 // while another Writer of the key is open.
 func (s *Store) Writer(key Key) (*Writer, error) {
-	path, err := key.path(s.root)
+	name, err := key.rel()
 	if err != nil {
 		return nil, err
 	}
+	path := filepath.Join(s.root, name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.live[path]; ok {
 		return nil, ErrWriterBusy
 	}
-	f, err := s.openFile(key, path)
+	f, err := s.openFile(key, name)
 	if err != nil {
 		return nil, err
 	}
@@ -108,33 +119,35 @@ func (s *Store) Writer(key Key) (*Writer, error) {
 	return &Writer{store: s, st: st, f: s.wrap(f), size: res.validSize, recovery: rec}, nil
 }
 
-// openFile creates the directories and the file as needed with modes 0700 and
-// 0600 and syncs the parent directory of whatever it created.
-func (s *Store) openFile(key Key, path string) (*os.File, error) {
-	dirs := []string{filepath.Join(s.root, key.Tenant), filepath.Dir(path)}
-	parent := s.root
+// openFile creates the directories and the file of the stream, name relative
+// to the root, as needed with modes 0700 and 0600 and syncs the parent
+// directory of whatever it created.
+func (s *Store) openFile(key Key, name string) (*os.File, error) {
+	dirs := []string{key.Tenant, filepath.Join(key.Tenant, key.Command)}
+	parent := "."
 	for _, dir := range dirs {
-		mkErr := os.Mkdir(dir, 0o700)
+		mkErr := s.dir.Mkdir(dir, 0o700)
 		switch {
 		case mkErr == nil:
-			if err := syncDir(parent); err != nil {
+			if err := s.syncDir(parent); err != nil {
 				return nil, err
 			}
 		case !errors.Is(mkErr, os.ErrExist):
-			return nil, fmt.Errorf("create %s: %w", dir, mkErr)
+			return nil, fmt.Errorf("create %s: %w", filepath.Join(s.root, dir), mkErr)
 		}
 		parent = dir
 	}
-	f, createErr := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // path comes from a validated Key
+	path := filepath.Join(s.root, name)
+	f, createErr := s.dir.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	switch {
 	case createErr == nil:
-		if err := syncDir(parent); err != nil {
+		if err := s.syncDir(parent); err != nil {
 			_ = f.Close()
 			return nil, err
 		}
 		return f, nil
 	case errors.Is(createErr, os.ErrExist):
-		f, err := os.OpenFile(path, os.O_RDWR, 0o600) //nolint:gosec // path comes from a validated Key
+		f, err := s.dir.OpenFile(name, os.O_RDWR, 0o600)
 		if err != nil {
 			return nil, fmt.Errorf("open %s: %w", path, err)
 		}
@@ -144,14 +157,16 @@ func (s *Store) openFile(key Key, path string) (*os.File, error) {
 	}
 }
 
-func syncDir(dir string) error {
-	d, err := os.Open(dir) //nolint:gosec // dir is under the store root
+// syncDir syncs the directory name, relative to the root.
+func (s *Store) syncDir(name string) error {
+	path := filepath.Join(s.root, name)
+	d, err := s.dir.Open(name)
 	if err != nil {
-		return fmt.Errorf("open %s: %w", dir, err)
+		return fmt.Errorf("open %s: %w", path, err)
 	}
 	defer func() { _ = d.Close() }()
 	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync %s: %w", dir, err)
+		return fmt.Errorf("sync %s: %w", path, err)
 	}
 	return nil
 }
@@ -168,6 +183,7 @@ func (s *Store) release(st *stream) {
 // end they reach. Records are only ever appended, so the slice stays valid
 // while the writer goes on.
 type view struct {
+	name     string
 	path     string
 	entries  []entry
 	end      int64
@@ -179,21 +195,22 @@ type view struct {
 // index when there is one, otherwise a read-only scan of the file. A missing
 // stream is ErrNotExist.
 func (s *Store) snapshot(key Key) (view, error) {
-	path, err := key.path(s.root)
+	name, err := key.rel()
 	if err != nil {
 		return view{}, err
 	}
+	path := filepath.Join(s.root, name)
 	s.mu.Lock()
 	st := s.live[path]
 	s.mu.Unlock()
 	if st != nil {
 		st.mu.RLock()
 		defer st.mu.RUnlock()
-		return view{path: path, entries: st.entries[:len(st.entries):len(st.entries)], end: st.end, finished: st.finished, st: st}, nil
+		return view{name: name, path: path, entries: st.entries[:len(st.entries):len(st.entries)], end: st.end, finished: st.finished, st: st}, nil
 	}
-	res, err := scanPath(path)
+	res, err := scanPath(s.dir, name)
 	if err != nil {
 		return view{}, err
 	}
-	return view{path: path, entries: res.entries, end: res.end}, nil
+	return view{name: name, path: path, entries: res.entries, end: res.end}, nil
 }

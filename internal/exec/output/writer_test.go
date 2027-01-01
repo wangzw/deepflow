@@ -139,7 +139,7 @@ func TestAppendSync(t *testing.T) {
 		t.Fatalf("reopened entries = %d, want 2", len(w2.st.entries))
 	}
 	p, _ := testKey.path(s.root)
-	raw, err := os.ReadFile(p) //nolint:gosec // test path
+	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,6 +323,38 @@ func TestCreatedModes(t *testing.T) {
 		}
 	}
 	_ = w
+}
+
+// TestStoreStaysInsideRoot links the tenant directory to a directory outside
+// the root: the Store must neither create nor read a stream through the link.
+func TestStoreStaysInsideRoot(t *testing.T) {
+	s := newTestStore(t)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(s.root, testKey.Tenant)); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := s.Writer(testKey); err == nil {
+		_ = w.Close()
+		t.Error("Writer opened a stream outside the root")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("Writer created %v outside the root", entries)
+	}
+
+	dir := filepath.Join(outside, testKey.Command)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, testKey.Stream), encodeRecord(0, []byte("abc")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Info(testKey); err == nil {
+		t.Error("Info read a stream outside the root")
+	}
+	if r, err := s.Reader(testKey, 0, false); err == nil {
+		_ = r.Close()
+		t.Error("Reader opened a stream outside the root")
+	}
 }
 
 func TestWriterRecoversTornTail(t *testing.T) {

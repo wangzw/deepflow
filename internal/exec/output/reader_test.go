@@ -161,7 +161,7 @@ func TestReadIgnoresTornTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(path) //nolint:gosec // test path
+	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestReadIgnoresTornTail(t *testing.T) {
 	if _, err := s.Reader(testKey, 61, false); !errors.Is(err, ErrOffsetBeyondEnd) {
 		t.Errorf("got %v", err)
 	}
-	after, _ := os.ReadFile(path) //nolint:gosec // test path
+	after, _ := os.ReadFile(path)
 	if len(after) != len(before)+len(torn) {
 		t.Errorf("reader changed the file: %d bytes, want %d", len(after), len(before)+len(torn))
 	}

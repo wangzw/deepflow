@@ -52,7 +52,7 @@ func (s *Store) Reader(key Key, offset int64, follow bool) (*Reader, error) {
 	if offset > v.end {
 		return nil, fmt.Errorf("%w: offset %d, end %d", ErrOffsetBeyondEnd, offset, v.end)
 	}
-	f, err := os.Open(v.path) //nolint:gosec // path comes from a validated Key
+	f, err := s.dir.Open(v.name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotExist
 	}

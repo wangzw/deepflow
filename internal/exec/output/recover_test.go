@@ -40,6 +40,17 @@ func recoverPath(t *testing.T, path string) (scanResult, Recovery, error) {
 	return recoverFile(f)
 }
 
+// scanAt runs scanPath on the file at path through a root over its directory.
+func scanAt(t *testing.T, path string) (scanResult, error) {
+	t.Helper()
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	return scanPath(root, filepath.Base(path))
+}
+
 func readAll(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -176,7 +187,7 @@ func TestScanReadOnlyDoesNotTruncate(t *testing.T) {
 	content := whole[:len(whole)-3]
 	path := writeTemp(t, content)
 
-	res, err := scanPath(path)
+	res, err := scanAt(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,12 +200,12 @@ func TestScanReadOnlyDoesNotTruncate(t *testing.T) {
 
 	flipped := bytes.Clone(whole)
 	flipped[len(flipped)-1] ^= 0x01
-	res, err = scanPath(writeTemp(t, flipped))
+	res, err = scanAt(t, writeTemp(t, flipped))
 	if err != nil || res.end != 20 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 
-	if _, err := scanPath(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, ErrNotExist) {
+	if _, err := scanAt(t, filepath.Join(t.TempDir(), "missing")); !errors.Is(err, ErrNotExist) {
 		t.Fatalf("err = %v, want ErrNotExist", err)
 	}
 }

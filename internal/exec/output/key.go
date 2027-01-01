@@ -43,10 +43,20 @@ func (k Key) validate() error {
 	return nil
 }
 
-// path returns <root>/<tenant>/<command>/<stream> after validating the key.
-func (k Key) path(root string) (string, error) {
+// rel returns <tenant>/<command>/<stream>, the path of the stream file
+// relative to the store root, after validating the key.
+func (k Key) rel() (string, error) {
 	if err := k.validate(); err != nil {
 		return "", err
 	}
-	return filepath.Join(root, k.Tenant, k.Command, k.Stream), nil
+	return filepath.Join(k.Tenant, k.Command, k.Stream), nil
+}
+
+// path returns <root>/<tenant>/<command>/<stream> after validating the key.
+func (k Key) path(root string) (string, error) {
+	rel, err := k.rel()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, rel), nil
 }
