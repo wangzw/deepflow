@@ -6,8 +6,9 @@
 // agent.Callers. AssistantView returns an agent.AssistantSessions that
 // refuses every other kind with agent.ErrKindNotAllowed. Requests go through
 // their Validate methods. Fake does not check that ctx carries a tenant, and
-// it keeps no database: the tx arguments are accepted and ignored. It is safe
-// for concurrent use and starts no goroutine.
+// it keeps no database: the tx arguments are accepted and ignored. Identify
+// always returns a Caller with the zero Tenant. It is safe for concurrent use
+// and starts no goroutine.
 //
 // Construct it with New. A test drives the runs through the script methods:
 //

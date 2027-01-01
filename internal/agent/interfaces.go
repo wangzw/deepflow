@@ -44,9 +44,11 @@ type Sessions interface {
 	// Started. Errors: ErrInvalidRequest, ErrKeyConflict, *NotStartedError.
 	Start(ctx context.Context, req StartRequest) (Started, error)
 
-	// Resume starts a new run on an idle session. The same key returns the
-	// same Started. Errors: ErrInvalidRequest, ErrUnknownSession,
-	// ErrSessionRunning, ErrSessionEnded, ErrKeyConflict, *NotStartedError.
+	// Resume starts a new run on an idle session, or on an ended architect
+	// session, in which case req.EndedArchitect says how. The same key returns
+	// the same Started. Errors: ErrInvalidRequest, ErrUnknownSession,
+	// ErrSessionRunning, ErrSessionEnded (an ended session of another kind),
+	// ErrKeyConflict, *NotStartedError.
 	Resume(ctx context.Context, req ResumeRequest) (Started, error)
 
 	// Send registers and writes a message and returns without waiting for the
