@@ -100,7 +100,9 @@ func (r *Runner) liveOutput(ctx context.Context, rec agent.RunRecord, from int64
 	if err == nil && !done && wait && len(l.items) == 0 {
 		done, err = r.readLive(ctx, rec.CommandID, &l, true, true)
 	}
-	r.live.keep(key, l.position(), done)
+	// A read of an ended command drops the position even when it failed: the
+	// end procedure may have dropped it already.
+	r.live.keep(key, l.position(), done || ended)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return agent.LiveChunk{}, ctx.Err()

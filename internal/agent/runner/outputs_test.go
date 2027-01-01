@@ -318,6 +318,24 @@ func TestLiveOutputDroppedWhenRunEnds(t *testing.T) {
 	}
 }
 
+// TestLiveOutputEndedReadFailureDrops checks that a read that starts on a run
+// whose command had ended drops the run's position even when it fails.
+func TestLiveOutputEndedReadFailureDrops(t *testing.T) {
+	g := newRig(t)
+	run, cmd := readRun(t, g, agent.KindAssistant, true)
+	g.exec.appendOutput(t, cmd, agent.OutputStdout, outInit+"\n"+liveHello+"\n")
+	cacheLive(t, g, run)
+	g.exec.appendOutput(t, cmd, agent.OutputStdout, liveWorld+"\n")
+	g.exec.endCommand(t, cmd, port.EndExited, exitCode(0))
+	g.exec.failRead(t, cmd, agent.OutputStdout, errBoom)
+	if _, err := g.r.LiveOutput(g.ctx, run, 1, false); err == nil {
+		t.Fatal("LiveOutput succeeded; want the read failure")
+	}
+	if cached(g, run) {
+		t.Error("a live output position is cached after a failed read of an ended run")
+	}
+}
+
 // TestLiveOutputGapDropsPartialLine checks that a gap drops the line it cuts.
 func TestLiveOutputGapDropsPartialLine(t *testing.T) {
 	g := newRig(t)
