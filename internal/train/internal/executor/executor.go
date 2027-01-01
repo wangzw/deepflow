@@ -65,6 +65,8 @@ type Executor struct {
 	wake     func(ctx context.Context, project ids.ProjectID)
 	// afterScan, when set, is called each time a runner ends a scan.
 	afterScan func()
+	// afterTry, when set, is called with a record's key each time a runner has ended a try of it.
+	afterTry func(key ids.IdempotencyKey)
 
 	mu      sync.Mutex
 	started bool
@@ -92,7 +94,10 @@ type runner struct {
 	pending, scanning bool
 	running           map[ids.IdempotencyKey]bool
 	// holds keeps records whose failed try could not be written from being tried again before the time given.
-	holds    map[ids.IdempotencyKey]time.Time
+	holds map[ids.IdempotencyKey]time.Time
+	// settled keeps the last try of each key whose end was written, so that no try starts from a record read
+	// before that write.
+	settled  map[ids.IdempotencyKey]try
 	timer    clock.Timer
 	deadline time.Time
 	armed    uint64
@@ -245,7 +250,10 @@ func (e *Executor) kick(id tenant.ID, project ids.ProjectID) error {
 	if e.wokeLocked(key) {
 		return nil
 	}
-	rn := &runner{key: key, ctx: ctx, pending: true, running: map[ids.IdempotencyKey]bool{}, holds: map[ids.IdempotencyKey]time.Time{}}
+	rn := &runner{
+		key: key, ctx: ctx, pending: true, running: map[ids.IdempotencyKey]bool{}, holds: map[ids.IdempotencyKey]time.Time{},
+		settled: map[ids.IdempotencyKey]try{},
+	}
 	rn.loop = loop.New(func(ctx context.Context) error { return e.scan(ctx, rn) }, loop.Options{
 		Name: "train executor of project " + string(project), RunAtStart: true,
 		MinBackoff: firstRetryDelay, MaxBackoff: maxRetryDelay, Clock: e.clock,

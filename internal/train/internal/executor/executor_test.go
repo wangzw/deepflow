@@ -411,6 +411,71 @@ func TestInternalRetryBackoff(t *testing.T) {
 	}
 }
 
+// TestClaimSkipsSettledSnapshot checks that a scan waiting for an earlier record's try to start does not try a
+// record again from what it read before that record's failed try was written, so the record waits for its delay.
+func TestClaimSkipsSettledSnapshot(t *testing.T) {
+	env := newRunEnv(t)
+	ended := make(chan ids.IdempotencyKey, 8)
+	env.exec.afterTry = func(key ids.IdempotencyKey) { ended <- key }
+	failR, startQ := make(chan struct{}), make(chan struct{})
+	unreachable := classify(port.ErrUnreachable)
+	env.exec.handlers = map[train.ActionKind]handler{
+		train.ActionStartCheck: func(_ context.Context, r store.ActionRecord, started func()) result {
+			env.calls <- call{ActionRecord: r}
+			if r.Key == "q" {
+				<-startQ
+				return result{}
+			}
+			started()
+			<-failR
+			return result{outcome: outcome{failure: &unreachable}}
+		},
+	}
+	env.add(t, env.ctx, store.ActionRecord{Key: "q", Kind: train.ActionStartCheck, NextTryAt: testStart.Add(time.Minute)})
+	env.add(t, env.ctx, store.ActionRecord{Key: "r", Kind: train.ActionStartCheck})
+	env.start(t, env.exec)
+	if c := env.called(t); c.Key != "r" {
+		t.Fatalf("first try %q, want r", c.Key)
+	}
+	select {
+	case <-env.scans:
+	case <-time.After(bound):
+		t.Fatal("the first scan did not end")
+	}
+	env.clk.Advance(time.Minute)
+	if c := env.called(t); c.Key != "q" {
+		t.Fatalf("try when q came due %q, want q", c.Key)
+	}
+	close(failR)
+	for key := ids.IdempotencyKey(""); key != "r"; {
+		select {
+		case key = <-ended:
+		case <-time.After(bound):
+			t.Fatal("the try of r did not end")
+		}
+	}
+	close(startQ)
+	env.waitIdle(t, env.exec)
+	tries := 1
+	for len(env.calls) > 0 {
+		if c := <-env.calls; c.Key == "r" {
+			tries++
+		}
+	}
+	r := env.record(t, "r")
+	if tries != 1 || r.Attempts != 1 {
+		t.Errorf("r tried %d times before its next try at %v, %d attempts; want 1 try and 1 attempt", tries, r.NextTryAt, r.Attempts)
+	}
+	env.clk.Advance(5 * time.Second)
+	if c := env.called(t); c.Key != "r" {
+		t.Errorf("tried %q when r came due, want r", c.Key)
+	}
+	env.waitIdle(t, env.exec)
+	if r := env.record(t, "r"); r.Attempts != 2 {
+		t.Errorf("r after its second try: %d attempts, want 2", r.Attempts)
+	}
+}
+
 // TestResumeAfterRestartOrder checks that a new executor on the same database enters every tenant of the roster
 // that is not deleted, records the start sweep of each project with unfinished records before trying any, tries
 // the unfinished records oldest Seq first in their tenant, each with its record as stored so a recorded command is
