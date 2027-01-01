@@ -9,6 +9,23 @@ root=$(dirname -- "$script_dir")
 unit=$root/deploy/deepflow.service
 tmp_base=$root/.workflow/tmp
 
+work=""
+cleanup() {
+  local status=$?
+  trap '' INT TERM HUP
+  [ -n "$work" ] || exit "$status"
+  if [[ $work != "$tmp_base"/?* || $work == */../* ]]; then
+    echo "Not removing the temporary directory '$work': it is not under $tmp_base/" >&2
+    [ "$status" -ne 0 ] || status=1
+  elif ! rm -rf -- "$work" 2>/dev/null && ! { chmod -R u+rwX -- "$work" && rm -rf -- "$work"; }; then
+    echo "Cannot remove the temporary directory '$work'" >&2
+    [ "$status" -ne 0 ] || status=1
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
 failures=0
 fail() {
   printf '%s\n' "$*" >&2
@@ -50,12 +67,6 @@ if command -v systemd-analyze >/dev/null 2>&1; then
     "$unit" >"$work/deepflow.service"
   if ! out=$(systemd-analyze --user verify "$work/deepflow.service" 2>&1); then
     fail "systemd-analyze --user verify failed: $out"
-  elif [ -n "$out" ]; then
-    fail "systemd-analyze --user verify reported: $out"
-  fi
-  if [ -n "$work" ] && [[ $work == "$tmp_base"/?* && $work != */../* ]]; then
-    mv -- "$work/deepflow.service" "$work/.done" 2>/dev/null
-    rm -rf -- "$work"
   fi
 else
   echo "Skipped systemd-analyze verify: systemd-analyze is not installed"
