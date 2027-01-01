@@ -57,14 +57,16 @@ func (GitHub) Guide(info *forge.RepoInfo) string {
 
 // Recognize reports whether remote is a github.com remote in the HTTPS,
 // ssh:// or scp-like form and returns its owner/name path. User information
-// and a .git suffix are dropped; other hosts and paths that are not exactly
-// owner/name are not recognised.
+// and a .git suffix are dropped; port 22 is accepted on the ssh:// form only.
+// Other hosts, other ports and paths that are not exactly owner/name are not
+// recognised.
 func (GitHub) Recognize(remote string) (forge.Repo, bool) {
 	var hostPart, path string
 	if strings.Contains(remote, "://") {
 		u, err := url.Parse(remote)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "ssh") ||
-			u.Port() != "" || u.RawQuery != "" || u.Fragment != "" {
+			(u.Port() != "" && (u.Scheme != "ssh" || u.Port() != "22")) ||
+			u.RawQuery != "" || u.Fragment != "" {
 			return forge.Repo{}, false
 		}
 		hostPart, path = u.Hostname(), u.Path
