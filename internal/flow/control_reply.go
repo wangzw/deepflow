@@ -69,16 +69,21 @@ type ControlReply struct {
 }
 
 // Validate returns nil when r is a well-formed reply to a control of kind k:
-// a known outcome; a Reason when it is OutcomeNotApplied; a Detail, when set,
-// that belongs to k; and for a tell that is not refused, a TellDetail with a
-// known outcome, with a Reason when the outcome is TellEnded. Otherwise it
-// returns ErrInvalidRequest naming the field.
+// a known outcome, never OutcomePending for a tell or a project registration,
+// which return with their final outcome; a Reason when it is
+// OutcomeNotApplied; a Detail, when set, that belongs to k; and for a tell
+// that is not refused, a TellDetail with a known outcome, with a Reason when
+// the outcome is TellEnded. Otherwise it returns ErrInvalidRequest naming the
+// field.
 func (r ControlReply) Validate(k ControlKind) error {
 	if !k.Valid() {
 		return invalid("kind: unknown control kind %q", k)
 	}
 	if !r.Outcome.Valid() {
 		return invalid("outcome: unknown %q", r.Outcome)
+	}
+	if r.Outcome == OutcomePending && (k == ControlTellSession || k == ControlRegisterProject) {
+		return invalid("outcome: %s returns with its final outcome, never %s", k, r.Outcome)
 	}
 	if r.Outcome == OutcomeNotApplied && strings.TrimSpace(r.Reason) == "" {
 		return invalid("reason: required when the control did not apply")

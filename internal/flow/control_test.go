@@ -500,6 +500,13 @@ func TestControlReplyDetails(t *testing.T) {
 		{"tell to an ended session without reason", flow.ControlReply{
 			Outcome: flow.OutcomeApplied, Detail: flow.TellDetail{Outcome: flow.TellEnded},
 		}, flow.ControlTellSession, "reason"},
+		{"pending tell", flow.ControlReply{
+			Outcome: flow.OutcomePending, Detail: flow.TellDetail{Outcome: flow.TellHandedToEngine},
+		}, flow.ControlTellSession, "outcome:"},
+		{"pending registration", flow.ControlReply{
+			Outcome: flow.OutcomePending, Detail: flow.RegisterProjectDetail{Project: project, Remote: "git@example.com:team/app.git"},
+		}, flow.ControlRegisterProject, "outcome:"},
+		{"pending registration without detail", flow.ControlReply{Outcome: flow.OutcomePending}, flow.ControlRegisterProject, "outcome:"},
 	}
 	for _, c := range refusals {
 		t.Run(c.name, func(t *testing.T) { wantInvalid(t, c.reply.Validate(c.kind), c.field) })
