@@ -531,7 +531,7 @@ sequenceDiagram
 - 上车项搁置着的，或项目暂停的，见[搁置和暂停](#搁置和暂停)。
 - 目标分支有故障而自己不是紧急合并段的，见[目标分支故障](#目标分支故障)。
 
-一个合并段要用多少容量由 `train` 估计，已发起而平台的读数还没有反映的也计入占用。估计的用量是这个目标分支上最近一次取到结论的检查请求里检查的个数，还没有取到过的按一个计。估计的用量超过平台能给出的全部容量的，等它排到最前，项目里没有别的检查在跑，并且还有空闲容量时就发起，否则它永远等不到够用的容量。没有空闲容量时，即使项目里没有检查在跑也不发起，这时容量由项目之外的检查占着。平台不提供容量时上车后就发起。
+一个合并段要用多少容量由 `train` 估计，已发起而平台的读数还没有反映的也计入占用。读数之后才发起的检查，到下一次读数之前都算没有反映。平台提供容量的，隔取检查结论的间隔读一次；不提供的，服务启动之后读到一次就不再读。服务启动之后第一次读到之前不发起检查。估计的用量是这个目标分支上最近一次取到结论的检查请求里检查的个数，还没有取到过的按一个计。估计的用量超过平台能给出的全部容量的，等它排到最前，项目里没有别的检查在跑，并且还有空闲容量时就发起，否则它永远等不到够用的容量。没有空闲容量时，即使项目里没有检查在跑也不发起，这时容量由项目之外的检查占着。平台不提供容量时上车后就发起。
 
 检查的先后不影响落地的先后。
 
@@ -837,7 +837,7 @@ sequenceDiagram
 | 只读的状态 | 部分实现 | `internal/train/internal/query`、`internal/train/core.Explain` |
 | 上车队列 | 部分实现 | `internal/train/core.Round` |
 | 构建合并段 | 部分实现 | `internal/train/core.Round`、`internal/train/steps`：构建用的脚本步骤；`internal/train/internal/executor`：执行脚本步骤，写入和删除引用 |
-| 发起检查和容量 | 部分实现 | `internal/train/core.Round`；`internal/train/internal/executor`：发起检查和取结论 |
+| 发起检查和容量 | 部分实现 | `internal/train/core.Round`；`internal/train/internal/line`：处理线调用的容量钩子 `Grants`；`internal/train/internal/executor`：发起检查和取结论，跨目标分支分配容量 |
 | 落地 | 部分实现 | `internal/train/core.Round`；`internal/train/internal/executor`：快进目标分支，关闭检查请求和删分支 |
 | 合并段失败、作废和重建 | 部分实现 | `internal/train/core.Apply`；`internal/train/internal/executor`：重试和取消检查 |
 | 紧急合并段 | 部分实现 | `internal/train/core.Round` |
