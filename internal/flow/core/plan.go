@@ -54,8 +54,8 @@ type Plan struct {
 	// Actions are the actions to record. An object gets at most one advancing
 	// action (design-flow "算法保持的性质和验证", property 2).
 	Actions []Action
-	// Bound are the writes that need the result of one of Ledger's writes;
-	// the line applies each right after that write.
+	// Bound are the writes that need the results of ledger writes applied
+	// before them, in the order the line applies them (BoundWrite).
 	Bound []BoundWrite
 }
 
@@ -70,9 +70,10 @@ type StallNote struct {
 // "design-flow#<heading>|<row>"; when Verdict is not valid; when Stall is
 // missing for VerdictStall or set for another verdict; when a discard or
 // stall plan carries a write, a bound write or an action; when a write is
-// nil; when a bound write sets both or neither of its functions or names a
-// ledger write the plan does not have; when an action fails Action.Validate;
-// or when two advancing actions are about one object of one project.
+// nil; when a bound write sets both or neither of its functions, names a
+// ledger write the plan does not have or is listed after a bound write with
+// a larger After; when an action fails Action.Validate; or when two
+// advancing actions are about one object of one project.
 func (p Plan) Validate() error {
 	if err := validRow(p.Row); err != nil {
 		return err
@@ -376,8 +377,8 @@ type Next struct {
 	// Flow are the changes of flow's records the step makes, in order, such
 	// as an entry of the dispatcher queue.
 	Flow []FlowWrite
-	// Bound are the writes that need the result of one of Ledger's writes;
-	// the line applies each right after that write.
+	// Bound are the writes that need the results of ledger writes applied
+	// before them, in the order the line applies them (BoundWrite).
 	Bound []BoundWrite
 	// Queue are the entries the step queues for an architect or withdraws.
 	// Holds, user pauses and an unfinished advancing action do not hold them
@@ -408,8 +409,8 @@ func (n Next) Applied(allowed bool) Next {
 // like Plan.Row; when Action fails Action.Validate or does not advance its
 // object; when an entry of Actions fails Action.Validate or advances its
 // object; when Start is set without Action; when a write is nil; or when a
-// bound write sets both or neither of its functions or names a ledger write
-// n does not have.
+// bound write sets both or neither of its functions, names a ledger write n
+// does not have or is listed after a bound write with a larger After.
 func (n Next) Validate() error {
 	if err := validRow(n.Row); err != nil {
 		return err

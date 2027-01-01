@@ -34,11 +34,11 @@ func objectAction(k core.ActionKind, object core.ObjectRef) core.Action {
 	}
 }
 
-func boundLedger(port.WriteResult) (port.LedgerWrite, error) { return port.PlaceHold{}, nil }
+func boundLedger([]port.WriteResult) (port.LedgerWrite, error) { return port.PlaceHold{}, nil }
 
-func boundFlow(r port.WriteResult) (core.FlowWrite, error) {
+func boundFlow(results []port.WriteResult) (core.FlowWrite, error) {
 	return core.EngineRecordWrite{Unit: planUnitA, Record: core.EngineRecord{
-		Holds: map[port.HoldID]core.HoldMark{r.Hold: {ReReview: true}},
+		Holds: map[port.HoldID]core.HoldMark{results[len(results)-1].Hold: {ReReview: true}},
 	}}, nil
 }
 
@@ -141,22 +141,25 @@ func TestOtherRules(t *testing.T) {
 }
 
 // TestBoundWritesValidate checks that Plan.Validate and Next.Validate accept
-// a bound write after one of their ledger writes with exactly one function,
-// and refuse any other bound write, and any bound write of a discard or stall
-// plan.
+// bound writes after their ledger writes, listed in the order of After, each
+// with exactly one function, and refuse any other bound writes, and any bound
+// write of a discard or stall plan.
 func TestBoundWritesValidate(t *testing.T) {
 	ledger := []port.LedgerWrite{port.RaisePending{}, port.PlaceHold{}}
 	cases := []struct {
 		name  string
-		bound core.BoundWrite
+		bound []core.BoundWrite
 		ok    bool
 	}{
-		{"ledger write bound to the first", core.BoundWrite{After: 0, Ledger: boundLedger}, true},
-		{"flow write bound to the last", core.BoundWrite{After: 1, Flow: boundFlow}, true},
-		{"both functions", core.BoundWrite{After: 0, Ledger: boundLedger, Flow: boundFlow}, false},
-		{"no function", core.BoundWrite{After: 0}, false},
-		{"before the first", core.BoundWrite{After: -1, Flow: boundFlow}, false},
-		{"after the last", core.BoundWrite{After: 2, Flow: boundFlow}, false},
+		{"ledger write bound to the first", []core.BoundWrite{{After: 0, Ledger: boundLedger}}, true},
+		{"flow write bound to the last", []core.BoundWrite{{After: 1, Flow: boundFlow}}, true},
+		{"two bound writes after one ledger write", []core.BoundWrite{{After: 0, Ledger: boundLedger}, {After: 0, Flow: boundFlow}}, true},
+		{"bound writes in the order of After", []core.BoundWrite{{After: 0, Ledger: boundLedger}, {After: 1, Flow: boundFlow}}, true},
+		{"bound writes against the order of After", []core.BoundWrite{{After: 1, Ledger: boundLedger}, {After: 0, Flow: boundFlow}}, false},
+		{"both functions", []core.BoundWrite{{After: 0, Ledger: boundLedger, Flow: boundFlow}}, false},
+		{"no function", []core.BoundWrite{{After: 0}}, false},
+		{"before the first", []core.BoundWrite{{After: -1, Flow: boundFlow}}, false},
+		{"after the last", []core.BoundWrite{{After: 2, Flow: boundFlow}}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -169,9 +172,8 @@ func TestBoundWritesValidate(t *testing.T) {
 					t.Errorf("%s: err %v, want ErrInvalid", what, err)
 				}
 			}
-			bound := []core.BoundWrite{c.bound}
-			check("Plan.Validate", core.Plan{Row: planRow, Verdict: core.VerdictApply, Ledger: ledger, Bound: bound}.Validate())
-			check("Next.Validate", core.Next{Object: unitObject, Row: seamRow, Ledger: ledger, Bound: bound}.Validate())
+			check("Plan.Validate", core.Plan{Row: planRow, Verdict: core.VerdictApply, Ledger: ledger, Bound: c.bound}.Validate())
+			check("Next.Validate", core.Next{Object: unitObject, Row: seamRow, Ledger: ledger, Bound: c.bound}.Validate())
 		})
 	}
 
@@ -182,6 +184,58 @@ func TestBoundWritesValidate(t *testing.T) {
 	wantErr(t, core.Plan{
 		Row: planRow, Verdict: core.VerdictStall, Stall: &core.StallNote{Detail: "cannot occur"}, Bound: bound,
 	}.Validate(), core.ErrInvalid, "stall plan")
+}
+
+// TestBoundWritesChain checks that a bound write builds on the result of an
+// earlier bound write: a plan raises a pending item, places a hold awaiting
+// it, and marks the hold under the new hold's id.
+func TestBoundWritesChain(t *testing.T) {
+	const (
+		row     = "design-flow#各状态通用的规定|凭证取不到而没有启动"
+		pending = ids.PendingID("0190a0b2-0000-7000-8000-000000000041")
+		hold    = port.HoldID("0190a0b2-0000-7000-8000-000000000042")
+		report  = int64(12)
+	)
+	raise := port.RaisePending{
+		Subject: port.PendingSubject{Project: testProject, Item: planUnitA},
+		Kind:    port.PendingKindBlocker, Stops: port.PendingStopsItem,
+		Question: "the credential deploy-key cannot be read",
+	}
+	placeHold := func(results []port.WriteResult) (port.LedgerWrite, error) {
+		return port.PlaceHold{Item: planUnitA, Reason: "awaiting-pending", Awaiting: port.HoldAwaiting{Pending: results[0].Pending}}, nil
+	}
+	markHold := func(results []port.WriteResult) (core.FlowWrite, error) {
+		return core.EngineRecordWrite{Unit: planUnitA, Record: core.EngineRecord{
+			Holds: map[port.HoldID]core.HoldMark{results[1].Hold: {Report: report}},
+		}}, nil
+	}
+	p := core.Plan{
+		Row: row, Verdict: core.VerdictApply, Ledger: []port.LedgerWrite{raise},
+		Bound: []core.BoundWrite{{After: 0, Ledger: placeHold}, {After: 0, Flow: markHold}},
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+
+	results := []port.WriteResult{{Applied: true, Pending: pending}}
+	w, err := p.Bound[0].Ledger(results)
+	if err != nil {
+		t.Fatalf("bound hold: %v", err)
+	}
+	if h, ok := w.(port.PlaceHold); !ok || h.Awaiting.Pending != pending {
+		t.Fatalf("bound hold %#v, want a hold awaiting pending item %s", w, pending)
+	}
+	results = append(results, port.WriteResult{Applied: true, Hold: hold})
+	f, err := p.Bound[1].Flow(results)
+	if err != nil {
+		t.Fatalf("bound mark: %v", err)
+	}
+	want := core.EngineRecordWrite{Unit: planUnitA, Record: core.EngineRecord{
+		Holds: map[port.HoldID]core.HoldMark{hold: {Report: report}},
+	}}
+	if !reflect.DeepEqual(f, want) {
+		t.Fatalf("bound mark %#v, want %#v", f, want)
+	}
 }
 
 // TestNextValidate checks which steps Next.Validate accepts and that it
