@@ -97,9 +97,11 @@ type ChangePage struct {
 
 // RecentQuery selects the latest changes for RecentChanges, at most Limit. An
 // empty Project reads every project of the tenant; empty Kinds selects every
-// kind.
+// kind. A change of kind event passes only when EventKinds is empty or holds
+// its Detail.EventKind; changes of other kinds are not affected by EventKinds.
 type RecentQuery struct {
-	Project ids.ProjectID
-	Kinds   []ChangeKind
-	Limit   int
+	Project    ids.ProjectID
+	Kinds      []ChangeKind
+	EventKinds []EventKind
+	Limit      int
 }
