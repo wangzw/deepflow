@@ -113,7 +113,7 @@ func TestHoldReplies(t *testing.T) {
 		if early := h.apply(Release{Unit: "U"}); !errors.Is(early.Reply.Err, ErrLocationNotYielded) || !h.entry(1).Held {
 			t.Fatalf("release before the yield: %+v", early)
 		}
-		d = h.apply(FetchDone{Key: fetch.Key()})
+		d = h.fetched(fetch.Key())
 		if !reflect.DeepEqual(d.Events, []Event{wantYield}) || h.entry(1).HoldYieldPending {
 			t.Fatalf("decision %+v", d)
 		}
@@ -126,7 +126,7 @@ func TestHoldReplies(t *testing.T) {
 	t.Run("a replay conflict is still reported while held", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))
-		h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key()})
+		h.fetched(only[Fetch](t, h.round()).Key())
 		replay := only[Replay](t, h.round())
 		h.apply(Hold{Unit: "U"})
 		d := h.apply(ReplayConflict{Key: replay.Key(), Files: []string{"a.go"}})
@@ -145,7 +145,7 @@ func TestHoldReplies(t *testing.T) {
 		if d := h.apply(Alight{Unit: "U"}); len(d.Events) != 0 {
 			t.Fatalf("events %+v", d.Events)
 		}
-		d := h.apply(FetchDone{Key: fetch.Key()})
+		d := h.fetched(fetch.Key())
 		if want := []Event{(Yielded{Unit: "U", Approval: "ap-U", Cause: YieldAlight})}; !reflect.DeepEqual(d.Events, want) {
 			t.Fatalf("events %+v", d.Events)
 		}
@@ -220,7 +220,7 @@ func TestHoldReplies(t *testing.T) {
 // finishBuild drives the build whose fetch action is fetch to boarding, replaying to tip.
 func finishBuild(h *harness, fetch Fetch, tip CommitRef) {
 	h.t.Helper()
-	h.apply(FetchDone{Key: fetch.Key()})
+	h.fetched(fetch.Key())
 	h.apply(ReplayDone{Key: find[Replay](h.t, h.round()).Key(), Tip: tip})
 	h.apply(BasicCheckDone{Key: find[RunBasicCheck](h.t, h.round()).Key()})
 	push := find[Push](h.t, h.round())
@@ -258,7 +258,7 @@ func TestHeldYieldsToPriority(t *testing.T) {
 		if d := h.round(); len(d.Actions) != 0 || h.entry(1).Status != EntryBuilding {
 			t.Fatalf("the slot was given up while the step ran: %+v", d)
 		}
-		h.apply(FetchDone{Key: fetch.Key()})
+		h.fetched(fetch.Key())
 		d := h.round()
 		if p := only[Fetch](t, d); p.Location != "loc-P" {
 			t.Fatalf("fetch %+v", p)
@@ -274,7 +274,7 @@ func TestHeldYieldsToPriority(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))
 		h.apply(submit("V"))
-		h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key()})
+		h.fetched(only[Fetch](t, h.round()).Key())
 		h.apply(Hold{Unit: "U"})
 		if d := h.round(); len(d.Actions) != 0 || h.entry(1).Status != EntryBuilding {
 			t.Fatalf("decision %+v", d)

@@ -303,7 +303,7 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 	failure := func(c budgetClass, in Input, effect func(*world)) { sc.result(w, i, kindFailure, c, in, effect, emit) }
 	switch a := a.(type) {
 	case Fetch:
-		success(FetchDone{Key: a.Key()}, nil)
+		success(FetchDone{Key: a.Key(), Tip: w.Tip}, nil)
 	case Replay:
 		unit := a.Commits.To
 		if a.Fix != nil {
@@ -596,8 +596,8 @@ func (k *keyWriter) segment(id SegmentID) {
 // actionKeyForms are the first fields of the action keys the core stores and waits for; each such key ends in a
 // segment identifier. Keys of actions no input answers never reach the key.
 var actionKeyForms = []string{
-	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepPush), "check", "conclude", "ff", "tip",
-	"restore",
+	string(StepFetch), string(StepReplay), string(StepBasicCheck), string(StepBaseCheck), string(StepPush), "check",
+	"conclude", "ff", "tip", "restore", "contains",
 }
 
 func (k *keyWriter) actionKey(a ActionKey) {
@@ -702,6 +702,8 @@ func (k *keyWriter) state(s *State, flights []Action) {
 	k.str(string(b.LastPassingCommit))
 	k.bool(b.WaiveRefused)
 	k.actionKey(b.TipRead)
+	k.str(string(b.FetchedTip))
+	k.str(string(b.FetchedAgainst))
 	k.int(int64(len(s.Entries)))
 	for i := range s.Entries {
 		k.entry(&s.Entries[i])
@@ -735,6 +737,11 @@ func (k *keyWriter) state(s *State, flights []Action) {
 	k.time(s.PausedAt)
 	k.str(s.Sandbox.RefusedMount)
 	k.strs(s.Sandbox.MissingCredentials)
+	k.int(int64(len(s.BaseChecks)))
+	for _, c := range s.BaseChecks {
+		k.str(string(c.Base))
+		k.bool(c.Passed)
+	}
 	k.int(int64(s.NextSequence))
 	k.int(int64(s.NextReport))
 	units := slices.Sorted(maps.Keys(s.ForeignLanded))
@@ -770,9 +777,13 @@ func (k *keyWriter) entry(e *BoardingEntry) {
 	if b := e.Build; b != nil {
 		k.segment(b.Segment)
 		k.str(string(b.Base))
+		k.bool(b.CompareFetchedTip)
 		k.str(string(b.Step))
 		k.actionKey(b.StepKey)
 		k.str(string(b.Tip))
+		k.strs(b.ChangedFiles)
+		k.str(b.BasicCheckOutput)
+		k.actionKey(b.ContainsKey)
 		k.name(string(b.Branch))
 		k.bool(b.Redo)
 	}
@@ -801,7 +812,8 @@ func (k *keyWriter) waiver(w *Waiver) {
 // keptSegments returns the indexes of the segments the key writes: those on the train, and ended ones whose check
 // or landing key an action in flight carries, since its result still finds them. The rules read no other ended
 // segment except for the largest position, and they compare positions only among segments on the train, where the
-// key writes each position's rank.
+// key writes each position's rank. NoChange also reads voided segments, so a scenario whose environment gives it has
+// to keep them.
 func keptSegments(s *State, flights []Action) []int {
 	var kept []int
 	for i := range s.Segments {
@@ -890,6 +902,7 @@ func (k *keyWriter) action(a Action) {
 		k.str(string(a.Tip))
 		k.str(a.Command)
 		k.strs(a.Credentials)
+		k.bool(a.Base)
 	case Push:
 		k.buf = append(k.buf, 4)
 		k.str(string(a.Location))
@@ -913,6 +926,10 @@ func (k *keyWriter) action(a Action) {
 	case Restore:
 		k.buf = append(k.buf, 9)
 		k.str(string(a.Location))
+	case CheckContains:
+		k.buf = append(k.buf, 10)
+		k.name(string(a.Target))
+		k.commits(a.Commits)
 	default:
 		panic(fmt.Sprintf("canonical key: no encoding for action %T", a))
 	}
@@ -935,6 +952,7 @@ func keyFixture(t *testing.T) world {
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
 		ReadTip{keyed: keyed{"tip/7"}, Target: "main"},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
+		CheckContains{keyed: keyed{"contains/1/7"}, Target: "main", Commits: []CommitRef{"T0+a"}},
 	}
 	return w
 }

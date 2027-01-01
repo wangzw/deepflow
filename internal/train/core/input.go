@@ -25,15 +25,24 @@ type Update struct {
 	Dependencies []Dependency
 }
 
-// FetchDone is the success of a Fetch action.
+// FetchDone is the success of a Fetch action; Tip is the commit the remote-tracking reference of the target branch
+// points to after the fetch.
 type FetchDone struct {
 	Key ActionKey
+	Tip CommitRef
 }
 
-// ReplayDone is the success of a Replay action; Tip is the tip the replay produced.
+// ReplayDone is the success of a Replay action; Tip is the tip the replay produced and ChangedFiles are the files
+// it changed.
 type ReplayDone struct {
+	Key          ActionKey
+	Tip          CommitRef
+	ChangedFiles []string
+}
+
+// NoChange is the result of a Replay action that changed nothing: the content is already on the base.
+type NoChange struct {
 	Key ActionKey
-	Tip CommitRef
 }
 
 // BasicCheckDone is the success of a RunBasicCheck action. NotSwitchedBack tells that the step did not switch the
@@ -41,6 +50,21 @@ type ReplayDone struct {
 type BasicCheckDone struct {
 	Key             ActionKey
 	NotSwitchedBack bool
+}
+
+// BasicCheckFailed is the result of a RunBasicCheck action whose command failed; Output is the command's output.
+// NotSwitchedBack is as in BasicCheckDone.
+type BasicCheckFailed struct {
+	Key             ActionKey
+	Output          string
+	NotSwitchedBack bool
+}
+
+// ContainsChecked is the result of a CheckContains action; On are the commits of the action the target branch
+// contains.
+type ContainsChecked struct {
+	Key ActionKey
+	On  []CommitRef
 }
 
 // StepFailed is the result of a script step that ended without a result: lost, terminated at its timeout, or
@@ -148,22 +172,25 @@ type Release struct {
 	Unit UnitRef
 }
 
-func (Submit) input()          {}
-func (Update) input()          {}
-func (Hold) input()            {}
-func (Release) input()         {}
-func (ReplayConflict) input()  {}
-func (CheckFailed) input()     {}
-func (Alight) input()          {}
-func (FixAnswer) input()       {}
-func (RebuildAnswer) input()   {}
-func (FetchDone) input()       {}
-func (ReplayDone) input()      {}
-func (BasicCheckDone) input()  {}
-func (StepFailed) input()      {}
-func (RestoreDone) input()     {}
-func (PushDone) input()        {}
-func (CheckStartDone) input()  {}
-func (CheckConcluded) input()  {}
-func (FastForwardDone) input() {}
-func (TipReadDone) input()     {}
+func (Submit) input()           {}
+func (Update) input()           {}
+func (Hold) input()             {}
+func (Release) input()          {}
+func (ReplayConflict) input()   {}
+func (CheckFailed) input()      {}
+func (Alight) input()           {}
+func (FixAnswer) input()        {}
+func (RebuildAnswer) input()    {}
+func (FetchDone) input()        {}
+func (ReplayDone) input()       {}
+func (NoChange) input()         {}
+func (BasicCheckDone) input()   {}
+func (BasicCheckFailed) input() {}
+func (ContainsChecked) input()  {}
+func (StepFailed) input()       {}
+func (RestoreDone) input()      {}
+func (PushDone) input()         {}
+func (CheckStartDone) input()   {}
+func (CheckConcluded) input()   {}
+func (FastForwardDone) input()  {}
+func (TipReadDone) input()      {}

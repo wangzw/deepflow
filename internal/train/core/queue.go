@@ -154,7 +154,8 @@ func (s *State) buildMayStart() bool {
 		return false
 	}
 	count, failed := s.segmentCount()
-	return count < s.Params.MaxSegments && !failed
+	tipMismatch := s.Branch.FetchedTip != "" && s.Branch.FetchedAgainst == s.Branch.RecordedTip
+	return count < s.Params.MaxSegments && !failed && (count > 0 || !tipMismatch)
 }
 
 func (d *decider) reject(err error) {

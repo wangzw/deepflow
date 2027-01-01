@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Apply handles one operation or action result at time now and returns the decision. It does not modify s. A
 // result whose ActionKey s no longer waits for leaves the state unchanged and yields at most cleanup actions.
@@ -12,11 +15,17 @@ func Apply(s State, in Input, now time.Time) Decision {
 	case Update:
 		d.update(in)
 	case FetchDone:
-		d.stepDone(in.Key, func(*Build) {})
+		d.fetchDone(in)
 	case ReplayDone:
-		d.stepDone(in.Key, func(b *Build) { b.Tip = in.Tip })
+		d.stepDone(in.Key, func(b *Build) { b.Tip, b.ChangedFiles = in.Tip, slices.Clone(in.ChangedFiles) })
+	case NoChange:
+		d.noChange(in)
+	case ContainsChecked:
+		d.containsChecked(in)
 	case BasicCheckDone:
-		d.basicCheckDone(in)
+		d.basicCheckEnded(in.Key, true, "", in.NotSwitchedBack)
+	case BasicCheckFailed:
+		d.basicCheckEnded(in.Key, false, in.Output, in.NotSwitchedBack)
 	case StepFailed:
 		d.stepFailed(in)
 	case RestoreDone:

@@ -93,7 +93,7 @@ func TestUpdateByState(t *testing.T) {
 		fetch := only[Fetch](t, h.round())
 		quiet(t, h.wantReply(upd("U", dep("Z", DependencyBoarded)), Reply{}))
 		wantEntry(t, h.entry(1), EntryBuilding, 1)
-		h.apply(FetchDone{Key: fetch.Key()})
+		h.fetched(fetch.Key())
 		h.apply(ReplayDone{Key: only[Replay](t, h.round()).Key(), Tip: "U1"})
 		h.apply(BasicCheckDone{Key: only[RunBasicCheck](t, h.round()).Key()})
 		push := only[Push](t, h.round())
@@ -183,7 +183,7 @@ func TestUpdateByState(t *testing.T) {
 	t.Run("awaiting an answer without a segment on the train keeps waiting", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))
-		h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key()})
+		h.fetched(only[Fetch](t, h.round()).Key())
 		h.apply(ReplayConflict{Key: only[Replay](t, h.round()).Key(), Files: []string{"a.go"}})
 		wantEntry(t, h.entry(1), EntryAwaitingAnswer, 1)
 		quiet(t, h.wantReply(upd("U", dep("Z", DependencyBoarded)), Reply{}))

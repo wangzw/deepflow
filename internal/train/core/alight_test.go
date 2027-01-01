@@ -54,7 +54,7 @@ func TestAlightReplies(t *testing.T) {
 		if early := h.apply(submit("U")); !errors.Is(early.Reply.Err, ErrLocationNotYielded) {
 			t.Fatalf("submit before the yield: %+v", early.Reply)
 		}
-		d = h.apply(FetchDone{Key: fetch.Key()})
+		d = h.fetched(fetch.Key())
 		if !reflect.DeepEqual(d.Events, []Event{wantYield}) || h.entry(1).Build != nil || len(d.Actions) != 0 {
 			t.Fatalf("decision %+v", d)
 		}
@@ -69,7 +69,7 @@ func TestAlightReplies(t *testing.T) {
 		for _, inFlight := range []bool{false, true} {
 			h := newHarness(t, baseState())
 			h.apply(submit("U"))
-			h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key()})
+			h.fetched(only[Fetch](t, h.round()).Key())
 			h.apply(ReplayDone{Key: only[Replay](t, h.round()).Key(), Tip: "U1"})
 			h.apply(BasicCheckDone{Key: only[RunBasicCheck](t, h.round()).Key()})
 			push := only[Push](t, h.round())

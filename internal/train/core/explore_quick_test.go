@@ -33,17 +33,17 @@ func priorityUnit(u UnitRef, deps ...Dependency) scenarioUnit {
 func quickScenarios() []namedScenario {
 	two := []scenarioUnit{regularUnit("a"), regularUnit("b")}
 	return []namedScenario{
-		{"basic", scenario{units: two, ceiling: 270}},
+		{"basic", scenario{units: two, ceiling: 272}},
 		{"dependency", scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
-			budget: budget{budgetUnknownLanding: 1}, ceiling: 388,
+			budget: budget{budgetUnknownLanding: 1}, ceiling: 391,
 		}},
-		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4405}},
-		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7110}},
-		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7719}},
+		{"alight-resubmit", scenario{units: two, budget: budget{budgetAlight: 1, budgetResubmit: 1}, ceiling: 4446}},
+		{"failure-fix", scenario{units: two, budget: budget{budgetCheckFailure: 1}, ceiling: 7256}},
+		{"hold", scenario{units: two, budget: budget{budgetHold: 1, budgetConflict: 1}, ceiling: 7950}},
 		{"hold-yield", scenario{
 			units: []scenarioUnit{regularUnit("a"), priorityUnit("b")}, budget: budget{budgetHold: 1},
-			ceiling: 2653,
+			ceiling: 2673,
 		}},
 	}
 }

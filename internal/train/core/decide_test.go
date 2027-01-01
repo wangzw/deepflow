@@ -72,6 +72,12 @@ func (h *harness) round() Decision {
 	return h.run(func(s State) Decision { return Round(s, h.now) })
 }
 
+// fetched answers the fetch under key with the recorded tip, as nothing outside the train moved the target branch.
+func (h *harness) fetched(key ActionKey) Decision {
+	h.t.Helper()
+	return h.apply(FetchDone{Key: key, Tip: h.state.Branch.RecordedTip})
+}
+
 func (h *harness) entry(seq SequenceNumber) BoardingEntry {
 	h.t.Helper()
 	e := h.state.entryBySequence(seq)
@@ -126,7 +132,7 @@ func dependsOn(unit UnitRef, step DependencyStep) func(*Submit) {
 func (h *harness) build(tip CommitRef) SegmentID {
 	h.t.Helper()
 	fetch := only[Fetch](h.t, h.round())
-	h.apply(FetchDone{Key: fetch.Key()})
+	h.fetched(fetch.Key())
 	replay := only[Replay](h.t, h.round())
 	h.apply(ReplayDone{Key: replay.Key(), Tip: tip})
 	check := only[RunBasicCheck](h.t, h.round())
@@ -199,7 +205,7 @@ func TestStaleResultsDiscarded(t *testing.T) {
 	h := newHarness(t, baseState())
 	h.apply(submit("U"))
 	fetch := only[Fetch](t, h.round())
-	h.apply(FetchDone{Key: fetch.Key()})
+	h.fetched(fetch.Key())
 	replay := only[Replay](t, h.round())
 
 	cases := []struct {

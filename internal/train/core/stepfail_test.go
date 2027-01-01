@@ -19,7 +19,7 @@ func stepOf(h *harness, step BuildStep) Action {
 	for current := StepFetch; current != step; {
 		switch current {
 		case StepFetch:
-			h.apply(FetchDone{Key: a.Key()})
+			h.fetched(a.Key())
 			a, current = only[Replay](h.t, h.round()), StepReplay
 		case StepReplay:
 			h.apply(ReplayDone{Key: a.Key(), Tip: "U1"})

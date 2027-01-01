@@ -27,14 +27,16 @@ type Action interface {
 	Key() ActionKey
 }
 
-// Boarded is appended when a segment is built and put on the train.
+// Boarded is appended when a segment is built and put on the train. BasicCheckFailure is the output of the basic
+// check on the segment when it failed on the base too, without naming a file the segment changes; empty otherwise.
 type Boarded struct {
-	Unit     UnitRef
-	Approval ApprovalRef
-	Segment  SegmentID
-	Base     CommitRef
-	Tip      CommitRef
-	Branch   BranchRef
+	Unit              UnitRef
+	Approval          ApprovalRef
+	Segment           SegmentID
+	Base              CommitRef
+	Tip               CommitRef
+	Branch            BranchRef
+	BasicCheckFailure string
 }
 
 // Landed is appended when a segment enters the target branch.
@@ -127,13 +129,22 @@ type CancelCheck struct {
 	CheckRequest CheckRequestRef
 }
 
-// RunBasicCheck runs the basic check on Tip.
+// RunBasicCheck runs the basic check on Tip. Base tells that Tip is the build's base, checked after the basic check
+// failed on the segment.
 type RunBasicCheck struct {
 	keyed
 	Location    BuildLocationRef
 	Tip         CommitRef
 	Command     string
 	Credentials []string
+	Base        bool
+}
+
+// CheckContains reads which of Commits the target branch Target contains.
+type CheckContains struct {
+	keyed
+	Target  BranchRef
+	Commits []CommitRef
 }
 
 // Restore returns the build location to where the interrupted script step on it began.

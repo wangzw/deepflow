@@ -59,14 +59,14 @@ func (d *decider) startBuild() {
 }
 
 func (d *decider) newBuild(e *BoardingEntry) {
-	e.Build = &Build{Segment: d.state.NextSegment, Base: d.state.nextBase()}
+	e.Build = &Build{Segment: d.state.NextSegment, Base: d.state.nextBase(), CompareFetchedTip: d.state.headSegment() == nil}
 	d.state.NextSegment++
 }
 
 func (d *decider) advanceBuild(e *BoardingEntry) {
 	b := e.Build
 	switch {
-	case b.StepKey != "":
+	case b.StepKey != "" || b.ContainsKey != "":
 		return
 	case e.RestorePending:
 		d.restore(e)
@@ -80,16 +80,21 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 	case "":
 		b.Step = StepFetch
 	case StepFetch:
-		if e.Fix != nil && e.Fix.Base == b.Base {
-			b.Step, b.Tip = StepReplay, e.Fix.Tip
-			d.advanceBuild(e)
-			return
-		}
 		b.Step = StepReplay
 	case StepReplay:
 		b.Step = StepBasicCheck
+		if d.state.Params.BasicCheckCommand == "" {
+			b.Step = StepPush
+		}
 	case StepBasicCheck:
 		b.Step = StepPush
+	case StepBaseCheck:
+		if r := d.state.baseCheck(b.Base); r != nil {
+			if d.reportBasicCheck(e, r) {
+				return
+			}
+			b.Step = StepPush
+		}
 	case StepPush:
 		d.board(e)
 		return
@@ -108,9 +113,14 @@ func (d *decider) emitStep(e *BoardingEntry) {
 		d.actions = append(d.actions, Replay{
 			keyed: k, Location: e.Location, Base: b.Base, Commits: e.Commits, Fix: clonePtr(e.Fix, FixedSegment.clone),
 		})
-	case StepBasicCheck:
+	case StepBasicCheck, StepBaseCheck:
+		onBase := b.Step == StepBaseCheck
+		tip := b.Tip
+		if onBase {
+			tip = b.Base
+		}
 		d.actions = append(d.actions, RunBasicCheck{
-			keyed: k, Location: e.Location, Tip: b.Tip,
+			keyed: k, Location: e.Location, Tip: tip, Base: onBase,
 			Command: d.state.Params.BasicCheckCommand, Credentials: slices.Clone(d.state.Params.BuildCredentials),
 		})
 	case StepPush:
@@ -146,6 +156,7 @@ func (d *decider) board(e *BoardingEntry) {
 	e.Status, e.Since, e.Build, e.StepFailures = EntryOnTrain, d.now, nil, 0
 	d.events = append(d.events, Boarded{
 		Unit: e.Unit, Approval: e.Approval, Segment: b.Segment, Base: b.Base, Tip: b.Tip, Branch: b.Branch,
+		BasicCheckFailure: b.BasicCheckOutput,
 	})
 }
 

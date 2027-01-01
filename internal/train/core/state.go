@@ -153,7 +153,9 @@ const (
 	StepFetch      BuildStep = "fetch"
 	StepReplay     BuildStep = "replay"
 	StepBasicCheck BuildStep = "basic_check"
-	StepPush       BuildStep = "push"
+	// StepBaseCheck is the basic check on the build's base, after the basic check failed on the tip.
+	StepBaseCheck BuildStep = "base_check"
+	StepPush      BuildStep = "push"
 )
 
 // State is what the rules read of one target branch of one project. Entries are ordered by sequence number,
@@ -175,6 +177,8 @@ type State struct {
 	PausedAt time.Time
 	// Sandbox is the condition of the project sandbox as last reported.
 	Sandbox SandboxCondition
+	// BaseChecks are the results of the basic check on bases, at most one per base.
+	BaseChecks []BaseCheck
 	// NextSequence is the project-wide sequence number the next boarding entry gets.
 	NextSequence SequenceNumber
 	// NextReport is the project-wide number the next train report gets.
@@ -202,6 +206,11 @@ type TargetBranch struct {
 	WaiveRefused bool
 	// TipRead is the key of the tip read in flight; empty when none.
 	TipRead ActionKey
+	// FetchedTip is the tip a fetch found for the branch when it differed from the recorded tip, then
+	// FetchedAgainst; empty after a fetch that found the recorded tip.
+	FetchedTip CommitRef
+	// FetchedAgainst is the recorded tip FetchedTip differed from.
+	FetchedAgainst CommitRef
 }
 
 // BoardingEntry is one approval of one unit handed to the train.
@@ -286,7 +295,10 @@ type Build struct {
 	Segment SegmentID
 	// Base is the base of the build.
 	Base CommitRef
-	// Step is the step reached; empty before the first.
+	// CompareFetchedTip tells that the tip the fetch finds is to be compared with the recorded tip: Base is the
+	// recorded tip, taken while no segment was on the train, and no fetch of the build has succeeded yet.
+	CompareFetchedTip bool
+	// Step is the step reached; empty before the first. It is StepBaseCheck once the basic check failed on Tip.
 	Step BuildStep
 	// StepKey is the key of the script step in flight, a restore of the build location included; empty when no step
 	// runs on the build location.
@@ -295,8 +307,23 @@ type Build struct {
 	Redo bool
 	// Tip is the tip the build produced; empty before it has one.
 	Tip CommitRef
+	// ChangedFiles are the files the replay changed.
+	ChangedFiles []string
+	// BasicCheckOutput is the output of the basic check that failed on Tip.
+	BasicCheckOutput string
+	// ContainsKey is the key of the read in flight of whether the entry's voided segments are on the target branch,
+	// after the replay found the content already on the base; empty when none.
+	ContainsKey ActionKey
 	// Branch is the branch the build pushed to; empty before the push.
 	Branch BranchRef
+}
+
+// BaseCheck is the result of the basic check on a base.
+type BaseCheck struct {
+	// Base is the base checked.
+	Base CommitRef
+	// Passed tells whether the basic check passed on Base.
+	Passed bool
 }
 
 // Segment is one attempt of a boarding entry on one base.
@@ -462,6 +489,7 @@ func (s State) Clone() State {
 	c.Reports = cloneEach(s.Reports, TrainReport.clone)
 	c.Params.BuildCredentials = slices.Clone(s.Params.BuildCredentials)
 	c.Sandbox.MissingCredentials = slices.Clone(s.Sandbox.MissingCredentials)
+	c.BaseChecks = slices.Clone(s.BaseChecks)
 	c.ForeignLanded = maps.Clone(s.ForeignLanded)
 	return c
 }
@@ -469,8 +497,13 @@ func (s State) Clone() State {
 func (e BoardingEntry) clone() BoardingEntry {
 	e.Dependencies = slices.Clone(e.Dependencies)
 	e.Fix = clonePtr(e.Fix, FixedSegment.clone)
-	e.Build = clonePtr(e.Build, identity[Build])
+	e.Build = clonePtr(e.Build, Build.clone)
 	return e
+}
+
+func (b Build) clone() Build {
+	b.ChangedFiles = slices.Clone(b.ChangedFiles)
+	return b
 }
 
 func (f FixedSegment) clone() FixedSegment {

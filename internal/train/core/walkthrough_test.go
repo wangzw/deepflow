@@ -36,7 +36,7 @@ func TestWalkthroughBasic(t *testing.T) {
 	}
 
 	// Fetched, then replayed onto T0 with tip U1.
-	h.apply(FetchDone{Key: fetch.Key()})
+	h.fetched(fetch.Key())
 	replay := only[Replay](t, h.round())
 	if replay.Base != "T0" || replay.Commits != (CommitRange{From: "base", To: "U-head"}) {
 		t.Fatalf("replay %+v", replay)
@@ -208,7 +208,7 @@ func TestBoardingRechecks(t *testing.T) {
 			h.apply(in)
 		}
 		fetch := only[Fetch](t, h.round())
-		h.apply(FetchDone{Key: fetch.Key()})
+		h.fetched(fetch.Key())
 		replay := only[Replay](t, h.round())
 		h.apply(ReplayDone{Key: replay.Key(), Tip: "U1"})
 		check := only[RunBasicCheck](t, h.round())

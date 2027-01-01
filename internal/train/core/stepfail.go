@@ -13,16 +13,6 @@ func (d *decider) restore(e *BoardingEntry) {
 	d.actions = append(d.actions, Restore{keyed: keyed{e.Build.StepKey}, Location: e.Location})
 }
 
-func (d *decider) basicCheckDone(in BasicCheckDone) {
-	if !in.NotSwitchedBack {
-		d.stepDone(in.Key, func(*Build) {})
-		return
-	}
-	if e := d.state.entryByStepKey(in.Key); e != nil {
-		d.restore(e)
-	}
-}
-
 func (d *decider) stepFailed(in StepFailed) {
 	e := d.state.entryByStepKey(in.Key)
 	if e == nil {
@@ -68,9 +58,7 @@ func (d *decider) restoreEnded(e *BoardingEntry, restored, counted bool) {
 	}
 	switch {
 	case e.Status != EntryAlighted && e.StepFailures >= d.state.Params.MaxStepFailures:
-		base := e.Build.Base
-		e.Build, e.StepFailures = nil, 0
-		d.issueReport(e, ReasonStepsKeepFailing, Evidence{Base: base, NotRestored: e.RestorePending})
+		d.reportBuild(e, ReasonStepsKeepFailing, Evidence{Base: e.Build.Base, NotRestored: e.RestorePending})
 	case !restored && !handOver:
 		d.restore(e)
 		return

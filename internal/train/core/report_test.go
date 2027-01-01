@@ -46,7 +46,7 @@ func twoOnTrain(t *testing.T) *harness {
 	h.build("U1")
 	d := h.round()
 	h.apply(CheckStartDone{Key: find[StartCheck](t, d).Key(), Request: "cr1"})
-	h.apply(FetchDone{Key: find[Fetch](t, d).Key()})
+	h.fetched(find[Fetch](t, d).Key())
 	h.apply(ReplayDone{Key: find[Replay](t, h.round()).Key(), Tip: "V1"})
 	h.apply(BasicCheckDone{Key: find[RunBasicCheck](t, h.round()).Key()})
 	push := find[Push](t, h.round())
@@ -138,27 +138,35 @@ func TestWalkthroughFailureAndFix(t *testing.T) {
 		t.Fatalf("actions %+v", d.Actions)
 	}
 
-	// U is the head and its fixed segment is based on T0: no replay.
+	// U is the head; its fixed segment is based on T0, and the replay step commits it again on T0 as U3.
 	fetch := only[Fetch](t, h.round())
 	if e := h.entry(1); e.Status != EntryBuilding || e.Build.Base != "T0" {
 		t.Fatalf("U %+v", e.Build)
 	}
-	h.apply(FetchDone{Key: fetch.Key()})
+	h.fetched(fetch.Key())
+	replay := only[Replay](t, h.round())
+	if replay.Base != "T0" || replay.Fix == nil || replay.Fix.Base != "T0" || replay.Fix.Tip != "U2" {
+		t.Fatalf("replay %+v", replay)
+	}
+	h.apply(ReplayDone{Key: replay.Key(), Tip: "U3"})
 	check := only[RunBasicCheck](t, h.round())
-	if check.Tip != "U2" {
+	if check.Tip != "U3" {
 		t.Fatalf("basic check %+v", check)
 	}
 	h.apply(BasicCheckDone{Key: check.Key()})
 	push := only[Push](t, h.round())
+	if push.Tip != "U3" {
+		t.Fatalf("push %+v", push)
+	}
 	h.apply(PushDone{Key: push.Key(), Branch: push.Branch})
 	d = h.round()
-	if g := h.segment(3); g.Base != "T0" || g.Tip != "U2" || g.Status != SegmentAwaitingCheck || len(d.Events) != 1 {
+	if g := h.segment(3); g.Base != "T0" || g.Tip != "U3" || g.Status != SegmentAwaitingCheck || len(d.Events) != 1 {
 		t.Fatalf("segment %+v, events %+v", g, d.Events)
 	}
 
-	// V is the head of the queue and builds on U2.
+	// V is the head of the queue and builds on U3.
 	fetch = find[Fetch](t, h.round())
-	if e := h.entry(2); e.Status != EntryBuilding || e.Build.Base != "U2" {
+	if e := h.entry(2); e.Status != EntryBuilding || e.Build.Base != "U3" {
 		t.Fatalf("V %+v", e.Build)
 	}
 	if fetch.Location != "loc-V" {
@@ -262,7 +270,7 @@ func TestFixAndRebuildAnswers(t *testing.T) {
 	t.Run("a conflict reports to the author and the fixed segment is replayed on another base", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		h.apply(submit("U"))
-		h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key()})
+		h.fetched(only[Fetch](t, h.round()).Key())
 		replay := only[Replay](t, h.round())
 		if replay.Fix != nil {
 			t.Fatalf("replay %+v", replay)
@@ -281,7 +289,7 @@ func TestFixAndRebuildAnswers(t *testing.T) {
 		h.state.Branch.RecordedTip = "T1"
 		h.apply(FixAnswer{Report: 1, Fix: FixedSegment{Base: "T0", Tip: "U2", Fixes: []CommitRef{"fix1"}}})
 		wantEntry(t, h.entry(1), EntryQueued, 1)
-		h.apply(FetchDone{Key: only[Fetch](t, h.round()).Key()})
+		h.fetched(only[Fetch](t, h.round()).Key())
 		replay = only[Replay](t, h.round())
 		if replay.Base != "T1" || replay.Commits != (CommitRange{From: "base", To: "U-head"}) ||
 			replay.Fix == nil || replay.Fix.Tip != "U2" || replay.Fix.Fixes[0] != "fix1" {
