@@ -223,7 +223,7 @@ sequenceDiagram
 | 服务的程序目录 | `paths.program-dir` | `exec` | | [自带程序](design-exec.md#自带程序)和 CA 证书所在的目录，以只读方式挂载进每个沙箱。它在沙箱里的挂载路径是固定的，不随这项设置改变 |
 | 存放项目的目录 | `paths.project-roots` | `exec`、`external` | | 部署者声明的[挂载源](../../glossary.md)，可以有几个，要登记的项目都在其中，`external` 拒绝登记不在其中的目录。写成从挂载源的名字到目录的映射，名字的写法见[挂载源](#挂载源) |
 | 服务一级的固定目录 | `paths.service-dir` | `agent`、`exec` | | 全局的助理会话的起始目录 |
-| 记忆目录的上级目录 | `paths.memory-root` | `external`、`agent`、`exec` | | 各项目的和服务一级的[记忆目录](../../glossary.md)都建在它下面，位于各项目的仓库之外。`exec` 核对目录时，不让要登记的项目目录落在它里面或包含它 |
+| 记忆目录的上级目录 | `paths.memory-root` | `external`、`agent`、`exec` | | 各项目的和服务一级的[记忆目录](../../glossary.md)都建在它下面，位于各项目的仓库之外。服务一级的记忆目录是其中的 `service` 目录，`host` 在启动时建好。`exec` 核对目录时，不让要登记的项目目录落在它里面或包含它 |
 | Claude Code 的配置目录 | `paths.claude-config-dir` | `agent`、`exec` | 主目录下的 `.claude` | 运行服务的用户的默认位置 |
 | 凭证目录 | `paths.credentials-dir` | `exec` | | 存放用户按名字备好的凭证，`exec` 核对凭证时从它同步进凭据模块 |
 | 主机上的 `known_hosts` | `paths.known-hosts` | `exec` | 主目录下的 `.ssh/known_hosts` | 建立和恢复沙箱时读取，内容以文件[投放](../../glossary.md)进沙箱，不挂载 |
@@ -464,8 +464,8 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 读取和校验配置 | 部分实现 | `internal/host/config.go` `LoadConfig`、`DecodeConfig`；`internal/host/hostcheck.go`：程序目录里的自带程序，其中平台的命令行工具的包装按 `external` 的装配给出的工具名核对 |
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
-| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `stats`、`telemetry`、`exec`、`external` 和 `intake`，其余业务模块还没有接入 |
-| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；`intake` 的工具挂在会话的监听上的工具端点，其余业务模块的处理函数还没有挂上 |
+| 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `intake`、`stats`、`telemetry`、`agent`、`exec` 和 `external`，其余业务模块还没有接入 |
+| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；`intake` 的工具挂在会话的监听上的工具端点；`internal/host/wire_agent.go`：`agent` 的工具，以及工具所在的端点和遥测的接收地址上进入租户的一层；其余业务模块的处理函数还没有挂上 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
 | 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
 | 启停记录 | 部分实现 | `internal/host/lifecycle.go` `RecordLifecycle`；`internal/host/migrations/sqlite/0001_host_lifecycle_records.sql`；`internal/host/lifecyclekind.go` 查询种类 `host.lifecycle` |

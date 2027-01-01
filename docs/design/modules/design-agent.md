@@ -678,18 +678,19 @@ engineer 把工作项派给 subagent 之后，主会话要等 subagent 交回才
 | 查到的情形 | 怎样处理 |
 |---|---|
 | 运行还没有命令的标识 | 用保存的消息和命令行从启动的第 2 步重做，见表后的说明 |
-| 命令还在运行 | 从头读一遍 `exec` 已保存的输出，恢复对送达确认和回合结束的认识，再接着跟随；标准输入凭命令的标识继续写 |
+| 命令还在运行 | 从头读一遍 `exec` 已保存的输出，恢复对送达确认、回合结束和后台任务的认识，再接着跟随；标准输入凭命令的标识继续写 |
 | 后端连不上，分不清命令还在不在 | 运行保持运行中，等 `exec` 得到确定的结果 |
 | 命令已经退出 | 读完保存的输出和结果文件，照常判定结局 |
 | `exec` 记为丢失 | 结局是丢失 |
+| `exec` 没有这条命令的记录 | 结局是丢失，与 `exec` 记为丢失的相同 |
 
 重做启动时，第 2 步里对凭证的核对略过，因为命令可能已经在运行，要由 `exec` 凭幂等键认出来，幂等键也保证不会启动第二条命令。没有启动过的，`exec` 在启动之前再取一次点名的凭证的值，取不到就不启动，这次运行以没有启动结束；调用方没有得到过返回，它用同一个键再次调用时重新核对，仍取不到的，返回写明是哪几项。已经要求停下的运行同样重做，因为分不出命令有没有启动过，停下的消息排在第一条输入之后写入；重做时确定没有启动的，结局是已停下。重做时运行的令牌怎样处理，见[运行的令牌](#运行的令牌)。
 
 恢复之后，读完已保存的输出仍没有送达确认的消息，不论有没有记下写入的时刻，都当作写入的结果不确定，因为服务可能停在写入之后、记下时刻之前。它们照[向运行中的会话送消息](#向运行中的会话送消息)的规则处理：不重写，得到确认之前不再向这条命令写入，第一条输入没有确认的关闭标准输入。回合已经结束、没有待确认的消息而标准输入还没有关闭的，关闭它。会话没在运行、沙箱按[状态一览](#状态一览)的规则应当挂起而还没有挂起的，补做挂起。
 
-监听在全部模块启动之后才打开，`agent` 重发的命令可能先于它开始执行。会话连接 MCP 要靠 Claude Code 自己再试：监听在会话启动之后约 5 秒之内打开的，工具可用；晚于约 8 秒打开的连不上，这次运行里没有 deepflow 的工具可用。监听打开之前发出的遥测可能丢失。`flow` 这时新派发的运行不会因此标上可能有缺，因为 `telemetry` 启动时的标记做在它们登记之前。
+监听在全部模块启动之后才打开，`agent` 重发的命令可能先于它开始执行。会话连接 MCP 要靠 Claude Code 自己再试：监听在会话启动之后约 5 秒之内打开的，工具可用；晚于约 8 秒打开的连不上，这次运行里没有 deepflow 的工具可用。监听打开之前发出的遥测可能丢失。`flow` 这时新派发的运行不会因此标上可能有缺，因为 `telemetry` 启动时的标记做在它们登记之前。`agent` 不为此推迟重发：这样启动的运行，第一条初始化的事件表明 deepflow 的 MCP 服务没有连上的，照[启动一次运行](#启动一次运行)的规则随即停下，结局是没有交回结果，调用方恢复同一个会话时监听已经打开。
 
-保存的输出里有[缺口](design-exec.md#术语表)的，送达的确认、回合结束和错误码可能在缺口里。`agent` 先另找依据，再照上面的规则处理：
+保存的输出里有[缺口](design-exec.md#术语表)的，送达的确认、回合结束和错误码可能在缺口里。`agent` 先另找依据，再照上面的规则处理；服务运行期间跟随输出遇到缺口，之后几秒之内没有新的输出的，也这样处理：
 
 - 没有确认的消息，会话记录里有它成为用户消息的记录，或在回合中途被取走的记录的，算已经送达；只有排队的记录不算，那只说明消息到了而没有读到。对上时按内容或消息带去的标识，不按先后次序：恢复过的会话里，上一次没有读到的排队记录还留在新消息的排队记录前面。会话记录里还没有这样的记录的，当作还没有读到：写入结果确定的照常等，不确定的照[向运行中的会话送消息](#向运行中的会话送消息)的规则处理；命令退出时仍没有确认的，算没有送到。
 - 回合有没有结束，缺口之后还有输出的，以之后的输出为准。没有的，看结果文件和会话记录：结果文件已经存在并且合法，或会话记录表明最后一个回合已经结束的，按回合已经结束处理。都看不出的，运行保持运行中，不关闭标准输入，由 `reconcile` 按不肯停下或长时间没有输出提出。
@@ -791,22 +792,23 @@ engineer 把工作项派给 subagent 之后，主会话要等 subagent 交回才
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 启动和恢复会话 | 部分实现 | `internal/agent/claudecode` 的 `Launch`、`internal/agent/runner` |
-| 运行的令牌 | 部分实现 | `cmd/deepflow-otel-headers`、`internal/agent/runner` |
-| 会话的沙箱管理 | 部分实现 | `internal/agent/runner` |
-| 消息文件和角色说明 | 部分实现 | `internal/agent/brief` |
+| 启动和恢复会话 | 已实现 | `internal/agent/claudecode` 的 `Launch`、`internal/agent/runner` |
+| 运行的令牌 | 已实现 | `internal/agent/runtoken`、`internal/agent/runner`、`cmd/deepflow-otel-headers` |
+| 会话的沙箱管理 | 已实现 | `internal/agent/runner` |
+| 消息文件和角色说明 | 已实现 | `internal/agent/brief` |
 | 结果种类和它们的 schema | 已实现 | `internal/agent/results/kinds` 的 `All` |
 | 结果的校验和校验命令 | 已实现 | `internal/agent/results`、`cmd/deepflow-check-result` |
-| 判定运行的结局 | 部分实现 | `internal/agent/claudecode` 的 `Follower`、`Judge`、`internal/agent/runner` |
-| 向运行中的会话送消息 | 部分实现 | `internal/agent/claudecode` 的 `UserLine`、`Follower`、`internal/agent/runner` |
-| 让运行停下、中断和终止 | 部分实现 | `internal/agent/claudecode` 的 `InterruptLine`、`internal/agent/runner` |
-| 提问、登记和更正决策、报告工作项的工具 | 部分实现 | `internal/agent/tools` |
-| 认出调用方：校验运行的令牌、进入运行的租户、读出调用方 | 部分实现 | `internal/agent/runtoken` |
-| 助理会话的启动配置 | 部分实现 | `internal/agent/runner` |
-| 助理会话正在输出的文字和工具调用 | 部分实现 | `internal/agent/claudecode` 的 `LiveItems` |
-| 用量和命令记录 | 部分实现 | `internal/agent/transcript`、`internal/agent/internal/store` |
-| 补记用量 | 部分实现 | `internal/agent/internal/store` |
-| 等变化 | 部分实现 | `internal/agent/internal/store` |
-| 会话、运行、提问和变化记录的保存和读取 | 部分实现 | `internal/agent/internal/store`、`internal/agent/migrations` |
-| 可以查询的种类 | 部分实现 | `internal/agent/internal/querykinds` |
-| 服务重启后接上运行 | 未实现 | — |
+| 判定运行的结局 | 已实现 | `internal/agent/claudecode` 的 `Follower`、`Judge`、`internal/agent/runner` |
+| 向运行中的会话送消息 | 已实现 | `internal/agent/claudecode` 的 `UserLine`、`Follower`、`internal/agent/runner` |
+| 让运行停下、中断和终止 | 已实现 | `internal/agent/claudecode` 的 `InterruptLine`、`internal/agent/runner` |
+| 提问、登记和更正决策、报告工作项的工具 | 已实现 | `internal/agent/tools`、`internal/agent/assembly` |
+| 认出调用方：校验运行的令牌、进入运行的租户、读出调用方 | 已实现 | `internal/agent/runtoken`、`internal/agent/assembly` |
+| 助理会话的启动配置 | 已实现 | `internal/agent/runner` |
+| 助理会话正在输出的文字和工具调用 | 已实现 | `internal/agent/claudecode` 的 `LiveItems`、`internal/agent/runner` |
+| 用量和命令记录 | 已实现 | `internal/agent/transcript`、`internal/agent/internal/store`、`internal/agent/runner` |
+| 补记用量 | 已实现 | `internal/agent/internal/store` |
+| 等变化 | 已实现 | `internal/agent/internal/store` |
+| 会话、运行、提问和变化记录的保存和读取 | 已实现 | `internal/agent/internal/store`、`internal/agent/migrations` |
+| 可以查询的种类 | 已实现 | `internal/agent/internal/querykinds`、`internal/agent/assembly` |
+| 服务重启后接上运行 | 已实现 | `internal/agent/runner` |
+| 对 `exec`、`ledger` 和 `external` 的适配器，模块的装配和接入 `host` | 已实现 | `internal/agent/assembly`、`internal/host/wire_agent.go` |
