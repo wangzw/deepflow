@@ -175,16 +175,16 @@ func resultInput(r store.Action, o core.ActionOutcome, now time.Time) (store.Inp
 	}, nil
 }
 
-// reachedNothing reports whether o ended its execution before the downstream
-// call: a wait for a place, the backend or a credential, or a failure that
-// started nothing. A start whose result is unknown is not one: the call was
-// sent.
+// reachedNothing reports whether o, as recorded, ended its execution before
+// the downstream call: a wait for a place, the backend or a credential, or a
+// failure that started nothing, also when recorded as retry-limit. A start
+// whose result is unknown is not one: the call was sent.
 func reachedNothing(o core.ActionOutcome) bool {
 	switch o.Status {
 	case core.StatusNoSandboxPlace, core.StatusSandboxBackendUnreachable, core.StatusCredentialsMissing:
 		return true
 	}
-	return o.Status == core.StatusFailed && o.NothingStarted
+	return o.NothingStarted
 }
 
 // isResend reports whether executing r now resends an execution whose end is

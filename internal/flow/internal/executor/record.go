@@ -97,11 +97,12 @@ func (e *Executor) Finish(ctx context.Context, tx *gorm.DB, in core.Input, at ti
 
 // Update applies w at at in the caller's transaction tx: it finishes the
 // recorded action, which then has no StartedAt even when an execution is
-// under way, or, with Restart, lets it run again with its count toward
-// the retry limit started over and its failures kept, so that its next
-// execution gets a new key. It returns an error wrapping store.ErrNotFound
-// when the action is not recorded and one wrapping store.ErrConflict when it
-// is finished.
+// under way, or, with Restart, lets it run again with its count toward the
+// retry limit started over and the rest kept: its next execution gets the key
+// its failures give, new only after a failure that started something, and is
+// a resend while the record keeps StartedAt. It returns an error wrapping
+// store.ErrNotFound when the action is not recorded and one wrapping
+// store.ErrConflict when it is finished.
 func (e *Executor) Update(ctx context.Context, tx *gorm.DB, w core.ActionWrite, at time.Time) error {
 	r, err := e.cfg.Repo.Action(ctx, tx, w.Action.Key)
 	if err == nil {

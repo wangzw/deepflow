@@ -677,3 +677,52 @@ func TestResendStaysUntilReached(t *testing.T) {
 		}
 	})
 }
+
+// TestResendStaysAfterLimit checks that a session start under way at a crash
+// whose executions fail before the downstream call until the retry limit is
+// still a resend after the user's retry: it is executed without a re-check,
+// even when the action is no longer due, under the same key.
+func TestResendStaysAfterLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		err := r.store.Transact(r.ctx, func(ctx context.Context, tx *gorm.DB) error {
+			return r.store.PutPolicy(ctx, tx, store.Policy{Project: rigProject, Document: json.RawMessage(`{"Loops":{"ActionRetries":1}}`)})
+		})
+		if err != nil {
+			t.Fatalf("PutPolicy: %v", err)
+		}
+		h := r.handler(core.ActionStartEngineer)
+		h.notDue = true
+		readFailed := core.ActionOutcome{Status: core.StatusFailed, Detail: "reading the grants failed", NothingStarted: true}
+		h.outcomes = []core.ActionOutcome{readFailed, readFailed, rigDone}
+		a := rigAction(core.ActionStartEngineer, "unit-1")
+		r.record(r.ctx, a)
+		earlier := r.clock.Now().Add(-time.Minute)
+		r.put(a.Key, func(s *store.Action) { s.StartedAt = &earlier })
+		r.start()
+		r.at(a.Key)
+		if s := r.get(a.Key); s.Status != string(core.StatusRetryLimit) || s.StartedAt == nil {
+			t.Errorf("record %+v, want retry-limit and still started", s)
+		}
+		err = recordIn(r, func(ctx context.Context, tx *gorm.DB) error {
+			return r.exec.Update(ctx, tx, core.ActionWrite{Action: a.Ref(), Restart: true}, r.clock.Now())
+		})
+		if err != nil {
+			t.Fatalf("Update restart: %v", err)
+		}
+		r.exec.Wake()
+		synctest.Wait()
+
+		k := string(executor.ExecKey(a.Key, 0))
+		want := rigCall{tenant: rigTenant, key: a.Key, execKey: k, resend: true}
+		if got := h.called(); !slices.Equal(got, []rigCall{want, want, want}) {
+			t.Errorf("executions %+v, want three resends under %s", got, k)
+		}
+		if re := h.rechecked(); len(re) != 0 {
+			t.Errorf("re-checks %v, want none", re)
+		}
+		if s := r.get(a.Key); s.Status != string(core.StatusDone) {
+			t.Errorf("record %+v, want done", s)
+		}
+	})
+}
