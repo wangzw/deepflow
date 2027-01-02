@@ -14,13 +14,9 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-// The inputs the task's stand-ins are registered for: the name in "输入的清单"
-// of the results of starting, resuming and ending sessions, and the row of
-// the task table the replies of an architect's result reach.
-const (
-	nameSessions core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
-	rowTold      core.TableInput = "用户对 architect 说的话"
-)
+// rowTold is the row of the task table the replies of an architect's result
+// reach, which the task's stand-ins are registered for.
+const rowTold core.TableInput = "用户对 architect 说的话"
 
 // TaskStandInRow returns the row a stand-in's plans and next steps name,
 // under a heading design-flow does not have, so no scenario counts it among
@@ -34,12 +30,6 @@ func TaskStandInRow(name string) string { return "design-flow#decidetest|" + nam
 //   - in each state of a unit other than 已结束 with no next-step row, a
 //     next step that waits, as the unit's own progression is not in the
 //     scenarios;
-//   - the rule of the results of starting, resuming and ending sessions: a
-//     start of an architect that ended done hands the queue entry it carried
-//     to the run it began, takes out the mailbox entries it carried and
-//     records the answers, questions and user's words it carried as
-//     delivered, the questions and words to that run, those still there;
-//     any other result registers nothing;
 //   - in each state of a task, the cell of 用户对 architect 说的话, which the
 //     replies of every result of an architect reach: it registers nothing;
 //   - the matter rules of 用户的话 and of engineer 的提问，别的 architect 的提问,
@@ -59,9 +49,6 @@ func TaskStandIns(r *core.Rules) error {
 		if len(r.UnitNext.Rows(st)) == 0 {
 			errs = append(errs, r.UnitNext.Add(st, 1, TaskStandInRow("单元自己的推进"), wait))
 		}
-	}
-	if _, ok := r.Other.Lookup(nameSessions); !ok {
-		errs = append(errs, r.Other.Add(nameSessions, TaskStandInRow("会话动作的结果"), sessionResults))
 	}
 	told := func(*core.Snapshot, core.Input, core.ObjectRef) core.Plan {
 		return core.Plan{Row: TaskStandInRow(string(rowTold)), Verdict: core.VerdictApply}
@@ -88,47 +75,6 @@ func TaskStandIns(r *core.Rules) error {
 		errs = append(errs, r.SetPrecondition(TaskPrecondition))
 	}
 	return errors.Join(errs...)
-}
-
-// sessionResults is the stand-in rule of the results of the session
-// actions.
-func sessionResults(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
-	p := core.Plan{Row: TaskStandInRow("会话动作的结果"), Verdict: core.VerdictApply}
-	r, ok := in.Payload.(core.ActionResultInput)
-	if !ok || r.Action.Kind != core.ActionStartArchitect || r.Outcome.Status != core.StatusDone {
-		return p
-	}
-	task := ids.ItemID(r.Action.Object.ID)
-	t := s.Tasks[task]
-	started, err := core.DecodeSessionStarted(r.Outcome)
-	if err != nil || t == nil {
-		p.Verdict, p.Stall = core.VerdictStall, &core.StallNote{Detail: "the start of an architect names no task or run"}
-		return p
-	}
-	for _, c := range started.Carried {
-		switch c.Kind {
-		case core.CarriedQueueEntry:
-			if i := slices.IndexFunc(t.Queue, func(e core.QueueEntry) bool { return e.No == c.No }); i >= 0 {
-				e := t.Queue[i]
-				e.Taken = started.Run
-				p.Flow = append(p.Flow, core.QueueWrite{Task: task, Entry: e})
-			}
-		case core.CarriedMailboxEntry:
-			if i := slices.IndexFunc(t.Mailbox, func(m core.MailboxEntry) bool { return m.Kind == c.Mailbox && m.Since.Equal(c.Since) }); i >= 0 {
-				p.Flow = append(p.Flow, core.MailboxWrite{Task: task, Entry: t.Mailbox[i], Removed: true})
-			}
-		case core.CarriedDelivery:
-			if i := slices.IndexFunc(t.Deliveries, func(d core.Delivery) bool { return d.Kind == c.Delivery && d.Ref == c.Ref && !d.Delivered }); i >= 0 {
-				d := t.Deliveries[i]
-				d.Delivered = true
-				if d.Kind != core.DeliveryAnswer {
-					d.DeliveredRun = started.Run
-				}
-				p.Flow = append(p.Flow, core.DeliveryWrite{State: d, Item: task})
-			}
-		}
-	}
-	return p
 }
 
 // TaskPrecondition is the precondition the scenarios of a task use while the

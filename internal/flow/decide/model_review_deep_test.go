@@ -32,8 +32,8 @@ func TestModelReviewDeep(t *testing.T) {
 		reReviewSpec(t, "re-review, on the train, every result", true, true, []int{0, 1, 2}, 202),
 		reReviewSpec(t, "collation and re-review, approved", false, false, []int{0, 1, 2}, 368),
 		reReviewSpec(t, "collation and re-review, on the train", true, false, []int{0, 1, 2}, 224),
-		looksSpec(t, "looks, engineer running", false, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 7720),
-		looksSpec(t, "looks, written", true, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 4872),
+		looksSpec(t, "looks, engineer running", false, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 7874),
+		looksSpec(t, "looks, written", true, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 4971),
 		answersSpec(t, "answers, look ahead, two time moves", t0.Add(time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 2}, 117),
 		answersSpec(t, "answers, look passed", t0.Add(-time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 1}, 110),
 	)

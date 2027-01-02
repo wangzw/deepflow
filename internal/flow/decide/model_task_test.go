@@ -118,12 +118,22 @@ func runTask(t *testing.T, c taskCase) modelcheck.Stats {
 // the engine makes when it starts, before it reads the first input
 // (design-flow "处理一条输入"): the next step of each unit and then of the
 // task that has not ended, each kind in identifier order, worked out on one
-// snapshot and applied in order.
+// snapshot and applied in order. The timer of each unit's look is in the
+// world's timer table, as the engine keeps it.
 func started(t *testing.T, st modelcheck.Stages, snap *core.Snapshot) *modelcheck.World {
 	t.Helper()
 	w, err := modelcheck.NewWorld(snap, ledgermodel.New())
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, id := range slices.Sorted(maps.Keys(w.Snapshot.Units)) {
+		if at := w.Snapshot.Units[id].Flow.NextLook; at != nil {
+			if w.Timers == nil {
+				w.Timers = map[string]core.TimerWrite{}
+			}
+			key := core.RevisitTimerKey(id)
+			w.Timers[key] = core.TimerWrite{Key: key, Kind: core.InputTimerRevisit, Object: core.ObjectRef{Kind: core.ObjectUnit, ID: string(id)}, At: *at}
+		}
 	}
 	var objects []core.ObjectRef
 	for _, id := range slices.Sorted(maps.Keys(w.Snapshot.Units)) {
@@ -234,8 +244,12 @@ func decomposeThenVerify(_ *modelcheck.World, b core.SessionBrief) []kinds.Resul
 	return nil
 }
 
-// withUnits gives the task in 等单元 the units, each implementing, with
-// taskEdit applied to the task and unitEdit to each unit.
+// withUnits gives the task in 等单元 the units, each implementing with its
+// current plan handed to its engineer and a look an hour after taskT0 still
+// ahead, so that the engine's rules keep the unit waiting for the look
+// (design-flow "单元的下一步", 实施中, 有下次查看的时刻，还没有到); time does not
+// pass in the task's cases. taskEdit is applied to the task and unitEdit to
+// each unit.
 func withUnits(taskEdit func(*core.TaskView), unitEdit func(*core.UnitView), units ...ids.ItemID) []coretest.Option {
 	opts := []coretest.Option{coretest.WithTask(theTask, flow.TaskAwaitingUnits, func(t *core.TaskView) {
 		t.Ledger.Units = nil
@@ -244,8 +258,10 @@ func withUnits(taskEdit func(*core.TaskView), unitEdit func(*core.UnitView), uni
 		}
 		taskEdit(t)
 	})}
+	look := taskT0.Add(time.Hour)
+	looks := func(u *core.UnitView) { u.Flow.NextLook = &look }
 	for _, id := range units {
-		opts = append(opts, coretest.WithUnit(id, flow.UnitImplementing, coretest.OfTask(theTask), unitEdit))
+		opts = append(opts, coretest.WithUnit(id, flow.UnitImplementing, coretest.OfTask(theTask), looks, unitEdit))
 	}
 	return opts
 }
@@ -417,7 +433,7 @@ func taskCases(deep bool) []taskCase {
 		answers: decomposeThenVerify,
 		rows:    []string{rowDecompose, rowVerifying, rowPassed, rowNoMore, taskRowStopped, rowMatter + "拆解", rowMatter + "验收"},
 	}
-	c.ceiling, c.budgets = tier(138, 630, map[string]int{decidetest.ClassRunStopped: 1},
+	c.ceiling, c.budgets = tier(138, 717, map[string]int{decidetest.ClassRunStopped: 1},
 		map[string]int{modelcheck.ClassRestart: 1, decidetest.ClassRunStopped: 2})
 	cases = append(cases, c)
 
@@ -437,7 +453,7 @@ func taskCases(deep bool) []taskCase {
 		sources: []modelcheck.Source{ends},
 		rows:    []string{rowAwaitUnits, rowUnitEnded, rowVerifying, rowPassed, rowNoMore, rowMatter + "验收"},
 	}
-	c.ceiling, c.budgets = tier(109, 792, nil, restartStop)
+	c.ceiling, c.budgets = tier(109, 888, nil, restartStop)
 	cases = append(cases, c)
 
 	c = taskCase{
@@ -453,7 +469,7 @@ func taskCases(deep bool) []taskCase {
 		},
 		rows: []string{rowVerifying, rowTake, taskRowFailed, rowPassed, rowNoMore, rowMatter + "验收"},
 	}
-	c.ceiling, c.budgets = tier(45, 320, nil, restartStop)
+	c.ceiling, c.budgets = tier(45, 364, nil, restartStop)
 	cases = append(cases, c)
 
 	c = taskCase{
@@ -473,7 +489,7 @@ func taskCases(deep bool) []taskCase {
 		sources: []modelcheck.Source{quietOnly(answersWait())},
 		rows:    []string{rowDecompose, rowVerifying, rowTake, rowAnswered, rowPassed, rowNoMore, rowMatter + "拆解", rowMatter + "验收"},
 	}
-	c.ceiling, c.budgets = tier(58, 500, nil, restartStop)
+	c.ceiling, c.budgets = tier(58, 568, nil, restartStop)
 	cases = append(cases, c)
 
 	// The question comes while the task awaits its units and the units end
@@ -487,7 +503,7 @@ func taskCases(deep bool) []taskCase {
 		goal:    idle,
 		rows:    []string{rowAsked, rowAwaitUnits, rowTake},
 	}
-	c.ceiling, c.budgets = tier(14, 978, nil, restartStop)
+	c.ceiling, c.budgets = tier(14, 1102, nil, restartStop)
 	if deep {
 		c.name += "，单元结束之后验收"
 		c.sources, c.goal = append(c.sources, quietOnly(decidetest.UnitEnds())), nil
@@ -516,7 +532,7 @@ func taskCases(deep bool) []taskCase {
 		rows:         []string{rowVerifying, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded, taskRowStopped},
 		startedFirst: true,
 	}
-	c.ceiling, c.budgets = tier(76, 169, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
+	c.ceiling, c.budgets = tier(76, 184, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
 	cases = append(cases, c)
 
 	c = taskCase{
@@ -533,7 +549,7 @@ func taskCases(deep bool) []taskCase {
 		rows:    []string{rowTake, rowAwaitUnits},
 		props:   []modelcheck.Property{takenInOrder([]int64{2, 1, 3})},
 	}
-	c.ceiling, c.budgets = tier(33, 1904, nil, restartStop)
+	c.ceiling, c.budgets = tier(33, 2172, nil, restartStop)
 	if deep {
 		c.name += "，单元随时结束"
 		c.sources, c.goal = []modelcheck.Source{ends}, nil

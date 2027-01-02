@@ -51,7 +51,7 @@ func TestModelStopDeep(t *testing.T) {
 	t.Run("start with a halt and a restart", func(t *testing.T) {
 		sc := stopScenario("halt and hold during a start, with a restart", stopRules(t), startRecorded(t),
 			decidetest.StopControls{Halt: []ids.ItemID{stopUnit}, Hold: []ids.ItemID{stopUnit}, When: releaseSettled},
-			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 1, modelcheck.ClassRestart: 1}, 7982,
+			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 1, modelcheck.ClassRestart: 1}, 8126,
 			[]string{rowHalt, rowHold, rowHoldReleased, rowReleaseUnit}, engineerOf(stopUnit))
 		modelcheck.Run(t, sc)
 	})

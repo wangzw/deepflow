@@ -336,7 +336,7 @@ func unitworkGate(t *testing.T) []unitworkCase {
 		u.Flow.Engine.HandedPlanVersion = 1
 	}
 	return []unitworkCase{
-		{"check failing to the limit", 117, unitworkSpec{
+		{"check failing to the limit", 129, unitworkSpec{
 			snap: coretest.NewSnapshot(mProject, mT0, places(1), limit,
 				coretest.WithUnit(mUnitB, flow.UnitAwaitingStart, coretest.OfTask(mTask), plan(true, true)), unitworkTask()),
 			results: returns,

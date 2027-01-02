@@ -21,6 +21,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide/credentials"
 	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
 	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
+	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -79,13 +80,16 @@ func noError(t *testing.T, err error) {
 
 // modelRules returns the assembled rules with those of dispatch and
 // credentials, and stand-ins for the rows the scenarios reach, each added
-// only where no rule is registered: the next step of a unit implementing
-// starts or resumes its engineer until a run returns a valid result; a start
-// that started confirms the sandbox backend for the stops that dispatched its
-// unit (dispatch.Succeeded); a valid result lifts the stops that dispatched
-// its unit; the replies change nothing; the user's answer to a pending item
-// about a unit is recorded and gives the actions credentials.Answered gives;
-// the next step of the units' task waits.
+// only where no rule is registered: a start that started confirms the
+// sandbox backend for the stops that dispatched its unit
+// (dispatch.Succeeded); a valid result lifts the stops that dispatched its
+// unit; the replies change nothing; the user's answer to a pending item
+// about a unit is recorded and gives the actions credentials.Answered gives.
+// Two next steps go first, at position 1 ahead of the engine's rows: a unit
+// implementing starts or resumes its engineer until a run returns a valid
+// result, and the units' task only waits. The scenarios check stopping
+// dispatch and never start the task's architect; the task's scenarios check
+// that start.
 func modelRules(t *testing.T) *core.Rules {
 	t.Helper()
 	r, err := decide.Rules()
@@ -126,11 +130,9 @@ func modelRules(t *testing.T) *core.Rules {
 	if err := r.UnitNext.Add(flow.UnitImplementing, 1, standIn("engineer"), engineerNext); !errors.Is(err, core.ErrDuplicate) {
 		noError(t, err)
 	}
-	if len(r.TaskNext.Rows(flow.TaskAwaitingUnits)) == 0 {
-		noError(t, r.TaskNext.Add(flow.TaskAwaitingUnits, 1, standIn("task"), func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
-			return core.Next{Object: o, Wait: "task", Row: standIn("task")}, true
-		}))
-	}
+	noError(t, r.TaskNext.Add(flow.TaskAwaitingUnits, 1, standIn("task"), func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+		return core.Next{Object: o, Wait: "task", Row: standIn("task")}, true
+	}))
 	return r
 }
 
@@ -224,10 +226,15 @@ func engineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	return core.Next{Object: o, Action: &a, Row: standIn("engineer")}, true
 }
 
-// recheckOver is the re-check of a start: it is due while the next step, read
-// with the unit's own unfinished start left out, starts its engineer.
+// recheckOver is the re-check of a start: a unit's is due while the next
+// step, read with the unit's own unfinished start left out, starts its
+// engineer; a start on any other object, which the scenarios do not record
+// while the task only waits, is re-checked by sessions.Recheck.
 func recheckOver(r *core.Rules) func(*core.Snapshot, core.Action) (bool, error) {
 	return func(s *core.Snapshot, a core.Action) (bool, error) {
+		if a.Object.Kind != core.ObjectUnit {
+			return sessions.Recheck(r, s, a)
+		}
 		id := ids.ItemID(a.Object.ID)
 		u := *s.Units[id]
 		u.Flow.Advancing = nil
