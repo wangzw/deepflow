@@ -3,7 +3,7 @@
 // build its payload and read its outcome, in a file of its own here, and
 // carries no rule about what happens next. Each handler reports a failure in
 // the outcome's Status, classifies an error with errclass and never puts an
-// error's text, a path or a credential value into an outcome.
+// error's text, a path on the host or a credential value into an outcome.
 //
 // The handlers, one per action kind:
 //
