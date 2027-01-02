@@ -131,9 +131,9 @@ func (s *Store) PutControlResult(ctx context.Context, tx *gorm.DB, c ControlResu
 // PruneControlResults deletes the final control results of project updated
 // before before, except the tenant's control result with the largest
 // position and the results of tells whose words delivery has a reply, which
-// the reply stream reads the words from, then every control record whose control result no longer exists,
-// except the tenant's control record with the largest position, and returns
-// how many control results it deleted.
+// the reply stream reads the words from, then every control record whose
+// control result no longer exists, except the tenant's control record with
+// the largest position, and returns how many control results it deleted.
 func (s *Store) PruneControlResults(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
 	var n int
 	err := s.change(ctx, tx, "control result pruning", func(tx *gorm.DB) (bool, error) {
