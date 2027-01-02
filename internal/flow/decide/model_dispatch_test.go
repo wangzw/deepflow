@@ -24,12 +24,13 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-// The project, units and credential names of the scenarios of dispatch stops
-// and missing credentials.
+// The project, task, units and credential names of the scenarios of dispatch
+// stops and missing credentials.
 const (
 	modelProject ids.ProjectID = "0190a0b2-0000-7000-8000-0000000000e1"
 	firstUnit    ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000e2"
 	secondUnit   ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000e3"
+	modelTask    ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000e4"
 	grantName                  = "DEPLOY_KEY"
 	buildName                  = "NPM_TOKEN"
 	placedChoice               = "placed"
@@ -83,7 +84,8 @@ func noError(t *testing.T, err error) {
 // that started confirms the sandbox backend for the stops that dispatched its
 // unit (dispatch.Succeeded); a valid result lifts the stops that dispatched
 // its unit; the replies change nothing; the user's answer to a pending item
-// about a unit is recorded and gives the actions credentials.Answered gives.
+// about a unit is recorded and gives the actions credentials.Answered gives;
+// the next step of the units' task waits.
 func modelRules(t *testing.T) *core.Rules {
 	t.Helper()
 	r, err := decide.Rules()
@@ -123,6 +125,11 @@ func modelRules(t *testing.T) *core.Rules {
 	}
 	if err := r.UnitNext.Add(flow.UnitImplementing, 1, standIn("engineer"), engineerNext); !errors.Is(err, core.ErrDuplicate) {
 		noError(t, err)
+	}
+	if len(r.TaskNext.Rows(flow.TaskAwaitingUnits)) == 0 {
+		noError(t, r.TaskNext.Add(flow.TaskAwaitingUnits, 1, standIn("task"), func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+			return core.Next{Object: o, Wait: "task", Row: standIn("task")}, true
+		}))
 	}
 	return r
 }
@@ -233,8 +240,9 @@ func recheckOver(r *core.Rules) func(*core.Snapshot, core.Action) (bool, error) 
 }
 
 // modelWorld returns the world of the project at modelStart with units
-// implementing, each entered a minute after the one before it and each with
-// its first next step applied, under the policy edit changes.
+// implementing, of a task awaiting them, each entered a minute after the one
+// before it and each with its first next step applied, under the policy edit
+// changes.
 func modelWorld(t *testing.T, st modelcheck.Stages, edit func(*flow.Policy), units ...ids.ItemID) *modelcheck.World {
 	t.Helper()
 	opts := []coretest.Option{coretest.WithProjectView(func(v *core.ProjectView) {
@@ -242,10 +250,15 @@ func modelWorld(t *testing.T, st modelcheck.Stages, edit func(*flow.Policy), uni
 		if edit != nil {
 			edit(&v.Policy)
 		}
+	}), coretest.WithTask(modelTask, flow.TaskAwaitingUnits, func(v *core.TaskView) {
+		v.Ledger.Units = nil
+		for _, id := range units {
+			v.Ledger.Units = append(v.Ledger.Units, port.ItemInfo{ID: id, Kind: port.ItemKindUnit, Project: modelProject, Task: modelTask, Status: port.StatusStarted})
+		}
 	})}
 	for i, id := range units {
 		since := modelStart.Add(time.Duration(i-len(units)) * time.Minute)
-		opts = append(opts, coretest.WithUnit(id, flow.UnitImplementing, coretest.WithRun(flow.RunNone), func(u *core.UnitView) { u.Ledger.StatusSince = since }))
+		opts = append(opts, coretest.WithUnit(id, flow.UnitImplementing, coretest.OfTask(modelTask), coretest.WithRun(flow.RunNone), func(u *core.UnitView) { u.Ledger.StatusSince = since }))
 	}
 	w, err := modelcheck.NewWorld(coretest.NewSnapshot(modelProject, modelStart, opts...), ledgermodel.New())
 	noError(t, err)
@@ -370,7 +383,9 @@ func missingUntilPlaced(names ...string) func(w *modelcheck.World) []string {
 // world has spent its time passing while dispatch is stopped, the only
 // timers set are the stops' retries, no hold is left and nothing but an
 // adverse event can happen: it only waits for the next retry, the bound the
-// scenario puts on retrying after a stop of dispatch.
+// scenario puts on retrying after a stop of dispatch. The hold waiting for
+// the architect that an engineer unable to go on leaves (实施中|做不下去)
+// does not count.
 func goal(m *modelcheck.Model, started bool, units ...ids.ItemID) func(*modelcheck.World) bool {
 	return func(w *modelcheck.World) bool {
 		s := w.Snapshot
@@ -378,7 +393,9 @@ func goal(m *modelcheck.Model, started bool, units ...ids.ItemID) func(*modelche
 		if !quiet {
 			return false
 		}
-		unreleased := func(h port.Hold) bool { return h.ReleasedAt == nil }
+		unreleased := func(h port.Hold) bool {
+			return h.ReleasedAt == nil && h.Reason != string(flow.HoldAwaitingArchitect)
+		}
 		done := len(s.ProjectView.DispatchStops) == 0 &&
 			!slices.ContainsFunc(w.Actions, func(r modelcheck.ActionRecord) bool { return r.Phase != modelcheck.PhaseFinished })
 		for _, id := range units {
@@ -536,7 +553,7 @@ type modelCase struct {
 var (
 	dispatchGate = modelCase{"dispatch stops, one unit", []ids.ItemID{firstUnit}, map[string]int{
 		modelcheck.ClassTime: 1, decidetest.ClassBackendUnreachable: 1, decidetest.ClassRunLoginExpired: 1,
-	}, 420}
+	}, 564}
 	grantGate = modelCase{"credentials missing, grant", []ids.ItemID{firstUnit}, map[string]int{modelcheck.ClassTime: 0}, 178}
 	buildGate = modelCase{"credentials missing, build", []ids.ItemID{firstUnit}, map[string]int{
 		modelcheck.ClassTime: 0, decidetest.ClassCredentialsMissing: 1,

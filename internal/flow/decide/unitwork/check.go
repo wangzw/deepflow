@@ -44,6 +44,10 @@ func checkRow(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 		return core.Next{}, false
 	}
 	rec := u.Flow.Engine
+	// PlanVersion is the version handed to the engineer, from the engine
+	// record: by the time a check falls due the start result that records it
+	// has been processed, and the engine's own check has no returning session
+	// whose version could be read instead.
 	args := core.CheckSubmissionArgs{
 		PlanVersion: rec.HandedPlanVersion, ExportDir: unitDir(unit), Timeout: s.ProjectView.Policy.StepTimeout,
 		Since: u.Ledger.StatusSince,

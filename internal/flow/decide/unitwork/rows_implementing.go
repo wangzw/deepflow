@@ -27,7 +27,7 @@ const (
 	textYield    = "下车的“已让出”还没有读到"
 	textNewPlan  = "新计划还没有交给 engineer"
 	textHandOver = "有要交给 engineer 的事"
-	textAnswers  = "只在等提问的答复"
+	textAnswers  = "只在等提问或待定事项的答复"
 	textLook     = "有下次查看的时刻，还没有到"
 
 	waitYield   core.WaitReason = "unboard-yield"
@@ -123,13 +123,15 @@ func resumeWithItems(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) 
 	for _, it := range u.Flow.ForEngineer {
 		ks = append(ks, it.Kind.String())
 	}
-	return resume(s, u, object, textHandOver, "engineer-resume/"+strings.Join(ks, ","), 0)
+	return resume(s, u, object, textHandOver, "engineer-resume/"+strings.Join(ks, ","), u.Flow.Engine.HandedPlanVersion)
 }
 
 // resume records the resumption of u's engineer with everything waiting for
-// it. The move to a new start goes along when a start can be taken, and is
-// taken out otherwise; without anything left to hand over the unit waits
-// instead of resuming.
+// it, naming the plan version it works on: the session's version is what a
+// return of its run is judged by. The move to a new start goes along when a
+// start can be taken, and is taken out otherwise; without anything left to
+// hand over the unit waits instead of resuming. A look-at time keeps its
+// timer: only a run that begins voids it, and 到点恢复 discards a void one.
 func resume(s *core.Snapshot, u *core.UnitView, object core.ObjectRef, text, forText string, version int) (core.Next, bool) {
 	unit := u.Ledger.ID
 	at := row(headingNext, text)
@@ -176,23 +178,40 @@ func resume(s *core.Snapshot, u *core.UnitView, object core.ObjectRef, text, for
 		Kind: core.ActionStartEngineer, Project: s.Project, Object: object,
 		Key: s.NextAdvanceKey(core.ActionStartEngineer, object), For: forText, Payload: raw,
 	}
-	if rec := u.Flow.Engine; rec.PendingReturn != nil && version != 0 {
+	if rec := u.Flow.Engine; rec.PendingReturn != nil && text == textNewPlan {
 		rec.PendingReturn = nil
 		n.Flow = append(n.Flow, core.EngineRecordWrite{Unit: unit, Record: rec})
-	}
-	if u.Flow.NextLook != nil {
-		n.Flow = append(n.Flow, core.TimerWrite{
-			Key: core.RevisitTimerKey(unit), Kind: core.InputTimerRevisit, Object: object, At: *u.Flow.NextLook, Cancelled: true,
-		})
 	}
 	return n, true
 }
 
+// awaitingAnswers waits for the answers to the engineer's questions, or to a
+// pending item about the unit that holds it.
 func awaitingAnswers(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
-	if !AwaitingAnswers(s, ids.ItemID(object.ID)) {
+	unit := ids.ItemID(object.ID)
+	if !AwaitingAnswers(s, unit) && !heldForAnswer(s.Units[unit]) {
 		return core.Next{}, false
 	}
 	return core.Next{Object: object, Wait: waitAnswers, Row: row(headingNext, textAnswers)}, true
+}
+
+// heldForAnswer reports whether a hold of u waits for a pending item about u
+// that has neither an answer nor been withdrawn.
+func heldForAnswer(u *core.UnitView) bool {
+	if u == nil {
+		return false
+	}
+	for _, h := range u.Ledger.Holds {
+		if h.ReleasedAt != nil || h.Awaiting.Pending == "" {
+			continue
+		}
+		if slices.ContainsFunc(u.Ledger.Pendings, func(p port.PendingValue) bool {
+			return p.ID == h.Awaiting.Pending && !p.Answered && !p.Withdrawn
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 func awaitingLook(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {

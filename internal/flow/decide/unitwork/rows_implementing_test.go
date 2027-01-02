@@ -44,6 +44,15 @@ func lookAt(d time.Duration) coretest.UnitEdit {
 	return func(u *core.UnitView) { u.Flow.NextLook = at(d) }
 }
 
+func heldFor(p port.PendingValue) coretest.UnitEdit {
+	return func(u *core.UnitView) {
+		u.Ledger.Pendings = append(u.Ledger.Pendings, p)
+		u.Ledger.Holds = append(u.Ledger.Holds, port.Hold{
+			ID: "hold-pending", Item: unitA, Reason: string(flow.HoldAwaitingPending), Awaiting: port.HoldAwaiting{Pending: p.ID}, PlacedAt: now.Add(-time.Hour),
+		})
+	}
+}
+
 func withTrain(t core.TrainRecord) coretest.UnitEdit {
 	return func(u *core.UnitView) { u.Flow.Train = &t }
 }
@@ -97,7 +106,7 @@ func TestNextImplementing(t *testing.T) {
 			opts: []coretest.Option{implementing(engine(func(e *core.EngineRecord) { e.HandedPlanVersion = 0 }), withTrain(core.TrainRecord{Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain}))},
 		},
 		{
-			name: "unboard yielded", allow: true, carried: []flow.EngineerItemKind{flow.EngineerItemWorkUnfinished},
+			name: "unboard yielded", allow: true, version: 1, carried: []flow.EngineerItemKind{flow.EngineerItemWorkUnfinished},
 			opts: []coretest.Option{engineerSession, implementing(items(flow.EngineerItemWorkUnfinished), withTrain(yielded))},
 		},
 		{
@@ -109,7 +118,7 @@ func TestNextImplementing(t *testing.T) {
 			opts: []coretest.Option{engineerSession, implementing(items(flow.EngineerItemCheckFailure), engine(func(e *core.EngineRecord) { e.HandedPlanVersion = 0 }))},
 		},
 		{
-			name: "items to hand", allow: true, carried: []flow.EngineerItemKind{flow.EngineerItemWorkUnfinished, flow.EngineerItemAnswers},
+			name: "items to hand", allow: true, version: 1, carried: []flow.EngineerItemKind{flow.EngineerItemWorkUnfinished, flow.EngineerItemAnswers},
 			opts: []coretest.Option{engineerSession, implementing(items(flow.EngineerItemWorkUnfinished, flow.EngineerItemAnswers), question(true))},
 		},
 		{
@@ -123,6 +132,14 @@ func TestNextImplementing(t *testing.T) {
 		{
 			name: "waiting for answers", allow: true, wait: "awaiting-answers",
 			opts: []coretest.Option{engineerSession, implementing(question(false))},
+		},
+		{
+			name: "held for a pending item", allow: false, wait: "awaiting-answers",
+			opts: []coretest.Option{engineerSession, implementing(heldFor(port.PendingValue{ID: "p1"}), lookAt(-time.Minute))},
+		},
+		{
+			name: "held for an answered pending item", allow: false, none: true,
+			opts: []coretest.Option{engineerSession, implementing(heldFor(port.PendingValue{ID: "p1", Answered: true}))},
 		},
 		{
 			name: "look not reached", allow: true, wait: "awaiting-look",
@@ -165,25 +182,19 @@ func TestNextImplementing(t *testing.T) {
 	}
 }
 
-func TestResumeCancelsLook(t *testing.T) {
-	cancel := core.TimerWrite{Key: core.RevisitTimerKey(unitA), Kind: core.InputTimerRevisit, Object: unitRef(unitA), At: *at(-time.Minute), Cancelled: true}
+func TestResumeKeepsLook(t *testing.T) {
 	for name, edits := range map[string][]coretest.UnitEdit{
-		"new plan":  {engine(func(e *core.EngineRecord) { e.HandedPlanVersion = 0 })},
-		"the items": {items(flow.EngineerItemScheduledLook)},
+		"new plan":         {engine(func(e *core.EngineRecord) { e.HandedPlanVersion = 0 })},
+		"the user's words": {items(flow.EngineerItemUserMessage)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := branchSnap(engineerSession, implementing(append(edits, lookAt(-time.Minute))...))
+			s := branchSnap(engineerSession, implementing(append(edits, lookAt(time.Hour))...))
 			n, _ := nextOf(t, true, s, unitA)
-			if n.Action == nil {
-				t.Fatalf("next = %+v", n)
+			if n.Action == nil || n.Action.Kind != core.ActionStartEngineer {
+				t.Fatalf("next = %+v, want a resume", n)
 			}
-			if got := flowWrites[core.TimerWrite](n.Flow); !reflect.DeepEqual(got, []core.TimerWrite{cancel}) {
-				t.Errorf("timer writes %+v, want %+v", got, cancel)
-			}
-			s = branchSnap(engineerSession, implementing(edits...))
-			n, _ = nextOf(t, true, s, unitA)
 			if got := flowWrites[core.TimerWrite](n.Flow); len(got) != 0 {
-				t.Errorf("without a look, timer writes %+v", got)
+				t.Errorf("timer writes %+v, want the look's timer kept until a resumed run begins", got)
 			}
 		})
 	}

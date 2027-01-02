@@ -25,14 +25,14 @@ func TestModelDispatchStopDeep(t *testing.T) {
 		dispatchGate,
 		{"dispatch stops, one unit, three reasons", []ids.ItemID{firstUnit}, map[string]int{
 			modelcheck.ClassTime: 1, decidetest.ClassBackendUnreachable: 1, decidetest.ClassRunLoginExpired: 1, classPlatform: 1,
-		}, 5300},
+		}, 7418},
 		{"dispatch stops, one unit, backend twice", []ids.ItemID{firstUnit}, map[string]int{
 			modelcheck.ClassTime: 2, decidetest.ClassBackendUnreachable: 2,
-		}, 1738},
+		}, 2712},
 		{"dispatch stops, one unit, login, two retries", []ids.ItemID{firstUnit}, map[string]int{
 			modelcheck.ClassTime: 2, decidetest.ClassRunLoginExpired: 1,
-		}, 110},
-		{"dispatch stops, two units", both, map[string]int{modelcheck.ClassTime: 1, decidetest.ClassBackendUnreachable: 1}, 5851},
+		}, 160},
+		{"dispatch stops, two units", both, map[string]int{modelcheck.ClassTime: 1, decidetest.ClassBackendUnreachable: 1}, 13551},
 	}
 	for _, c := range dispatchCases {
 		t.Run(c.name, func(t *testing.T) { modelcheck.Run(t, dispatchScenario(t, c)) })
@@ -48,7 +48,7 @@ func TestModelDispatchStopDeep(t *testing.T) {
 		}, 1452}},
 		{grantName, modelCase{"credentials missing, grant, backend", []ids.ItemID{firstUnit}, map[string]int{
 			modelcheck.ClassTime: 1, decidetest.ClassBackendUnreachable: 1,
-		}, 6834}},
+		}, 11092}},
 		{buildName, modelCase{"credentials missing, build, two units", both, map[string]int{
 			modelcheck.ClassTime: 0, decidetest.ClassCredentialsMissing: 1,
 		}, 350}},

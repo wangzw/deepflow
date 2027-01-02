@@ -2,6 +2,7 @@ package decide_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -493,8 +494,9 @@ func begin(t testing.TB, w *modelcheck.World, st modelcheck.Stages) {
 
 // actionModels are the session actions of decidetest, a start's run
 // beginning one second after the world's time so that every run begins
-// after everything registered before it, as agent's clock gives, and the
-// submission check and the release of a unit on the train, which end done.
+// after everything registered before it, as agent's clock gives, the
+// submission check, which ends as checkedDone gives, and the release of a
+// unit on the train, which ends done.
 func actionModels() map[core.ActionKind]modelcheck.ActionModel {
 	m := decidetest.SessionStarts()
 	for _, k := range []core.ActionKind{core.ActionStartEngineer, core.ActionStartReview, core.ActionStartArchitect} {
@@ -511,8 +513,34 @@ func actionModels() map[core.ActionKind]modelcheck.ActionModel {
 	done := modelcheck.ActionModel{Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
 		return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone}}}
 	}}
-	m[core.ActionCheckSubmission], m[core.ActionReleaseOnTrain] = done, done
+	m[core.ActionCheckSubmission], m[core.ActionReleaseOnTrain] = modelcheck.ActionModel{Outcomes: checkedDone}, done
 	return m
+}
+
+// checkedDone ends a submission check done and passed, with the data its
+// handler returns: what it echoes from the arguments, and when commits are
+// expected the commits of the scenarios' submissions, their size and the
+// exported change, otherwise a report and its command-record file.
+func checkedDone(_ *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
+	var args core.CheckSubmissionArgs
+	err := json.Unmarshal(r.Action.Payload, &args)
+	d := core.SubmissionChecked{
+		Passed: true, Kind: args.Kind, Run: args.Run, Submission: args.Submission, PlanVersion: args.PlanVersion,
+		Evidence: &port.Artifact{Path: "evidence.md", Digest: "sha256:e"},
+	}
+	if args.Commits {
+		d.Commits, d.Size = commits(), &port.ChangeSize{Files: 1, CodeAdded: 1}
+		d.Export = &port.Artifact{Path: "export.diff", Digest: "sha256:x"}
+	} else {
+		d.Report = &port.Artifact{Path: "report.md", Digest: "sha256:r"}
+		d.Export = &port.Artifact{Path: "commands.txt", Digest: "sha256:c"}
+	}
+	data, merr := json.Marshal(d)
+	o := modelcheck.Outcome{Outcome: core.ActionOutcome{Status: core.StatusDone, Data: data}}
+	if err = errors.Join(err, merr); err != nil {
+		o.Effect = func(*modelcheck.World) error { return err }
+	}
+	return []modelcheck.Outcome{o}
 }
 
 // reviewQuiet is the scenarios' goal: every input and stream entry is processed
@@ -920,9 +948,10 @@ func revisitResults(passed, submits bool) results {
 // looksSpec is an implementing unit whose engineer looks: its looks, their
 // timers falling due and the user's words that resume it for another reason
 // interleave, up to the limit of scheduled resumes, within budgets; the
-// engineer looks as revisitResults(passed, submits) gives. When
-// written, the engineer's last run has ended and wrote a look an hour after
-// t0; otherwise the engineer runs.
+// engineer looks as revisitResults(passed, submits) gives. Its session
+// holds plan version 1, the version the unit's engine record says it was
+// handed. When written, the engineer's last run has ended and wrote a look
+// an hour after t0; otherwise the engineer runs.
 func looksSpec(t testing.TB, name string, written bool, budgets map[string]int, passed, submits bool, ceiling int) spec {
 	rows := []string{rowLook, rowResume}
 	if written {
@@ -941,7 +970,7 @@ func looksSpec(t testing.TB, name string, written bool, budgets map[string]int, 
 		})}
 	}
 	opts = append(opts,
-		coretest.WithSession(engineer, port.SessionKindEngineer, reviewUnitRef),
+		coretest.WithSession(engineer, port.SessionKindEngineer, reviewUnitRef, func(v *core.SessionView) { v.PlanVersion = 1 }),
 		coretest.WithSessionRun(engineer, engineerRun, func(r *core.RunView) {
 			r.StartedAt = t0.Add(-time.Hour)
 			if written {

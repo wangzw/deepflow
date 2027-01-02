@@ -31,7 +31,7 @@ const (
 var (
 	sessionsT0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 	sessionsUnitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(sessionsUnit)}
-	blocked         = &kinds.EngineerBlocked{Envelope: kinds.Envelope{Kind: kinds.KindEngineerBlocked}, Reason: "the fixture cannot go on"}
+	waits           = &kinds.EngineerWait{Envelope: kinds.Envelope{Kind: kinds.KindEngineerWait}}
 	approve         = &kinds.ReviewerApprove{Envelope: kinds.Envelope{Kind: kinds.KindReviewerApprove}, Submission: coretest.Submission}
 )
 
@@ -55,10 +55,13 @@ var pauseRows = []string{
 // inputs reach, which fixture rules stand in for.
 const (
 	inputReply     core.TableInput = "用户的话和对它的答复"
-	inputBlocked   core.TableInput = "做不下去"
+	inputWait      core.TableInput = "等答复"
 	inputConcluded core.TableInput = "评审的结论"
 	nameSend       core.TableInput = "停下的消息，中断和终止，投递"
 )
+
+// posReview is the position of 评审中|其余 in design-flow "单元的下一步".
+const posReview = 21
 
 func sessionsFixtureRow(name string) string { return "design-flow#model sessions fixture|" + name }
 
@@ -87,14 +90,16 @@ func (quietLedger) AppendKey(buf []byte) []byte { return buf }
 
 // sessionRules returns decide.Rules() with fixture rules on the rows of other
 // decision units the scenarios reach, each added only where decide.Rules has
-// no rule, and a next step only for a state that has no next-step row: the
-// next step of a unit implementing starts its engineer when the unit never
+// no rule, a next step only at a position of "单元的下一步" that has no row:
+// the next step of a unit implementing, at the first position, ahead of the
+// rows registered for that state, starts its engineer when the unit never
 // had one and resumes it with what there is to hand it, or when no run of it
-// confirmed its start; the next step of a unit in review starts a review of
-// the valid submission when no review concluded and no open review session
-// is to be resumed, and resumes the open one whose latest run ended without
-// a result, with an invalid one or lost, or none of whose runs confirmed its
-// start; a valid result of either session ends the session; replies and the
+// confirmed its start; the next step of a unit in review, at the position of
+// 评审中|其余, starts a review of the valid submission when no review
+// concluded and no open review session is to be resumed, and resumes the
+// open one whose latest run ended without a result, with an invalid one or
+// lost, or none of whose runs confirmed its start; a valid result of either
+// session ends the session, the engineer's being 等答复; replies and the
 // results of stop-run change nothing; an approved unit, in the row of
 // "单元的下一步" that hands it to the train, and a task wait.
 func sessionRules(t *testing.T) *core.Rules {
@@ -120,7 +125,7 @@ func sessionRules(t *testing.T) *core.Rules {
 	}{
 		{inputReply, flow.UnitImplementing, "reply", discard},
 		{inputReply, flow.UnitInReview, "reply", discard},
-		{inputBlocked, flow.UnitImplementing, "blocked", end},
+		{inputWait, flow.UnitImplementing, "wait", end},
 		{inputConcluded, flow.UnitInReview, "concluded", end},
 	} {
 		if _, ok := r.Units.Lookup(c.input, c.state); ok {
@@ -133,15 +138,16 @@ func sessionRules(t *testing.T) *core.Rules {
 		sessionsMust(t, r.Other.Add(nameSend, sessionsFixtureRow("stop results"), discard(sessionsFixtureRow("stop results"))))
 	}
 	for _, c := range []struct {
-		state flow.UnitState
-		name  string
-		rule  core.NextRule
+		state    flow.UnitState
+		position int
+		name     string
+		rule     core.NextRule
 	}{
-		{flow.UnitImplementing, "engineer", sessionsEngineerNext},
-		{flow.UnitInReview, "review", reviewNext},
+		{flow.UnitImplementing, 1, "engineer", sessionsEngineerNext},
+		{flow.UnitInReview, posReview, "review", reviewNext},
 	} {
-		if len(r.UnitNext.Rows(c.state)) == 0 {
-			sessionsMust(t, r.UnitNext.Add(c.state, 1, sessionsFixtureRow(c.name), c.rule))
+		if !slices.ContainsFunc(r.UnitNext.Rows(c.state), func(e core.NextRowEntry) bool { return e.Position == c.position }) {
+			sessionsMust(t, r.UnitNext.Add(c.state, c.position, sessionsFixtureRow(c.name), c.rule))
 		}
 	}
 	if err := r.UnitNext.Add(flow.UnitApproved, posApproved, sessionsFixtureRow("approved"), sessionsWait("approved")); !errors.Is(err, core.ErrDuplicate) {
@@ -244,11 +250,11 @@ func sessionsConcluded(s *core.Snapshot, o core.ObjectRef) bool {
 }
 
 // sessionsResults are the valid results of the scenarios' sessions: an
-// engineer cannot go on, a review approves.
+// engineer waits for answers, a review approves.
 func sessionsResults(_ *modelcheck.World, s modelcheck.Session) []kinds.Result {
 	switch s.Role {
 	case modelcheck.RoleEngineer:
-		return []kinds.Result{blocked}
+		return []kinds.Result{waits}
 	case modelcheck.RoleReview:
 		return []kinds.Result{approve}
 	}
@@ -553,7 +559,7 @@ var (
 		name: "engineer runs", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunNoResult: 1},
 		ceiling: 150,
-		rows:    []string{sessionsRowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
+		rows:    []string{sessionsRowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("wait")},
 	}
 	// reviewRuns: a unit in review whose review runs end stopped and with an
 	// invalid result, once each, or with an approval, the limit being one, on
@@ -579,7 +585,7 @@ var (
 		name: "pause during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{"pause": 1}, user: userPause(startExecuting, stillWorld), valid: unlessPausing,
 		ceiling: 234,
-		rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
+		rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("wait")}, pauseRows...),
 	}
 	// restartDuringStart: the service restarts once, at any point: a start
 	// begun before it is sent again without the re-check, the run it began
@@ -588,7 +594,7 @@ var (
 		name: "restart during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{modelcheck.ClassRestart: 1},
 		ceiling: 69,
-		rows:    []string{rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
+		rows:    []string{rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("wait")},
 	}
 )
 
@@ -604,7 +610,7 @@ var pauseAroundStart = sessionsScenario{
 	name: "pause around a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 	budgets: map[string]int{"pause": 1}, user: userPause(nil, nil),
 	ceiling: 4_848,
-	rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
+	rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("wait")}, pauseRows...),
 }
 
 // TestModelSessionsEngineerRuns runs sessionsEngineerRuns.
