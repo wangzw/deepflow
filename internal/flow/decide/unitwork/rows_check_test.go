@@ -30,6 +30,12 @@ func submitRun(result kinds.Result) core.Input {
 	return coretest.Run(project, now, "run-1", "engineer", "", result)
 }
 
+// handedSession adds unitA's engineer session of submitRun, whose latest
+// recorded start handed it plan version v.
+func handedSession(v int) coretest.Option {
+	return coretest.WithSession("engineer", port.SessionKindEngineer, unitRef(unitA), func(s *core.SessionView) { s.PlanVersion = v })
+}
+
 func submitResult() kinds.Result {
 	return &kinds.EngineerSubmit{Envelope: kinds.Envelope{Kind: kinds.KindEngineerSubmit}}
 }
@@ -51,7 +57,7 @@ func TestSubmitOrReportRow(t *testing.T) {
 		}
 	}
 	t.Run("a submission is pending", func(t *testing.T) {
-		p := registerOf(t, branchSnap(engineerSession, implementing()), submitRun(submitResult()), inSubmitOrReport, unitA)
+		p := registerOf(t, branchSnap(handedSession(1), implementing()), submitRun(submitResult()), inSubmitOrReport, unitA)
 		w := engineRecord(p)
 		want := &core.PendingReturn{Kind: kinds.KindEngineerSubmit, Run: "run-1", At: now}
 		if len(w) != 1 || !reflect.DeepEqual(w[0].Record.PendingReturn, want) || w[0].Unit != unitA {
@@ -60,24 +66,48 @@ func TestSubmitOrReportRow(t *testing.T) {
 		clearsStalls(t, p)
 	})
 	t.Run("a report is pending", func(t *testing.T) {
-		p := registerOf(t, branchSnap(engineerSession, implementing()), submitRun(reportResult()), inSubmitOrReport, unitA)
+		p := registerOf(t, branchSnap(handedSession(1), implementing()), submitRun(reportResult()), inSubmitOrReport, unitA)
 		if w := engineRecord(p); len(w) != 1 || w[0].Record.PendingReturn == nil || w[0].Record.PendingReturn.Kind != kinds.KindEngineerReport {
 			t.Errorf("engine record writes %+v", w)
 		}
 		clearsStalls(t, p)
 	})
 	t.Run("not adopted while a question waits", func(t *testing.T) {
-		p := registerOf(t, branchSnap(engineerSession, implementing(question(false))), submitRun(submitResult()), inSubmitOrReport, unitA)
+		p := registerOf(t, branchSnap(handedSession(1), implementing(question(false))), submitRun(submitResult()), inSubmitOrReport, unitA)
 		if w := engineRecord(p); len(w) != 0 || p.Verdict != core.VerdictApply {
 			t.Errorf("plan %+v, want no pending return", p)
 		}
 		clearsStalls(t, p)
 	})
-	t.Run("not adopted before the current version is handed", func(t *testing.T) {
-		s := branchSnap(engineerSession, implementing(engine(func(e *core.EngineRecord) { e.HandedPlanVersion = 0 })))
-		if w := engineRecord(registerOf(t, s, submitRun(submitResult()), inSubmitOrReport, unitA)); len(w) != 0 {
-			t.Errorf("engine record writes %+v", w)
+	t.Run("adopted before the result of the start that began the run", func(t *testing.T) {
+		// The run's outcome is processed first: the start is unfinished and
+		// the engine record has no handed version yet, but the start's
+		// recorded result gave the session the current version.
+		starting := func(u *core.UnitView) {
+			u.Flow.Engine.HandedPlanVersion = 0
+			u.Flow.Advancing = &core.ActionRef{Kind: core.ActionStartEngineer, Key: "start-engineer/a", Object: unitRef(unitA)}
 		}
+		p := registerOf(t, branchSnap(handedSession(1), implementing(starting)), submitRun(submitResult()), inSubmitOrReport, unitA)
+		w := engineRecord(p)
+		if len(w) != 1 || w[0].Record.PendingReturn == nil || w[0].Record.PendingReturn.Run != "run-1" {
+			t.Fatalf("engine record writes %+v, want the submission pending", w)
+		}
+		if w[0].Record.HandedPlanVersion != 0 {
+			t.Errorf("handed version %d, want it left to the start's result", w[0].Record.HandedPlanVersion)
+		}
+		clearsStalls(t, p)
+	})
+	t.Run("not adopted from a session handed an earlier version", func(t *testing.T) {
+		newPlan := func(u *core.UnitView) {
+			u.Ledger.Current = 2
+			u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateCurrent})
+			u.Flow.Engine.HandedPlanVersion = 2
+		}
+		p := registerOf(t, branchSnap(handedSession(1), implementing(newPlan)), submitRun(submitResult()), inSubmitOrReport, unitA)
+		if w := engineRecord(p); len(w) != 0 || p.Verdict != core.VerdictApply {
+			t.Errorf("plan %+v, want no pending return", p)
+		}
+		clearsStalls(t, p)
 	})
 	t.Run("another result", func(t *testing.T) {
 		in := submitRun(&kinds.EngineerWait{Envelope: kinds.Envelope{Kind: kinds.KindEngineerWait}})

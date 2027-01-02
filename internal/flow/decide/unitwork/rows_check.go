@@ -32,7 +32,9 @@ func registerCheck(r *core.Rules) error {
 
 // submitOrReportRule registers the return of an engineer's submission or
 // report as waiting for its check, unless a question is unanswered or the
-// current plan version has not been handed over.
+// session whose run returned it was not handed the current plan version. The
+// session's version is read, not the engine record's: a run's outcome may be
+// processed before the result of the start that began the run.
 func submitOrReportRule(at string) core.RegisterRule {
 	return func(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 		plan := applied(at)
@@ -47,10 +49,11 @@ func submitOrReportRule(at string) core.RegisterRule {
 			return plan
 		}
 		plan.Flow = append(plan.Flow, core.RunStallsCleared(object, run.Run)...)
-		rec := u.Flow.Engine
-		if AwaitingAnswers(s, unit) || rec.HandedPlanVersion != u.Ledger.Current {
+		v := s.Sessions[run.Session]
+		if AwaitingAnswers(s, unit) || v == nil || v.PlanVersion != u.Ledger.Current {
 			return plan
 		}
+		rec := u.Flow.Engine
 		rec.PendingReturn = &core.PendingReturn{Kind: kind, Run: run.Run, At: in.At}
 		plan.Flow = append(plan.Flow, core.EngineRecordWrite{Unit: unit, Record: rec})
 		return plan
