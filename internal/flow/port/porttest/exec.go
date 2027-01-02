@@ -17,6 +17,7 @@ type Exec struct {
 	ResumeProjectSandboxFunc  func(ctx context.Context, project ids.ProjectID) error
 	SuspendProjectSandboxFunc func(ctx context.Context, project ids.ProjectID) error
 	DestroySandboxFunc        func(ctx context.Context, id ids.SandboxID) error
+	DestroyProjectSandboxFunc func(ctx context.Context, project ids.ProjectID) error
 	StartStepFunc             func(ctx context.Context, req port.StepRequest) (port.StepStart, error)
 	CommandFunc               func(ctx context.Context, id ids.CommandID) (port.CommandStatus, error)
 	ReadOutputFunc            func(ctx context.Context, req port.OutputRequest) (port.OutputChunk, error)
@@ -137,4 +138,13 @@ func (e *Exec) WriteFile(ctx context.Context, ref port.FileRef, data []byte) err
 		return err
 	}
 	return f(ctx, ref, data)
+}
+
+// DestroyProjectSandbox implements port.Exec.
+func (e *Exec) DestroyProjectSandbox(ctx context.Context, project ids.ProjectID) error {
+	f := e.DestroyProjectSandboxFunc
+	if err := e.rec.enter(ctx, "DestroyProjectSandbox", nil, f != nil, project); err != nil {
+		return err
+	}
+	return f(ctx, project)
 }

@@ -119,18 +119,34 @@ func TestApplyFlowWrites(t *testing.T) {
 				[]any{"changed", flow.ReportAccepted, 0, flow.RunState("")})
 		}},
 		{core.GrantWrite{}, []core.FlowWrite{
-			core.GrantWrite{Grant: "grant-1", Terms: &flow.GrantTerms{}, Words: "w"},
-			core.GrantWrite{Grant: "grant-1", Revoked: true},
+			core.GrantWrite{Grant: "grant-1", Terms: &flow.GrantTerms{Until: &t2, Credentials: []string{"NPM_TOKEN"}}, Words: "w", Control: "give-1"},
+			core.GrantWrite{Grant: "grant-2", Terms: &flow.GrantTerms{UntilRevoked: true}, Words: "w2", Control: "give-2"},
+			core.GrantWrite{Grant: "grant-1", Revoked: true, Control: "revoke-1"},
 		}, func(t *testing.T, w *modelcheck.World) {
 			g := w.Records.Grants["grant-1"]
 			equal(t, "grant words, revoked", []any{g.Words, g.Revoked}, []any{"w", true})
+			equal(t, "project grants", pv(w).Grants, []core.GrantRecord{
+				{ID: "grant-1", Until: &t2, Credentials: []string{"NPM_TOKEN"}, Revoked: true}, {ID: "grant-2"},
+			})
+			unknown := core.GrantWrite{Grant: "grant-3", Revoked: true, Control: "revoke-3"}
+			if err := w.ApplyPlan(plan([]core.FlowWrite{unknown}), unitRef, &modelcheck.Applied{}); err == nil {
+				t.Error("revoking a grant never stored was applied")
+			}
 		}},
 		{core.InstructionWrite{}, []core.FlowWrite{
-			core.InstructionWrite{Instruction: "instruction-1", Words: "w"},
-			core.InstructionWrite{Instruction: "instruction-1", Deleted: true},
+			core.InstructionWrite{Instruction: "instruction-1", Words: "w", Control: "add-1"},
+			core.InstructionWrite{Instruction: "instruction-2", Words: "w2", Control: "add-2"},
+			core.InstructionWrite{Instruction: "instruction-1", Deleted: true, Control: "delete-1"},
 		}, func(t *testing.T, w *modelcheck.World) {
 			in := w.Records.Instructions["instruction-1"]
 			equal(t, "instruction words, deleted", []any{in.Words, in.Deleted}, []any{"w", true})
+			equal(t, "project instructions", pv(w).Instructions, []core.InstructionRecord{
+				{ID: "instruction-1", Deleted: true}, {ID: "instruction-2"},
+			})
+			unknown := core.InstructionWrite{Instruction: "instruction-3", Deleted: true, Control: "delete-3"}
+			if err := w.ApplyPlan(plan([]core.FlowWrite{unknown}), unitRef, &modelcheck.Applied{}); err == nil {
+				t.Error("deleting an instruction never stored was applied")
+			}
 		}},
 		{
 			core.PolicyWrite{},
@@ -766,4 +782,36 @@ func unchangedLeaves(t *testing.T, what string, w *modelcheck.World, before []an
 			t.Errorf("leaf %s of %s changed with the other", l.path, what)
 		}
 	}
+}
+
+// TestWorldFillsUnfinishedProjectActions checks that the world lists the
+// unfinished actions about the project other than its advancing one, in the
+// order recorded, keeps one entry for an action recorded again or restarted,
+// and drops an action once it is finished, as the loader reads the action
+// records.
+func TestWorldFillsUnfinishedProjectActions(t *testing.T) {
+	w := newWorld(t)
+	onProject := core.ObjectRef{Kind: core.ObjectProject}
+	projectAction := func(kind core.ActionKind, key string) core.Action {
+		return core.Action{Kind: kind, Project: project, Object: onProject, Key: ids.IdempotencyKey(key)}
+	}
+	fetch := projectAction(core.ActionFetchTargetBranch, "fetch-1")
+	suspend := projectAction(core.ActionSuspendProjectSandbox, "suspend-1")
+	dispatcher := projectAction(core.ActionStartDispatcher, "dispatcher-1")
+	if err := w.ApplyPlan(plan(nil, fetch, dispatcher, action(core.ActionCloseUnitIssue, "close-1"), suspend), unitRef, &modelcheck.Applied{}); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	pv := &w.Snapshot.ProjectView
+	dispatcherRef := dispatcher.Ref()
+	equal(t, "unfinished", pv.Unfinished, []core.ActionRef{fetch.Ref(), suspend.Ref()})
+	equal(t, "advancing", pv.Advancing, &dispatcherRef)
+	if err := w.ApplyPlan(plan(nil, suspend), unitRef, &modelcheck.Applied{}); err != nil {
+		t.Fatalf("record again: %v", err)
+	}
+	apply(t, w, core.ActionWrite{Action: suspend.Ref(), Restart: true})
+	equal(t, "unfinished after recording again and restarting", pv.Unfinished, []core.ActionRef{fetch.Ref(), suspend.Ref()})
+	apply(t, w, core.ActionWrite{Action: fetch.Ref()})
+	equal(t, "unfinished after finishing the fetch", pv.Unfinished, []core.ActionRef{suspend.Ref()})
+	apply(t, w, core.ActionWrite{Action: suspend.Ref()}, core.ActionWrite{Action: dispatcherRef})
+	equal(t, "unfinished after finishing the rest", len(pv.Unfinished), 0)
 }

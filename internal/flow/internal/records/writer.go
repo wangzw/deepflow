@@ -212,7 +212,7 @@ func (a *applier) grant(w core.GrantWrite) error {
 	if !w.Revoked {
 		return nil
 	}
-	_, err := a.repo.RevokeGrant(a.ctx, a.tx, string(w.Grant), a.at, "")
+	_, err := a.repo.RevokeGrant(a.ctx, a.tx, a.project, string(w.Grant), a.at, "")
 	return err
 }
 
@@ -226,7 +226,7 @@ func (a *applier) instruction(w core.InstructionWrite) error {
 	if !w.Deleted {
 		return nil
 	}
-	_, err := a.repo.DeleteDirective(a.ctx, a.tx, string(w.Instruction), a.at, "")
+	_, err := a.repo.DeleteDirective(a.ctx, a.tx, a.project, string(w.Instruction), a.at, "")
 	return err
 }
 

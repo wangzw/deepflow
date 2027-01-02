@@ -208,6 +208,9 @@ type GrantWrite struct {
 	Words   string
 	Pending ids.PendingID
 	Revoked bool
+	// Control is the control that gave the grant when Terms is set, or that
+	// revoked it when Revoked is.
+	Control ids.IdempotencyKey
 }
 
 // InstructionWrite stores a project instruction or marks it deleted; a
@@ -217,11 +220,16 @@ type InstructionWrite struct {
 	// Words is the user's words, set only when the instruction is stored.
 	Words   string
 	Deleted bool
+	// Control is the control that added the instruction, or that deleted it
+	// when Deleted is set.
+	Control ids.IdempotencyKey
 }
 
 // PolicyWrite replaces the project's policy parameters (row 策略参数).
 type PolicyWrite struct {
 	Policy flow.Policy
+	// Control is the control whose handling wrote the parameters.
+	Control ids.IdempotencyKey
 }
 
 // PauseWrite starts a user's pause of the project at At, or with Resumed ends

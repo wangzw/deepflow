@@ -66,15 +66,17 @@ func (s *Store) AddGrant(ctx context.Context, tx *gorm.DB, g Grant) (Grant, bool
 	return addOutcome(row.Grant, added, err)
 }
 
-// RevokeGrant records that grant id was revoked at at under control and
-// returns it; a grant already revoked is returned as it is. It returns
-// ErrNotFound when there is no such grant; an empty id names none.
-func (s *Store) RevokeGrant(ctx context.Context, tx *gorm.DB, id string, at time.Time,
+// RevokeGrant records that grant id of project was revoked at at under
+// control and returns it; a grant already revoked is returned as it is. It
+// returns ErrNotFound when project has no such grant, another project's
+// grant included; an empty id names none.
+func (s *Store) RevokeGrant(ctx context.Context, tx *gorm.DB, project ids.ProjectID, id string, at time.Time,
 	control ids.IdempotencyKey,
 ) (Grant, error) {
 	var row grantRow
 	err := s.change(ctx, tx, "grant revocation", func(tx *gorm.DB) (bool, error) {
-		if err := load(tx, &row, fmt.Sprintf("grant %q", id), "id = ? AND id <> ''", id); err != nil || row.RevokedAt != nil {
+		where := "project_id = ? AND id = ? AND id <> ''"
+		if err := load(tx, &row, fmt.Sprintf("grant %q of project %q", id, project), where, project, id); err != nil || row.RevokedAt != nil {
 			return false, err
 		}
 		row.RevokedAt, row.RevokeControl = &at, control
@@ -102,16 +104,18 @@ func (s *Store) AddDirective(ctx context.Context, tx *gorm.DB, d Directive) (Dir
 	return addOutcome(row.Directive, added, err)
 }
 
-// DeleteDirective records that directive id was deleted at at under control
-// and returns it; a directive already deleted is returned as it is. The row
-// stays (design-flow "核心数据结构", row 项目的指示). It returns ErrNotFound
-// when there is no such directive; an empty id names none.
-func (s *Store) DeleteDirective(ctx context.Context, tx *gorm.DB, id string, at time.Time,
+// DeleteDirective records that directive id of project was deleted at at
+// under control and returns it; a directive already deleted is returned as it
+// is. The row stays (design-flow "核心数据结构", row 项目的指示). It returns
+// ErrNotFound when project has no such directive, another project's directive
+// included; an empty id names none.
+func (s *Store) DeleteDirective(ctx context.Context, tx *gorm.DB, project ids.ProjectID, id string, at time.Time,
 	control ids.IdempotencyKey,
 ) (Directive, error) {
 	var row directiveRow
 	err := s.change(ctx, tx, "directive deletion", func(tx *gorm.DB) (bool, error) {
-		if err := load(tx, &row, fmt.Sprintf("directive %q", id), "id = ? AND id <> ''", id); err != nil || row.DeletedAt != nil {
+		where := "project_id = ? AND id = ? AND id <> ''"
+		if err := load(tx, &row, fmt.Sprintf("directive %q of project %q", id, project), where, project, id); err != nil || row.DeletedAt != nil {
 			return false, err
 		}
 		row.DeletedAt, row.DeleteControl = &at, control

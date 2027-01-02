@@ -127,7 +127,7 @@ var gateCases = slices.Concat(
 	otherRow("interrupt-run", act(core.ActionInterruptRun, sessionRef), byDefault, nil, [3]stop.Verdict{issue, issue, issue}),
 	otherRow("terminate-run", act(core.ActionTerminateRun, sessionRef), byDefault, nil, [3]stop.Verdict{issue, issue, issue}),
 	otherRow("suspend-project-sandbox", act(core.ActionSuspendProjectSandbox, projectRef), byDefault, nil, [3]stop.Verdict{issue, issue, issue}),
-	otherRow("fetch-target-branch", act(core.ActionFetchTargetBranch, branchRef), byDefault, nil, [3]stop.Verdict{issue, issue, issue}),
+	otherRow("fetch-target-branch", act(core.ActionFetchTargetBranch, projectRef), byDefault, nil, [3]stop.Verdict{issue, issue, issue}),
 	otherRow("rebuild-project-sandbox", act(core.ActionRebuildProjectSandbox, projectRef), byDefault, nil, [3]stop.Verdict{issue, later, issue}),
 	[]gateCase{
 		{

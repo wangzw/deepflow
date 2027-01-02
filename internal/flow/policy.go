@@ -51,6 +51,41 @@ type Policy struct {
 	PackageCache string
 }
 
+// DefaultPolicy returns the policy a project's first registration stores,
+// the values of the table of defaults in design-flow "上限和策略参数".
+func DefaultPolicy() Policy {
+	const others = 3
+	fixed := func(d time.Duration) LimitSpec { return LimitSpec{Fixed: d} }
+	usual := LimitSpec{Multiple: 3, Floor: 30 * time.Minute}
+	return Policy{
+		Loops: LoopLimits{
+			ReviewReturns: others, VerificationFailures: others, PlanRoundTrips: others,
+			SegmentRebuilds: others, TrainJudgements: others, EngineerStuck: others,
+			EngineerQuestions: 5, ScheduledResumes: 10, ArchitectQuestions: others,
+			FollowUpReports: others, SubmissionCheckFailures: others, EmptyPlanResumes: 2,
+			FaultRoundTrips: others, InvalidResults: others, ActionRetries: 5,
+		},
+		Sizes:              SizeLimits{WorkItemsPerUnit: 7, DependencyDepth: 3, ChangeSize: 3000},
+		Engineers:          3,
+		ProjectSandboxIdle: 10 * time.Minute,
+		StepTimeout:        DefaultStepTimeout,
+		Limits: ReconcileLimits{
+			SilentFor:          fixed(30 * time.Minute),
+			StopGrace:          fixed(5 * time.Minute),
+			SegmentBuild:       usual,
+			SegmentCheck:       usual,
+			ActionBlocked:      fixed(time.Hour),
+			Retrying:           fixed(time.Hour),
+			Mismatch:           fixed(10 * time.Minute),
+			PlatformUnreadable: fixed(30 * time.Minute),
+		},
+		ObserveInterval: DefaultObserveInterval,
+		FetchInterval:   10 * time.Minute,
+		DispatchRetry:   5 * time.Minute,
+		Retention:       30 * 24 * time.Hour,
+	}
+}
+
 // LoopLimits holds one limit per row of the loop table of design-flow
 // "上限和策略参数", in the table's order.
 type LoopLimits struct {

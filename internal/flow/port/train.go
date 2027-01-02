@@ -621,8 +621,9 @@ func IsRejection(err error) bool {
 }
 
 // Train is what flow uses of the train module: the nine operations, the
-// events, the fault state of each target branch and a unit's entry
-// (design-flow "与合并列车交界的判定表" and "目标分支故障"). Operations commit in
+// events, the fault state of each target branch, a unit's entry, and a
+// project's parameters with their validation (design-flow
+// "与合并列车交界的判定表", "目标分支故障" and "上限和策略参数"). Operations commit in
 // train's own transaction. Reads take the caller's transaction or nil. A
 // malformed request, including parameters train refuses, is ErrInvalidRequest;
 // an error that is neither a rejection nor ErrInvalidRequest means the outcome
@@ -632,6 +633,10 @@ type Train interface {
 
 	// SetParams sets the parameters of a project's train.
 	SetParams(ctx context.Context, project ids.ProjectID, p TrainParams) error
+	// ValidateParams returns nil when train accepts p as a project's
+	// parameters, otherwise an error wrapping ErrInvalidRequest that names
+	// the fields it refuses. It needs no tenant.
+	ValidateParams(p TrainParams) error
 	// Submit puts a unit's approved change on the queue.
 	Submit(ctx context.Context, req SubmitRequest) (SubmitResult, error)
 	// Update changes the urgency, priority and dependencies of an entry.
@@ -655,4 +660,7 @@ type Train interface {
 	TargetBranches(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]TargetBranchState, error)
 	// Entry returns a unit's entry, or ErrUnitNotSubmitted when it never had one.
 	Entry(ctx context.Context, tx *gorm.DB, project ids.ProjectID, unit ids.ItemID) (TrainEntry, error)
+	// Params returns the current parameters of a project's train, train's
+	// defaults before the first SetParams.
+	Params(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (TrainParams, error)
 }

@@ -17,6 +17,8 @@
 //   - WithSession(id, role, object, edits...), WithSessionRun(session, run,
 //     edits...) and WithStall(v) add a session, a run of it and a stall
 //     record; WithAction(v) adds an action record.
+//   - WithGrant(g), WithInstruction(in) and WithProjectAction(a) add a
+//     grant, an instruction and an unfinished action about the project.
 //
 // The input constructors, one per source, are Control, Run, Question,
 // ActionResult, Train, Ledger, External, Situation, AssistantRunEnded,
@@ -432,7 +434,7 @@ func WithBatch(b core.Batch) Option {
 		panic(fmt.Sprintf("coretest: batch %d at stage %q", b.No, b.Stage))
 	}
 	return func(s *core.Snapshot) {
-		s.ProjectView.Batches = upsert(s.ProjectView.Batches, b, func(x core.Batch) int64 { return x.No })
+		s.ProjectView.Batches = upsert(s.ProjectView.Batches, b, func(x core.Batch) bool { return x.No == b.No })
 	}
 }
 
@@ -443,7 +445,7 @@ func WithDispatcherEntry(e core.DispatcherEntry) Option {
 		panic(fmt.Sprintf("coretest: dispatcher entry %d of kind %q", e.No, e.Kind))
 	}
 	return func(s *core.Snapshot) {
-		s.ProjectView.DispatcherQueue = upsert(s.ProjectView.DispatcherQueue, e, func(x core.DispatcherEntry) int64 { return x.No })
+		s.ProjectView.DispatcherQueue = upsert(s.ProjectView.DispatcherQueue, e, func(x core.DispatcherEntry) bool { return x.No == e.No })
 	}
 }
 
@@ -458,10 +460,47 @@ func WithHeldDelivery(h core.HeldDelivery) Option {
 	return func(s *core.Snapshot) { s.ProjectView.Held = append(s.ProjectView.Held, h) }
 }
 
-// upsert replaces the element of list with the key of v, or appends v.
-func upsert[T any](list []T, v T, key func(T) int64) []T {
+// WithGrant adds g to the project's grants; a grant with the same id is
+// replaced. It panics when g's id is not canonical identifier text.
+func WithGrant(g core.GrantRecord) Option {
+	if _, err := flow.ParseGrantID(string(g.ID)); err != nil {
+		panic(fmt.Sprintf("coretest: grant id %q", g.ID))
+	}
+	return func(s *core.Snapshot) {
+		s.ProjectView.Grants = upsert(s.ProjectView.Grants, g, func(x core.GrantRecord) bool { return x.ID == g.ID })
+	}
+}
+
+// WithInstruction adds in to the project's instructions; an instruction with
+// the same id is replaced. It panics when in's id is not canonical identifier
+// text.
+func WithInstruction(in core.InstructionRecord) Option {
+	if _, err := flow.ParseInstructionID(string(in.ID)); err != nil {
+		panic(fmt.Sprintf("coretest: instruction id %q", in.ID))
+	}
+	return func(s *core.Snapshot) {
+		s.ProjectView.Instructions = upsert(s.ProjectView.Instructions, in,
+			func(x core.InstructionRecord) bool { return x.ID == in.ID })
+	}
+}
+
+// WithProjectAction adds a to the project's unfinished actions; an action
+// with the same key is replaced. It panics when a's kind is not valid, is
+// advancing or is not about the project, or a has no key.
+func WithProjectAction(a core.ActionRef) Option {
+	if !a.Kind.Valid() || a.Kind.Props().Advancing || a.Kind.Props().Object != core.ObjectProject ||
+		a.Object != (core.ObjectRef{Kind: core.ObjectProject}) || a.Key == "" {
+		panic(fmt.Sprintf("coretest: unfinished project action %+v", a))
+	}
+	return func(s *core.Snapshot) {
+		s.ProjectView.Unfinished = upsert(s.ProjectView.Unfinished, a, func(x core.ActionRef) bool { return x.Key == a.Key })
+	}
+}
+
+// upsert replaces the element of list that same finds with v, or appends v.
+func upsert[T any](list []T, v T, same func(T) bool) []T {
 	for i := range list {
-		if key(list[i]) == key(v) {
+		if same(list[i]) {
 			list[i] = v
 			return list
 		}

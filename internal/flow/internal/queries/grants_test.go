@@ -33,7 +33,7 @@ func TestGrants(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := r.store.RevokeGrant(ctx, tx, uid(3), revoked, "r3"); err != nil {
+		if _, err := r.store.RevokeGrant(ctx, tx, projectA, uid(3), revoked, "r3"); err != nil {
 			return err
 		}
 		// A row stored before migration 0005 has no identifier.
@@ -127,7 +127,7 @@ func TestInstructions(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := r.store.DeleteDirective(ctx, tx, uid(3), at(5), "dd"); err != nil {
+		if _, err := r.store.DeleteDirective(ctx, tx, projectA, uid(3), at(5), "dd"); err != nil {
 			return err
 		}
 		return tx.Exec("UPDATE flow_directives SET id = '' WHERE words = ?", "before ids").Error

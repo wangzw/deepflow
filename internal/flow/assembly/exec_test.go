@@ -240,6 +240,61 @@ func TestExecProjectSandbox(t *testing.T) {
 	checkExecErr(t, "Create", err, port.ErrBackendUnavailable)
 }
 
+// TestExecDestroyProjectSandbox checks that the project's dedicated sandbox is
+// destroyed and no other sandbox, that a project without one gives nil, and
+// that the errors of the list and of the destroy come back as the port's.
+func TestExecDestroyProjectSandbox(t *testing.T) {
+	ctx := context.Background()
+	r := newExecRig(t)
+	id := r.sandbox(t)
+	other := ids.New[ids.ProjectID]()
+	r.fake.AddProject(other)
+	decl := exec.Declaration{Image: execImage, Mounts: []exec.Mount{{HostPath: "/work/project-b"}}}
+	otherID, err := r.fake.Sandboxes().Create(ctx, exec.CreateRequest{
+		Key: "other-key", Project: other, Kind: exec.KindDedicated, Declaration: decl,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := r.fake.Sandboxes().Create(ctx, exec.CreateRequest{
+		Key: "session-key", Project: r.project, Kind: exec.KindSession, Declaration: decl,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.adapter.DestroyProjectSandbox(ctx, r.project); err != nil {
+		t.Fatalf("DestroyProjectSandbox = %v", err)
+	}
+	for sid, want := range map[ids.SandboxID]exec.SandboxState{
+		id: exec.SandboxDestroyed, otherID: exec.SandboxRunning, session: exec.SandboxRunning,
+	} {
+		if rec, _ := r.fake.SandboxRecord(sid); rec.State != want {
+			t.Errorf("state of %s = %q, want %q", sid, rec.State, want)
+		}
+	}
+	if err = r.adapter.DestroyProjectSandbox(ctx, r.project); err != nil {
+		t.Errorf("DestroyProjectSandbox with none left = %v", err)
+	}
+	var destroys int
+	for _, m := range r.fake.Calls() {
+		if m == exectest.MethodDestroy {
+			destroys++
+		}
+	}
+	if destroys != 1 {
+		t.Errorf("Destroy called %d times, want once", destroys)
+	}
+
+	r2 := newExecRig(t)
+	r2.sandbox(t)
+	r2.fake.FailNext(exectest.MethodListSandboxes, exec.ErrBackendUnavailable)
+	checkExecErr(t, "DestroyProjectSandbox with a failed list",
+		r2.adapter.DestroyProjectSandbox(ctx, r2.project), port.ErrBackendUnavailable)
+	r2.fake.FailNext(exectest.MethodDestroy, exec.ErrBackendUnavailable)
+	checkExecErr(t, "DestroyProjectSandbox with a failed destroy",
+		r2.adapter.DestroyProjectSandbox(ctx, r2.project), port.ErrBackendUnavailable)
+}
+
 func TestExecStartStep(t *testing.T) {
 	ctx := context.Background()
 	r := newExecRig(t)

@@ -9,11 +9,13 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-// Train is a programmable port.Train.
+// Train is a programmable port.Train. ValidateParams is called without a
+// tenant check.
 type Train struct {
 	ChangeSeqFunc      func() uint64
 	WaitChangeFunc     func(ctx context.Context, seen uint64) (uint64, error)
 	SetParamsFunc      func(ctx context.Context, project ids.ProjectID, p port.TrainParams) error
+	ValidateParamsFunc func(p port.TrainParams) error
 	SubmitFunc         func(ctx context.Context, req port.SubmitRequest) (port.SubmitResult, error)
 	UpdateFunc         func(ctx context.Context, req port.UpdateRequest) (port.TrainOutcome, error)
 	AnswerFunc         func(ctx context.Context, req port.AnswerRequest) (port.TrainOutcome, error)
@@ -25,6 +27,7 @@ type Train struct {
 	EventsFunc         func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, after int64, limit int) ([]port.TrainEvent, error)
 	TargetBranchesFunc func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]port.TargetBranchState, error)
 	EntryFunc          func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, unit ids.ItemID) (port.TrainEntry, error)
+	ParamsFunc         func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (port.TrainParams, error)
 
 	rec recorder
 }
@@ -148,4 +151,22 @@ func (t *Train) Entry(ctx context.Context, tx *gorm.DB, project ids.ProjectID, u
 		return port.TrainEntry{}, err
 	}
 	return f(ctx, tx, project, unit)
+}
+
+// ValidateParams implements port.Train.
+func (t *Train) ValidateParams(p port.TrainParams) error {
+	f := t.ValidateParamsFunc
+	if err := t.rec.enterAnyTenant("ValidateParams", f != nil, p); err != nil {
+		return err
+	}
+	return f(p)
+}
+
+// Params implements port.Train.
+func (t *Train) Params(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (port.TrainParams, error) {
+	f := t.ParamsFunc
+	if err := t.rec.enter(ctx, "Params", tx, f != nil, project); err != nil {
+		return port.TrainParams{}, err
+	}
+	return f(ctx, tx, project)
 }

@@ -137,6 +137,18 @@ func (t *trainAdapter) Entry(ctx context.Context, tx *gorm.DB, project ids.Proje
 	return trainResult(&c, e)
 }
 
+func (t *trainAdapter) Params(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (port.TrainParams, error) {
+	p, err := t.reads.Params(ctx, tx, project)
+	if err != nil {
+		return port.TrainParams{}, trainErr("read params", err)
+	}
+	return port.TrainParams{
+		BasicCheckCommand: p.BasicCheckCommand, BuildCredentials: slices.Clone(p.BuildCredentials),
+		MaxSegments: p.MaxSegments, CheckPollInterval: p.CheckPollInterval, MaxCheckRetries: p.MaxCheckRetries,
+		MaxLocalFailures: p.MaxLocalFailures, StepTimeout: p.StepTimeout, FailureDeadline: p.FailureDeadline,
+	}, nil
+}
+
 func portTrainEvent(c *trainConv, e train.Event) port.TrainEvent {
 	kind := toPortTrainValue(c, trainEventKinds, e.Kind)
 	out := port.TrainEvent{Project: e.Project, Seq: e.Seq, Kind: kind, At: e.At, Payload: portTrainPayload(c, e.Kind, e.Payload)}

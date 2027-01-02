@@ -5,8 +5,8 @@
 //
 // Every call is recorded first. A call whose ctx carries no tenant then returns
 // zero values and an error wrapping tenant.ErrNoTenantInContext without calling
-// the field; Exec.CheckCredentialName, ChangeSeq, WaitChange and
-// External.ChangesAppended have no tenant check. A call whose field is unset returns zero values and an error
+// the field; Exec.CheckCredentialName, Train.ValidateParams, ChangeSeq,
+// WaitChange and External.ChangesAppended have no tenant check. A call whose field is unset returns zero values and an error
 // wrapping ErrNotScripted that names the method, except that ChangeSeq returns
 // 0 and WaitChange blocks until ctx ends and returns ctx.Err().
 //

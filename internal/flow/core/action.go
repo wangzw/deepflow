@@ -136,6 +136,7 @@ const (
 	ActionSuspendProjectSandbox    ActionKind = "suspend-project-sandbox"
 	ActionRebuildProjectSandbox    ActionKind = "rebuild-project-sandbox"
 	ActionCheckCredentials         ActionKind = "check-credentials" //nolint:gosec // G101: an action kind name, not a credential
+	ActionSetObservation           ActionKind = "set-observation"
 )
 
 // ActionProps are the properties of an action kind that the engine and
@@ -206,7 +207,7 @@ var actionTable = []struct {
 	{ActionSetTrainParams, ActionProps{TrainOperation: true, Object: ObjectProject}},
 	{ActionDeliverToProject, ActionProps{Object: ObjectReport}},
 	{ActionUpdateRemoteRefs, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
-	{ActionFetchTargetBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectTargetBranch}},
+	{ActionFetchTargetBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
 	{ActionComputeChangeSize, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCheckWorkBranch, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
 	{ActionCleanUpBranchAndWorktree, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectUnit}},
@@ -222,6 +223,7 @@ var actionTable = []struct {
 	{ActionSuspendProjectSandbox, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
 	{ActionRebuildProjectSandbox, ActionProps{NeedsSandbox: true, RetriesByCause: true, Object: ObjectProject}},
 	{ActionCheckCredentials, ActionProps{Object: ObjectProject}},
+	{ActionSetObservation, ActionProps{Object: ObjectProject}},
 }
 
 var (

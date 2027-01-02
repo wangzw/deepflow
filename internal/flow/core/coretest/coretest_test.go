@@ -433,3 +433,87 @@ func TestPausedProject(t *testing.T) {
 		t.Errorf("DispatchStops = %+v", ds)
 	}
 }
+
+const (
+	grantA       = flow.GrantID("0190a0b2-0000-7000-8000-000000000021")
+	grantB       = flow.GrantID("0190a0b2-0000-7000-8000-000000000022")
+	instructionA = flow.InstructionID("0190a0b2-0000-7000-8000-000000000023")
+	instructionB = flow.InstructionID("0190a0b2-0000-7000-8000-000000000024")
+)
+
+// TestWithGrant checks that grants join the project's list in order, that a
+// later grant with the same id replaces the earlier one, and that a grant
+// without a valid id panics.
+func TestWithGrant(t *testing.T) {
+	until := now.Add(time.Hour)
+	g1 := core.GrantRecord{ID: grantA, Until: &until, Credentials: []string{"NPM_TOKEN"}}
+	g2 := core.GrantRecord{ID: grantB}
+	g1r := g1
+	g1r.Revoked = true
+	s := coretest.NewSnapshot(project, now, coretest.WithGrant(g1), coretest.WithGrant(g2), coretest.WithGrant(g1r))
+	if got, want := s.ProjectView.Grants, []core.GrantRecord{g1r, g2}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Grants = %+v, want %+v", got, want)
+	}
+	for _, id := range []flow.GrantID{"", "grant-1"} {
+		t.Run(string(id), func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("WithGrant of id %q did not panic", id)
+				}
+			}()
+			coretest.NewSnapshot(project, now, coretest.WithGrant(core.GrantRecord{ID: id}))
+		})
+	}
+}
+
+// TestWithInstruction checks that instructions join the project's list in
+// order, that a later one with the same id replaces the earlier one, and that
+// one without a valid id panics.
+func TestWithInstruction(t *testing.T) {
+	i1, i2 := core.InstructionRecord{ID: instructionA}, core.InstructionRecord{ID: instructionB}
+	i1d := core.InstructionRecord{ID: instructionA, Deleted: true}
+	s := coretest.NewSnapshot(project, now, coretest.WithInstruction(i1), coretest.WithInstruction(i2), coretest.WithInstruction(i1d))
+	if got, want := s.ProjectView.Instructions, []core.InstructionRecord{i1d, i2}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Instructions = %+v, want %+v", got, want)
+	}
+	for _, id := range []flow.InstructionID{"", "instruction-1"} {
+		t.Run(string(id), func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("WithInstruction of id %q did not panic", id)
+				}
+			}()
+			coretest.NewSnapshot(project, now, coretest.WithInstruction(core.InstructionRecord{ID: id}))
+		})
+	}
+}
+
+// TestWithProjectAction checks that unfinished actions about the project join
+// its list in order, that a later one with the same key replaces the earlier
+// one, and that an invalid, advancing or other object's action panics.
+func TestWithProjectAction(t *testing.T) {
+	onProject := core.ObjectRef{Kind: core.ObjectProject}
+	suspend := core.ActionRef{Kind: core.ActionSuspendProjectSandbox, Key: "suspend-1", Object: onProject}
+	fetch := core.ActionRef{Kind: core.ActionFetchTargetBranch, Key: "fetch-1", Object: onProject}
+	rebuild := core.ActionRef{Kind: core.ActionRebuildProjectSandbox, Key: "suspend-1", Object: onProject}
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithProjectAction(suspend), coretest.WithProjectAction(fetch), coretest.WithProjectAction(rebuild))
+	if got, want := s.ProjectView.Unfinished, []core.ActionRef{rebuild, fetch}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Unfinished = %+v, want %+v", got, want)
+	}
+	for name, a := range map[string]core.ActionRef{
+		"invalid kind":   {Kind: "no-such-kind", Key: "k-1", Object: onProject},
+		"advancing":      {Kind: core.ActionStartDispatcher, Key: "k-2", Object: onProject},
+		"another object": {Kind: core.ActionPrepareWorktree, Key: "k-3", Object: unitRef},
+		"no key":         {Kind: core.ActionSetObservation, Object: onProject},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("WithProjectAction did not panic")
+				}
+			}()
+			coretest.NewSnapshot(project, now, coretest.WithProjectAction(a))
+		})
+	}
+}

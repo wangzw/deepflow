@@ -287,6 +287,24 @@ func (a *execAdapter) DestroySandbox(ctx context.Context, id ids.SandboxID) erro
 	return execErr("destroy sandbox", a.sandboxes.Destroy(ctx, id), "")
 }
 
+// DestroyProjectSandbox destroys each dedicated sandbox of project that exec
+// lists with a valid record.
+func (a *execAdapter) DestroyProjectSandbox(ctx context.Context, project ids.ProjectID) error {
+	listed, err := a.sandboxes.List(ctx, exec.ListQuery{Project: project})
+	if err != nil {
+		return execErr("list project sandboxes", err, "")
+	}
+	for _, s := range listed {
+		if s.Record != exec.RecordValid || s.Kind != exec.KindDedicated || s.Project != project {
+			continue
+		}
+		if err := a.sandboxes.Destroy(ctx, s.ID); err != nil {
+			return execErr("destroy project sandbox", err, "")
+		}
+	}
+	return nil
+}
+
 // unknownStartReason is the reason of a start whose outcome exec does not
 // know; exec's own text is not passed on.
 func unknownStartReason(cause error) string {

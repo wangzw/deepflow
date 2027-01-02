@@ -175,6 +175,7 @@ var inputList = map[string]map[string]reach{
 		"搁置和解除":  act(core.ActionHoldOnTrain, core.ActionReleaseOnTrain),
 		"暂停和恢复":  act(core.ActionPauseProjectOnTrain, core.ActionResumeProjectOnTrain),
 		"设定列车参数": act(core.ActionSetTrainParams),
+		"设定观察参数": act(core.ActionSetObservation),
 		"停下的消息，中断和终止，投递": act(core.ActionStopRun, core.ActionInterruptRun, core.ActionTerminateRun, core.ActionDeliverUserMessage, core.ActionDeliverToProject),
 		"清理分支和 worktree": act(core.ActionCleanUpBranchAndWorktree),
 		"更新远端跟踪引用，定时抓取也在内，发现下车之后合并段由外部合入的写明是哪些单元": act(core.ActionUpdateRemoteRefs, core.ActionFetchTargetBranch),

@@ -457,6 +457,9 @@ type Exec interface {
 	SuspendProjectSandbox(ctx context.Context, project ids.ProjectID) error
 	// DestroySandbox destroys a sandbox.
 	DestroySandbox(ctx context.Context, id ids.SandboxID) error
+	// DestroyProjectSandbox destroys the project's dedicated sandbox that is
+	// not yet destroyed; it returns nil when there is none.
+	DestroyProjectSandbox(ctx context.Context, project ids.ProjectID) error
 
 	// StartStep starts a script step; the same key returns the same StepStart.
 	StartStep(ctx context.Context, req StepRequest) (StepStart, error)

@@ -377,3 +377,15 @@ func TestFlowWriteCoversRecords(t *testing.T) {
 		t.Errorf("FlowWrite types of the records %q, declared %q", written, declared)
 	}
 }
+
+// TestFlowWritesCarryControl checks that the writes of a grant, a project
+// instruction and the policy parameters carry the control that caused them,
+// which the store keeps with the record.
+func TestFlowWritesCarryControl(t *testing.T) {
+	for _, w := range []core.FlowWrite{core.GrantWrite{}, core.InstructionWrite{}, core.PolicyWrite{}} {
+		typ := reflect.TypeOf(w)
+		if f, ok := typ.FieldByName("Control"); !ok || f.Type != reflect.TypeFor[ids.IdempotencyKey]() {
+			t.Errorf("%s has no field Control of type ids.IdempotencyKey", typ.Name())
+		}
+	}
+}

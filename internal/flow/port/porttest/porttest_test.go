@@ -42,6 +42,7 @@ var anyTenant = map[string]bool{
 	"Ledger.WaitChange":        true,
 	"Agent.WaitChange":         true,
 	"Train.WaitChange":         true,
+	"Train.ValidateParams":     true,
 	"Exec.CheckCredentialName": true,
 	"External.ChangesAppended": true,
 }

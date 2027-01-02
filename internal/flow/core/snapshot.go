@@ -530,6 +530,37 @@ type ProjectView struct {
 	// Pendings are the pending items about the project itself, answered and
 	// withdrawn ones included (ledger ProjectPendings).
 	Pendings []port.PendingValue
+	// Grants are the project's grants, revoked and expired ones included, in
+	// the order they were stored (授权).
+	Grants []GrantRecord
+	// Instructions are the project's instructions, deleted ones included, in
+	// the order they were added (项目的指示).
+	Instructions []InstructionRecord
+	// Unfinished are the unfinished actions about the project other than
+	// Advancing, in the order they were recorded (动作记录).
+	Unfinished []ActionRef
+}
+
+// GrantRecord is one grant of the project as a decision reads it.
+type GrantRecord struct {
+	// ID identifies the grant (授权).
+	ID flow.GrantID
+	// Until is when the grant ends, nil for one that lasts until it is
+	// revoked (授权).
+	Until *time.Time
+	// Credentials are the names of the credentials the grant carries (授权).
+	Credentials []string
+	// Revoked says the grant was revoked (授权).
+	Revoked bool
+}
+
+// InstructionRecord is one instruction of the project as a decision reads
+// it.
+type InstructionRecord struct {
+	// ID identifies the instruction (项目的指示).
+	ID flow.InstructionID
+	// Deleted says the instruction was deleted (项目的指示).
+	Deleted bool
 }
 
 // DispatchStop is one reason why dispatch stops in a project.

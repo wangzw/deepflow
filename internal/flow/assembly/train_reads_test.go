@@ -460,6 +460,52 @@ func TestTrainEntry(t *testing.T) {
 	)
 }
 
+// TestTrainParams checks that a project's parameters reach the port with every
+// field, read in the caller's transaction with the credential names copied,
+// and that train's error comes back as the port's with no parameters.
+func TestTrainParams(t *testing.T) {
+	t.Parallel()
+	project := ids.New[ids.ProjectID]()
+	params := train.Params{
+		BasicCheckCommand: "make check", BuildCredentials: []string{"NPM_TOKEN"}, MaxSegments: 4,
+		CheckPollInterval: 30 * time.Second, MaxCheckRetries: 1, MaxLocalFailures: 2, StepTimeout: 10 * time.Minute,
+		FailureDeadline: 20 * time.Minute,
+	}
+	tx := &gorm.DB{}
+	var gotTx *gorm.DB
+	fake := &traintest.Fake{ParamsFunc: func(_ context.Context, tx *gorm.DB, _ ids.ProjectID) (train.Params, error) {
+		gotTx = tx
+		return params, nil
+	}}
+	want := port.TrainParams{
+		BasicCheckCommand: "make check", BuildCredentials: []string{"NPM_TOKEN"}, MaxSegments: 4,
+		CheckPollInterval: 30 * time.Second, MaxCheckRetries: 1, MaxLocalFailures: 2, StepTimeout: 10 * time.Minute,
+		FailureDeadline: 20 * time.Minute,
+	}
+	checkAgentFieldsSet(t, want)
+	got, err := NewTrain(fake, fake).Params(t.Context(), tx, project)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Params = %+v, %v; want %+v", got, err, want)
+	}
+	if gotTx != tx {
+		t.Errorf("train got tx %p, want the caller's %p", gotTx, tx)
+	}
+	params.BuildCredentials[0] = "OTHER"
+	if len(got.BuildCredentials) == 1 && got.BuildCredentials[0] != "NPM_TOKEN" {
+		t.Errorf("Params shares train's credential list: %v", got.BuildCredentials)
+	}
+	checkTrainCalls(t, fake, traintest.Call{Method: "Params", Args: []any{project}})
+
+	failing := &traintest.Fake{ParamsFunc: func(context.Context, *gorm.DB, ids.ProjectID) (train.Params, error) {
+		return train.DefaultParams(), train.ErrProjectUnknown
+	}}
+	got, err = NewTrain(failing, failing).Params(t.Context(), nil, project)
+	checkTrainErr(t, "Params", err, port.ErrProjectUnknown)
+	if !reflect.DeepEqual(got, port.TrainParams{}) {
+		t.Errorf("Params with an error = %+v, want none", got)
+	}
+}
+
 // TestTrainReadErrors checks that the errors of the three reads come back as
 // the port's, with no event, branch or entry.
 func TestTrainReadErrors(t *testing.T) {

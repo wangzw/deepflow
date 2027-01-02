@@ -169,6 +169,9 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 		}
 		put(&s.Reports, rec.ID, &rec)
 	case core.GrantWrite:
+		if err := w.grant(x); err != nil {
+			return err
+		}
 		g := r.Grants[x.Grant]
 		if x.Terms != nil {
 			g.Terms, g.Words, g.Pending = x.Terms, x.Words, x.Pending
@@ -176,6 +179,9 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 		g.Grant, g.Revoked = x.Grant, g.Revoked || x.Revoked
 		put(&r.Grants, x.Grant, g)
 	case core.InstructionWrite:
+		if err := w.instruction(x); err != nil {
+			return err
+		}
 		in := r.Instructions[x.Instruction]
 		if !x.Deleted {
 			in.Words = x.Words
@@ -344,6 +350,47 @@ func (w *World) markUrgent(id ids.ItemID, u *core.UnitView) {
 		put(&p.Urgent, b, append(p.Urgent[b], id))
 		slices.Sort(p.Urgent[b])
 	}
+}
+
+// grant applies x to the project's grants as the store does: Terms add the
+// grant unless its id is already stored; Revoked then marks it, and revoking
+// a grant never stored is an error (design-flow "核心数据结构", row 授权).
+func (w *World) grant(x core.GrantWrite) error {
+	p := &w.Snapshot.ProjectView
+	same := func(g core.GrantRecord) bool { return g.ID == x.Grant }
+	if t := x.Terms; t != nil && !slices.ContainsFunc(p.Grants, same) {
+		p.Grants = append(p.Grants, core.GrantRecord{ID: x.Grant, Until: t.Until, Credentials: slices.Clone(t.Credentials)})
+	}
+	if !x.Revoked {
+		return nil
+	}
+	i := slices.IndexFunc(p.Grants, same)
+	if i < 0 {
+		return fmt.Errorf("grant %s is not stored", x.Grant)
+	}
+	p.Grants[i].Revoked = true
+	return nil
+}
+
+// instruction applies x to the project's instructions as the store does:
+// Words add the instruction unless its id is already stored; Deleted then
+// marks it, and deleting an instruction never stored is an error
+// (design-flow "核心数据结构", row 项目的指示).
+func (w *World) instruction(x core.InstructionWrite) error {
+	p := &w.Snapshot.ProjectView
+	same := func(in core.InstructionRecord) bool { return in.ID == x.Instruction }
+	if x.Words != "" && !slices.ContainsFunc(p.Instructions, same) {
+		p.Instructions = append(p.Instructions, core.InstructionRecord{ID: x.Instruction})
+	}
+	if !x.Deleted {
+		return nil
+	}
+	i := slices.IndexFunc(p.Instructions, same)
+	if i < 0 {
+		return fmt.Errorf("instruction %s is not stored", x.Instruction)
+	}
+	p.Instructions[i].Deleted = true
+	return nil
 }
 
 // deliver puts the delivery state of x in place of the one with its kind and
@@ -525,7 +572,8 @@ func stallKey(w core.StallWrite) string {
 // second unfinished advancing action about one object of one project, is an
 // error. A new advancing action becomes its object's unfinished advancing
 // action and adds one to the object's Advanced, as the executor adds to its
-// sequence; a requirement has no field for either.
+// sequence; a requirement has no field for either. Another new action about
+// the project joins the project's Unfinished until it is finished.
 func (w *World) record(actions []core.Action, out *Applied) error {
 	for _, a := range actions {
 		if err := w.recordOne(cloneOf(a)); err != nil {
@@ -564,9 +612,18 @@ func (w *World) recordOne(a core.Action) error {
 			*slot = &ref
 			*advanced++
 		}
+	} else if w.aboutProject(a) {
+		p := &w.Snapshot.ProjectView
+		p.Unfinished = append(p.Unfinished, a.Ref())
 	}
 	w.Actions = append(w.Actions, ActionRecord{Action: a, Phase: PhaseRecorded})
 	return nil
+}
+
+// aboutProject reports whether a is an action about the world's project, not
+// one about a session or the service (ProjectView.Unfinished).
+func (w *World) aboutProject(a core.Action) bool {
+	return a.Object.Kind == core.ObjectProject && a.Project == w.Snapshot.Project
 }
 
 func sameAction(a, b core.Action) bool {
@@ -612,6 +669,9 @@ func (w *World) finish(i int) {
 	r.Phase = PhaseFinished
 	if slot, _, err := w.advancing(r.Action.Object); err == nil && slot != nil && *slot != nil && **slot == r.Action.Ref() {
 		*slot = nil
+	}
+	if p := &w.Snapshot.ProjectView; !r.Action.Kind.Props().Advancing && w.aboutProject(r.Action) {
+		p.Unfinished = slices.DeleteFunc(p.Unfinished, func(ref core.ActionRef) bool { return ref == r.Action.Ref() })
 	}
 }
 

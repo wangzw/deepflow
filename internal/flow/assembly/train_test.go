@@ -121,6 +121,40 @@ func TestTrainSetParams(t *testing.T) {
 	}}})
 }
 
+// TestTrainValidateParams checks that train's validation judges the
+// parameters without a call to train, and that a refusal is the port's
+// ErrInvalidRequest naming each refused field and no part of the command.
+func TestTrainValidateParams(t *testing.T) {
+	t.Parallel()
+	fake := &traintest.Fake{}
+	tr := NewTrain(fake, fake)
+	valid := port.TrainParams{
+		BuildCredentials: []string{"NPM_TOKEN"}, MaxSegments: 8, CheckPollInterval: time.Second, MaxLocalFailures: 1,
+		StepTimeout: time.Minute, FailureDeadline: time.Minute,
+	}
+	if err := tr.ValidateParams(valid); err != nil {
+		t.Errorf("ValidateParams(valid) = %v", err)
+	}
+	invalid := valid
+	invalid.BasicCheckCommand = "make check \x00 hidden-part"
+	invalid.BuildCredentials = []string{"NPM_TOKEN", "NPM_TOKEN"}
+	invalid.MaxSegments = 0
+	err := tr.ValidateParams(invalid)
+	checkTrainErr(t, "ValidateParams(invalid)", err, port.ErrInvalidRequest)
+	if err == nil {
+		t.Fatal("ValidateParams(invalid) = nil")
+	}
+	for _, field := range []string{"BasicCheckCommand", `"NPM_TOKEN" appears more than once`, "MaxSegments"} {
+		if !strings.Contains(err.Error(), field) {
+			t.Errorf("error %q does not name %s", err, field)
+		}
+	}
+	if strings.Contains(err.Error(), "hidden-part") || strings.Contains(err.Error(), train.ErrInvalidRequest.Error()) {
+		t.Errorf("error %q keeps the command or train's own text", err)
+	}
+	checkTrainCalls(t, fake)
+}
+
 // TestTrainSubmitAndUpdate checks that Submit and Update hand train every field
 // of the request and return what train did.
 func TestTrainSubmitAndUpdate(t *testing.T) {

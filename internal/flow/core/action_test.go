@@ -203,9 +203,25 @@ func TestActionKindProperties(t *testing.T) {
 	t.Run("fetching", func(t *testing.T) {
 		// design-flow "脚本步骤": both run flow-fetch; design-reconcile
 		// "运行和动作" puts script steps under the sandbox, not the platform.
+		// The timed fetch is about the project, whose target branches it
+		// fetches; an update of the remote-tracking refs is about one branch
+		// ("启动、恢复和结束会话").
 		fetch, update := core.ActionFetchTargetBranch.Props(), core.ActionUpdateRemoteRefs.Props()
+		if fetch.Object != core.ObjectProject || update.Object != core.ObjectTargetBranch {
+			t.Errorf("objects: fetch-target-branch %s, update-remote-refs %s; want project, target branch", fetch.Object, update.Object)
+		}
+		fetch.Object = update.Object
 		if fetch != update || fetch.NeedsPlatform {
-			t.Errorf("fetch-target-branch %+v, update-remote-refs %+v; want equal, without the platform", fetch, update)
+			t.Errorf("fetch-target-branch %+v, update-remote-refs %+v; want equal but for the object, without the platform", fetch, update)
+		}
+	})
+
+	t.Run("observation", func(t *testing.T) {
+		// design-flow "上限和策略参数": the engine hands the observation
+		// interval to external; it reaches neither the platform nor a
+		// sandbox, so every failure counts.
+		if got, want := core.ActionSetObservation.Props(), (core.ActionProps{Object: core.ObjectProject}); got != want {
+			t.Errorf("set-observation %+v, want %+v", got, want)
 		}
 	})
 

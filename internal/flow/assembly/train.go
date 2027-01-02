@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -165,12 +166,34 @@ func NewTrain(o train.Operations, r train.Reader) port.Train {
 	return &trainAdapter{Waiter: r, ops: o, reads: r}
 }
 
-func (t *trainAdapter) SetParams(ctx context.Context, project ids.ProjectID, p port.TrainParams) error {
-	return trainErr("set params", t.ops.SetParams(ctx, project, train.Params{
+func trainParams(p port.TrainParams) train.Params {
+	return train.Params{
 		BasicCheckCommand: p.BasicCheckCommand, BuildCredentials: slices.Clone(p.BuildCredentials),
 		MaxSegments: p.MaxSegments, CheckPollInterval: p.CheckPollInterval, MaxCheckRetries: p.MaxCheckRetries,
 		MaxLocalFailures: p.MaxLocalFailures, StepTimeout: p.StepTimeout, FailureDeadline: p.FailureDeadline,
-	}))
+	}
+}
+
+func (t *trainAdapter) SetParams(ctx context.Context, project ids.ProjectID, p port.TrainParams) error {
+	return trainErr("set params", t.ops.SetParams(ctx, project, trainParams(p)))
+}
+
+// ValidateParams judges p with train's own validation. Its error keeps train's
+// list of the refused fields, which names fields and credential names and
+// never the basic check command.
+func (t *trainAdapter) ValidateParams(p port.TrainParams) error {
+	err := trainParams(p).Validate()
+	if err == nil {
+		return nil
+	}
+	fields, ok := strings.CutPrefix(err.Error(), train.ErrInvalidRequest.Error()+": ")
+	if !ok || !errors.Is(err, train.ErrInvalidRequest) {
+		return trainErr("validate params", err)
+	}
+	return &trainError{
+		text: "train validate params: " + port.ErrInvalidRequest.Error() + ": " + fields,
+		errs: []error{port.ErrInvalidRequest, err},
+	}
 }
 
 func (t *trainAdapter) Submit(ctx context.Context, req port.SubmitRequest) (port.SubmitResult, error) {

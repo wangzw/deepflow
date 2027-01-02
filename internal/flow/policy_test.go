@@ -149,6 +149,56 @@ func TestPolicyValidate(t *testing.T) {
 	})
 }
 
+// TestDefaultPolicy checks that the default policy passes Validate, holds
+// each value of the table of defaults in design-flow "上限和策略参数" and
+// observes the platform at DefaultObserveInterval.
+func TestDefaultPolicy(t *testing.T) {
+	p := flow.DefaultPolicy()
+	if err := p.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	usual := flow.LimitSpec{Multiple: 3, Floor: 30 * time.Minute}
+	want := flow.Policy{
+		Loops: flow.LoopLimits{
+			// 其余各种循环的上限: 3.
+			ReviewReturns: 3, VerificationFailures: 3, PlanRoundTrips: 3, SegmentRebuilds: 3,
+			TrainJudgements: 3, EngineerStuck: 3, ArchitectQuestions: 3, FollowUpReports: 3,
+			SubmissionCheckFailures: 3, FaultRoundTrips: 3, InvalidResults: 3,
+			EngineerQuestions: 5,  // 同一单元的 engineer 提问，得到答复之后又提问
+			ScheduledResumes:  10, // 同一单元连续的到点恢复
+			EmptyPlanResumes:  2,  // 为同一单元写计划或写新计划而恢复 architect……
+			ActionRetries:     5,  // 动作执行失败时的重试
+		},
+		Sizes:              flow.SizeLimits{WorkItemsPerUnit: 7, DependencyDepth: 3, ChangeSize: 3000},
+		Engineers:          3,
+		ProjectSandboxIdle: 10 * time.Minute,
+		StepTimeout:        30 * time.Minute,
+		Limits: flow.ReconcileLimits{
+			SilentFor:          fixed(30 * time.Minute),
+			StopGrace:          fixed(5 * time.Minute),
+			SegmentBuild:       usual,
+			SegmentCheck:       usual,
+			ActionBlocked:      fixed(time.Hour),
+			Retrying:           fixed(time.Hour),
+			Mismatch:           fixed(10 * time.Minute),
+			PlatformUnreadable: fixed(30 * time.Minute),
+		},
+		ObserveInterval: time.Minute,
+		FetchInterval:   10 * time.Minute,
+		DispatchRetry:   5 * time.Minute,
+		Retention:       30 * 24 * time.Hour,
+	}
+	if !reflect.DeepEqual(p, want) {
+		t.Errorf("DefaultPolicy() = %+v, want %+v", p, want)
+	}
+	if p.ObserveInterval != flow.DefaultObserveInterval {
+		t.Errorf("observe interval %v, want DefaultObserveInterval %v", p.ObserveInterval, flow.DefaultObserveInterval)
+	}
+	if p.StepTimeout != flow.DefaultStepTimeout {
+		t.Errorf("step timeout %v, want DefaultStepTimeout %v", p.StepTimeout, flow.DefaultStepTimeout)
+	}
+}
+
 const fullParameters = `{
 	"loops": {
 		"review-returns": 3, "verification-failures": 3, "plan-round-trips": 3, "segment-rebuilds": 3,
