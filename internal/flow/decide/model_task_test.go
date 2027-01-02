@@ -43,7 +43,7 @@ const (
 	rowDecompose    = rowTaskInputs + "拆解中"
 	rowAwaitUnits   = rowTaskInputs + "等单元"
 	rowVerifying    = rowTaskInputs + "验收中"
-	rowTakeOrEnd    = rowTaskInputs + "拆解中、等单元、验收中"
+	rowTake         = rowTaskInputs + "拆解中、等单元、验收中"
 	rowPassed       = rowTaskInputs + "验收通过"
 	rowFailed       = rowTaskInputs + "验收不通过"
 	rowNoMore       = rowTaskInputs + "“没有后续”的声明"
@@ -414,7 +414,7 @@ func taskCases(deep bool) []taskCase {
 		name:    "拆解写明不需要单元，验收通过并声明没有后续，architect 中途停下",
 		snap:    snapshot(coretest.WithTask(theTask, flow.TaskDecomposing)),
 		answers: decomposeThenVerify,
-		rows:    []string{rowDecompose, rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowStopped, rowMatter + "拆解", rowMatter + "验收"},
+		rows:    []string{rowDecompose, rowVerifying, rowPassed, rowNoMore, rowStopped, rowMatter + "拆解", rowMatter + "验收"},
 	}
 	c.ceiling, c.budgets = tier(138, 630, map[string]int{decidetest.ClassRunStopped: 1},
 		map[string]int{modelcheck.ClassRestart: 1, decidetest.ClassRunStopped: 2})
@@ -424,7 +424,7 @@ func taskCases(deep bool) []taskCase {
 		name:    "一个主题单元结束，有没有后续的声明，不经验收就结束",
 		snap:    snapshot(withUnits(declared, theme, unitA)...),
 		sources: []modelcheck.Source{ends},
-		rows:    []string{rowUnitEnded, rowTakeOrEnd},
+		rows:    []string{rowUnitEnded, rowVerifying},
 	}
 	c.ceiling, c.budgets = tier(6, 13, nil, restart)
 	cases = append(cases, c)
@@ -434,7 +434,7 @@ func taskCases(deep bool) []taskCase {
 		snap:    snapshot(withUnits(none, plain, unitA, unitB)...),
 		answers: decomposeThenVerify,
 		sources: []modelcheck.Source{ends},
-		rows:    []string{rowAwaitUnits, rowUnitEnded, rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowMatter + "验收"},
+		rows:    []string{rowAwaitUnits, rowUnitEnded, rowVerifying, rowPassed, rowNoMore, rowMatter + "验收"},
 	}
 	c.ceiling, c.budgets = tier(109, 792, nil, restartStop)
 	cases = append(cases, c)
@@ -450,7 +450,7 @@ func taskCases(deep bool) []taskCase {
 			}
 			return []kinds.Result{passed(b)}
 		},
-		rows: []string{rowVerifying, rowTakeOrEnd, rowFailed, rowPassed, rowNoMore, rowMatter + "验收"},
+		rows: []string{rowVerifying, rowTake, rowFailed, rowPassed, rowNoMore, rowMatter + "验收"},
 	}
 	c.ceiling, c.budgets = tier(45, 320, nil, restartStop)
 	cases = append(cases, c)
@@ -470,7 +470,7 @@ func taskCases(deep bool) []taskCase {
 			return []kinds.Result{concluded(b, kinds.OutcomeWaiting)}
 		},
 		sources: []modelcheck.Source{quietOnly(answersWait())},
-		rows:    []string{rowDecompose, rowVerifying, rowTakeOrEnd, rowAnswered, rowPassed, rowNoMore, rowMatter + "拆解", rowMatter + "验收"},
+		rows:    []string{rowDecompose, rowVerifying, rowTake, rowAnswered, rowPassed, rowNoMore, rowMatter + "拆解", rowMatter + "验收"},
 	}
 	c.ceiling, c.budgets = tier(58, 500, nil, restartStop)
 	cases = append(cases, c)
@@ -484,7 +484,7 @@ func taskCases(deep bool) []taskCase {
 		answers: replies,
 		sources: []modelcheck.Source{quietOnly(asks(flow.TaskAwaitingUnits))},
 		goal:    idle,
-		rows:    []string{rowAsked, rowAwaitUnits, rowTakeOrEnd},
+		rows:    []string{rowAsked, rowAwaitUnits, rowTake},
 	}
 	c.ceiling, c.budgets = tier(14, 978, nil, restartStop)
 	if deep {
@@ -512,7 +512,7 @@ func taskCases(deep bool) []taskCase {
 		goal: func(w *modelcheck.World) bool {
 			return idle(w) && w.Snapshot.Tasks[theTask].Ledger.Status.Ended() && replied(w)
 		},
-		rows:         []string{rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded, rowStopped},
+		rows:         []string{rowVerifying, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded, rowStopped},
 		startedFirst: true,
 	}
 	c.ceiling, c.budgets = tier(76, 252, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
@@ -529,7 +529,7 @@ func taskCases(deep bool) []taskCase {
 		}, priority, unitA)...),
 		answers: replies,
 		goal:    idle,
-		rows:    []string{rowTakeOrEnd, rowAwaitUnits},
+		rows:    []string{rowTake, rowAwaitUnits},
 		props:   []modelcheck.Property{takenInOrder([]int64{2, 1, 3})},
 	}
 	c.ceiling, c.budgets = tier(33, 1904, nil, restartStop)

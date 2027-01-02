@@ -288,6 +288,9 @@ func TestTaskEndStep(t *testing.T) {
 		if _, is := ledgerEvent(n).(port.Cancelled); !is {
 			t.Fatalf("event %T", ledgerEvent(n))
 		}
+		if n.Row != "design-flow#任务的判定表|撤回中" {
+			t.Errorf("row %q, want row 1's", n.Row)
+		}
 		if !slices.Contains(withdrawn(n.Flow), q.No) ||
 			!slices.ContainsFunc(n.Flow, func(w core.FlowWrite) bool {
 				m, ok := w.(core.MailboxWrite)
@@ -319,6 +322,9 @@ func TestTaskEndStep(t *testing.T) {
 		if len(n.Actions) != 1 || n.Actions[0].For != task.ForCompleted {
 			t.Errorf("actions %+v", n.Actions)
 		}
+		if n.Row != "design-flow#任务的判定表|验收中" {
+			t.Errorf("row %q, want row 8's", n.Row)
+		}
 		s = taskSnap(flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes())})
 		if n, _, _ = rules(t, true).NextStep(s, taskObj); len(n.Actions) != 0 {
 			t.Errorf("actions %+v", n.Actions)
@@ -332,6 +338,30 @@ func TestTaskEndStep(t *testing.T) {
 			t.Errorf("event %T, flow %+v, actions %+v", ledgerEvent(n), n.Flow, n.Actions)
 		}
 	})
+}
+
+// TestTaskAwaitsUnreleasedAnswer checks row 7 for a question of the
+// architect that has no answer yet: a verified task that could end waits
+// while the answer is held for the answering side's plan change, and ends
+// once it is released, even before it is delivered.
+func TestTaskAwaitsUnreleasedAnswer(t *testing.T) {
+	answer := func(held bool) coretest.TaskEdit {
+		return func(tv *core.TaskView) {
+			d := core.Delivery{Kind: core.DeliveryAnswer, Ref: "q-1", Session: architect}
+			if held {
+				d.Held, d.HeldFor = true, core.PlanChanges([]ids.ItemID{unitA})
+			}
+			tv.Deliveries = []core.Delivery{d}
+		}
+	}
+	n, ok, err := rules(t, true).NextStep(taskSnap(flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes()), answer(true)}), taskObj)
+	if err != nil || !ok || n.Wait != task.WaitAnswer || n.Ledger != nil {
+		t.Errorf("held: %+v, %v, %v, want the wait of row 7", n, ok, err)
+	}
+	n, ok, err = rules(t, true).NextStep(taskSnap(flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes()), answer(false)}), taskObj)
+	if _, is := ledgerEvent(n).(port.Completed); err != nil || !ok || !is {
+		t.Errorf("released: %+v, %v, %v, want the end of row 8", n, ok, err)
+	}
 }
 
 // TestTaskTakeWithdrawsStale checks that a write-plan entry whose unit has a

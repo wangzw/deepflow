@@ -137,13 +137,13 @@ func withdrawnWaits(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	return n, true
 }
 
-// endStep returns the step that ends task in the ledger, as cancelled or as
-// completed, and closes out after it: the issue, the architect's session, the
+// endStep returns the step that ends task in the ledger, as cancelled by row
+// 1 or as completed by row 8, and closes out after it: the issue, the architect's session, the
 // queue, the mailbox and the task's record. A cancellation while the project
 // is paused keeps the record and leaves the close-out to the resume (design-flow
 // "任务的判定表", row 暂停和恢复项目).
 func endStep(s *core.Snapshot, task ids.ItemID, cancelled bool) core.Next {
-	row, reason, payload, forText := "拆解中、等单元、验收中", "task completed", port.EventPayload(port.Completed{}), ForCompleted
+	row, reason, payload, forText := "验收中", "task completed", port.EventPayload(port.Completed{}), ForCompleted
 	if cancelled {
 		row, reason, payload, forText = "撤回中", "task cancelled", port.Cancelled{}, ForNotPlanned
 	}
@@ -239,17 +239,28 @@ func awaitHold(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	return viewOf(s, task).withStale(s, task, n), true
 }
 
-// awaitAnswer is row 7: a verifying task whose queue has an entry that is
-// not taken yet, or with a pending item its architect raised, waits.
+// awaitAnswer is row 7: a verifying task waits while a question of its
+// architect has no answer yet, a pending item its architect raised has none,
+// or its queue has an entry held back. A question the architect waits on
+// holds back the entry it was handling; one whose answer came is still
+// without it while the answer is held for the answering side's plan change.
 func awaitAnswer(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	task := taskOf(object)
 	v := viewOf(s, task)
-	if !v.held && !architectPending(s, task) {
+	if !v.held && !architectPending(s, task) && !answerHeld(s.Tasks[task]) {
 		return core.Next{}, false
 	}
 	n := next(task, "验收中")
 	n.Wait = WaitAnswer
 	return v.withStale(s, task, n), true
+}
+
+// answerHeld reports whether an answer to a question of t's architect is
+// held for the plan change the answering side returned with it.
+func answerHeld(t *core.TaskView) bool {
+	return t != nil && slices.ContainsFunc(t.Deliveries, func(d core.Delivery) bool {
+		return d.Kind == core.DeliveryAnswer && d.Held && !d.Delivered
+	})
 }
 
 // architectPending reports whether a pending item the architect of task
