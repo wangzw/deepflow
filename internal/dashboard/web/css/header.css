@@ -1,4 +1,5 @@
-/* The page header: one sticky row. Its parts are told apart by element and
+/* The page header: one sticky row, which wraps into more rows when the
+   window is too narrow for it. Its parts are told apart by element and
    ARIA role: the name is a strong, the project switch a group holding links
    and a select, the view tabs a navigation, the language switch a segmented
    group, the conversation button the one button with aria-expanded. Every
@@ -10,14 +11,22 @@ body > header {
   z-index: 5;
   container: header / inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-5);
-  block-size: 52px;
+  gap: 0 var(--space-5);
+  min-block-size: 52px;
   padding-inline: var(--space-5);
   border-block-end: 1px solid var(--line);
   background: var(--surface);
   font-size: var(--text-13);
   white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  body > header {
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
 }
 
 body > header > strong {

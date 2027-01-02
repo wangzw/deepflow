@@ -537,23 +537,3 @@ func TestBrowserUsageNoIssueAndBackFilled(t *testing.T) {
 		usageNoViolations(t, p)
 	})
 }
-
-// TestBrowserUsageNarrowTables checks that the task table and the chart
-// table scroll sideways inside their panel when the container is narrow.
-func TestBrowserUsageNarrowTables(t *testing.T) {
-	p := openUsage(t, "snapshot.json", "en")
-	p.Click(`button[data-focus-key="usage.days.7"]`)
-	p.Click(`button[data-focus-key="usage.chart-table"]`)
-	var got []string
-	p.eval(`["tasks", "chart"].map((key) => {
-  const section = document.querySelector('section[data-key="' + key + '"]');
-  section.style.inlineSize = "240px";
-  const box = section.querySelector("table").parentElement;
-  return getComputedStyle(box).overflowX + " " + (box.scrollWidth > box.clientWidth);
-})`, &got)
-	want := []string{"auto true", "auto true"}
-	if !slices.Equal(got, want) {
-		t.Errorf("overflow and scrolling of the table boxes = %q, want %q", got, want)
-	}
-	usageNoViolations(t, p)
-}

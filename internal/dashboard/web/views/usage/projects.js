@@ -3,7 +3,7 @@
 
 import { ATTR, signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { figures, row } from "./common.js";
+import { figures, row, scrollBox } from "./common.js";
 import { panel } from "./totals.js";
 
 /** Chinese texts of this module. */
@@ -28,7 +28,7 @@ export function projectsPanel(ctx, service, total) {
     key: "projects",
     signature: signature([ctx.lang, service, total]),
     build: () => panel("projects", ctx.t("Projects"), null,
-      el("table", { class: "usage-table" },
+      scrollBox(el("table", { class: "usage-table" },
         el("caption", { class: "usage-caption" }, ctx.t("Projects")),
         el("thead", null, el("tr", null,
           el("th", { scope: "col" }, ctx.t("Project")),
@@ -47,6 +47,6 @@ export function projectsPanel(ctx, service, total) {
             figures(ctx, p.total)))),
         el("tbody", { class: "usage-global" },
           row(ctx, "global", ctx.t("Global assistant sessions"), service.global_assistant)),
-        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total)))),
+        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))), ctx.t("Projects"))),
   };
 }

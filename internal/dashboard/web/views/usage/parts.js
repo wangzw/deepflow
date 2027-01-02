@@ -4,7 +4,7 @@
 
 import { signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { figures, row } from "./common.js";
+import { figures, row, scrollBox } from "./common.js";
 import { figure, panel } from "./totals.js";
 
 const PART_NAMES = Object.freeze({
@@ -41,7 +41,7 @@ export function partsPanel(ctx, project, total) {
     key: "parts",
     signature: signature([ctx.lang, parts.map((p) => [p.part, p.usage]), total, tasksEnded, unitsEnded, average]),
     build: () => panel("parts", ctx.t("Parts"), null,
-      el("table", { class: "usage-table" },
+      scrollBox(el("table", { class: "usage-table" },
         el("caption", { class: "usage-caption" }, ctx.t("Parts")),
         el("thead", null, el("tr", null,
           el("th", { scope: "col" }, ctx.t("Part")),
@@ -51,7 +51,7 @@ export function partsPanel(ctx, project, total) {
           el("th", { scope: "col" }, ctx.t("Duration")))),
         el("tbody", null, parts.map((p) =>
           row(ctx, p.part, Object.hasOwn(PART_NAMES, p.part) ? ctx.t(PART_NAMES[p.part]) : String(p.part), p.usage))),
-        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))),
+        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))), ctx.t("Parts")),
       el("dl", { class: "usage-figures" },
         figure("tasks_ended", ctx.t("Tasks ended"), ctx.fmt.number(tasksEnded), null),
         figure("units_ended", ctx.t("Units ended"), ctx.fmt.number(unitsEnded), null)),

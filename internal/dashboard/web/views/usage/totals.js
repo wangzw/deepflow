@@ -4,7 +4,7 @@
 
 import { ATTR, signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { CATEGORY_NAMES, categoryName, percent, tokenSum } from "./common.js";
+import { CATEGORY_NAMES, categoryName, percent, scrollBox, tokenSum } from "./common.js";
 
 const DAYS = [[1, "1 day"], [7, "7 days"], [30, "30 days"]];
 
@@ -163,7 +163,7 @@ export function categoriesPanel(ctx, summary, metric) {
     key: "categories",
     signature: signature([ctx.lang, metric, categories]),
     build: () => panel("categories", ctx.t("Categories"), null,
-      el("table", { class: "usage-categories" },
+      scrollBox(el("table", { class: "usage-categories" },
         el("thead", null, el("tr", null,
           el("th", { scope: "col" }, ctx.t("Category")),
           el("th", { scope: "col" }, ctx.t("Tokens")),
@@ -186,7 +186,7 @@ export function categoriesPanel(ctx, summary, metric) {
                 "aria-label": ctx.t(byCost ? "{category}: share of estimated cost" : "{category}: share of tokens",
                   { category: name }),
               })));
-        })))),
+        }))), ctx.t("Categories"))),
   };
 }
 

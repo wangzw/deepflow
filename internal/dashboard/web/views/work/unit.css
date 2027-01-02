@@ -1,5 +1,6 @@
 /* The unit card of the work view. The shared classes (row, pill, tag,
-   progress) come from the skeleton; only work- classes are defined here. */
+   progress) come from the skeleton; only work- classes are defined here,
+   and a shared class is overridden only inside one of them. */
 
 .work-card {
   list-style: none;
@@ -96,6 +97,10 @@
 
 .work-reason > p {
   margin: 0;
+}
+
+.work-hold .pill {
+  white-space: normal;
 }
 
 .work-unmet .work-met {
