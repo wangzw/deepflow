@@ -181,11 +181,10 @@ func (m *markdownWriter) blocks(parent ast.Node, lists, quotes int) {
 // ends, escaped as one paragraph. After a tab on its line goldmark counts the
 // tab's columns into the position of n, so such a line is written whole.
 func (m *markdownWriter) sourceBlock(n ast.Node) {
-	start := n.Pos()
+	start := m.start(n)
 	if start < 0 {
 		return
 	}
-	start = min(start, len(m.src))
 	if line := bytes.LastIndexByte(m.src[:start], '\n') + 1; bytes.IndexByte(m.src[line:start], '\t') >= 0 {
 		start = line
 	}
@@ -194,22 +193,77 @@ func (m *markdownWriter) sourceBlock(n ast.Node) {
 	m.str("</p>")
 }
 
+// start returns the offset where block n starts. After a container marker that
+// took part of a tab, goldmark counts the tab's remaining columns into the
+// position of the block opened next, which then starts at the first byte other
+// than a space after that tab, one to three bytes before its position; for an
+// empty block that position lies on the next line. The tab lies after the
+// last line of the block before n, or on the line of n's parent.
+func (m *markdownWriter) start(n ast.Node) int {
+	lo := max(n.Pos()-4, 0)
+	if s := n.PreviousSibling(); s != nil {
+		lo = max(lo, lineEnd(m.src, min(max(m.lastByte(s), 0), len(m.src)))+1)
+	} else if a := n.Parent(); a != nil && lo < min(a.Pos(), len(m.src)) {
+		lo += bytes.LastIndexByte(m.src[lo:min(a.Pos(), len(m.src))], '\n') + 1
+	}
+	return m.marker(n, lo)
+}
+
+// marker returns the first byte other than a space after a tab at or after lo
+// and one to three bytes before the position of block n, or that position.
+func (m *markdownWriter) marker(n ast.Node, lo int) int {
+	p := min(n.Pos(), len(m.src))
+	for t := p - 2; t >= max(p-4, lo); t-- {
+		if m.src[t] != '\t' {
+			continue
+		}
+		r := t + 1
+		for r < p && m.src[r] == ' ' {
+			r++
+		}
+		if r < p && m.src[r] != '\t' && m.src[r] != '\n' {
+			return r
+		}
+	}
+	return p
+}
+
+// lastByte returns an offset on the last line of block n, or -1.
+func (m *markdownWriter) lastByte(n ast.Node) int {
+	last := -1
+	for c := n; c != nil && c.Type() == ast.TypeBlock; c = c.LastChild() {
+		switch c := c.(type) {
+		case *ast.Blockquote, *ast.List, *ast.ListItem:
+			last = max(last, m.marker(c, 0))
+		case *ast.HTMLBlock:
+			last = max(last, c.Pos(), c.ClosureLine.Stop-1)
+		default:
+			last = max(last, c.Pos())
+		}
+		if lines := c.Lines(); lines.Len() > 0 {
+			last = max(last, lines.At(lines.Len()-1).Stop-1)
+		}
+	}
+	return last
+}
+
 // blockEnd returns the offset where block n ends: the end of the line of its
 // last content, or of the next line when that is not blank and lies before the
 // next block: a closing fence, HTML end line or setext underline.
 func (m *markdownWriter) blockEnd(n ast.Node) int {
 	last := 0
 	for c := n; c != nil && c.Type() == ast.TypeBlock; c = c.LastChild() {
-		last = max(last, c.Pos())
 		if lines := c.Lines(); lines.Len() > 0 {
 			last = max(last, lines.At(lines.Len()-1).Stop-1)
+		} else {
+			last = max(last, m.start(c))
 		}
 	}
 	end := lineEnd(m.src, min(last, len(m.src)))
 	next := len(m.src)
 	for a := n; a != nil; a = a.Parent() {
 		if s := a.NextSibling(); s != nil {
-			next = min(s.Pos(), next)
+			next = min(m.start(s), next)
 			break
 		}
 	}
