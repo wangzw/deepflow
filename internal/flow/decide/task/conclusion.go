@@ -41,6 +41,13 @@ func MatterID(e core.QueueEntry) string {
 // The mark that brings the runs marked to the limit of runs without a valid
 // result records the stall that stops resuming the session, as returned
 // says.
+//
+// The count differs from the design's, which counts the session's runs in a
+// row and starts again after a retry (design-flow "上限和策略参数",
+// "错误与失败语义"): the marks belong to the task and only a conclusion
+// clears them. After a retry the count does not start again, and the limit
+// here counts only the marks, not the runs without a valid result between
+// them, so a row that mixes both kinds is undercounted.
 func Rehand(s *core.Snapshot, task ids.ItemID, e core.QueueEntry, run ids.RunID) core.Fragment {
 	e.Taken, e.HeldBack = run, nil
 	return core.Fragment{Flow: append([]core.FlowWrite{core.QueueWrite{Task: task, Entry: e}}, returned(s, task, run)...)}
