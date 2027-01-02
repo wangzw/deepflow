@@ -36,15 +36,15 @@ func (viewKind) Descriptor() querykind.Descriptor {
 			{Name: "paused", Type: querykind.FieldBoolean, Description: "True while the project's train is paused."},
 			{Name: "paused_since", Type: querykind.FieldTime, Description: "When the pause began; null when not paused."},
 			{Name: "sandbox", Type: querykind.FieldObject, Description: "Why the project sandbox cannot be used; null when it can."},
-			{Name: "branches", Type: querykind.FieldList, Description: "State of each target branch: tip, breakage, next base and last landing; cut to a size budget."},
+			{Name: "branches", Type: querykind.FieldList, Description: "State of each target branch: tip, breakage, next base and last landing, and train_count, entries_count, blockers_count and urgent_waits_count, the branch's whole numbers of segments, entries, blockers and urgent waits whatever the cut of those lists; cut to a size budget."},
 			{Name: "branches_total", Type: querykind.FieldInteger, Description: "Number of target branches, cut or not."},
-			{Name: "train", Type: querykind.FieldList, Description: "Unfinished segments of every target branch in train order, each with its target and what it waits for; cut to a size budget."},
+			{Name: "train", Type: querykind.FieldList, Description: "Unfinished segments of every target branch in train order, each with its target and what it waits for; the size budget applies to the whole list in target-branch order, so later branches are cut first."},
 			{Name: "train_total", Type: querykind.FieldInteger, Description: "Number of unfinished segments, cut or not."},
-			{Name: "entries", Type: querykind.FieldList, Description: "Unfinished entries of every target branch in train order, each with its target, waiting, waits and queue position; cut to a size budget."},
+			{Name: "entries", Type: querykind.FieldList, Description: "Unfinished entries of every target branch in train order, each with its target, waiting, waits and queue position; the size budget applies to the whole list in target-branch order, so later branches are cut first."},
 			{Name: "entries_total", Type: querykind.FieldInteger, Description: "Number of unfinished entries, cut or not."},
-			{Name: "blockers", Type: querykind.FieldList, Description: "Entries that hold up a train, each with its target; cut to a size budget."},
+			{Name: "blockers", Type: querykind.FieldList, Description: "Entries that hold up a train, each with its target; the size budget applies to the whole list in target-branch order, so later branches are cut first."},
 			{Name: "blockers_total", Type: querykind.FieldInteger, Description: "Number of blockers, cut or not."},
-			{Name: "urgent_waits", Type: querykind.FieldList, Description: "Urgent entries whose dependencies have not landed during a breakage, with their target; cut to a size budget."},
+			{Name: "urgent_waits", Type: querykind.FieldList, Description: "Urgent entries whose dependencies have not landed during a breakage, with their target; the size budget applies to the whole list in target-branch order, so later branches are cut first."},
 			{Name: "urgent_waits_total", Type: querykind.FieldInteger, Description: "Number of urgent waits, cut or not."},
 		},
 		Filters: projectFilters(),
@@ -101,6 +101,7 @@ func viewRecord(project ids.ProjectID, v train.TrainView) (querykind.Record, err
 		branches = append(branches, map[string]any{
 			"target": target, "tip": b.Tip, "exists": b.Exists, "broken": b.Broken, "failed_commit": b.FailedCommit,
 			"last_passed": b.LastPassed, "broken_since": optTime(b.BrokenSince), "next_base": b.NextBase, "last_landed": landed,
+			"train_count": len(b.Train), "entries_count": len(b.Entries), "blockers_count": len(b.Blockers), "urgent_waits_count": len(b.UrgentWaits),
 		})
 		for _, s := range b.Train {
 			m, err := segmentEntry(target, s)

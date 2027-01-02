@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -205,4 +206,57 @@ func TestViewKind(t *testing.T) {
 			t.Errorf("Get with a failing reader = %v, want a module failure wrapping the reader's error", err)
 		}
 	})
+}
+
+// TestViewBranchCounts checks that each branch of a view carries the whole
+// numbers of its lists whatever the cut of the five lists, and that the
+// descriptions say how the cut is made.
+func TestViewBranchCounts(t *testing.T) {
+	f := newFixture(t)
+	view := scriptedView()
+	for i := range 300 {
+		e := view.Branches[0].Entries[0]
+		e.Seq = int64(i + 10)
+		e.ID = train.EntryID(fmt.Sprintf("e%d", e.Seq))
+		view.Branches[0].Entries = append(view.Branches[0].Entries, e)
+	}
+	release := &view.Branches[1]
+	release.Train = view.Branches[0].Train
+	release.Entries = view.Branches[0].Entries[:2]
+	release.Blockers = append(view.Branches[0].Blockers, view.Branches[0].Blockers...)
+	release.UrgentWaits = view.Branches[0].UrgentWaits
+	k := querykinds.ViewKind(f.store, &traintest.Fake{TrainViewFunc: func(context.Context, *gorm.DB, ids.ProjectID) (train.TrainView, error) {
+		return view, nil
+	}})
+	rec, err := k.Get(f.ctx, nil, string(projectA))
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	m := decoded(t, rec)
+	if kept := m["entries"].([]any); len(kept) >= 301 {
+		t.Fatalf("%d entries kept, want the list cut", len(kept))
+	}
+	for i, want := range []struct{ train, entries, blockers, urgent int }{{1, 301, 1, 1}, {1, 2, 2, 1}} {
+		wantValue(t, m, want.train, "branches", i, "train_count")
+		wantValue(t, m, want.entries, "branches", i, "entries_count")
+		wantValue(t, m, want.blockers, "branches", i, "blockers_count")
+		wantValue(t, m, want.urgent, "branches", i, "urgent_waits_count")
+	}
+	wantValue(t, m, 303, "entries_total")
+	wantValue(t, m, 3, "blockers_total")
+
+	for _, field := range k.Descriptor().Fields {
+		switch field.Name {
+		case "train", "entries", "blockers", "urgent_waits":
+			if !strings.Contains(field.Description, "whole list in target-branch order") {
+				t.Errorf("description of %s = %q, want the cut of the whole list in target-branch order", field.Name, field.Description)
+			}
+		case "branches":
+			for _, name := range []string{"train_count", "entries_count", "blockers_count", "urgent_waits_count"} {
+				if !strings.Contains(field.Description, name) {
+					t.Errorf("description of branches = %q, want it to name %s", field.Description, name)
+				}
+			}
+		}
+	}
 }

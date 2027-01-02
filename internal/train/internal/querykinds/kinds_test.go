@@ -272,3 +272,18 @@ func TestKindsTenantAndTransaction(t *testing.T) {
 		}
 	})
 }
+
+// TestKindsRefuseNonPositiveLimit checks that every kind refuses a limit
+// below 1 with an error naming the limit, and does not panic on a store
+// that has matching records.
+func TestKindsRefuseNonPositiveLimit(t *testing.T) {
+	f := newFixture(t)
+	for _, k := range trainKinds(t, f) {
+		for _, limit := range []int{0, -1} {
+			_, err := k.List(f.ctx, nil, querykind.ListRequest{Limit: limit})
+			if !errors.Is(err, querykind.ErrInvalidFilter) || !strings.Contains(err.Error(), "limit") {
+				t.Errorf("%s with limit %d: error %v, want ErrInvalidFilter naming the limit", k.Descriptor().Name, limit, err)
+			}
+		}
+	}
+}

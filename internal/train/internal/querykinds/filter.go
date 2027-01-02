@@ -19,6 +19,14 @@ import (
 // the store's filters read as no condition; every error wraps
 // querykind.ErrInvalidFilter and names the key.
 
+// checkLimit refuses a limit below 1, which no page can hold.
+func checkLimit(limit int) error {
+	if limit < 1 {
+		return fmt.Errorf("%w: limit %d is below 1", querykind.ErrInvalidFilter, limit)
+	}
+	return nil
+}
+
 func invalidKey(key, format string, args ...any) error {
 	return fmt.Errorf("%w: key %q: %s", querykind.ErrInvalidFilter, key, fmt.Sprintf(format, args...))
 }

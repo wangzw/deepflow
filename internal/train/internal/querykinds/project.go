@@ -95,6 +95,9 @@ func readProject(ctx context.Context, s store.ReadRepository, tx *gorm.DB, proje
 // listProjects lists the projects as the kind described by d, in project id
 // order, paging in memory since a project has one row.
 func listProjects(ctx context.Context, s store.ReadRepository, tx *gorm.DB, d querykind.Descriptor, req querykind.ListRequest) (querykind.Page, error) {
+	if err := checkLimit(req.Limit); err != nil {
+		return querykind.Page{}, err
+	}
 	if err := querykind.CheckFilter(d, req.Filter); err != nil {
 		return querykind.Page{}, err
 	}
@@ -183,7 +186,7 @@ func setTexts[T ~string](m map[string]any, key string, list []T, budget int) err
 
 func projectRecord(p store.ProjectRecord, targets []store.TargetRecord) (querykind.Record, error) {
 	params := map[string]any{
-		"basic_check_command": p.Params.BasicCheckCommand,
+		"basic_check_command": cutText(p.Params.BasicCheckCommand, detailTextLimit),
 		"max_segments":        p.Params.MaxSegments,
 		"check_poll_interval": p.Params.CheckPollInterval.String(),
 		"max_check_retries":   p.Params.MaxCheckRetries,

@@ -107,3 +107,27 @@ func (r eventFailingReads) Events(context.Context, *gorm.DB, ids.ProjectID, int6
 func (r eventFailingReads) EventPage(context.Context, *gorm.DB, store.EventFilter, *store.Position, int) ([]train.Event, int, error) {
 	return nil, 0, r.err
 }
+
+// TestEventTargetFilterBranchEvents checks that the target filter returns
+// the events of the boarding entries of the target and the events that
+// belong to the target branch, but no sandbox event, and that the total is
+// the number of rows.
+func TestEventTargetFilterBranchEvents(t *testing.T) {
+	f := newFixture(t)
+	err := f.store.Transact(f.ctx, func(ctx context.Context, tx *gorm.DB) error {
+		_, err := f.store.AppendEvents(ctx, tx, projectA, []train.Event{
+			{Kind: train.EventLandedContentGone, At: at(60), Payload: train.LandedContentGonePayload{Target: "main", OldTip: commit('2'), NewTip: commit('3')}},
+			{Kind: train.EventLandedContentGone, At: at(61), Payload: train.LandedContentGonePayload{Target: "other", OldTip: commit('2'), NewTip: commit('3')}},
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("AppendEvents: %v", err)
+	}
+	k := querykinds.EventKind(f.store)
+	a := func(n string) string { return recID(projectA, n) }
+	want := []string{a("1"), a("2"), a("3"), a("4"), a("7"), recID(projectB, "2")}
+	wantList(t, f.ctx, k, `{"target": "main"}`, want)
+	wantList(t, f.ctx, k, `{"target": "other"}`, []string{a("8")})
+	wantList(t, f.ctx, k, `{"target": "release", "kind": "target-recovered"}`, nil)
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,4 +282,22 @@ func TestProjectKind(t *testing.T) {
 		}
 		wantValue(t, m, "release/0000", "targets", 0, "target")
 	})
+}
+
+// TestProjectCommandCut checks that the basic check command of a project is
+// cut like the other texts of a record.
+func TestProjectCommandCut(t *testing.T) {
+	f := newFixture(t)
+	long := ids.ProjectID("00000000-0000-4000-8000-0000000000d2")
+	params := train.DefaultParams()
+	params.BasicCheckCommand = strings.Repeat("make check ", 1000)
+	f.put(t, f.ctx, seed{project: long, params: params})
+	rec, err := querykinds.ProjectKind(f.store).Get(f.ctx, nil, string(long))
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	got, _ := decoded(t, rec)["params"].(map[string]any)["basic_check_command"].(string)
+	if len(got) == 0 || len(got) > 4<<10 || !strings.HasPrefix(params.BasicCheckCommand, got) {
+		t.Errorf("basic_check_command has %d bytes, want a non-empty prefix of at most 4 KiB", len(got))
+	}
 }

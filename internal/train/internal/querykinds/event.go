@@ -48,13 +48,16 @@ func (eventKind) Descriptor() querykind.Descriptor {
 		Filters: []querykind.Filter{
 			{Name: "project", Type: querykind.FieldID, Description: "The project.", Multiple: true},
 			{Name: "kind", Type: querykind.FieldString, Description: "What the event reports.", Multiple: true, Values: values},
-			{Name: "target", Type: querykind.FieldString, Description: "The target branch of the event's boarding entry.", Multiple: true},
+			{Name: "target", Type: querykind.FieldString, Description: "The target branch: matches the events of boarding entries on it and the target-broken, target-recovered and landed-content-gone events of the branch; never a sandbox event.", Multiple: true},
 		},
 	}
 }
 
 func (k eventKind) List(ctx context.Context, tx *gorm.DB, req querykind.ListRequest) (querykind.Page, error) {
 	d := k.Descriptor()
+	if err := checkLimit(req.Limit); err != nil {
+		return querykind.Page{}, err
+	}
 	if err := querykind.CheckFilter(d, req.Filter); err != nil {
 		return querykind.Page{}, err
 	}

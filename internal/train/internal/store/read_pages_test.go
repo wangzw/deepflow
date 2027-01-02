@@ -378,7 +378,63 @@ func TestEventPage(t *testing.T) {
 		{"projects", store.EventFilter{Projects: []ids.ProjectID{pageB}}, []string{"b1", "b2"}},
 		{"kinds", store.EventFilter{Kinds: []train.EventKind{train.EventYielded, train.EventTargetRecovered}}, []string{"a1", "a3", "a4", "b1"}},
 		{"empty kinds", store.EventFilter{Kinds: []train.EventKind{}}, nil},
-		{"targets", store.EventFilter{Targets: []string{"main"}}, []string{"a1", "b1"}},
+		{"targets", store.EventFilter{Targets: []string{"main"}}, []string{"a1", "a2", "a4", "b1", "b2"}},
+		{"release target", store.EventFilter{Targets: []string{"release"}}, []string{"a3"}},
+	}, func(f store.EventFilter, after *store.Position, limit int) ([]train.Event, int, error) {
+		return r.store.EventPage(r.first, nil, f, after, limit)
+	})
+}
+
+// TestEventPageTargetBranchEvents checks that a target filter of EventPage
+// selects the events of the boarding entries of the target and the events
+// that belong to the target branch itself, whose target is in the payload,
+// and never a sandbox event; the count agrees with the rows.
+func TestEventPageTargetBranchEvents(t *testing.T) {
+	r := openPageRig(t)
+	entry := func(target string) *train.EntryRef {
+		return &train.EntryRef{Unit: "unit-e", Approval: "approval", Target: target}
+	}
+	events := map[ids.ProjectID][]train.Event{
+		pageA: {
+			{Kind: train.EventYielded, At: at(1), Entry: entry("main"), Payload: train.YieldedPayload{Cause: train.YieldHold}},
+			{Kind: train.EventTargetBroken, At: at(2), Payload: train.TargetBrokenPayload{Target: "release"}},
+			{Kind: train.EventLandedContentGone, At: at(3), Payload: train.LandedContentGonePayload{Target: "main", OldTip: "old", NewTip: "new"}},
+			{Kind: train.EventSandboxUnusable, At: at(4), Payload: train.SandboxUnusablePayload{Cause: train.SandboxCredentialsMissing}},
+			{Kind: train.EventTargetRecovered, At: at(5), Payload: train.TargetRecoveredPayload{Target: "main"}},
+			{Kind: train.EventYielded, At: at(6), Entry: entry("release"), Payload: train.YieldedPayload{Cause: train.YieldHold}},
+		},
+		pageB: {
+			{Kind: train.EventLandedContentGone, At: at(1), Payload: train.LandedContentGonePayload{Target: "main", OldTip: "old", NewTip: "new"}},
+			{Kind: train.EventTargetBroken, At: at(2), Payload: train.TargetBrokenPayload{Target: "other"}},
+		},
+	}
+	err := r.store.Transact(r.first, func(ctx context.Context, tx *gorm.DB) error {
+		var errs []error
+		for _, project := range []ids.ProjectID{pageA, pageB} {
+			_, appendErr := r.store.AppendEvents(ctx, tx, project, events[project])
+			errs = append(errs, appendErr)
+		}
+		return errors.Join(errs...)
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	var all []train.Event
+	for _, project := range []ids.ProjectID{pageA, pageB} {
+		read, err := r.store.Events(r.first, nil, project, 0, 100)
+		if err != nil {
+			t.Fatalf("Events of %s: %v", project, err)
+		}
+		all = append(all, read...)
+	}
+	checkPageCases(t, "EventPage", all, eventPosition, []pageCase[store.EventFilter]{
+		{"main", store.EventFilter{Targets: []string{"main"}}, []string{"a1", "a3", "a5", "b1"}},
+		{"release", store.EventFilter{Targets: []string{"release"}}, []string{"a2", "a6"}},
+		{"both", store.EventFilter{Targets: []string{"main", "release"}}, []string{"a1", "a2", "a3", "a5", "a6", "b1"}},
+		{"no target", store.EventFilter{Targets: []string{}}, nil},
+		{"unknown target", store.EventFilter{Targets: []string{"none"}}, nil},
+		{"target and kind", store.EventFilter{Targets: []string{"main"}, Kinds: []train.EventKind{train.EventLandedContentGone}}, []string{"a3", "b1"}},
+		{"target and project", store.EventFilter{Targets: []string{"main"}, Projects: []ids.ProjectID{pageB}}, []string{"b1"}},
 	}, func(f store.EventFilter, after *store.Position, limit int) ([]train.Event, int, error) {
 		return r.store.EventPage(r.first, nil, f, after, limit)
 	})

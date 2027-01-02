@@ -45,6 +45,9 @@ func (baseCheckKind) Descriptor() querykind.Descriptor {
 
 func (k baseCheckKind) List(ctx context.Context, tx *gorm.DB, req querykind.ListRequest) (querykind.Page, error) {
 	d := k.Descriptor()
+	if err := checkLimit(req.Limit); err != nil {
+		return querykind.Page{}, err
+	}
 	if err := querykind.CheckFilter(d, req.Filter); err != nil {
 		return querykind.Page{}, err
 	}

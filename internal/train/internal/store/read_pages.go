@@ -36,7 +36,10 @@ type Position struct {
 type EventFilter struct {
 	Projects []ids.ProjectID
 	Kinds    []train.EventKind
-	// Targets holds the target branches of the events' boarding entries.
+	// Targets holds the target branches of the events: those of the boarding
+	// entries of entry events and those in the payload of target-broken,
+	// target-recovered and landed-content-gone events. A sandbox event has no
+	// target.
 	Targets []string
 }
 
@@ -112,8 +115,16 @@ func (s *Store) BaseCheckPage(ctx context.Context, tx *gorm.DB, f BaseCheckFilte
 }
 
 func (f EventFilter) where(q *gorm.DB) *gorm.DB {
-	return whereIn(whereIn(whereIn(q, "project_id", f.Projects), "kind", f.Kinds), "entry_target", f.Targets)
+	q = whereIn(whereIn(q, "project_id", f.Projects), "kind", f.Kinds)
+	if f.Targets == nil {
+		return q
+	}
+	return q.Where("(entry_target IN ? OR (kind IN ? AND json_extract(payload, '$.Target') IN ?))", f.Targets, targetPayloadKinds, f.Targets)
 }
+
+// targetPayloadKinds are the kinds of the events that belong to a target
+// branch and carry its name in the payload.
+var targetPayloadKinds = []train.EventKind{train.EventTargetBroken, train.EventTargetRecovered, train.EventLandedContentGone}
 
 func (f BaseCheckFilter) where(q *gorm.DB) *gorm.DB {
 	q = whereIn(q, "project_id", f.Projects)
