@@ -264,8 +264,9 @@ func (g *gatherer) checkout() error {
 			Step: steps.CheckoutRequest{Repo: info.Root, URL: url, Target: target, Checkout: path.Join(info.Root, checkoutsRoot, target)},
 		})
 		if err != nil {
-			// The step may have started: it is redone under a new key.
-			return &halt{classified(core.StatusFailed, "the checkout step failed", err)}
+			// A runner error is no ending of the step (design-flow
+			// "执行和结局"), so the start keeps its key.
+			return failed("the checkout step failed", err)
 		}
 		if o := stepOutcome(res); o != nil {
 			return &halt{o}

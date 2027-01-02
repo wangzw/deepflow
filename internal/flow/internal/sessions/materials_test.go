@@ -298,8 +298,8 @@ func TestCheckout(t *testing.T) {
 
 // TestCheckoutStepEndings checks the outcome of a start whose checkout did
 // not give its result: one case per ending, the step's cause copied, and
-// nothing started only for a step that did not start, a step that ran being
-// redone under a new key.
+// nothing started only for a step that did not start and for a runner error,
+// which is no ending of the step; a step that ran is redone under a new key.
 func TestCheckoutStepEndings(t *testing.T) {
 	const secret = "/var/lib/deepflow/secret"
 	errorDoc := &steps.Document{
@@ -339,11 +339,11 @@ func TestCheckoutStepEndings(t *testing.T) {
 	t.Run("runner error", func(t *testing.T) {
 		e := newEnv(t)
 		e.steps.RunFunc = func(context.Context, steprun.Request) (steprun.Result, error) {
-			return steprun.Result{}, errors.New("exec: " + secret)
+			return steprun.Result{}, fmt.Errorf("steprun: checkout: starting the step: %w: %s", port.ErrIdempotencyConflict, secret)
 		}
 		o := notStarted(t, e, core.SessionBrief{Purpose: core.PurposeArchitectWork, Checkout: true}, core.StatusFailed, false, "")
-		if strings.Contains(o.Detail, secret) || !strings.HasSuffix(o.Detail, ": failed") || o.NothingStarted {
-			t.Errorf("outcome %+v, want the error's class in the Detail and the step possibly started", o)
+		if strings.Contains(o.Detail, secret) || !strings.HasPrefix(o.Detail, "the checkout step failed: ") || !o.NothingStarted {
+			t.Errorf("outcome %+v, want the error's class in the Detail and the key kept", o)
 		}
 	})
 }

@@ -108,11 +108,12 @@ func New(cfg Config) (*Starter, error) {
 // the outcome of the execution. A resume whose session has ended starts a new
 // session under ex.Key followed by "/new". A failure before agent is called,
 // resent or not, and one agent did not start say nothing started, so the
-// start is retried under the same key; a checkout step that ran and failed,
-// or whose runner erred, is redone under a new key. An error is a defect: b
-// does not fit a (wrapping ErrInvalid), a material has no plain file name of
-// its own, a credential name is empty or repeated, or agent answered
-// port.ErrKeyConflict, port.ErrInvalidRequest or port.ErrUnknownSession.
+// start is retried under the same key, also when the checkout's runner
+// erred; a checkout step that ran and failed is redone under a new key. An
+// error is a defect: b does not fit a (wrapping ErrInvalid), a material has
+// no plain file name of its own, a credential name is empty or repeated, or
+// agent answered port.ErrKeyConflict, port.ErrInvalidRequest or
+// port.ErrUnknownSession.
 // Before agent, Start reads a resumed session's runs and takes the materials
 // in this order: the hook, the plan copy, the checkouts, the reads and
 // material files, the credentials. It opens no transaction and calls
