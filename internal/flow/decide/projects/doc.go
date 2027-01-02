@@ -1,4 +1,4 @@
-// Package projects holds the rules of the inputs about a project's own
-// settings: its grants, its instructions and its policy parameters, with the
-// identifiers and action keys they give. It is pure.
+// Package projects holds the pure rules of a project's grants, instructions,
+// policy, dedicated sandbox and target-branch fetches, with their identifiers
+// and action keys, and RecordAnswer for answers to pending items.
 package projects
