@@ -108,7 +108,7 @@
 - 跨项目的报告：内容、进展、受理的结论和出自它的任务，发起方和受理方都查得到。
 - 各项目的策略参数和运行中的 engineer 数；用户每次暂停项目的起止时刻；是否停止派发、停止的各个原因、起止时刻和下一次再试的时刻。停止派发的原因用 [reconcile 的共用标记](design-reconcile.md#停滞的清单)写，即 `login-expired`、`usage-limit`、`platform-token` 和 `sandbox-backend`。
 
-这些查询都可以在调用方给出的只读事务里执行。引擎另提供[等变化](../../glossary.md)的方法，由 `dashboard` 和 `intake` 使用，约定见 [dashboard 的等变化](design-dashboard.md#等变化)。
+这些查询都可以在调用方给出的只读事务里执行。引擎的每张表另登记了[查询的种类](design-intake.md#查询的种类)，给 `intake` 的查询工具列出和取一条，同样在调用方给出的只读事务里执行。引擎另提供[等变化](../../glossary.md)的方法，由 `dashboard` 和 `intake` 使用，约定见 [dashboard 的等变化](design-dashboard.md#等变化)。
 
 ### 会话交回的结果
 
@@ -1750,5 +1750,5 @@ architect 对报告的答复与引擎的操作对应如下：
 | 跨项目的依赖和提问 | 未实现 | — |
 | 跨项目的报告和受理 | 未实现 | — |
 | 上限和策略参数 | 部分实现 | `internal/flow/decide/loops`：从记录数出循环的轮数，到上限时的搁置、队列里的事和第二次起的待定事项。其余各循环的计数和策略参数的设定待实现 |
-| 给 `intake` 的控制和查询，提出停住的运行的操作 | 部分实现 | `internal/flow`、`internal/flow/flowtest`：控制、流、停住的运行、状态查询和记录查询的类型及替身；`internal/flow/internal/service`：执行控制，按位置读控制的结果和答复，提出和撤掉停住的运行，等变化；`internal/flow/internal/queries`：需求、授权、项目的指示和跨项目的报告的记录，挡住合并列车的单元，用户没有生效的撤销，动作记录，停滞记录和暂缓的输入，处理位置，各项目的策略参数、暂停、停止派发、运行中的 engineer 数和不会满足的依赖，助理会话的策略参数。条目的现状，会话的队列和会话在等什么，各表的查询种类待实现 |
+| 给 `intake` 的控制和查询，提出停住的运行的操作 | 部分实现 | `internal/flow`、`internal/flow/flowtest`：控制、流、停住的运行、状态查询和记录查询的类型及替身；`internal/flow/internal/service`：执行控制，按位置读控制的结果和答复，提出和撤掉停住的运行，等变化；`internal/flow/internal/queries`：需求、授权、项目的指示和跨项目的报告的记录，挡住合并列车的单元，用户没有生效的撤销，动作记录，停滞记录和暂缓的输入，处理位置，各项目的策略参数、暂停、停止派发、运行中的 engineer 数和不会满足的依赖，助理会话的策略参数；`internal/flow/internal/querykinds`：每张表的查询种类，带列出和取一条的方法。条目的现状，会话的队列和会话在等什么待实现 |
 | 脚本步骤 | 已实现 | `internal/flow/steps`：十个子命令、它们的命令行和结果的两端；`cmd/deepflow-step` 的子命令表；`internal/flow/internal/steprun`：恢复专用沙箱，经 `exec` 启动步骤，等它结束，读出结果，归入“执行和结局”里的各种结局 |

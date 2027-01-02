@@ -12,13 +12,6 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/internal/store/storetest"
 )
 
-// notCovered lists the flow tables no kind of Kinds() covers yet.
-var notCovered = []string{
-	"flow_branch_faults", "flow_deliveries", "flow_dispatch_queue", "flow_hold_marks",
-	"flow_plan_batch_members", "flow_plan_batches", "flow_queue_items", "flow_task_records",
-	"flow_train_reports", "flow_train_units", "flow_unit_records", "flow_worktrees",
-}
-
 // TestKindDescriptorsValid checks every kind of Kinds(): a valid descriptor
 // of module flow over flow's tables in the caller's transaction, each filter
 // accepted by CheckFilter and by List, and the names, sorted and unique.
@@ -61,8 +54,10 @@ func TestKindDescriptorsValid(t *testing.T) {
 		t.Errorf("kind names %v are not sorted and unique", names)
 	}
 	if want := []string{
-		"flow.action", "flow.control", "flow.dispatch_stop", "flow.grant", "flow.input", "flow.instruction",
-		"flow.pause", "flow.policy", "flow.position", "flow.report", "flow.requirement", "flow.stall", "flow.timer",
+		"flow.action", "flow.branch_fault", "flow.control", "flow.delivery", "flow.dispatch_entry",
+		"flow.dispatch_stop", "flow.grant", "flow.input", "flow.instruction", "flow.pause", "flow.plan_batch",
+		"flow.policy", "flow.position", "flow.queue_item", "flow.report", "flow.requirement", "flow.stall",
+		"flow.task_record", "flow.timer", "flow.train_unit", "flow.unit_record", "flow.worktree",
 	}; !slices.Equal(names, want) {
 		t.Errorf("kind names = %v, want %v", names, want)
 	}
@@ -84,8 +79,7 @@ func sampleFilterValue(f querykind.Filter) any {
 }
 
 // TestKindsCoverFlowTables checks that the kinds of Kinds() cover every flow
-// table of the migrated database except those of notCovered, which are all
-// flow tables that no kind covers.
+// table of the migrated database, each once.
 func TestKindsCoverFlowTables(t *testing.T) {
 	var stored []string
 	err := storetest.Open(t).Raw(
@@ -97,19 +91,7 @@ func TestKindsCoverFlowTables(t *testing.T) {
 	if len(stored) == 0 {
 		t.Fatal("no flow tables in the migrated database")
 	}
-	kinds := querykinds.Kinds()
-	for _, table := range notCovered {
-		if !slices.Contains(stored, table) {
-			t.Errorf("%s is listed as not covered but is not a flow table", table)
-		}
-		for _, k := range kinds {
-			if slices.Contains(k.Descriptor().Tables, table) {
-				t.Errorf("%s is listed as not covered but %s covers it", table, k.Descriptor().Name)
-			}
-		}
-	}
-	covered := slices.DeleteFunc(stored, func(table string) bool { return slices.Contains(notCovered, table) })
-	if err := querykind.Coverage(covered, kinds); err != nil {
+	if err := querykind.Coverage(stored, querykinds.Kinds()); err != nil {
 		t.Error(err)
 	}
 }
