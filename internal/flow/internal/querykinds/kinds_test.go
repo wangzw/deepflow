@@ -14,10 +14,8 @@ import (
 
 // notCovered lists the flow tables no kind of Kinds() covers yet.
 var notCovered = []string{
-	"flow_action_sequences", "flow_actions", "flow_branch_faults", "flow_control_records",
-	"flow_control_results", "flow_deliveries", "flow_dispatch_queue", "flow_hold_marks",
-	"flow_inputs", "flow_plan_batch_members", "flow_plan_batches", "flow_positions",
-	"flow_queue_items", "flow_stalls", "flow_task_records", "flow_timers",
+	"flow_branch_faults", "flow_deliveries", "flow_dispatch_queue", "flow_hold_marks",
+	"flow_plan_batch_members", "flow_plan_batches", "flow_queue_items", "flow_task_records",
 	"flow_train_reports", "flow_train_units", "flow_unit_records", "flow_worktrees",
 }
 
@@ -63,8 +61,8 @@ func TestKindDescriptorsValid(t *testing.T) {
 		t.Errorf("kind names %v are not sorted and unique", names)
 	}
 	if want := []string{
-		"flow.dispatch_stop", "flow.grant", "flow.instruction", "flow.pause", "flow.policy", "flow.report",
-		"flow.requirement",
+		"flow.action", "flow.control", "flow.dispatch_stop", "flow.grant", "flow.input", "flow.instruction",
+		"flow.pause", "flow.policy", "flow.position", "flow.report", "flow.requirement", "flow.stall", "flow.timer",
 	}; !slices.Equal(names, want) {
 		t.Errorf("kind names = %v, want %v", names, want)
 	}
