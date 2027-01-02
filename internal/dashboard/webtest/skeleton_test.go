@@ -380,7 +380,12 @@ func TestBrowserNoRequestsWhileIdle(t *testing.T) {
 	s := OpenSkeleton(t, SkeletonOptions{Clock: true})
 	s.Stream.Send("snapshot.json")
 	waitText(s, status, "Live")
-	waitText(s, "main .empty", "This view is not available yet")
+	// Mounting the view makes the page load the fonts its text uses; the
+	// idle window starts once they are all in.
+	s.Wait(`document.querySelector('main [data-key="now-columns"]') !== null &&
+		document.body.offsetHeight > 0 &&
+		document.fonts.status === "loaded" &&
+		[...document.fonts].every((f) => f.status !== "unloaded")`)
 
 	before := s.Requests()
 	streams := 0
