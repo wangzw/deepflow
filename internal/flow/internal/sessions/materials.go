@@ -150,8 +150,10 @@ type gatherer struct {
 	a   core.Action
 	b   core.SessionBrief
 	key string
-	now time.Time
-	out gathered
+	// attempt numbers the execution, which takes its checkouts afresh.
+	attempt int
+	now     time.Time
+	out     gathered
 
 	before, code, materials, withheld []string
 	worktree, plan                    string
@@ -162,12 +164,11 @@ type gatherer struct {
 	policy  *flow.Policy
 }
 
-// gather takes the materials of the start of b for a under execKey. A halt
-// gives the outcome of the execution; any other error is a defect. The
-// checkouts come last, so that a failure that started nothing ran no
-// checkout step under execKey and the retry checks out afresh.
-func (s *Starter) gather(ctx context.Context, a core.Action, execKey string, b core.SessionBrief) (gathered, *core.ActionOutcome, error) {
-	g := &gatherer{cfg: s.cfg, ctx: ctx, a: a, b: b, key: execKey, now: s.cfg.Clock.Now()}
+// gather takes the materials of the start of b for a in ex. A halt gives the
+// outcome of the execution; any other error is a defect. The checkouts come
+// last, so that a failure that started nothing ran no checkout step.
+func (s *Starter) gather(ctx context.Context, a core.Action, ex core.Execution, b core.SessionBrief) (gathered, *core.ActionOutcome, error) {
+	g := &gatherer{cfg: s.cfg, ctx: ctx, a: a, b: b, key: ex.Key, attempt: ex.Attempt, now: s.cfg.Clock.Now()}
 	for _, step := range []func() error{g.hook, g.planCopy, g.reads, g.files, g.credentials, g.checkout} {
 		if err := step(); err != nil {
 			if h, ok := errors.AsType[*halt](err); ok {
@@ -236,6 +237,9 @@ func (g *gatherer) planCopy() error {
 	return err
 }
 
+// checkout takes the shared checkouts the run reads, under the key
+// "<execution key>/<attempt>", followed by "/<n>" from 1 when there are
+// several, so that every execution takes them afresh (design-flow "执行和结局").
 func (g *gatherer) checkout() error {
 	if !g.b.Checkout {
 		return nil
@@ -257,9 +261,9 @@ func (g *gatherer) checkout() error {
 		return failed("reading the remote address failed", err)
 	}
 	for i, target := range targets {
-		key := g.key
+		key := fmt.Sprintf("%s/%d", g.key, g.attempt)
 		if len(targets) > 1 {
-			key = fmt.Sprintf("%s/%d", g.key, i+1)
+			key += fmt.Sprintf("/%d", i+1)
 		}
 		res, err := g.cfg.Steps.Run(g.ctx, steprun.Request{
 			Project: g.a.Project, Key: ids.IdempotencyKey(key), Origin: string(g.a.Key), Timeout: pol.StepTimeout,

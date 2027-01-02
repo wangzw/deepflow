@@ -220,12 +220,13 @@ type rigHandler struct {
 }
 
 // rigCall is one call of Execute: the tenant of its ctx, the action's key
-// and the execution key.
+// and the execution's key, resend mark and attempt.
 type rigCall struct {
 	tenant  tenant.ID
 	key     ids.IdempotencyKey
 	execKey string
 	resend  bool
+	attempt int
 }
 
 func (h *rigHandler) Kind() core.ActionKind { return h.kind }
@@ -240,7 +241,7 @@ func (h *rigHandler) Recheck(_ *core.Snapshot, a core.Action) (bool, error) {
 func (h *rigHandler) Execute(ctx context.Context, a core.Action, ex core.Execution) (core.ActionOutcome, error) {
 	id, _ := tenant.FromContext(ctx)
 	h.mu.Lock()
-	h.calls = append(h.calls, rigCall{tenant: id, key: a.Key, execKey: ex.Key, resend: ex.Resend})
+	h.calls = append(h.calls, rigCall{tenant: id, key: a.Key, execKey: ex.Key, resend: ex.Resend, attempt: ex.Attempt})
 	o := core.ActionOutcome{Status: core.StatusDone}
 	if len(h.outcomes) > 0 {
 		o = h.outcomes[0]

@@ -222,10 +222,11 @@ func (e *env) starter(t *testing.T) *Starter {
 	return s
 }
 
-// start runs Start for b on the action of its purpose's kind.
+// start runs Start for b on the action of its purpose's kind, as its first
+// execution.
 func (e *env) start(t *testing.T, b core.SessionBrief) (core.SessionStarted, *core.ActionOutcome, error) {
 	t.Helper()
-	return e.starter(t).Start(tenantCtx(t), action(t, b.Purpose.StartKind(), b), core.Execution{Key: execKey}, b)
+	return e.starter(t).Start(tenantCtx(t), action(t, b.Purpose.StartKind(), b), core.Execution{Key: execKey, Attempt: 1}, b)
 }
 
 // message returns the message of the only start or resume agent got.

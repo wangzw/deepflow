@@ -183,6 +183,49 @@ func TestExecKeyAcrossCrashAndFailure(t *testing.T) {
 	})
 }
 
+// TestAttemptPerExecution checks that every execution a handler gets is
+// numbered one more than the last one begun, while the key stays: after an
+// outcome that was never recorded, as at a crash, after a wait for a place
+// and after a failure that started nothing.
+func TestAttemptPerExecution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionStartEngineer)
+		h.gate = make(chan core.ActionOutcome)
+		a := rigAction(core.ActionStartEngineer, "unit-1")
+		r.record(r.ctx, a)
+		r.start()
+		r.repo.Fail("PutAction", errors.New("database is locked"), 1)
+		h.gate <- rigDone
+		synctest.Wait()
+		r.clock.Advance(rigRetryMin)
+		synctest.Wait()
+		h.gate <- core.ActionOutcome{Status: core.StatusNoSandboxPlace}
+		synctest.Wait()
+		r.at(a.Key)
+		h.gate <- core.ActionOutcome{Status: core.StatusFailed, NothingStarted: true}
+		synctest.Wait()
+		r.at(a.Key)
+		h.gate <- rigDone
+		synctest.Wait()
+
+		k := string(executor.ExecKey(a.Key, 0))
+		var keys []string
+		var attempts []int
+		for _, c := range h.called() {
+			keys, attempts = append(keys, c.execKey), append(attempts, c.attempt)
+		}
+		if want := []string{k, k, k, k}; !slices.Equal(keys, want) {
+			t.Errorf("execution keys %q, want %q", keys, want)
+		}
+		if want := []int{1, 2, 3, 4}; !slices.Equal(attempts, want) {
+			t.Errorf("attempts %v, want %v", attempts, want)
+		}
+		key := string(a.Key)
+		r.wantResults(key+"#1 no-sandbox-place", key+"#2 failed", key+"#3 done")
+	})
+}
+
 // TestFailureThatStartedNothingKeepsKey checks that a session start whose
 // failures started nothing, such as a material read that fails, is executed
 // again under the same key, each failure counted, until the stall at the
@@ -714,8 +757,11 @@ func TestResendStaysAfterLimit(t *testing.T) {
 		synctest.Wait()
 
 		k := string(executor.ExecKey(a.Key, 0))
-		want := rigCall{tenant: rigTenant, key: a.Key, execKey: k, resend: true}
-		if got := h.called(); !slices.Equal(got, []rigCall{want, want, want}) {
+		var want []rigCall
+		for attempt := 1; attempt <= 3; attempt++ {
+			want = append(want, rigCall{tenant: rigTenant, key: a.Key, execKey: k, resend: true, attempt: attempt})
+		}
+		if got := h.called(); !slices.Equal(got, want) {
 			t.Errorf("executions %+v, want three resends under %s", got, k)
 		}
 		if re := h.rechecked(); len(re) != 0 {

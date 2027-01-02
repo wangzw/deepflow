@@ -116,15 +116,15 @@ func New(cfg Config) (*Starter, error) {
 // port.ErrUnknownSession.
 // Before agent, Start reads a resumed session's runs and takes the materials
 // in this order: the hook, the plan copy, the reads and material files, the
-// credentials, the checkouts. It opens no transaction and calls
-// everything with none.
+// credentials, the checkouts, which every execution takes afresh. It opens
+// no transaction and calls everything with none.
 func (s *Starter) Start(ctx context.Context, a core.Action, ex core.Execution, b core.SessionBrief) (core.SessionStarted, *core.ActionOutcome, error) {
 	owner, err := ownerOf(a, b)
 	if err != nil {
 		return core.SessionStarted{}, nil, err
 	}
 	execKey := ex.Key
-	last, g, o, err := s.prepare(ctx, a, execKey, b)
+	last, g, o, err := s.prepare(ctx, a, ex, b)
 	switch {
 	case err != nil:
 		return core.SessionStarted{}, nil, err
@@ -152,10 +152,10 @@ func (s *Starter) startNew(ctx context.Context, key string, owner port.Owner, b 
 	return answer(b, g.data, got, err)
 }
 
-// prepare takes what the start of b for a under execKey needs before agent
-// is called: the outcome of a resumed session's last ended run and the
+// prepare takes what the start of b for a in ex needs before agent is
+// called: the outcome of a resumed session's last ended run and the
 // materials. A non-nil outcome ends the execution before agent is called.
-func (s *Starter) prepare(ctx context.Context, a core.Action, execKey string, b core.SessionBrief) (*port.Outcome, gathered, *core.ActionOutcome, error) {
+func (s *Starter) prepare(ctx context.Context, a core.Action, ex core.Execution, b core.SessionBrief) (*port.Outcome, gathered, *core.ActionOutcome, error) {
 	var last *port.Outcome
 	if b.Session != "" {
 		runs, err := s.cfg.Agent.Runs(ctx, nil, port.RunQuery{Sessions: []ids.SessionID{b.Session}})
@@ -170,7 +170,7 @@ func (s *Starter) prepare(ctx context.Context, a core.Action, execKey string, b 
 			last = runs[0].Outcome
 		}
 	}
-	g, o, err := s.gather(ctx, a, execKey, b)
+	g, o, err := s.gather(ctx, a, ex, b)
 	return last, g, o, err
 }
 

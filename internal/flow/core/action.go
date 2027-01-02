@@ -429,6 +429,9 @@ type Execution struct {
 	// one under way at a crash or one whose start is unknown. Its downstream
 	// call may already have happened under Key.
 	Resend bool
+	// Attempt numbers the execution among those begun of the action, from
+	// 1, resends included, so that it differs on every execution under Key.
+	Attempt int
 }
 
 // Handlers maps each action kind to its handler. The zero value is empty and

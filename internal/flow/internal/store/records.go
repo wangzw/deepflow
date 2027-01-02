@@ -231,11 +231,12 @@ type Action struct {
 	// Tries counts the recorded outcomes, Failures those that failed,
 	// StartedFailures the failures after which something had started, which
 	// give the execution key, and Counted those counted toward the retry
-	// limit.
+	// limit. Attempts counts the executions begun, resends included.
 	Tries           int
 	Failures        int
 	StartedFailures int
 	Counted         int
+	Attempts        int
 	RecordedAt      time.Time
 	StartedAt       *time.Time
 	NextTryAt       *time.Time

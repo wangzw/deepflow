@@ -51,7 +51,8 @@ func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.Idempo
 	if err != nil || h == nil {
 		return idle, err
 	}
-	o, class := call(ctx, h, actionOf(r), core.Execution{Key: string(ExecKey(r.Key, r.StartedFailures)), Resend: resend})
+	ex := core.Execution{Key: string(ExecKey(r.Key, r.StartedFailures)), Resend: resend, Attempt: r.Attempts}
+	o, class := call(ctx, h, actionOf(r), ex)
 	if ctx.Err() != nil {
 		return false, nil
 	}
@@ -68,8 +69,9 @@ func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.Idempo
 }
 
 // begin opens the execution of the action keyed key in one transaction: it
-// marks the record started and returns it with its handler and whether the
-// execution is a resend (isResend, read before the mark). It returns no
+// marks the record started, counts the attempt and returns the record with
+// its handler and whether the execution is a resend (isResend, read before
+// the mark). It returns no
 // handler when there is nothing to execute: the record is finished, gone or
 // at a status that ends its execution, or not due yet (the run that chose it
 // read it before an execution ended), or begin recorded an outcome instead,
@@ -113,6 +115,7 @@ func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyK
 		wasResend := isResend(r)
 		now := e.cfg.Clock.Now()
 		r.StartedAt = &now
+		r.Attempts++
 		if _, err := e.cfg.Repo.PutAction(ctx, tx, r); err != nil {
 			return nil, err
 		}

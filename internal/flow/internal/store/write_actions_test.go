@@ -165,8 +165,8 @@ func TestActionUpdateAndFinish(t *testing.T) {
 	}
 	change := Action{
 		Key: "act-a", Seq: 9, Project: projectB, Kind: "notify", Object: unitObject("unit-z"), Purpose: "other",
-		Payload: json.RawMessage(`{"other":true}`), Status: "retrying", Tries: 2, Failures: 1, StartedFailures: 1, Counted: 1, RecordedAt: at(9),
-		StartedAt: ptr(at(2)), NextTryAt: ptr(at(4)), FirstFailureAt: ptr(at(3)), LastError: "exit status 1",
+		Payload: json.RawMessage(`{"other":true}`), Status: "retrying", Tries: 2, Failures: 1, StartedFailures: 1, Counted: 1, Attempts: 3,
+		RecordedAt: at(9), StartedAt: ptr(at(2)), NextTryAt: ptr(at(4)), FirstFailureAt: ptr(at(3)), LastError: "exit status 1",
 		Cause: "cause-a", Result: json.RawMessage(`{"exit":1}`),
 	}
 	want := base
@@ -174,7 +174,7 @@ func TestActionUpdateAndFinish(t *testing.T) {
 		t.Fatalf("Action after AddAction: Failures %d, %v; want 0", stored.Failures, err)
 	}
 	want.Seq, want.Status, want.Tries, want.Failures, want.StartedFailures, want.Counted = 1, change.Status, 2, 1, 1, 1
-	want.LastError, want.Cause, want.Result = change.LastError, change.Cause, change.Result
+	want.Attempts, want.LastError, want.Cause, want.Result = 3, change.LastError, change.Cause, change.Result
 	want.StartedAt, want.NextTryAt, want.FirstFailureAt = change.StartedAt, change.NextTryAt, change.FirstFailureAt
 	for _, step := range []string{"retrying", "done"} {
 		if step == "done" {

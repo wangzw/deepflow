@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -198,7 +199,7 @@ func TestCheckout(t *testing.T) {
 		e := newEnv(t)
 		got := mustStart(t, e, core.SessionBrief{Purpose: core.PurposeEngineerImplement, Checkout: true})
 		want := steprun.Request{
-			Project: testProject, Key: execKey, Origin: "start/1", Timeout: testTimeout,
+			Project: testProject, Key: execKey + "/1", Origin: "start/1", Timeout: testTimeout,
 			Step: steps.CheckoutRequest{Repo: testRoot, URL: testRemote, Target: testTarget, Checkout: checkoutPath(testTarget)},
 		}
 		if reqs := checkoutsOf(t, e); len(reqs) != 1 || !reflect.DeepEqual(reqs[0], want) {
@@ -264,9 +265,9 @@ func TestCheckout(t *testing.T) {
 			keys := map[ids.IdempotencyKey]bool{}
 			for i, r := range reqs {
 				q := r.Step.(steps.CheckoutRequest)
-				wantKey := ids.IdempotencyKey(execKey)
+				wantKey := ids.IdempotencyKey(execKey + "/1")
 				if len(reqs) > 1 {
-					wantKey = ids.IdempotencyKey(fmt.Sprintf("%s/%d", execKey, i+1))
+					wantKey = ids.IdempotencyKey(fmt.Sprintf("%s/1/%d", execKey, i+1))
 				}
 				if q.Target != tc.targets[i] || q.Checkout != checkoutPath(tc.targets[i]) || r.Key != wantKey || keys[r.Key] {
 					t.Errorf("checkout %d: %+v with key %s, want %s with key %s", i, q, r.Key, tc.targets[i], wantKey)
@@ -374,6 +375,81 @@ func TestCheckoutLast(t *testing.T) {
 			o := notStarted(t, e, b, core.StatusFailed, false, "")
 			if n := len(e.steps.Calls()); !o.NothingStarted || n != 0 {
 				t.Errorf("outcome %+v after %d checkout steps, want nothing started and none", o, n)
+			}
+		})
+	}
+}
+
+// keyedSteps returns a step runner that, as exec does, runs one checkout per
+// key, answers a key again with the same request by that checkout's result
+// and refuses it with another request; runs counts the checkouts run.
+func keyedSteps(runs *int) func(context.Context, steprun.Request) (steprun.Result, error) {
+	held := map[ids.IdempotencyKey]steprun.Request{}
+	done := checkoutDone(true)
+	return func(ctx context.Context, req steprun.Request) (steprun.Result, error) {
+		first, ok := held[req.Key]
+		switch {
+		case !ok:
+			held[req.Key] = req
+			*runs++
+		case !reflect.DeepEqual(first, req):
+			return steprun.Result{}, fmt.Errorf("steprun: checkout: starting the step: %w", port.ErrIdempotencyConflict)
+		}
+		return done(ctx, req)
+	}
+}
+
+// TestCheckoutPerAttempt checks that every execution of a start takes its
+// checkout afresh under "<execution key>/<attempt>", while agent gets the
+// execution key: the retry after agent answered not started runs a new
+// checkout step, also when the step timeout changed in between, where the
+// first try's key would be refused on this retry and every later one until
+// the stall.
+func TestCheckoutPerAttempt(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, e *env){
+		"same policy": func(*testing.T, *env) {},
+		"step timeout changed": func(t *testing.T, e *env) {
+			doc, err := json.Marshal(flow.Policy{Image: testImage, StepTimeout: 2 * testTimeout})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.records.policies = []store.Policy{{Project: testProject, Document: doc}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			runs := 0
+			e.steps.RunFunc = keyedSteps(&runs)
+			answers := []error{&port.NotStartedError{Reason: port.NotStartedNoCapacity}, nil}
+			e.agent.StartFunc = func(context.Context, port.StartSession) (port.SessionStarted, error) {
+				err := answers[0]
+				answers = answers[1:]
+				if err != nil {
+					return port.SessionStarted{}, err
+				}
+				return port.SessionStarted{Session: newSession, Run: newRun}, nil
+			}
+			b := core.SessionBrief{Purpose: core.PurposeEngineerImplement, Checkout: true}
+			a, s := action(t, core.ActionStartEngineer, b), e.starter(t)
+			_, o, err := s.Start(tenantCtx(t), a, core.Execution{Key: execKey, Attempt: 1}, b)
+			if err != nil || o == nil || o.Status != core.StatusNoSandboxPlace {
+				t.Fatalf("first try = %+v, %v; want no sandbox place", o, err)
+			}
+			change(t, e)
+			if _, o, err = s.Start(tenantCtx(t), a, core.Execution{Key: execKey, Attempt: 2}, b); err != nil || o != nil {
+				t.Fatalf("retry = %+v, %v; want a session", o, err)
+			}
+			var keys []ids.IdempotencyKey
+			for _, r := range checkoutsOf(t, e) {
+				keys = append(keys, r.Key)
+			}
+			if want := []ids.IdempotencyKey{execKey + "/1", execKey + "/2"}; !slices.Equal(keys, want) || runs != 2 {
+				t.Errorf("checkout keys %q, %d run; want %q, each run", keys, runs, want)
+			}
+			for _, req := range calls[port.StartSession](e.agent, "Start") {
+				if req.Key != execKey {
+					t.Errorf("start under %s, want %s", req.Key, execKey)
+				}
 			}
 		})
 	}
