@@ -7,7 +7,9 @@ import { el, insertServerHTML } from "../../lib/dom.js";
 /** Stages in column order. */
 export const STAGES = Object.freeze(["queued", "in-progress", "in-review", "ready", "done"]);
 
-// Each vocabulary maps a wire value to [English text, Chinese text].
+// Each vocabulary maps a wire value to [English text, Chinese text]. `waitKind`
+// is the text of a wait whose object is null, for the kinds whose `wait` text
+// names one: the kind alone.
 const VOCAB = {
   stage: {
     queued: ["Queued", "排队"],
@@ -74,10 +76,20 @@ const VOCAB = {
     "engineer-quota": ["Engineer quota", "engineer 的名额"],
     "check-capacity": ["Check capacity", "检查的容量"],
     "target-broken": ["Target branch is broken", "目标分支有故障"],
-    "train-entry": ["Train entry: {object}", "上车项：{object}"],
-    segment: ["Merge segment: {object}", "合并段：{object}"],
+    "train-entry": ["Boarding entry: {object}", "上车项：{object}"],
+    segment: ["Segment: {object}", "合并段：{object}"],
     "stall-record": ["Stall record", "停滞记录"],
     other: ["Other: {detail}", "其他：{detail}"],
+  },
+  waitKind: {
+    action: ["Action", "动作"],
+    run: ["Run", "运行"],
+    session: ["Session", "会话"],
+    item: ["Item", "条目"],
+    pending: ["Pending item", "待定事项"],
+    hold: ["Hold", "搁置"],
+    "train-entry": ["Boarding entry", "上车项"],
+    segment: ["Segment", "合并段"],
   },
   session: {
     architect: ["architect", "architect"],
@@ -216,8 +228,8 @@ export function sessionText(ctx, session) {
 }
 
 /**
- * One fact of waiting as a span: its text, and the times it carries as live
- * time marks.
+ * One fact of waiting as a span: its text, which names no object when the
+ * object is null, and the times it carries as live time marks.
  *
  * @param {import("../../lib/contract.js").Ctx} ctx
  * @param {object} wait
@@ -225,7 +237,8 @@ export function sessionText(ctx, session) {
  * @returns {HTMLElement}
  */
 export function waitNode(ctx, wait, cls = "work-wait") {
-  let text = vocab(ctx, "wait", wait.kind, { object: objectText(ctx, wait.object), detail: wait.detail });
+  const set = wait.object === null && Object.hasOwn(VOCAB.waitKind, wait.kind) ? "waitKind" : "wait";
+  let text = vocab(ctx, set, wait.kind, { object: objectText(ctx, wait.object), detail: wait.detail });
   if (wait.step !== "") {
     text = ctx.t("{text}, step {step}", { text, step: wait.step });
   }
