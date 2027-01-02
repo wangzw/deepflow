@@ -99,10 +99,11 @@ type TrainOwnerFacts struct {
 }
 
 // TrainOwners returns the owning unit of each train entry among entries and of
-// each segment among segments that the merge train knows, and leaves the
-// others out.
+// each segment among segments of project that the merge train knows, and
+// leaves the others out. Entry and segment identifiers are unique only within
+// a project, so the caller asks once per project.
 type TrainOwners interface {
-	TrainOwners(ctx context.Context, tx *gorm.DB, entries, segments []string) (TrainOwnerFacts, error)
+	TrainOwners(ctx context.Context, tx *gorm.DB, project ids.ProjectID, entries, segments []string) (TrainOwnerFacts, error)
 }
 
 // labelSources holds the ports a Labeler reads; every member is required.
@@ -202,7 +203,8 @@ func (l *Labeler) Resolve(ctx context.Context, tx *gorm.DB, need *LabelNeed) (*L
 	}
 	sessions := labelSet[ids.SessionID]{}
 	pendings := labelSet[ids.PendingID]{}
-	actions, entries, segments := labelSet[string]{}, labelSet[string]{}, labelSet[string]{}
+	actions := labelSet[string]{}
+	entries, segments := map[ids.ProjectID]labelSet[string]{}, map[ids.ProjectID]labelSet[string]{}
 	wantProjects := false
 	for ref := range need.objects {
 		switch ref.Kind {
@@ -215,9 +217,9 @@ func (l *Labeler) Resolve(ctx context.Context, tx *gorm.DB, need *LabelNeed) (*L
 		case ObjectAction:
 			actions.add(ref.ID)
 		case ObjectTrainEntry:
-			entries.add(ref.ID)
+			labelProjectSet(entries, ref.Project).add(ref.ID)
 		case ObjectSegment:
-			segments.add(ref.ID)
+			labelProjectSet(segments, ref.Project).add(ref.ID)
 		case ObjectPending:
 			pendings.add(ids.PendingID(ref.ID))
 		case ObjectProject:
@@ -269,12 +271,15 @@ func (l *Labeler) Resolve(ctx context.Context, tx *gorm.DB, need *LabelNeed) (*L
 		out.actions = labelOwners(got, actions, items)
 	}
 	if len(entries) > 0 || len(segments) > 0 {
-		got, err := l.src.Train.TrainOwners(ctx, tx, entries.sorted(), segments.sorted())
-		if err != nil {
-			return nil, labelError("train owners", err)
+		out.entries, out.segments = map[trainKey]ids.ItemID{}, map[trainKey]ids.ItemID{}
+		for _, project := range slices.Sorted(maps.Keys(labelProjects(entries, segments))) {
+			got, err := l.src.Train.TrainOwners(ctx, tx, project, entries[project].sorted(), segments[project].sorted())
+			if err != nil {
+				return nil, labelError("train owners", err)
+			}
+			labelTrainOwners(out.entries, project, got.Entries, entries[project], items)
+			labelTrainOwners(out.segments, project, got.Segments, segments[project], items)
 		}
-		out.entries = labelOwners(got.Entries, entries, items)
-		out.segments = labelOwners(got.Segments, segments, items)
 	}
 	if wantProjects {
 		got, err := l.src.Projects.Projects(ctx, tx)
@@ -317,8 +322,8 @@ type Labels struct {
 	runs     map[ids.RunID]ids.SessionID
 	pendings map[ids.PendingID]PendingQuestion
 	actions  map[string]ids.ItemID
-	entries  map[string]ids.ItemID
-	segments map[string]ids.ItemID
+	entries  map[trainKey]ids.ItemID
+	segments map[trainKey]ids.ItemID
 	projects map[ids.ProjectID]string
 }
 
@@ -364,9 +369,9 @@ func (l *Labels) Object(ref ObjectRef) ObjectLabel {
 	case ObjectAction:
 		out.Item = l.owner(l.actions, ref.ID)
 	case ObjectTrainEntry:
-		out.Item = l.owner(l.entries, ref.ID)
+		out.Item = l.trainOwner(l.entries, ref)
 	case ObjectSegment:
-		out.Item = l.owner(l.segments, ref.ID)
+		out.Item = l.trainOwner(l.segments, ref)
 	case ObjectPending:
 		if q, ok := l.pendings[ids.PendingID(ref.ID)]; ok {
 			out.Title = cutText(q.Question, labelPendingTitleChars)
@@ -414,6 +419,55 @@ func (l *Labels) owner(owners map[string]ids.ItemID, id string) *ItemLabel {
 		return nil
 	}
 	return l.Item(item)
+}
+
+func (l *Labels) trainOwner(owners map[trainKey]ids.ItemID, ref ObjectRef) *ItemLabel {
+	item, ok := owners[trainKey{ref.Project, ref.ID}]
+	if !ok {
+		return nil
+	}
+	return l.Item(item)
+}
+
+// trainKey names a train entry or segment, whose identifier is unique only
+// within its project.
+type trainKey struct {
+	project ids.ProjectID
+	id      string
+}
+
+// labelProjectSet returns the set of project in sets, adding it when missing;
+// a reference without a project has no set and gets a throwaway one.
+func labelProjectSet(sets map[ids.ProjectID]labelSet[string], project ids.ProjectID) labelSet[string] {
+	if project == "" {
+		return labelSet[string]{}
+	}
+	if sets[project] == nil {
+		sets[project] = labelSet[string]{}
+	}
+	return sets[project]
+}
+
+// labelProjects returns the projects that either map names.
+func labelProjects(a, b map[ids.ProjectID]labelSet[string]) map[ids.ProjectID]struct{} {
+	out := map[ids.ProjectID]struct{}{}
+	for _, m := range []map[ids.ProjectID]labelSet[string]{a, b} {
+		for project := range m {
+			out[project] = struct{}{}
+		}
+	}
+	return out
+}
+
+// labelTrainOwners keeps the owner facts of project whose identifier was asked
+// for, keyed with the project, and adds their units to items.
+func labelTrainOwners(out map[trainKey]ids.ItemID, project ids.ProjectID, facts []OwnerFact, asked labelSet[string], items labelSet[ids.ItemID]) {
+	for _, f := range facts {
+		if _, ok := asked[f.ID]; ok {
+			out[trainKey{project, f.ID}] = f.Item
+			items.add(f.Item)
+		}
+	}
 }
 
 // labelSet is a set of identifiers that ignores the empty one.

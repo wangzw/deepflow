@@ -175,22 +175,30 @@ func (f *fakeLabelActions) ActionOwners(ctx context.Context, tx *gorm.DB, keys [
 }
 
 // fakeLabelTrain is a TrainOwners returning, in its own order, the owners of
-// the entries and then of the segments that were asked for.
+// the entries and then of the segments that were asked for. When byProject
+// holds the asked project, its owners answer instead of entries and segments.
 type fakeLabelTrain struct {
 	fakeLabelLog
-	entries  []OwnerFact
-	segments []OwnerFact
+	entries   []OwnerFact
+	segments  []OwnerFact
+	byProject map[ids.ProjectID]TrainOwnerFacts
+	projects  []ids.ProjectID
 }
 
-func (f *fakeLabelTrain) TrainOwners(ctx context.Context, tx *gorm.DB, entries, segments []string) (TrainOwnerFacts, error) {
+func (f *fakeLabelTrain) TrainOwners(ctx context.Context, tx *gorm.DB, project ids.ProjectID, entries, segments []string) (TrainOwnerFacts, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin(ctx, tx, slices.Clone(entries), slices.Clone(segments)); err != nil {
 		return TrainOwnerFacts{}, err
 	}
+	f.projects = append(f.projects, project)
+	have, ok := f.byProject[project]
+	if !ok {
+		have = TrainOwnerFacts{Entries: f.entries, Segments: f.segments}
+	}
 	return TrainOwnerFacts{
-		Entries:  fakeLabelOwners(f.entries, entries),
-		Segments: fakeLabelOwners(f.segments, segments),
+		Entries:  fakeLabelOwners(have.Entries, entries),
+		Segments: fakeLabelOwners(have.Segments, segments),
 	}, nil
 }
 

@@ -337,3 +337,60 @@ func TestLabelerTrainEntryAndSegmentShareID(t *testing.T) {
 		t.Errorf("segment 7 owner = %v, want %v", got, unitTwo)
 	}
 }
+
+// TestLabelerTrainOwnersPerProject checks that train owners are asked once per
+// project with that project's identifiers, that two projects holding the same
+// entry identifier each get their own owner, and that a train reference
+// without a project is not asked.
+func TestLabelerTrainOwnersPerProject(t *testing.T) {
+	unitOne := ItemLabel{ID: "item-1", Kind: ItemUnit, Project: "p1", Title: "Unit one"}
+	unitTwo := ItemLabel{ID: "item-2", Kind: ItemUnit, Project: "p2", Title: "Unit two"}
+	p := newFakeLabelPorts()
+	p.items.items = []ItemLabel{unitOne, unitTwo}
+	p.train.byProject = map[ids.ProjectID]TrainOwnerFacts{
+		"p1": {Entries: []OwnerFact{{ID: "7", Item: "item-1"}}, Segments: []OwnerFact{{ID: "s", Item: "item-1"}}},
+		"p2": {Entries: []OwnerFact{{ID: "7", Item: "item-2"}}},
+	}
+
+	entry1 := ObjectRef{ObjectTrainEntry, "7", "p1"}
+	entry2 := ObjectRef{ObjectTrainEntry, "7", "p2"}
+	segment1 := ObjectRef{ObjectSegment, "s", "p1"}
+	bare := ObjectRef{ObjectTrainEntry, "7", ""}
+	need := &LabelNeed{}
+	for _, ref := range []ObjectRef{entry1, entry2, segment1, bare} {
+		need.Object(ref)
+	}
+	labels, err := p.labeler(t).Resolve(inTenant(t), nil, need)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	if got := labels.Object(entry1).Item; !reflect.DeepEqual(got, &unitOne) {
+		t.Errorf("entry 7 of p1 owner = %v, want %v", got, unitOne)
+	}
+	if got := labels.Object(entry2).Item; !reflect.DeepEqual(got, &unitTwo) {
+		t.Errorf("entry 7 of p2 owner = %v, want %v", got, unitTwo)
+	}
+	if got := labels.Object(segment1).Item; !reflect.DeepEqual(got, &unitOne) {
+		t.Errorf("segment s of p1 owner = %v, want %v", got, unitOne)
+	}
+	if got := labels.Object(bare); got.Item != nil || got.ID != "7" {
+		t.Errorf("entry 7 without a project = %+v, want its bare label", got)
+	}
+
+	calls := p.train.calls()
+	if len(calls) != 2 {
+		t.Fatalf("train owners asked %d times, want once per project (2)", len(calls))
+	}
+	want := []struct {
+		project  ids.ProjectID
+		entries  []string
+		segments []string
+	}{{"p1", []string{"7"}, []string{"s"}}, {"p2", []string{"7"}, []string{}}}
+	for i, w := range want {
+		if p.train.projects[i] != w.project || len(calls[i].Args) != 2 ||
+			!slices.Equal(calls[i].Args[0], w.entries) || !slices.Equal(calls[i].Args[1], w.segments) {
+			t.Errorf("call %d = project %q, %q; want project %q, %q", i, p.train.projects[i], calls[i].Args, w.project, [][]string{w.entries, w.segments})
+		}
+	}
+}
