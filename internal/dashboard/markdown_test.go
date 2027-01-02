@@ -68,6 +68,8 @@ func TestMarkdownBlockOutsideSet(t *testing.T) {
 		{"img with handler", "<img src=x onerror=alert(1)>", "<p>&lt;img src=x onerror=alert(1)&gt;</p>"},
 		{"multi line html block", "<div>\nx\n</div>", "<p>&lt;div&gt;<br>x<br>&lt;/div&gt;</p>"},
 		{"multi line script block", "<script>\nx\n</script>\n\na", "<p>&lt;script&gt;<br>x<br>&lt;/script&gt;</p><p>a</p>"},
+		{"html end line before a link definition", "<!--\nnote\n-->\n\n[1]: http://e.com", "<p>&lt;!--<br>note<br>--&gt;</p>"},
+		{"html end line before a definition in a quote", "> <!--\n> note\n> -->\n> [1]: http://e.com", "<blockquote><p>&lt;!--<br>&gt; note<br>&gt; --&gt;</p></blockquote>"},
 		{"image", "![alt](http://e.com/a.png)", "<p>![alt](http://e.com/a.png)</p>"},
 		{"javascript link", "[x](javascript:alert(1))", "<p>[x](javascript:alert(1))</p>"},
 		{"mailto link", "[x](mailto:a@b.c)", "<p>[x](mailto:a@b.c)</p>"},
