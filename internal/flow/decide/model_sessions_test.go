@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -394,7 +395,8 @@ func (c *checks) stopAfterStart(_ *modelcheck.World, mv modelcheck.Move) error {
 // scenario is one exploration of the session rules: the unit's state and its
 // session's role, the policy's limit of runs without a valid result, the
 // budgets of the adverse events, the user's events, the valid results of the
-// runs, results when nil, the ceiling and the rows it must name.
+// runs, results when nil, the ceiling, the rows it must name and the change
+// to the stages that plants a defect, nil for none.
 type scenario struct {
 	name    string
 	state   flow.UnitState
@@ -405,6 +407,7 @@ type scenario struct {
 	valid   func(*modelcheck.World, modelcheck.Session) []kinds.Result
 	ceiling int
 	rows    []string
+	plant   func(st *modelcheck.Stages)
 }
 
 // done ends an execution done: how the model executes asking train to pause
@@ -418,8 +421,17 @@ func done(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
 // agreement check and checks, and returns the counts of checks' cases.
 func (sc scenario) run(t *testing.T) checks {
 	t.Helper()
+	return sc.runTo(t, t)
+}
+
+// runTo is run reporting the exploration's failures to tb.
+func (sc scenario) runTo(t *testing.T, tb testing.TB) checks {
+	t.Helper()
 	r := sessionRules(t)
 	st := decidetest.Stages(r, func(s *core.Snapshot, a core.Action) (bool, error) { return sessions.Recheck(r, s, a) })
+	if sc.plant != nil {
+		sc.plant(&st)
+	}
 	allowed, _ := r.Precondition()
 	w, err := modelcheck.NewWorld(coretest.NewSnapshot(project, t0, coretest.WithUnit(unit, sc.state)), quietLedger{})
 	must(t, err)
@@ -440,7 +452,7 @@ func (sc scenario) run(t *testing.T) checks {
 		actions[k] = modelcheck.ActionModel{Outcomes: done}
 	}
 	c := checks{allowed: allowed}
-	modelcheck.Run(t, modelcheck.Scenario{
+	modelcheck.Run(tb, modelcheck.Scenario{
 		Name: sc.name, World: w, Rules: r, Stages: st, Actions: actions, Sources: sources,
 		Budgets: sc.budgets, Ceiling: sc.ceiling, Goal: settled(sc.role), Rows: sc.rows,
 		Properties: []modelcheck.Property{
@@ -502,6 +514,20 @@ var (
 	}
 )
 
+// pauseAroundStart: the user pauses the project once, at any point, and
+// resumes it at any point: a start recorded before the pause is not
+// executed and the next step is worked out again after the resume; a start
+// executing when the pause comes gets a stop-run for its run once its result
+// is processed, and the run stops. It reaches 4,616 worlds; the ceiling is
+// 1.2 times that. The deep tier runs it whole; the gate's pauseDuringStart
+// is its narrowed version, and the gate runs it only with a planted defect.
+var pauseAroundStart = scenario{
+	name: "pause around a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
+	budgets: map[string]int{"pause": 1}, user: userPause(nil, nil),
+	ceiling: 5_539,
+	rows:    append([]string{rowStopped, rowStart, fixtureRow("engineer"), fixtureRow("blocked")}, pauseRows...),
+}
+
 // TestModelSessionsEngineerRuns runs engineerRuns.
 func TestModelSessionsEngineerRuns(t *testing.T) {
 	engineerRuns.run(t)
@@ -528,5 +554,130 @@ func TestModelSessionsPauseDuringStart(t *testing.T) {
 func TestModelSessionsRestartDuringStart(t *testing.T) {
 	if c := restartDuringStart.run(t); c.resends == 0 {
 		t.Error("no start was sent again")
+	}
+}
+
+// failureLog is a testing.TB that keeps the errors reported to it.
+type failureLog struct {
+	testing.TB
+	errs []string
+}
+
+func (f *failureLog) Errorf(format string, args ...any) {
+	f.errs = append(f.errs, fmt.Sprintf(format, args...))
+}
+
+// plantedSessions runs sc, whose rows are not checked, and requires one
+// failure containing want and a shortest trace of steps steps.
+func plantedSessions(t *testing.T, sc scenario, want string, steps int) {
+	t.Helper()
+	sc.rows = nil
+	f := &failureLog{TB: t}
+	sc.runTo(t, f)
+	trace := fmt.Sprintf("shortest trace, %d steps:", steps)
+	if len(f.errs) != 1 || !strings.Contains(f.errs[0], want) || !strings.Contains(f.errs[0], trace) {
+		t.Fatalf("reported %q, want one failure with %q and %q", f.errs, want, trace)
+	}
+	t.Log(f.errs[0])
+}
+
+type registerStage = func(*core.Snapshot, core.Input, core.Route) (core.Plan, error)
+
+// startResult reports whether in is the done result of a session start.
+func startResult(in core.Input) (core.ActionResultInput, bool) {
+	p, ok := in.Payload.(core.ActionResultInput)
+	return p, ok && p.Outcome.Status == core.StatusDone && p.Action.Kind.Props().StartsSession
+}
+
+// carriedAlwaysGo registers as register does, except that the result of a
+// done session start reads a snapshot without the run the start began: the
+// defect of a start-result rule that takes away the engineer items its
+// message carried although that run has already ended without a valid
+// result.
+func carriedAlwaysGo(register registerStage) registerStage {
+	return func(s *core.Snapshot, in core.Input, r core.Route) (core.Plan, error) {
+		p, ok := startResult(in)
+		if !ok {
+			return register(s, in, r)
+		}
+		st, err := core.DecodeSessionStarted(p.Outcome)
+		if err != nil {
+			return register(s, in, r)
+		}
+		c := *s
+		c.Runs = maps.Clone(s.Runs)
+		delete(c.Runs, st.Run)
+		return register(&c, in, r)
+	}
+}
+
+// noStopRuns registers as register does, except that no plan records a
+// stop-run: the defect of rules that leave running the runs the state says
+// should stop. The start result's own stop-run is not planted alone: where
+// the pause comes while the start executes, agent has registered the run in
+// the model and the pause's rule has asked it to stop already.
+func noStopRuns(register registerStage) registerStage {
+	return func(s *core.Snapshot, in core.Input, r core.Route) (core.Plan, error) {
+		p, err := register(s, in, r)
+		p.Actions = slices.DeleteFunc(p.Actions, func(a core.Action) bool { return a.Kind == core.ActionStopRun })
+		return p, err
+	}
+}
+
+// blindToLimit decides next steps as next does on a snapshot without the
+// open no-valid-result stall records: the defect of a precondition that
+// lets a session at its limit be started or resumed.
+func blindToLimit(next func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error)) func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error) {
+	return func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error) {
+		c := *s
+		c.ProjectView.Stalls = slices.DeleteFunc(slices.Clone(s.ProjectView.Stalls), func(v core.StallView) bool {
+			return v.Kind == flow.StallNoValidResult
+		})
+		return next(&c, o)
+	}
+}
+
+// TestModelSessionsPropertiesCatchPlantedViolations checks that property 7
+// and each property the scenarios add report a planted defect with its
+// shortest trace: a start result processed after the run it began ended
+// without a valid result that still takes away the engineer's work, a
+// session at its limit resumed, a start begun without the re-check, and no
+// stop-run for a started run that should stop.
+func TestModelSessionsPropertiesCatchPlantedViolations(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		sc    scenario
+		plant func(st *modelcheck.Stages)
+		want  string
+		steps int
+	}{
+		{
+			"7", engineerRuns,
+			func(st *modelcheck.Stages) { st.Register = carriedAlwaysGo(st.Register) },
+			"property 7: reaching the end", 8,
+		},
+		{
+			"no start at the limit", reviewRuns,
+			func(st *modelcheck.Stages) { st.Next = blindToLimit(st.Next) },
+			"no start at the limit: run-outcome", 5,
+		},
+		{
+			"the re-check", pauseAroundStart,
+			func(st *modelcheck.Stages) {
+				st.Recheck = func(*core.Snapshot, core.Action) (bool, error) { return true, nil }
+			},
+			"the re-check: begin start-engineer", 3,
+		},
+		{
+			"stop after a start", pauseDuringStart,
+			func(st *modelcheck.Stages) { st.Register = noStopRuns(st.Register) },
+			"stop after a start: action-result", 5,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := tc.sc
+			sc.plant = tc.plant
+			plantedSessions(t, sc, tc.want, tc.steps)
+		})
 	}
 }

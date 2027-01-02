@@ -54,19 +54,6 @@ func TestModelSessionsDeep(t *testing.T) {
 	}
 }
 
-// pauseAroundStart: the user pauses the project once, at any point, and
-// resumes it at any point: a start recorded before the pause is not
-// executed and the next step is worked out again after the resume; a start
-// executing when the pause comes gets a stop-run for its run once its result
-// is processed, and the run stops. It reaches 4,616 worlds; the ceiling is
-// 1.2 times that. The gate's pauseDuringStart is its narrowed version.
-var pauseAroundStart = scenario{
-	name: "pause around a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
-	budgets: map[string]int{"pause": 1}, user: userPause(nil, nil),
-	ceiling: 5_539,
-	rows:    append([]string{rowStopped, rowStart, fixtureRow("engineer"), fixtureRow("blocked")}, pauseRows...),
-}
-
 // TestModelSessionsDeepPauseAroundStart runs pauseAroundStart and checks that
 // a start ended not executed and that a start's result was processed while
 // its run should stop.
