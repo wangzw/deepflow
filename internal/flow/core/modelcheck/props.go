@@ -209,8 +209,8 @@ func waits(n core.Next) bool {
 }
 
 // endedTasks fails when an ended task has an open unit, a run of its
-// architect or an entry in its architect's queue, or, unless cancelled, a
-// pending item not answered (property 13).
+// architect other than one that only answers, an entry in its architect's
+// queue, or, unless cancelled, a pending item not answered (property 13).
 func endedTasks(w *World) error {
 	s := w.Snapshot
 	for _, id := range slices.Sorted(maps.Keys(s.Tasks)) {
@@ -226,7 +226,7 @@ func endedTasks(w *World) error {
 		switch {
 		case open:
 			return fmt.Errorf("task %s ended with an open unit", id)
-		case running || t.Run == flow.RunRunning || t.Run == flow.RunStopRequested:
+		case (running || t.Run == flow.RunRunning || t.Run == flow.RunStopRequested) && !onlyAnswers(w, id):
 			return fmt.Errorf("task %s ended while its architect runs", id)
 		case len(t.Queue) > 0:
 			return fmt.Errorf("task %s ended with %d entries in its architect's queue", id, len(t.Queue))
@@ -236,6 +236,24 @@ func endedTasks(w *World) error {
 		}
 	}
 	return nil
+}
+
+// onlyAnswers reports whether the latest start of task's architect that
+// began a run resumed it only to answer (design-flow "任务的判定表", row
+// 已结束). Such a start is executing, or ended done or with its result
+// unknown; the architect's run in progress is that start's, as each start
+// that begins a run puts it in place of the one before.
+func onlyAnswers(w *World, task ids.ItemID) bool {
+	ref := core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}
+	for _, r := range slices.Backward(w.Actions) {
+		if r.Action.Kind != core.ActionStartArchitect || r.Action.Object != ref ||
+			!r.Begun && r.Status != core.StatusDone && r.Status != core.StatusStartUnknown {
+			continue
+		}
+		b, err := core.DecodeSessionBrief(r.Action)
+		return err == nil && b.Purpose == core.PurposeArchitectReplyOnly
+	}
+	return false
 }
 
 // handedUnits fails when a unit with a train record lacks a ready worktree,

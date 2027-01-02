@@ -26,8 +26,9 @@ const (
 	unitA   ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e03"
 	unitB   ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e04"
 	// asker is the session of the architect of another task, who asks the
-	// task's architect.
-	asker ids.SessionID = "0190a0b2-0000-7000-8000-000000000e05"
+	// task's architect the question asked.
+	asker ids.SessionID   = "0190a0b2-0000-7000-8000-000000000e05"
+	asked port.QuestionID = "q-other"
 )
 
 var (
@@ -50,6 +51,7 @@ const (
 	rowAsked        = rowTaskInputs + "engineer 或别的 architect 的提问"
 	rowAnswered     = rowTaskInputs + "对 architect 提问的答复"
 	rowStopped      = rowTaskInputs + "architect 已经停下"
+	rowEnded        = rowTaskInputs + "已结束"
 	rowMatter       = "design-flow#交给 architect 的事和它的结论|"
 	rowConcludeLate = "design-flow#迟到或重复的输入|对交办的事的结论"
 )
@@ -232,14 +234,14 @@ func snapshot(opts ...coretest.Option) *core.Snapshot {
 }
 
 // asks is another architect asking the task's architect a question, once,
-// while the task awaits its units. A question read after the task ended
-// would resume the ended task's architect only to answer (design-flow
-// "任务的判定表", row 已结束), which the cases leave out.
-func asks() modelcheck.Source {
+// while the task is in state. A question read after the task ended resumes
+// the ended task's architect only to answer (design-flow "任务的判定表", row
+// 已结束).
+func asks(state flow.TaskState) modelcheck.Source {
 	const flag = "model_task asked"
-	q := port.QuestionRecord{ID: "q-other", Run: "0190a0b2-0000-7000-8000-000000000e06", Session: asker, Target: theTask, Text: "Which unit owns the schema?", AskedAt: t0}
+	q := port.QuestionRecord{ID: asked, Run: "0190a0b2-0000-7000-8000-000000000e06", Session: asker, Target: theTask, Text: "Which unit owns the schema?", AskedAt: t0}
 	return modelcheck.Source{Name: "other architect", Events: func(w *modelcheck.World) []modelcheck.Event {
-		if st, err := w.Snapshot.TaskState(theTask); w.Env[flag] != "" || err != nil || st != flow.TaskAwaitingUnits {
+		if st, err := w.Snapshot.TaskState(theTask); w.Env[flag] != "" || err != nil || st != state {
 			return nil
 		}
 		return []modelcheck.Event{{Label: "asks the task's architect", Apply: func(w *modelcheck.World) ([]core.Input, error) {
@@ -335,8 +337,9 @@ func idle(w *modelcheck.World) bool {
 // they do not end at all; it allows one stop of a run in the first case.
 // The deep tier lets the units end at any time, lets them end in every case,
 // and allows a restart of the service in every case and stops of the run in
-// the cases where the architect works. Each ceiling is 1.2 times the worlds
-// measured in its tier.
+// the cases where the architect works. In both tiers the question to the
+// ended task comes only in a quiet world. Each ceiling is 1.2 times the
+// worlds measured in its tier.
 func taskCases(deep bool) []taskCase {
 	theme := func(u *core.UnitView) { u.Ledger.Theme = true }
 	declared := func(t *core.TaskView) { t.Ledger.NoMoreUnits = true }
@@ -358,7 +361,12 @@ func taskCases(deep bool) []taskCase {
 	restart := map[string]int{modelcheck.ClassRestart: 1}
 	restartStop := map[string]int{modelcheck.ClassRestart: 1, decidetest.ClassRunStopped: 1}
 	replies := func(w *modelcheck.World, b core.SessionBrief) []kinds.Result {
-		if b.Origin == flow.OriginQuestion || b.Origin == flow.OriginUserMessage {
+		switch {
+		case b.Purpose == core.PurposeArchitectReplyOnly:
+			return []kinds.Result{&kinds.ArchitectReplyOnly{Envelope: kinds.Envelope{
+				Kind: kinds.KindArchitectReplyOnly, Replies: []kinds.Reply{{To: string(asked), Text: "Unit A owns it."}},
+			}}}
+		case b.Origin == flow.OriginQuestion || b.Origin == flow.OriginUserMessage:
 			return []kinds.Result{concluded(b, kinds.OutcomeReply)}
 		}
 		return decomposeThenVerify(w, b)
@@ -437,7 +445,7 @@ func taskCases(deep bool) []taskCase {
 		snap: snapshot(append(withUnits(none, plain, unitA),
 			coretest.WithSession(asker, port.SessionKindArchitect, core.ObjectRef{Kind: core.ObjectTask, ID: string(coretest.OtherTask)}))...),
 		answers: replies,
-		sources: []modelcheck.Source{quietOnly(asks())},
+		sources: []modelcheck.Source{quietOnly(asks(flow.TaskAwaitingUnits))},
 		goal:    idle,
 		rows:    []string{rowAsked, rowAwaitUnits, rowTakeOrEnd},
 	}
@@ -446,6 +454,32 @@ func taskCases(deep bool) []taskCase {
 		c.name += "，单元结束之后验收"
 		c.sources, c.goal = append(c.sources, quietOnly(decidetest.UnitEnds())), nil
 		c.rows = append(c.rows, rowUnitEnded, rowVerifying, rowPassed, rowNoMore, rowMatter+"验收")
+	}
+	cases = append(cases, c)
+
+	// The task ends on its verification, which ends its architect's
+	// session; the question comes in a quiet world, so after that end, and
+	// reaches the ended session through a run that only answers. A question
+	// read before the end of the session is executed is left out: the run
+	// that answers it may begin first, and agent refuses to end a session
+	// while it runs.
+	c = taskCase{
+		name: "任务结束之后别的 architect 提问，恢复 architect 只作答复",
+		snap: snapshot(coretest.WithTask(theTask, flow.TaskVerifying),
+			coretest.WithSession(asker, port.SessionKindArchitect, core.ObjectRef{Kind: core.ObjectTask, ID: string(coretest.OtherTask)})),
+		answers: replies,
+		sources: []modelcheck.Source{quietOnly(asks(flow.TaskEnded))},
+		goal: func(w *modelcheck.World) bool {
+			t := w.Snapshot.Tasks[theTask]
+			return idle(w) && t.Ledger.Status.Ended() && slices.ContainsFunc(t.Deliveries, func(d core.Delivery) bool {
+				return d.Kind == core.DeliveryQuestion && d.Ref == string(asked) && d.Delivered
+			})
+		},
+		rows: []string{rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded},
+	}
+	c.ceiling, c.budgets = tier(48, 252, nil, restartStop)
+	if deep {
+		c.rows = append(c.rows, rowStopped)
 	}
 	cases = append(cases, c)
 

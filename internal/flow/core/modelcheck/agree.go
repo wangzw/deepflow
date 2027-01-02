@@ -11,7 +11,8 @@ import (
 
 // agree compares got, which processed an input deciding again what the
 // decided set gives, with want, which processed the same input from the
-// same world deciding again every open object (design-flow "处理一条输入"):
+// same world deciding again the whole project, every open object and the
+// ended tasks still to answer (wholeObjects; design-flow "处理一条输入"):
 // the two worlds must have equal keys. Both apply next steps worked out on
 // one snapshot in the same order, and a step that waits applies nothing, so
 // equal lists of the objects whose step does more than wait give equal
@@ -23,7 +24,8 @@ import (
 // items adds nothing here, while the engine's ledger port gives its unit.
 // The engine decides again at least what the model does, and an agreement
 // here holds for the engine too. Ended items in the decided set have no next
-// step and change nothing.
+// step and change nothing, except the ended tasks still to answer, which the
+// whole project covers too.
 func agree(got, want Move) error {
 	g, w := acting(got.Step), acting(want.Step)
 	if slices.Equal(g, w) || bytes.Equal(got.To.AppendKey(nil), want.To.AppendKey(nil)) {

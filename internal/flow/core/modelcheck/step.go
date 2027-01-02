@@ -14,8 +14,9 @@ import (
 // Stages are the engine's pure stages the model runs each input through
 // (design-flow "处理一条输入"). Routes, Register and Next are required.
 // Prepare nil leaves every input as it is. Decided nil re-decides every open
-// object. Recheck is required once an action that starts a session is
-// executed.
+// object and the ended tasks whose architect is still to be resumed to
+// answer (wholeObjects). Recheck is required once an action that starts a
+// session is executed.
 type Stages struct {
 	// Prepare adds to an input what the processing line prepares for it
 	// before routing (design-flow "计划的生效"): the copies made before the
@@ -139,7 +140,7 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	w.Snapshot.Actions = nil
 	step.Registered = core.Registered{Flow: out.Flow, Actions: out.Actions, Changed: out.Changed}
 	if st.Decided == nil {
-		step.Objects = w.openObjects()
+		step.Objects = w.wholeObjects()
 	} else {
 		d := st.Decided(step.Before, in, objects, step.Registered, core.RelationsOf(w.Snapshot))
 		if step.Objects, err = w.decidedObjects(d); err != nil {
@@ -212,7 +213,15 @@ func (w *World) nextStage(st *Stages, step *Step) error {
 // then its tasks that have not ended, its reports whose progress is not
 // final (declined, withdrawn or completed), each kind in id order, the
 // project, and its target branches in fault in name order.
-func (w *World) openObjects() []core.ObjectRef {
+func (w *World) openObjects() []core.ObjectRef { return w.objects(false) }
+
+// wholeObjects returns what deciding the whole project covers (design-flow
+// "处理一条输入"): the open objects, with the ended tasks that have a
+// question or user's words their architect has not got among the tasks, as
+// their architect is resumed only to answer ("任务的判定表", row 已结束).
+func (w *World) wholeObjects() []core.ObjectRef { return w.objects(true) }
+
+func (w *World) objects(answering bool) []core.ObjectRef {
 	s := w.Snapshot
 	var units, tasks []ids.ItemID
 	for id, u := range s.Units {
@@ -221,7 +230,7 @@ func (w *World) openObjects() []core.ObjectRef {
 		}
 	}
 	for id, t := range s.Tasks {
-		if t.Ledger.Project == s.Project && !t.Ledger.Status.Ended() {
+		if t.Ledger.Project == s.Project && (!t.Ledger.Status.Ended() || answering && toAnswer(t)) {
 			tasks = append(tasks, id)
 		}
 	}
@@ -243,15 +252,23 @@ func (w *World) openObjects() []core.ObjectRef {
 	return objs
 }
 
-// decidedObjects returns the objects of d: every open object for a whole
-// project; otherwise its units, tasks and reports, and the project for the
+// toAnswer reports whether t has a question or user's words not delivered
+// to its architect and not answered.
+func toAnswer(t *core.TaskView) bool {
+	return slices.ContainsFunc(t.Deliveries, func(d core.Delivery) bool {
+		return (d.Kind == core.DeliveryQuestion || d.Kind == core.DeliveryWords) && !d.Delivered && !d.Answered
+	})
+}
+
+// decidedObjects returns the objects of d: wholeObjects for a whole project;
+// otherwise its units, tasks and reports, and the project for the
 // dispatcher queue.
 func (w *World) decidedObjects(d core.Decided) ([]core.ObjectRef, error) {
 	if !d.Need.Empty() {
 		return nil, fmt.Errorf("the decided set lacks relations the snapshot gives: %+v", d.Need)
 	}
 	if d.Whole {
-		return w.openObjects(), nil
+		return w.wholeObjects(), nil
 	}
 	var units, tasks []ids.ItemID
 	for _, id := range d.Items {

@@ -141,9 +141,12 @@ func roleOf(k port.SessionKind) (Role, bool) {
 // now: it registers the session the first time, records the run as started
 // now and puts it in w.Runs, where it stays until its result is processed.
 // submission is the submission a review session's run judges, empty for
-// every other run. It returns an error for a role the engine does not
-// manage, an ended session, a session registered with another role or
-// object, or a run identifier the world holds; the world is then unchanged.
+// every other run. An ended session of an architect takes the run and stays
+// ended, as agent resumes the architect of an ended task only to answer
+// (design-agent "UML 图"). It returns an error for a role the engine does
+// not manage, an ended session of another role, a session registered with
+// another role or object, or a run identifier the world holds; the world is
+// then unchanged.
 // It records the run's session in w.Began and panics when w.Began holds the
 // run under another session.
 func (w *World) BeginRun(session ids.SessionID, of Session, run ids.RunID, submission ids.SubmissionID) error {
@@ -158,7 +161,7 @@ func (w *World) BeginRun(session ids.SessionID, of Session, run ids.RunID, submi
 		return fmt.Errorf("run %s of session %s of role %q", run, session, of.Role)
 	case rec.Of != of || started && registered != of:
 		return fmt.Errorf("session %s is not a %s session of %s %s", session, of.Role, of.Object.Kind, of.Object.ID)
-	case rec.Ended:
+	case rec.Ended && of.Role != RoleArchitect:
 		return fmt.Errorf("session %s has ended", session)
 	case inUse:
 		return fmt.Errorf("run %s is in use", run)

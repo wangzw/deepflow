@@ -327,6 +327,6 @@ func (w *World) restart(st *Stages) (*Step, error) {
 			w.Actions[i].Phase, w.Actions[i].Resend = PhaseRecorded, false
 		}
 	}
-	step := &Step{Objects: w.openObjects()}
+	step := &Step{Objects: w.wholeObjects()}
 	return step, w.nextStage(st, step)
 }

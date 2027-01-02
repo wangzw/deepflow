@@ -219,6 +219,28 @@ func TestWorldCountsUnconcludedRuns(t *testing.T) {
 	equal(t, "count after the mark is cleared", count(), 0)
 }
 
+// TestWorldResumesEndedArchitect checks that an ended session of a task's
+// architect takes a run, as agent resumes the architect of an ended task
+// only to answer, and shows as ended while the run runs and after it. An
+// ended session of another role takes none (TestWorldSessionsFromRuns).
+func TestWorldResumesEndedArchitect(t *testing.T) {
+	const architect = ids.SessionID("0190a0b2-0000-7000-8000-0000000000c3")
+	of := modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}
+	w := newWorld(t)
+	begin(t, w, architect, of, runID(1))
+	in := end(t, w, runID(1), port.Outcome{Kind: port.OutcomeNoResult})
+	w.Pending = append(w.Pending, in)
+	w = take(t, moves(t, quiet(), w), delivery(in)).To
+	if err := w.EndSession(architect); err != nil {
+		t.Fatalf("end session: %v", err)
+	}
+	begin(t, w, architect, of, runID(2))
+	v := w.Snapshot.Sessions[architect]
+	equal(t, "while the run runs: ended, latest, in progress", []any{v.Ended, v.Latest, w.Runs[of]}, []any{true, runID(2), runID(2)})
+	end(t, w, runID(2), port.Outcome{Kind: port.OutcomeNoResult})
+	equal(t, "after the run: ended", w.Snapshot.Sessions[architect].Ended, true)
+}
+
 // TestWorldStallViews checks that the project view lists the open stall
 // records in the order written, each with its run's session: a record
 // written again while open stays as it was, a clearing takes out the record
