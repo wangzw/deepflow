@@ -149,48 +149,41 @@ func ownUserPause(s *core.Snapshot, item ids.ItemID) bool {
 // The rows of the stand-in rules StopStandIns registers.
 const (
 	RowStandInUnitNext = "design-flow#decidetest|unit next step"
-	RowStandInTaskNext = "design-flow#decidetest|task next step"
 	RowStandInStopped  = "design-flow#decidetest|stopped"
 	RowStandInResults  = "design-flow#decidetest|action results"
 )
 
-// standInStates are the unit states the stand-in next step covers, those
-// before a unit is handed to train except plan pending, whose rows
-// decide.Rules holds.
-var standInStates = []flow.UnitState{
-	flow.UnitAwaitingPlan, flow.UnitAwaitingStart, flow.UnitImplementing, flow.UnitInReview, flow.UnitApproved,
-}
+// standInStates are the unit states whose rows of design-flow "单元的下一步"
+// are not all registered.
+var standInStates = []flow.UnitState{flow.UnitAwaitingStart, flow.UnitImplementing, flow.UnitApproved}
 
 // StopStandIns registers on r the stand-in rules the scenarios of the stop
 // rules need in place of rows other decision units own:
 //
-//   - a unit's next step in the states of standInStates: implementing, the
-//     unit's engineer, and in review, its reviewer, starts or resumes while
-//     the unit has no unfinished advancing action and shows no run, running
-//     or asked to stop; otherwise the unit waits. A reviewer whose latest
-//     run stopped is not resumed: its session is ending (已经停下), so a new
-//     review starts;
-//   - an open task's next step, which waits;
+//   - a unit's next step in the states of standInStates, the last row of
+//     each, after the rows r holds, so it applies only when none of them
+//     does: implementing, the unit's engineer starts or resumes while the
+//     unit has no unfinished advancing action and shows no run, running or
+//     asked to stop; otherwise the unit waits;
 //   - architect 已经停下 of an open task, which changes nothing;
 //   - the results of the messages to stop, which change nothing.
 //
-// Each stand-in takes a cell only while r has no rule for it, and a state of
-// a next-step table only while r has no row for that state, so it steps
-// aside once the owning rules are registered. It returns the error of the
-// first registration r refuses.
+// Each stand-in of a cell takes it only while r has no rule for it, so it
+// steps aside once the owning rule is registered; a state leaves
+// standInStates once its rows are. It returns the error of the first
+// registration r refuses.
 func StopStandIns(r *core.Rules) error {
 	var err error
 	for _, st := range standInStates {
-		if len(r.UnitNext.Rows(st)) == 0 && err == nil {
-			err = r.UnitNext.Add(st, 1, RowStandInUnitNext, unitNext)
+		last := 0
+		if rows := r.UnitNext.Rows(st); len(rows) > 0 {
+			last = rows[len(rows)-1].Position
+		}
+		if err == nil {
+			err = r.UnitNext.Add(st, last+1, RowStandInUnitNext, unitNext)
 		}
 	}
 	for _, st := range []flow.TaskState{flow.TaskDecomposing, flow.TaskAwaitingUnits, flow.TaskVerifying} {
-		if len(r.TaskNext.Rows(st)) == 0 && err == nil {
-			err = r.TaskNext.Add(st, 1, RowStandInTaskNext, func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
-				return core.Next{Object: o, Wait: "task", Row: RowStandInTaskNext}, true
-			})
-		}
 		if _, ok := r.Tasks.Lookup("architect 已经停下", st); !ok && err == nil {
 			err = r.Tasks.Add("architect 已经停下", st, core.WhereOwn, RowStandInStopped, discard(RowStandInStopped))
 		}
@@ -212,29 +205,17 @@ func unitNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	wait := core.Next{Object: o, Wait: "unit", Row: RowStandInUnitNext}
 	u := s.Units[ids.ItemID(o.ID)]
 	state, err := s.UnitState(ids.ItemID(o.ID))
-	if u == nil || err != nil || u.Flow.Advancing != nil || u.Flow.Run == flow.RunRunning || u.Flow.Run == flow.RunStopRequested {
+	if u == nil || err != nil || state != flow.UnitImplementing || u.Flow.Advancing != nil ||
+		u.Flow.Run == flow.RunRunning || u.Flow.Run == flow.RunStopRequested {
 		return wait, true
 	}
 	brief := core.SessionBrief{Purpose: core.PurposeEngineerImplement}
-	kind, role := core.ActionStartEngineer, port.SessionKindEngineer
-	switch state {
-	case flow.UnitImplementing:
-	case flow.UnitInReview:
-		brief = core.SessionBrief{Purpose: core.PurposeReview, Submission: u.Ledger.ValidSubmission}
-		kind, role = core.ActionStartReview, port.SessionKindReviewer
-	default:
-		return wait, true
-	}
 	for _, id := range slices.Sorted(maps.Keys(s.Sessions)) {
-		v := s.Sessions[id]
-		if v.Role != role || v.Object != o || v.Ended {
-			continue
+		if v := s.Sessions[id]; v.Role == port.SessionKindEngineer && v.Object == o && !v.Ended {
+			brief.Session = id
 		}
-		if r := s.Runs[v.Latest]; role == port.SessionKindReviewer && r != nil && r.Outcome != nil && r.Outcome.Kind == port.OutcomeStopped {
-			continue
-		}
-		brief.Session = id
 	}
+	kind := core.ActionStartEngineer
 	payload, err := core.EncodeSessionBrief(brief)
 	if err != nil {
 		panic(fmt.Sprintf("decidetest: brief of %s: %v", kind, err))

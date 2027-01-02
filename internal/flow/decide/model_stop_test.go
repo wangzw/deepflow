@@ -77,6 +77,30 @@ func TestStopStandInsLeavePlanPendingRows(t *testing.T) {
 	}
 }
 
+// TestStopStandInsFallBackAfterRegisteredRows checks that the stand-in next
+// step of an approved unit comes after the rows decide.Rules registers for
+// that state: with an awaiting-re-review hold the unit takes review's row,
+// and without one, when no registered row holds, the stand-in's.
+func TestStopStandInsFallBackAfterRegisteredRows(t *testing.T) {
+	r := stopRules(t)
+	for _, c := range []struct {
+		name  string
+		edits []coretest.UnitEdit
+		row   string
+	}{
+		{"awaiting re-review", []coretest.UnitEdit{coretest.HoldOf(flow.HoldAwaitingReReview, core.HoldMark{ReReview: true})}, rowNextReReview},
+		{"no registered row holds", nil, decidetest.RowStandInUnitNext},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := coretest.NewSnapshot(stopProject, stopT0, stopUnits(map[ids.ItemID]flow.UnitState{stopUnit: flow.UnitApproved}, c.edits...)...)
+			n, ok, err := r.Proposed(s, stopUnitRef)
+			if err != nil || !ok || n.Row != c.row {
+				t.Errorf("proposed step %+v, %v, %v, want one of row %s", n, ok, err, c.row)
+			}
+		})
+	}
+}
+
 // stopUnits adds units of stopTask in the given states, with the task: in
 // decomposition-done and awaiting its units while one has not ended,
 // verifying once all have. Edits change the first unit.
@@ -209,7 +233,7 @@ type stopCase struct {
 // settled world. Implementing, the unit's engineer runs and the user may
 // halt the unit; in review, its reviewer runs and the user may hold the unit
 // and release it: the stopped run ends the reviewer's session and, after the
-// release, the stand-in next step starts a new review; in the other states
+// release, review's next step starts a new review; in the other states
 // the user may do both. An ended unit meets the halt,
 // the hold and the request to leave the train, the late row. The task's
 // architect runs where the task's own rows would start it: awaiting a plan,
