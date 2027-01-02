@@ -246,25 +246,33 @@ func TestBranchStartKeptWhileUnmet(t *testing.T) {
 	tests := []struct {
 		name string
 		opts []coretest.Option
+		// want is the start on the target branch returned with false.
+		want core.BranchStart
 	}{
 		{"the only dependency is unmet", []coretest.Option{
 			counterpart(unitA, submitted("sub-a", tipA, -time.Hour)),
 			waiting(unitD, dependOn(unitA, port.UntilApproved, notMet)),
-		}},
+		}, core.BranchStart{NotIncluded: []ids.ItemID{unitA}}},
 		{"one of two is unmet", []coretest.Option{
 			counterpart(unitA, submitted("sub-a", tipA, -time.Hour)),
 			counterpart(unitB, submitted("sub-b", tipB, -time.Hour)),
 			waiting(unitD, dependOn(unitA, port.UntilApproved, met), dependOn(unitB, port.UntilApproved, notMet)),
-		}},
+		}, core.BranchStart{NotIncluded: []ids.ItemID{unitA, unitB}}},
 		{"never met", []coretest.Option{
 			counterpart(unitA),
 			waiting(unitD, dependOn(unitA, port.UntilApproved, port.ConstraintValueNeverMet)),
-		}},
+		}, core.BranchStart{NotIncluded: []ids.ItemID{unitA}}},
+		{"unmet beside a landed one", []coretest.Option{
+			counterpart(unitA, submitted("sub-a", tipA, -time.Hour)),
+			counterpart(unitB, landed),
+			waiting(unitD, dependOn(unitA, port.UntilApproved, notMet), dependOn(unitB, port.UntilApproved, met)),
+		}, core.BranchStart{Included: []ids.ItemID{unitB}, NotIncluded: []ids.ItemID{unitA}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got, ok := unitwork.BranchStart(branchSnap(tt.opts...), unitD); ok {
-				t.Errorf("BranchStart = %+v, true; want false while a dependency is unmet", got)
+			got, ok := unitwork.BranchStart(branchSnap(tt.opts...), unitD)
+			if ok || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("BranchStart = %+v, %v; want %+v, false while a dependency is unmet", got, ok, tt.want)
 			}
 		})
 	}

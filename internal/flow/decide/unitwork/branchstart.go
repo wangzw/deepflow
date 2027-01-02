@@ -16,8 +16,9 @@ import (
 // same-branch counterpart of its start-limiting dependencies that has commits
 // and has not landed, the one that contains the others, else the latest
 // approved, else the latest submitted; otherwise the target branch. It
-// returns false while such a counterpart's dependency is not met, and for a
-// unit the snapshot lacks.
+// returns false for a unit the snapshot lacks, and while such a
+// counterpart's dependency is not met, then with the start on the target
+// branch, which includes the changes of landed counterparts only.
 func BranchStart(s *core.Snapshot, unit ids.ItemID) (core.BranchStart, bool) {
 	u := s.Units[unit]
 	if u == nil {
@@ -25,6 +26,7 @@ func BranchStart(s *core.Snapshot, unit ids.ItemID) (core.BranchStart, bool) {
 	}
 	branch, known := targetBranch(s, u)
 	var all, landed, cands []ids.ItemID
+	unmet := false
 	for _, d := range u.Ledger.Dependencies {
 		dep := d.Dependency
 		if dep.Kind != port.ConstraintKindDependency || dep.Blocks != port.BlocksStart {
@@ -50,15 +52,16 @@ func BranchStart(s *core.Snapshot, unit ids.ItemID) (core.BranchStart, bool) {
 			continue
 		}
 		if d.Value != port.ConstraintValueMet {
-			return core.BranchStart{}, false
+			unmet = true
+			continue
 		}
 		if _, ok := validTip(c); ok {
 			cands = append(cands, dep.Counterpart)
 		}
 	}
 	all = sortedUnique(all)
-	if len(cands) == 0 {
-		return core.BranchStart{Included: sortedUnique(landed), NotIncluded: minus(all, landed)}, true
+	if unmet || len(cands) == 0 {
+		return core.BranchStart{Included: sortedUnique(landed), NotIncluded: minus(all, landed)}, !unmet
 	}
 	source := pickSource(s, sortedUnique(cands))
 	tip, _ := validTip(s.Units[source])

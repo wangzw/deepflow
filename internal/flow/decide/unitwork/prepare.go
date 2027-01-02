@@ -115,6 +115,8 @@ func prepareImplementing(s *core.Snapshot, object core.ObjectRef) (core.Next, bo
 	if needed, _ := worktreeNeed(u); !needed {
 		return core.Next{}, false
 	}
+	// While a same-branch counterpart's dependency is not met, the start is
+	// the target branch and names the counterparts whose changes it lacks.
 	start, _ := BranchStart(s, unit)
 	return prepareNext(s, u, object, start, textPrepareInRun)
 }

@@ -368,6 +368,27 @@ func TestNextPrepareDuringImplementing(t *testing.T) {
 	}
 }
 
+// TestNextPrepareWhileCounterpartUnmet checks that a worktree prepared while
+// a same-branch counterpart's dependency is not met starts from the target
+// branch and names the counterparts whose changes it lacks.
+func TestNextPrepareWhileCounterpartUnmet(t *testing.T) {
+	s := branchSnap(
+		counterpart(unitB, submitted("sub-b", tipB, -time.Hour)),
+		counterpart(unitC, landed),
+		coretest.WithUnit(unitA, flow.UnitImplementing, coretest.OfTask(task), titled("Unit"), needs(true, true),
+			dependOn(unitB, port.UntilApproved, port.ConstraintValueNotMet),
+			dependOn(unitC, port.UntilApproved, port.ConstraintValueMet)),
+	)
+	n, ok := nextOf(t, true, s, unitA)
+	if !ok || n.Action == nil || n.Action.Kind != core.ActionPrepareWorktree {
+		t.Fatalf("next = %+v, %v", n, ok)
+	}
+	want := core.BranchStart{Included: []ids.ItemID{unitC}, NotIncluded: []ids.ItemID{unitB}}
+	if args := decodeArgs(t, n.Action); !reflect.DeepEqual(args.Start, want) || n.Start == nil || !reflect.DeepEqual(*n.Start, want) {
+		t.Errorf("start %+v, next start %+v; want %+v", args.Start, n.Start, want)
+	}
+}
+
 func preparedOutcome(p core.WorktreePrepared) core.ActionOutcome {
 	raw, _ := json.Marshal(p)
 	return core.ActionOutcome{Status: core.StatusDone, Data: raw}
