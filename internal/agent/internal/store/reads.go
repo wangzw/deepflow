@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -269,4 +271,43 @@ func (s *Store) Question(ctx context.Context, tx *gorm.DB, id agent.QuestionID) 
 		return nil
 	})
 	return rec, err
+}
+
+// UnansweredQuestions returns the questions without an answer that the
+// sessions of items raised, ordered by time raised, then identifier. No item
+// gives agent.ErrInvalidRequest.
+func (s *Store) UnansweredQuestions(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]agent.UnansweredQuestion, error) {
+	if len(items) == 0 {
+		return nil, fmt.Errorf("%w: no item", agent.ErrInvalidRequest)
+	}
+	var out []agent.UnansweredQuestion
+	err := dbtx.ReadOnly(ctx, s.handle, tx, func(tx *gorm.DB) error {
+		var sessions []SessionRow
+		if err := tx.Select("id", "item_id", "kind").Where("item_id IN ?", texts(items)).Find(&sessions).Error; err != nil {
+			return err
+		}
+		byID := make(map[ids.SessionID]SessionRow, len(sessions))
+		sessionIDs := make([]ids.SessionID, len(sessions))
+		for i, r := range sessions {
+			byID[r.ID] = r
+			sessionIDs[i] = r.ID
+		}
+		return chunked(sessionIDs, func(part []ids.SessionID) error {
+			var rows []QuestionRow
+			if err := tx.Where("session_id IN ? AND answer_source = ''", texts(part)).Find(&rows).Error; err != nil {
+				return err
+			}
+			for _, q := range rows {
+				sess := byID[q.SessionID]
+				out = append(out, agent.UnansweredQuestion{
+					ID: q.ID, Run: q.RunID, Session: q.SessionID, Item: sess.ItemID, Kind: sess.Kind, AskedAt: q.AskedAt,
+				})
+			}
+			return nil
+		})
+	})
+	slices.SortFunc(out, func(a, b agent.UnansweredQuestion) int {
+		return cmp.Or(a.AskedAt.Compare(b.AskedAt), strings.Compare(string(a.ID), string(b.ID)))
+	})
+	return out, err
 }

@@ -189,3 +189,61 @@ func TestAnswerQuestionIdempotent(t *testing.T) {
 		t.Errorf("a refused answer was stored: %+v, %v", rec, err)
 	}
 }
+
+// TestUnansweredQuestions checks that the read lists the open questions of the
+// sessions of the given items, ordered by time raised, and no answered one, no
+// question of another item and none of another tenant.
+func TestUnansweredQuestions(t *testing.T) {
+	f := newAskFixture(t)
+	item := f.run.New.Owner.Item
+	other := startInput(newKey(), agent.KindEngineer, agent.Owner{Project: f.own, Item: ids.New[ids.ItemID]()})
+	f.begin(t, f.ctxA, other)
+	foreign := startInput(newKey(), agent.KindEngineer, agent.Owner{Project: f.own, Item: item})
+	f.begin(t, f.ctxB, foreign)
+	target := ids.New[ids.ProjectID]()
+
+	ask := func(ctx context.Context, run ids.RunID, id agent.QuestionID) time.Time {
+		t.Helper()
+		f.clock.Advance(time.Minute)
+		q := port.QuestionInput{ID: id, Run: run, Target: ids.New[ids.ItemID](), TargetProject: target, Text: "why?"}
+		if _, _, err := f.store.RecordQuestion(ctx, q); err != nil {
+			t.Fatalf("RecordQuestion %s: %v", id, err)
+		}
+		return f.clock.Now()
+	}
+	tFirst := ask(f.ctxA, f.run.Run, "q-b")
+	tSecond := ask(f.ctxA, f.run.Run, "q-a")
+	ask(f.ctxA, f.run.Run, "q-answered")
+	ask(f.ctxA, other.Run, "q-other-item")
+	ask(f.ctxB, foreign.Run, "q-other-tenant")
+	if _, _, err := f.store.AnswerQuestion(f.ctxA, "q-answered", agent.Answer{Source: agent.AnswerFromEngine, At: f.clock.Now()}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.store.UnansweredQuestions(f.ctxA, nil, []ids.ItemID{item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(id agent.QuestionID, at time.Time) agent.UnansweredQuestion {
+		return agent.UnansweredQuestion{ID: id, Run: f.run.Run, Session: f.run.Session, Item: item, Kind: agent.KindEngineer, AskedAt: at}
+	}
+	if len(got) != 2 {
+		t.Fatalf("UnansweredQuestions = %+v, want q-b then q-a", got)
+	}
+	// q-b was raised first, so it leads although its identifier sorts last.
+	want := []agent.UnansweredQuestion{mk("q-b", tFirst), mk("q-a", tSecond)}
+	for i := range want {
+		if got[i].ID != want[i].ID || got[i].Run != want[i].Run || got[i].Session != want[i].Session ||
+			got[i].Item != want[i].Item || got[i].Kind != want[i].Kind || !got[i].AskedAt.Equal(want[i].AskedAt) {
+			t.Errorf("UnansweredQuestions[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	both, err := f.store.UnansweredQuestions(f.ctxA, nil, []ids.ItemID{item, other.New.Owner.Item})
+	if err != nil || len(both) != 3 {
+		t.Errorf("two items: %+v, %v, want 3 questions", both, err)
+	}
+	if _, err := f.store.UnansweredQuestions(f.ctxA, nil, nil); !errors.Is(err, agent.ErrInvalidRequest) {
+		t.Errorf("no item: %v, want ErrInvalidRequest", err)
+	}
+}

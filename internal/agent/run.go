@@ -184,6 +184,18 @@ type QuestionRecord struct {
 	Answer *Answer
 }
 
+// UnansweredQuestion is a question that has no answer yet, as a unit's
+// sessions raised it. It carries no question text.
+type UnansweredQuestion struct {
+	ID      QuestionID
+	Run     ids.RunID
+	Session ids.SessionID
+	// Item is the item the raising session belongs to, and Kind its kind.
+	Item    ids.ItemID
+	Kind    SessionKind
+	AskedAt time.Time
+}
+
 // MessagePurpose says why a message was written to a run.
 type MessagePurpose string
 

@@ -532,3 +532,31 @@ func TestFakeBackfill(t *testing.T) {
 		t.Fatalf("run with a total: %v", err)
 	}
 }
+
+func TestFakeUnansweredQuestions(t *testing.T) {
+	ctx := context.Background()
+	f := New()
+	proj := ids.New[ids.ProjectID]()
+	a := mustStart(t, f, engineerStart("a", proj))
+	b := mustStart(t, f, engineerStart("b", proj))
+	sa, _ := f.Session(ctx, nil, a.Session)
+	for _, q := range []struct {
+		run ids.RunID
+		id  agent.QuestionID
+	}{{a.Run, "q2"}, {a.Run, "q1"}, {a.Run, "q3"}, {b.Run, "q4"}} {
+		if err := f.AskQuestion(q.run, Question{ID: q.id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.AnswerQuestion(ctx, "q3", "yes", agent.AnswerFromUser); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.UnansweredQuestions(ctx, nil, []ids.ItemID{sa.Owner.Item})
+	if err != nil || len(got) != 2 || got[0].ID != "q2" || got[1].ID != "q1" ||
+		got[0].Run != a.Run || got[0].Session != a.Session || got[0].Item != sa.Owner.Item || got[0].Kind != agent.KindEngineer {
+		t.Fatalf("UnansweredQuestions = %+v, %v; want q2, q1 of the item", got, err)
+	}
+	if _, err := f.UnansweredQuestions(ctx, nil, nil); !errors.Is(err, agent.ErrInvalidRequest) {
+		t.Errorf("no item: %v", err)
+	}
+}

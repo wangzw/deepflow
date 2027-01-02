@@ -111,6 +111,11 @@ type RecordReads interface {
 
 	// Question returns one question. Error: ErrUnknownQuestion.
 	Question(ctx context.Context, tx *gorm.DB, id QuestionID) (QuestionRecord, error)
+
+	// UnansweredQuestions returns the questions without an answer that the
+	// sessions of the given items raised, ordered by AskedAt, then ID. Error:
+	// ErrInvalidRequest (no item).
+	UnansweredQuestions(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]UnansweredQuestion, error)
 }
 
 // Reads is everything upper modules read: the records and the two outputs of

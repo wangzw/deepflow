@@ -568,6 +568,31 @@ func (f *Fake) Question(_ context.Context, _ *gorm.DB, id agent.QuestionID) (age
 	return cloneQuestion(*q), nil
 }
 
+func (f *Fake) UnansweredQuestions(_ context.Context, _ *gorm.DB, items []ids.ItemID) ([]agent.UnansweredQuestion, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("UnansweredQuestions", items)
+	if len(items) == 0 {
+		return nil, fmt.Errorf("%w: no item", agent.ErrInvalidRequest)
+	}
+	var out []agent.UnansweredQuestion
+	for _, q := range f.questions {
+		s := f.sessions[q.Session]
+		if q.Answer == nil && s != nil && slices.Contains(items, s.rec.Owner.Item) {
+			out = append(out, agent.UnansweredQuestion{
+				ID: q.ID, Run: q.Run, Session: q.Session, Item: s.rec.Owner.Item, Kind: s.rec.Kind, AskedAt: q.AskedAt,
+			})
+		}
+	}
+	slices.SortFunc(out, func(a, b agent.UnansweredQuestion) int {
+		if c := a.AskedAt.Compare(b.AskedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+	return out, nil
+}
+
 func (f *Fake) RunOutput(_ context.Context, run ids.RunID, stream agent.OutputStream, from int64, limit int) (agent.Output, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
