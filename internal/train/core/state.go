@@ -359,12 +359,14 @@ type Build struct {
 	// was the recorded tip when the build started, taken for an urgent build or while no segment was on the train,
 	// and no fetch of the build has succeeded yet.
 	CompareFetchedTip bool
-	// Step is the step reached; empty before the first. It is StepBaseCheck once the basic check failed on Tip.
+	// Step is the step reached, or with Redo the step to issue next; a new build is at StepFetch with Redo. It is
+	// StepBaseCheck once the basic check failed on Tip.
 	Step BuildStep
 	// StepKey is the key of the script step in flight, a restore of the build location included; empty when no step
 	// runs on the build location.
 	StepKey ActionKey
-	// Redo tells that the fetch or push named by Step failed and is to be done again as it was.
+	// Redo tells that the step named by Step is to be issued as it is, not followed by the next one: the fetch a new
+	// build starts with, a fetch or push that failed, or a step the sandbox blocked.
 	Redo bool
 	// Tip is the tip the build produced; empty before it has one.
 	Tip CommitRef

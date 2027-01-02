@@ -71,7 +71,8 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 	if err != nil {
 		return stall(rowStart, "data of the done start does not decode")
 	}
-	if w, ok := core.RunStarted(s, o, st.Purpose.Role(), st.Run); ok {
+	w, current := core.RunStarted(s, o, st.Purpose.Role(), st.Run)
+	if current {
 		plan.Flow = append(plan.Flow, w)
 	}
 	if o.Kind == core.ObjectProject && st.Run != s.ProjectView.ProcessedDispatcherRun {
@@ -79,7 +80,8 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 	}
 	left := endedWithoutResult(s, st.Run)
 	for _, c := range st.Carried {
-		if left && c.Kind == core.CarriedEngineerItem {
+		if left && (c.Kind == core.CarriedEngineerItem || !current && (c.Kind == core.CarriedQueueEntry ||
+			c.Kind == core.CarriedMailboxEntry || c.Kind == core.CarriedDelivery)) {
 			continue
 		}
 		plan.Flow = append(plan.Flow, carriedGone(s, o, st, c)...)

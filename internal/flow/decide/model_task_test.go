@@ -29,6 +29,9 @@ const (
 	// task's architect the question asked.
 	asker ids.SessionID   = "0190a0b2-0000-7000-8000-000000000e05"
 	asked port.QuestionID = "q-other"
+	// formerArchitect is an earlier session of the task's architect, whose
+	// question has an answer not yet delivered.
+	formerArchitect ids.SessionID = "0190a0b2-0000-7000-8000-000000000e0a"
 )
 
 var (
@@ -51,6 +54,7 @@ const (
 	rowAsked        = rowTaskInputs + "engineer 或别的 architect 的提问"
 	rowAnswered     = rowTaskInputs + "对 architect 提问的答复"
 	taskRowStopped  = rowTaskInputs + "architect 已经停下"
+	taskRowInvalid  = rowTaskInputs + "architect 没有合法的结果"
 	rowEnded        = rowTaskInputs + "已结束"
 	rowMatter       = "design-flow#交给 architect 的事和它的结论|"
 	rowConcludeLate = "design-flow#迟到或重复的输入|对交办的事的结论"
@@ -81,9 +85,15 @@ type taskCase struct {
 }
 
 // runTask explores c over decide.Rules with decidetest's stand-ins for the
-// rules c reaches that decide.Rules lacks, under the built-in properties
-// and the agreement check.
+// rules c reaches that decide.Rules lacks, under the built-in properties,
+// keptForNextRun and the agreement check.
 func runTask(t *testing.T, c taskCase) modelcheck.Stats {
+	t.Helper()
+	return modelcheck.Run(t, taskScenario(t, c))
+}
+
+// taskScenario returns the exploration runTask makes of c.
+func taskScenario(t *testing.T, c taskCase) modelcheck.Scenario {
 	t.Helper()
 	r, err := decide.Rules()
 	if err == nil {
@@ -98,7 +108,7 @@ func runTask(t *testing.T, c taskCase) modelcheck.Stats {
 	if c.startedFirst {
 		runs = afterStart(runs)
 	}
-	sc := modelcheck.Scenario{
+	return modelcheck.Scenario{
 		Name:       c.name,
 		World:      w,
 		Rules:      r,
@@ -108,11 +118,51 @@ func runTask(t *testing.T, c taskCase) modelcheck.Stats {
 		Budgets:    c.budgets,
 		Ceiling:    c.ceiling,
 		Rows:       c.rows,
-		Properties: c.props,
+		Properties: append([]modelcheck.Property{keptForNextRun}, c.props...),
 		Goal:       c.goal,
 	}
-	return modelcheck.Run(t, sc)
 }
+
+// keptForNextRun fails when the result of a start of the task's architect,
+// processed after the outcome without a valid result of the run the start
+// began as the task's run record shows, records a queue entry as taken by
+// that run, takes an entry out of the mailbox or records a delivery as
+// delivered to that run: what the start carried is left for the next run.
+var keptForNextRun = modelcheck.Property{Name: "kept for the next run", Step: func(_ *modelcheck.World, mv modelcheck.Move) error {
+	if mv.Step == nil || mv.Step.Before == nil {
+		return nil
+	}
+	p, ok := mv.Step.Input.Payload.(core.ActionResultInput)
+	if !ok || p.Outcome.Status != core.StatusDone || p.Action.Kind != core.ActionStartArchitect || p.Action.Object != taskRef {
+		return nil
+	}
+	st, err := core.DecodeSessionStarted(p.Outcome)
+	if err != nil {
+		return err
+	}
+	before := mv.Step.Before
+	if r := before.Runs[st.Run]; before.RunRecordOf(taskRef, port.SessionKindArchitect).Processed != st.Run ||
+		r == nil || !r.Ended || r.Outcome == nil || r.Outcome.Result != nil {
+		return nil
+	}
+	for _, fw := range mv.Step.Registered.Flow {
+		switch fw := fw.(type) {
+		case core.QueueWrite:
+			if fw.Entry.Taken == st.Run {
+				return fmt.Errorf("%s recorded entry %d as taken by run %s, whose outcome was processed first", mv.Label, fw.Entry.No, st.Run)
+			}
+		case core.MailboxWrite:
+			if fw.Removed {
+				return fmt.Errorf("%s took the %s mailbox entry out for run %s, whose outcome was processed first", mv.Label, fw.Entry.Kind, st.Run)
+			}
+		case core.DeliveryWrite:
+			if fw.State.Delivered && fw.State.DeliveredRun == st.Run {
+				return fmt.Errorf("%s recorded the %s %s as delivered to run %s, whose outcome was processed first", mv.Label, fw.State.Kind, fw.State.Ref, st.Run)
+			}
+		}
+	}
+	return nil
+}}
 
 // started returns the world of snap over the abstract ledger after the pass
 // the engine makes when it starts, before it reads the first input
@@ -412,7 +462,7 @@ func idle(w *modelcheck.World) bool {
 // taskCases are the task's cases of a tier. The gate's units end only in a
 // quiet world, and in the cases of a question and of the order of the queue
 // they do not end at all; it allows one stop of a run in the first case and
-// in the case of a question to the ended task.
+// in the case of a question to the ended task, and has carriedCase besides.
 // The deep tier lets the units end in every case, in a quiet world in the
 // case of a question queued for the architect and at any time in the
 // others, and allows a restart of the service in every case and stops of
@@ -514,7 +564,7 @@ func taskCases(deep bool) []taskCase {
 		sources: []modelcheck.Source{quietOnly(answersWait())},
 		rows:    []string{rowDecompose, rowVerifying, rowTake, rowAnswered, rowPassed, rowNoMore, rowMatter + "拆解", rowMatter + "验收"},
 	}
-	c.ceiling, c.budgets = tier(58, 568, nil, restartStop)
+	c.ceiling, c.budgets = tier(58, 688, nil, restartStop)
 	cases = append(cases, c)
 
 	// The question comes while the task awaits its units and the units end
@@ -528,7 +578,7 @@ func taskCases(deep bool) []taskCase {
 		goal:    idle,
 		rows:    []string{rowAsked, rowAwaitUnits, rowTake},
 	}
-	c.ceiling, c.budgets = tier(14, 1102, nil, restartStop)
+	c.ceiling, c.budgets = tier(14, 1323, nil, restartStop)
 	if deep {
 		c.name += "，单元结束之后验收"
 		c.sources, c.goal = append(c.sources, quietOnly(decidetest.UnitEnds())), nil
@@ -544,8 +594,8 @@ func taskCases(deep bool) []taskCase {
 	// the session is done waits for it, as agent refuses to end a session
 	// while a run of it is in progress, and the end's result decides the
 	// task again. A run that ends before the result of the start that began
-	// it is processed is left out, whose start result would then mark the
-	// question delivered to a run that has already ended.
+	// it is processed is left out; carriedCase explores that order for what
+	// a start carries.
 	c = taskCase{
 		name: "任务结束之后别的 architect 提问，恢复 architect 只作答复",
 		snap: snapshot(coretest.WithTask(theTask, flow.TaskVerifying),
@@ -576,13 +626,37 @@ func taskCases(deep bool) []taskCase {
 		rows:    []string{rowTake, rowAwaitUnits},
 		props:   []modelcheck.Property{takenInOrder([]int64{2, 1, 3})},
 	}
-	c.ceiling, c.budgets = tier(33, 2172, nil, restartStop)
+	c.ceiling, c.budgets = tier(33, 3396, nil, restartStop)
 	if deep {
 		c.name += "，单元随时结束"
 		c.sources, c.goal = []modelcheck.Source{ends}, nil
 		c.rows = append(c.rows, rowUnitEnded, rowVerifying, rowPassed, rowMatter+"验收", rowConcludeLate)
+		return append(cases, c)
 	}
-	return append(cases, c)
+	return append(cases, c, carriedCase())
+}
+
+// carriedCase is the gate's case of a question queued for the architect, an
+// entry in its mailbox and an answer to an earlier question of the architect
+// not yet delivered, where one run ends without a valid result, before or
+// after the result of the start that began it is processed, and the next
+// run answers the question.
+func carriedCase() taskCase {
+	return taskCase{
+		name: "architect 的一次运行没有合法的结果，排着的事、信箱和答复交给下一次运行",
+		snap: snapshot(withUnits(func(t *core.TaskView) {
+			t.Queue = []core.QueueEntry{{No: 1, Origin: flow.OriginQuestion, Ref: "q-a", Units: []ids.ItemID{taskUnitA}, Since: taskT0}}
+			t.Mailbox = []core.MailboxEntry{{Kind: flow.MailboxIssueComment, Units: []ids.ItemID{taskUnitA}, Since: taskT0}}
+			t.Deliveries = []core.Delivery{{Kind: core.DeliveryAnswer, Ref: "q-earlier", Session: formerArchitect}}
+		}, func(*core.UnitView) {}, taskUnitA)...),
+		answers: func(_ *modelcheck.World, b core.SessionBrief) []kinds.Result {
+			return []kinds.Result{taskConcluded(b, kinds.OutcomeReply)}
+		},
+		budgets: map[string]int{decidetest.ClassRunNoResult: 1},
+		ceiling: 42,
+		goal:    idle,
+		rows:    []string{rowTake, rowAwaitUnits, taskRowInvalid},
+	}
 }
 
 // TestModelTaskQuick explores the task's cases of the gate: the rows of the
@@ -591,6 +665,75 @@ func taskCases(deep bool) []taskCase {
 // progression left out and their ends arriving as changes of the ledger.
 func TestModelTaskQuick(t *testing.T) {
 	runTier(t, taskCases(false))
+}
+
+// TestModelTaskCarriedToEndedRun checks, on carriedCase, that the result of
+// the architect's start processed after the outcome of its run without a
+// valid result leaves the queue entry untaken, the mailbox entry in place and
+// the answer undelivered and the next start carries all three, with no
+// reason, while in the ordinary order the result takes them and records the
+// answer as delivered to the run, and after a valid result processed first,
+// which answers and withdraws the queue entry, takes the mailbox entry and
+// the answer the run received.
+func TestModelTaskCarriedToEndedRun(t *testing.T) {
+	sc := taskScenario(t, carriedCase())
+	sc.World.Budgets = maps.Clone(sc.Budgets)
+	m := &modelcheck.Model{Stages: sc.Stages, Actions: sc.Actions, Sources: sc.Sources}
+	architect := modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}
+	begin, done, result := `^begin start-architect `, `^end start-architect .* done$`, `^action-result `
+	begun := sessionsFollow(t, m, sc.World, begin)
+	run := begun.Runs[architect]
+	deliveredTo := func(t *testing.T, v *core.TaskView, want ids.RunID) {
+		t.Helper()
+		if len(v.Deliveries) != 1 || v.Deliveries[0].Delivered != (want != "") || v.Deliveries[0].DeliveredRun != want {
+			t.Errorf("deliveries %+v, want the answer delivered to run %q", v.Deliveries, want)
+		}
+	}
+
+	t.Run("outcome first", func(t *testing.T) {
+		w := sessionsFollow(t, m, begun, `^session runs: run \S+ no_result$`, `^run-outcome `, done, result)
+		v := w.Snapshot.Tasks[theTask]
+		if len(v.Queue) != 1 || v.Queue[0].Taken != "" || len(v.Mailbox) != 1 {
+			t.Fatalf("queue %+v and mailbox %+v, want the entry untaken and the mailbox entry kept", v.Queue, v.Mailbox)
+		}
+		deliveredTo(t, v, "")
+		var next *core.SessionBrief
+		for _, r := range w.Actions {
+			if r.Action.Kind == core.ActionStartArchitect && r.Phase != modelcheck.PhaseFinished {
+				b, err := core.DecodeSessionBrief(r.Action)
+				sessionsMust(t, err)
+				next = &b
+			}
+		}
+		want := []core.CarriedItem{
+			{Kind: core.CarriedQueueEntry, No: 1},
+			{Kind: core.CarriedMailboxEntry, Mailbox: v.Mailbox[0].Kind, Since: v.Mailbox[0].Since},
+			{Kind: core.CarriedDelivery, Delivery: core.DeliveryAnswer, Ref: "q-earlier"},
+		}
+		if next == nil || next.Reason != "" || !slices.EqualFunc(next.Carried, want, func(a, b core.CarriedItem) bool {
+			return a.Kind == b.Kind && a.No == b.No && a.Mailbox == b.Mailbox && a.Since.Equal(b.Since) && a.Delivery == b.Delivery && a.Ref == b.Ref
+		}) {
+			t.Errorf("next start brief %+v, want one carrying %+v with no reason", next, want)
+		}
+	})
+
+	t.Run("start first", func(t *testing.T) {
+		w := sessionsFollow(t, m, begun, done, result)
+		v := w.Snapshot.Tasks[theTask]
+		if len(v.Queue) != 1 || v.Queue[0].Taken != run || len(v.Mailbox) != 0 {
+			t.Errorf("queue %+v and mailbox %+v, want the entry taken by %s and the mailbox empty", v.Queue, v.Mailbox, run)
+		}
+		deliveredTo(t, v, run)
+	})
+
+	t.Run("valid result first", func(t *testing.T) {
+		w := sessionsFollow(t, m, begun, `^session runs: run \S+ valid_result `, `^run-outcome `, done, result)
+		v := w.Snapshot.Tasks[theTask]
+		if len(v.Queue) != 0 || len(v.Mailbox) != 0 {
+			t.Errorf("queue %+v and mailbox %+v, want the entry withdrawn and the mailbox empty", v.Queue, v.Mailbox)
+		}
+		deliveredTo(t, v, run)
+	})
 }
 
 // runTier runs each case of a tier as a subtest.

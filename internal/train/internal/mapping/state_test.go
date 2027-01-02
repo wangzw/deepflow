@@ -823,3 +823,79 @@ func TestBaseChecksByCommand(t *testing.T) {
 		}
 	}
 }
+
+// stepFailureSnapshot is a project whose one entry is building on main with
+// the script step of step in flight under key, after failures of the two
+// local failures the params allow.
+func stepFailureSnapshot(step train.ActionKind, onBase bool, key string, failures int) Snapshot {
+	s := minimalSnapshot("main")
+	s.Project.Params.BasicCheckCommand, s.Project.Params.MaxLocalFailures = "make check", 2
+	s.Project.Counters.NextEntrySeq, s.Project.Counters.NextSegmentNumber = 2, 2
+	s.Targets[0].Tip = "tip-main"
+	s.Entries = []store.EntryRecord{testEntry(1, "u1", "main", train.EntryBuilding, func(r *store.EntryRecord) {
+		r.Build = &store.Build{Segment: 1, Base: "tip-main", Step: step, OnBase: onBase, StepKey: ids.IdempotencyKey(key)}
+		if step != train.ActionFetch && step != train.ActionReplay {
+			r.Build.Tip = "tip-1"
+		}
+		r.LocalFailures = failures
+	})}
+	return s
+}
+
+// decided applies in to s and runs the round that follows, as a processing
+// does, then writes the state over loaded and reads it back, failing unless
+// it comes back unchanged; it returns the state and the records written.
+func decided(t *testing.T, what string, loaded Snapshot, s core.State, in core.Input, now time.Time) (core.State, Snapshot) {
+	t.Helper()
+	after := core.Round(core.Apply(s, in, now).State, now).State
+	records, err := Records(loaded, []core.State{after}, now)
+	if err != nil {
+		t.Fatalf("%s: Records: %v", what, err)
+	}
+	checkEqual(t, what+": written and read back", mustStates(t, records), []core.State{after})
+	return after, records
+}
+
+// TestStepFailureStatesRoundTrip checks that each state the core leaves when a
+// script step of a build ends without a result goes to records and back
+// unchanged, at every step a build runs: the fetch or push to be done again,
+// the new build after a lost step, the restore at the limit of failures, and
+// the new build answered after a restore that failed at the limit.
+func TestStepFailureStatesRoundTrip(t *testing.T) {
+	for _, c := range []struct {
+		step   train.ActionKind
+		onBase bool
+		key    string
+	}{
+		{train.ActionFetch, false, "fetch/1/1"},
+		{train.ActionReplay, false, "replay/1/1"},
+		{train.ActionBasicCheck, false, "basic_check/1/1"},
+		{train.ActionBasicCheck, true, "base_check/1/1"},
+		{train.ActionPush, false, "push/1/1"},
+	} {
+		for _, failures := range []int{0, 1} {
+			for _, neverStarted := range []bool{false, true} {
+				name := fmt.Sprintf("%s on base %v after %d failures never started %v", c.step, c.onBase, failures, neverStarted)
+				t.Run(name, func(t *testing.T) {
+					loaded := stepFailureSnapshot(c.step, c.onBase, c.key, failures)
+					in := core.StepFailed{Key: core.ActionKey(c.key), NeverStarted: neverStarted}
+					decided(t, "step failed", loaded, mustStates(t, loaded)[0], in, at(50))
+				})
+			}
+		}
+	}
+
+	t.Run("rebuild answered after a restore that failed at the limit", func(t *testing.T) {
+		loaded := stepFailureSnapshot(train.ActionReplay, false, "replay/1/1", 1)
+		s := mustStates(t, loaded)[0]
+		s, loaded = decided(t, "replay lost at the limit", loaded, s, core.StepFailed{Key: "replay/1/1"}, at(50))
+		s, loaded = decided(t, "restore failed", loaded, s, core.RestoreDone{Key: "restore/1/1"}, at(51))
+		if e := s.Entries[0]; e.Status != core.EntryAwaitingAnswer || !e.RestorePending || e.Report == 0 {
+			t.Fatalf("entry %+v, want awaiting the answer to its report with the restore pending", e)
+		}
+		s, _ = decided(t, "rebuild answered", loaded, s, core.RebuildAnswer{Report: s.Entries[0].Report}, at(52))
+		if b := s.Entries[0].Build; b == nil || b.Segment != 2 || b.StepKey != "restore/1/2" {
+			t.Fatalf("build %+v, want the new build restoring the location first", b)
+		}
+	})
+}
