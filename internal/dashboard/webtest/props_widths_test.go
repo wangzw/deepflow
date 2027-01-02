@@ -165,3 +165,61 @@ func TestBrowserPropertyNarrowWidths(t *testing.T) {
 		t.Errorf("en: %s, at widths %s (first with %s, %s)", problem, strings.Join(p.widths, "; "), p.first, propsPlaces(p.times))
 	}
 }
+
+// propsHeaderSpill lists each element of the header with visible overflow
+// whose content is wider than it, as its tag and classes.
+const propsHeaderSpill = `[...document.querySelectorAll("#header *")].filter((e) =>
+  e.clientWidth > 0 && getComputedStyle(e).overflowX === "visible" && e.scrollWidth > e.clientWidth + 1).map((e) =>
+  e.tagName.toLowerCase() + [...e.classList].map((c) => "." + c).join(""))`
+
+// TestBrowserPropertyLongProjectName checks that in windows 1440 and 1024 px
+// wide, with the conversation bar open on the current view, a long project
+// name, as the name of the only project and in the project switch of two,
+// lets the page and every part of the header stay within their width and
+// leaves the top of the bar below the header however far the page scrolls.
+func TestBrowserPropertyLongProjectName(t *testing.T) {
+	fixtures := propsFixtures(t)
+	r := openProps(t, "en")
+	busy := propsFixtureAt(t, fixtures, "now/snapshot-busy.json")
+	long := strings.TrimSpace(strings.Repeat("A project with a long name ", 4))
+	for _, c := range []struct {
+		what  string
+		count int
+	}{{"the only project", 1}, {"the first of two projects", 2}} {
+		data := eventData(t, busy.path)
+		blocks, _ := data["blocks"].(map[string]any)
+		projects, _ := blocks["projects"].(map[string]any)
+		list, _ := projects["projects"].([]any)
+		if len(list) < c.count {
+			t.Fatalf("%s: %d projects, want at least %d", busy.path, len(list), c.count)
+		}
+		list[0].(map[string]any)["name"] = long
+		projects["projects"] = list[:c.count]
+		r.at = fmt.Sprintf("now with %s named %q", c.what, long)
+		r.follow(busy)
+		r.s.Eval(`void (__props.sent = __props.blocks)`, nil)
+		r.s.Stream.SendEvent("snapshot", data)
+		r.settle()
+		r.enter(propsEntryNamed(t, "now"))
+		r.openBar()
+		for _, w := range []int64{1440, 1024} {
+			r.s.Resize(w, propsHeight)
+			var found propsWidthFound
+			r.s.Eval(propsWidthScan, &found)
+			var spill []string
+			r.s.Eval(propsHeaderSpill, &spill)
+			if found.Page > found.Window {
+				t.Errorf("en, %s, at %d: the page is %d wide in a window of %d", r.at, w, found.Page, found.Window)
+			}
+			if found.Covered >= 1 {
+				t.Errorf("en, %s, at %d: the header, %.2f px high, covers %.2f px of the conversation bar with the page scrolled to its end",
+					r.at, w, found.Header, found.Covered)
+			}
+			if len(spill) > 0 {
+				t.Errorf("en, %s, at %d: content spills out of the header's %s", r.at, w, strings.Join(spill, ", "))
+			}
+		}
+		r.s.Resize(propsWidths[0], propsHeight)
+		r.violations()
+	}
+}

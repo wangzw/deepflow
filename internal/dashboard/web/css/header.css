@@ -1,5 +1,6 @@
 /* The page header: one sticky row, which wraps into more rows when the
-   window is too narrow for it. Its parts are told apart by element and
+   window is too narrow for it; wider than 860 px, the project switch
+   narrows first and cuts long names. Its parts are told apart by element and
    ARIA role: the name is a strong, the project switch a group holding links
    and a select, the view tabs a navigation, the language switch a segmented
    group, the conversation button the one button with aria-expanded. Every
@@ -29,6 +30,23 @@ body > header {
   }
 }
 
+/* A zero basis keeps the project switch from wrapping the row; it grows to
+   its content as far as the row has room. */
+@media (width > 860px) {
+  body > header > [role="group"]:not(.segmented) {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    max-inline-size: max-content;
+  }
+}
+
+/* Only the switch without a control clips: clipping would cut a control's
+   focus ring. */
+body > header > [role="group"]:not(.segmented, :has(select)) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 body > header > strong {
   font-size: var(--text-16);
   font-weight: 700;
@@ -44,10 +62,17 @@ body > header [role="group"] ul {
   gap: var(--space-1);
 }
 
+body > header [role="group"] ul > * {
+  min-inline-size: 0;
+}
+
 body > header [role="group"] a {
   display: block;
+  max-inline-size: 16rem;
+  overflow: hidden;
   padding: var(--space-1) var(--space-3);
   border-radius: 999px;
+  text-overflow: ellipsis;
 }
 
 body > header [role="group"] a[aria-current="true"] {
@@ -71,10 +96,12 @@ body > header [role="group"] ul + select {
 }
 
 body > header select {
+  max-inline-size: 100%;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
+  text-overflow: ellipsis;
 }
 
 body > header [role="navigation"] {
