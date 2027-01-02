@@ -611,6 +611,7 @@ func TestLedgerWriteErrors(t *testing.T) {
 			{"nil write", nil},
 			{"pointer to an operation", &port.DeleteEvent{Event: "ev-1", By: byControl.port}},
 			{"event without a payload", port.RecordEvent{Item: "unit-1", By: byRun.port}},
+			{"pointer to a payload", port.RecordEvent{Item: "unit-1", Payload: &port.Started{}, By: byRun.port}},
 			{"payload enum", port.RecordEvent{Item: "unit-1", Payload: port.Unboarded{Reason: "nonsense"}, By: byRun.port}},
 			{"registrant kind", port.StartWait{Unit: "unit-1", On: "unit-2", By: port.By{Registrant: port.Registrant{Kind: "nonsense"}}}},
 			{"cause kind", port.StartWait{Unit: "unit-1", On: "unit-2", By: port.By{Cause: port.Cause{Kind: "nonsense"}}}},

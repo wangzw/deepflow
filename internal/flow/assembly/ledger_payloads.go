@@ -8,8 +8,9 @@ import (
 	"github.com/wangzw/deepflow/internal/ledger"
 )
 
-// ledgerPayload returns the ledger's payload of the same kind as p. A nil p
-// or an enum value outside the port's enum fails with port.ErrInvalid.
+// ledgerPayload returns the ledger's payload of the same kind as p. A nil p,
+// a p of a type that is not one of the port's payloads, or an enum value
+// outside the port's enum fails with port.ErrInvalid.
 func ledgerPayload(p port.EventPayload) (ledger.Payload, error) {
 	switch p := p.(type) {
 	case nil:
@@ -81,7 +82,7 @@ func ledgerPayload(p port.EventPayload) (ledger.Payload, error) {
 	case port.VerificationFailed:
 		return ledger.VerificationFailed{Grounds: p.Grounds}, nil
 	default:
-		return nil, fmt.Errorf("port event kind %q has no ledger payload", p.Kind())
+		return nil, fmt.Errorf("%w: %T is not one of the port's event payloads", port.ErrInvalid, p)
 	}
 }
 
