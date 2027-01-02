@@ -149,7 +149,9 @@ func TestStepReportsStallAndUnregistered(t *testing.T) {
 	stall := core.Route{Table: core.TableUnits, Input: "fixture-stall", Object: unitRef}
 	none := core.Route{Table: core.TableTasks, Input: "fixture-none", Object: taskRef}
 	m := quiet()
-	m.Stages.Routes = func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) { return []core.Route{stall, none}, nil }
+	m.Stages.Routes = func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) {
+		return []core.Route{stall, none}, nil
+	}
 	m.Stages.Register = func(_ *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
 		if r == stall {
 			return core.Plan{Row: row, Verdict: core.VerdictStall, Stall: &core.StallNote{Detail: "cannot occur"}}, nil
