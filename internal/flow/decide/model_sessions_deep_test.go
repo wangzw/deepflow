@@ -17,7 +17,7 @@ import (
 // place or with their result unknown, where a resend that ends without a
 // place is sent again and gets back the run the first execution began; and
 // the gate's pauseDuringStart with a restart at any point. They reach
-// 6,577, 22,918, 5,187 and 746 worlds; each ceiling is 1.2 times that.
+// 6,577, 46,564, 5,187 and 746 worlds; each ceiling is 1.2 times that.
 func TestModelSessionsDeep(t *testing.T) {
 	runs := map[string]int{
 		decidetest.ClassRunStopped: 1, decidetest.ClassRunNoResult: 1, decidetest.ClassRunInvalidResult: 1,
@@ -31,7 +31,7 @@ func TestModelSessionsDeep(t *testing.T) {
 		},
 		{
 			name: "review runs, every end", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 2,
-			budgets: runs, ceiling: 68_974, ledgered: true,
+			budgets: runs, ceiling: 55_876, ledgered: true,
 			rows: []string{sessionsRowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
 		},
 		{
