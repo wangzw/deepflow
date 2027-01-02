@@ -34,15 +34,25 @@ type realPage struct {
 	srv *dashboard.RealStream
 }
 
-// openRealPage opens the page with query, such as "project=<UUID>", as the
-// query of its address and waits until its first request for the stream has
-// arrived.
+// openRealPage opens the page with query, such as "view=work&project=project-a",
+// as the query of its address, the project and conversation being fixture ids
+// that it replaces by the UUIDs that stand for them, and waits until its first
+// request for the stream has arrived.
 func openRealPage(t *testing.T, query string) *realPage {
 	t.Helper()
 	srv := dashboard.NewRealStream(t)
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("the query %q: %v", query, err)
+	}
+	for _, key := range []string{"project", "conversation"} {
+		if values.Has(key) {
+			values.Set(key, srv.ID(values.Get(key)))
+		}
+	}
 	s := webtest.OpenSkeleton(t, webtest.SkeletonOptions{
 		Assets: dashboard.Assets(), Policy: dashboard.ContentSecurityPolicy, Stream: srv.Handler(),
-		Clock: true, Query: query, Lang: "en", AllowViolations: true,
+		Clock: true, Query: values.Encode(), Lang: "en", AllowViolations: true,
 	})
 	srv.WaitAttempts(1)
 	return &realPage{Skeleton: s, t: t, srv: srv}

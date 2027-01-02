@@ -11,13 +11,17 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
+
+	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 // realIDs gives each project and conversation id of the event fixtures the
@@ -32,9 +36,6 @@ var realIDs = map[string]string{
 	"conv-9":    "c0000000-0000-4000-8000-000000000009",
 	"conv-11":   "c0000000-0000-4000-8000-000000000011",
 }
-
-// snapshotStart is how a snapshot event begins on the wire.
-const snapshotStart = "event: snapshot\n"
 
 // RealStream is the dashboard's event stream, newStream over the doubles of a
 // streamRig whose snapshots carry PageVersion(), served in the tenant
@@ -52,15 +53,25 @@ type RealStream struct {
 	changed  signal
 }
 
-// realRequest is one request for the stream; its flags are guarded by
-// RealStream.mu.
+// realRequest is one request for the stream; its flags and events, the names
+// of the events flushed to it in order, are guarded by RealStream.mu.
 type realRequest struct {
 	query    url.Values
 	admit    chan struct{}
 	cancel   context.CancelFunc
 	admitted bool
-	flushed  bool
+	events   []string
 	done     bool
+}
+
+func (r *realRequest) flushed(name string) int {
+	n := 0
+	for _, e := range r.events {
+		if e == name {
+			n++
+		}
+	}
+	return n
 }
 
 // NewRealStream returns the stream with every block at its zero value and no
@@ -254,13 +265,19 @@ func (s *RealStream) Admit() {
 		s.t.Fatal("Admit: the newest stream request is not held")
 	}
 	close(r.admit)
-	var flushed bool
+	var first string
 	s.await("the snapshot of the admitted stream request", func() bool {
-		flushed = r.flushed
-		return r.flushed || r.done
+		if len(r.events) > 0 {
+			first = r.events[0]
+		}
+		return len(r.events) > 0 || r.done
 	})
-	if !flushed {
+	switch first {
+	case "snapshot":
+	case "":
 		s.t.Fatal("the admitted stream request ended before its snapshot was flushed")
+	default:
+		s.t.Fatalf("the first event flushed to the admitted stream request is %q, want a snapshot", first)
 	}
 }
 
@@ -279,23 +296,138 @@ func (s *RealStream) Drop() {
 	s.await("the end of the dropped stream request", func() bool { return r.done })
 }
 
-// flushWatch is the response writer of an admitted request. Its FlushError
-// flushes past gin's writer, whose Flush reports no error, as speed's
-// SSEWriter does, and marks the request flushed once a first event that is a
-// snapshot has been flushed. Through Unwrap, speed sets the write deadline on
-// the net/http response.
+// Push makes the service produce the event of the fixture, a path under
+// testdata/events whose ids are replaced as Script replaces them, on the
+// newest request, which must have been admitted, and waits until that event
+// has been flushed. For an update, the manual clock is first set forward so
+// that the hub reads at the fixture's now, unless it is already later; the
+// reader of each block the fixture carries is scripted with it and the first
+// source of that block is bumped; the update must change a block, and may
+// carry neither usage, which the hub throttles, nor conversations, which
+// follows intake. A message or reply is queued on the feed of its
+// conversation, which Script must have added, and intake is bumped. Then the
+// manual clock steps over the coalescing windows this arms: the hub's and,
+// for a message or reply, the connection's.
+func (s *RealStream) Push(fixture string) {
+	s.t.Helper()
+	values := decodeEventFixture(s.t, s.rewrite(fixture))
+	var bump []Source
+	windows := 1
+	switch e := values[0].(type) {
+	case *UpdateEvent:
+		if at := e.Now.Add(-coalesceWindow); at.After(s.rig.clock.Now()) {
+			s.rig.clock.Set(at)
+		}
+		for _, v := range values[1:] {
+			b, ok := v.(BlockValue)
+			if !ok {
+				continue
+			}
+			n := b.Block()
+			if n == BlockUsage || n == BlockConversations {
+				s.t.Fatalf("Push: %s carries the %s block", fixture, n)
+			}
+			s.rig.readers[n].script(b, nil)
+			if src := SourcesOf(n)[0]; !slices.Contains(bump, src) {
+				bump = append(bump, src)
+			}
+		}
+	case *MessageEvent:
+		s.queue(fixture, e.Conversation, e)
+		bump, windows = []Source{SourceIntake}, 2
+	case *ReplyEvent:
+		s.queue(fixture, e.Conversation, e)
+		bump, windows = []Source{SourceIntake}, 2
+	default:
+		s.t.Fatalf("Push: %s is neither an update, a message nor a reply", fixture)
+	}
+	name := values[0].(Event).EventName()
+
+	s.mu.Lock()
+	r := s.newest()
+	served := r != nil && r.admitted
+	var before int
+	if served {
+		before = r.flushed(name)
+	}
+	s.mu.Unlock()
+	if !served {
+		s.t.Fatal("Push: the newest stream request was not admitted")
+	}
+	for _, src := range bump {
+		s.rig.seqs[src].Bump()
+	}
+	s.stepWindows(windows)
+	var after int
+	s.await(fmt.Sprintf("the %s event of %s", name, fixture), func() bool {
+		after = r.flushed(name)
+		return after > before || r.done
+	})
+	if after == before {
+		s.t.Fatalf("the stream request ended before the %s event of %s was flushed", name, fixture)
+	}
+}
+
+// queue adds e to the feed the conversation's Open returns.
+func (s *RealStream) queue(fixture string, conv ids.ConversationID, e Event) {
+	s.t.Helper()
+	f := s.rig.feeds
+	f.mu.Lock()
+	feed := f.feeds[conv]
+	f.mu.Unlock()
+	if feed == nil {
+		s.t.Fatalf("Push: %s is of the conversation %s, which no script added", fixture, conv)
+	}
+	feed.queue(e)
+}
+
+// stepWindows waits until n timers of the manual clock are due one
+// coalescing window from its reading, then advances it by that window. The
+// clock offers no notification, so the wait checks it every millisecond.
+func (s *RealStream) stepWindows(n int) {
+	s.t.Helper()
+	clk := s.rig.clock
+	guard := time.NewTimer(testGuard)
+	defer guard.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		due := clk.Now().Add(coalesceWindow)
+		armed := 0
+		for _, d := range clk.Deadlines() {
+			if d.Equal(due) {
+				armed++
+			}
+		}
+		if armed == n {
+			break
+		}
+		select {
+		case <-tick.C:
+		case <-guard.C:
+			s.t.Fatalf("timed out waiting for %d coalescing windows; %d are armed", n, armed)
+		}
+	}
+	clk.Advance(coalesceWindow)
+}
+
+// flushWatch is the response writer of an admitted request. It notes the
+// name of each event written, speed's SSEWriter writing an event in one call,
+// and its FlushError flushes past gin's writer, whose Flush reports no error,
+// as that writer does, then adds the names noted since the last flush to the
+// request's events. Through Unwrap, speed sets the write deadline on the
+// net/http response.
 type flushWatch struct {
 	gin.ResponseWriter
-	s        *RealStream
-	r        *realRequest
-	written  bool
-	snapshot bool
+	s       *RealStream
+	r       *realRequest
+	written []string
 }
 
 func (w *flushWatch) Unwrap() nethttp.ResponseWriter { return w.ResponseWriter }
 
 func (w *flushWatch) Write(b []byte) (int, error) {
-	w.note(string(b[:min(len(b), len(snapshotStart))]))
+	w.note(string(b))
 	return w.ResponseWriter.Write(b)
 }
 
@@ -305,8 +437,9 @@ func (w *flushWatch) WriteString(text string) (int, error) {
 }
 
 func (w *flushWatch) note(text string) {
-	if !w.written && text != "" {
-		w.written, w.snapshot = true, strings.HasPrefix(text, snapshotStart)
+	if rest, ok := strings.CutPrefix(text, "event: "); ok {
+		name, _, _ := strings.Cut(rest, "\n")
+		w.written = append(w.written, name)
 	}
 }
 
@@ -316,9 +449,10 @@ func (w *flushWatch) FlushError() error {
 		below = u.Unwrap()
 	}
 	err := nethttp.NewResponseController(below).Flush()
-	if err == nil && w.snapshot {
-		w.snapshot = false
-		w.s.update(func() { w.r.flushed = true })
+	if err == nil && len(w.written) > 0 {
+		names := w.written
+		w.written = nil
+		w.s.update(func() { w.r.events = append(w.r.events, names...) })
 	}
 	return err
 }
