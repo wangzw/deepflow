@@ -372,11 +372,12 @@ func idle(w *modelcheck.World) bool {
 // quiet world, and in the cases of a question and of the order of the queue
 // they do not end at all; it allows one stop of a run in the first case and
 // in the case of a question to the ended task.
-// The deep tier lets the units end at any time, lets them end in every case,
-// and allows a restart of the service in every case and stops of the run in
-// the cases where the architect works. In both tiers the question to the
-// ended task comes only in a quiet world. Each ceiling is 1.2 times the
-// worlds measured in its tier.
+// The deep tier lets the units end in every case, in a quiet world in the
+// case of a question queued for the architect and at any time in the
+// others, and allows a restart of the service in every case and stops of
+// the run in the cases where the architect works. In both tiers the
+// question to the ended task comes only in a quiet world. Each ceiling is
+// 1.2 times the worlds measured in its tier.
 func taskCases(deep bool) []taskCase {
 	theme := func(u *core.UnitView) { u.Ledger.Theme = true }
 	declared := func(t *core.TaskView) { t.Ledger.NoMoreUnits = true }

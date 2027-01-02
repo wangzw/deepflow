@@ -37,8 +37,8 @@ func StandInRow(name string) string { return "design-flow#decidetest|" + name }
 //   - the rule of the results of starting, resuming and ending sessions: a
 //     start of an architect that ended done hands the queue entry it carried
 //     to the run it began, takes out the mailbox entries it carried and
-//     records the answers it carried as delivered, those still there; any
-//     other result registers nothing;
+//     records the answers, questions and user's words it carried as
+//     delivered, those still there; any other result registers nothing;
 //   - in each state of a task, the cell of 用户对 architect 说的话, which the
 //     replies of every result of an architect reach: it registers nothing;
 //   - the matter rules of 用户的话 and of engineer 的提问，别的 architect 的提问,
