@@ -244,13 +244,21 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 			w.markUrgent(x.Unit, u)
 		})
 	case core.TaskRecordWrite:
-		return w.onTask(x.Task, func(t *core.TaskView) {
+		var marked []ids.RunID
+		err := w.onTask(x.Task, func(t *core.TaskView) {
 			t.ArchitectReturned, t.Recorded = x.ArchitectReturned && !x.Ended, !x.Ended
+			if !x.Ended {
+				marked = slices.DeleteFunc(slices.Clone(x.Unconcluded), func(r ids.RunID) bool { return slices.Contains(t.Unconcluded, r) })
+			}
 			t.Unconcluded = slices.Clone(x.Unconcluded)
 			if x.Ended {
 				t.Unconcluded = nil
 			}
 		})
+		if err == nil {
+			w.recount(core.ObjectRef{Kind: core.ObjectTask, ID: string(x.Task)}, marked)
+		}
+		return err
 	case core.TrainRecordWrite:
 		return w.onUnit(x.Unit, func(u *core.UnitView) { u.Flow.Train = &x.Record })
 	case core.ActionWrite:

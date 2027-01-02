@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/agent/results/kinds/kindstest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -192,6 +193,30 @@ func TestWorldKeepsNewestRun(t *testing.T) {
 	equal(t, "after the input: in progress, latest, count, shown",
 		[]any{len(after.Runs), v.Latest, v.InvalidRuns, after.Snapshot.Runs[run] != nil},
 		[]any{0, ids.RunID(""), 0, true})
+}
+
+// TestWorldCountsUnconcludedRuns checks that a run of a task's architect
+// that returned a valid result counts as a run without one once the task's
+// record marks it as not concluding its matter, though the mark is written
+// after the run ended, and stops counting when the mark is cleared.
+func TestWorldCountsUnconcludedRuns(t *testing.T) {
+	const architect = ids.SessionID("0190a0b2-0000-7000-8000-0000000000c3")
+	samples := kindstest.Samples(kinds.KindArchitectResult)
+	if len(samples) == 0 {
+		t.Fatal("no sample of an architect's result")
+	}
+	valid := port.Outcome{Kind: port.OutcomeValidResult, Result: &port.Result{Kind: string(samples[0].Kind), Raw: samples[0].Data}}
+	w := newWorld(t)
+	begin(t, w, architect, modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}, run)
+	in := end(t, w, run, valid)
+	w.Pending = append(w.Pending, in)
+	w = take(t, moves(t, quiet(), w), delivery(in)).To
+	count := func() int { return w.Snapshot.Sessions[architect].InvalidRuns }
+	equal(t, "count before the mark", count(), 0)
+	apply(t, w, core.TaskRecordWrite{Task: task, ArchitectReturned: true, Unconcluded: []ids.RunID{run}})
+	equal(t, "count of the marked run", count(), 1)
+	apply(t, w, core.TaskRecordWrite{Task: task, ArchitectReturned: true})
+	equal(t, "count after the mark is cleared", count(), 0)
 }
 
 // TestWorldStallViews checks that the project view lists the open stall

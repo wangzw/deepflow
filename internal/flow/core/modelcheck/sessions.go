@@ -460,9 +460,39 @@ func (w *World) countOf(ended []ids.RunID) int {
 }
 
 // unconcluded returns the runs with a valid result that the count takes as
-// runs without one; the engine records no such mark yet. It is the one
-// place the count gets them from.
-func (w *World) unconcluded() map[ids.RunID]bool { return nil }
+// runs without one: the runs of the architects the records of the project's
+// tasks mark as not concluding their matter. It is the one place the count
+// gets them from.
+func (w *World) unconcluded() map[ids.RunID]bool {
+	var out map[ids.RunID]bool
+	for _, t := range w.Snapshot.Tasks {
+		for _, run := range t.Unconcluded {
+			put(&out, run, true)
+		}
+	}
+	return out
+}
+
+// recount takes the count of each session of o again after o's record
+// changed its marks: the runs marked, which ended before their mark was
+// written, join the runs the count adds up, and a cleared mark no longer
+// counts.
+func (w *World) recount(o core.ObjectRef, marked []ids.RunID) {
+	for id, rec := range w.Agent.Sessions {
+		if rec.Of.Object != o {
+			continue
+		}
+		var ended []ids.RunID
+		for _, run := range rec.Runs {
+			if r := w.Agent.Runs[run]; r.Outcome != nil && (slices.Contains(rec.Counted, run) || slices.Contains(marked, run)) {
+				ended = append(ended, run)
+			}
+		}
+		rec.Counted = w.counted(ended)
+		w.Agent.Sessions[id] = rec
+	}
+	w.showSessions()
+}
 
 // restartCount starts the count of session's runs without a valid result
 // again, as clearing its no-valid-result stall record does.

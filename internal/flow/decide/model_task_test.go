@@ -1,0 +1,493 @@
+package decide_test
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/core/ledgermodel"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/decide"
+	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
+	"github.com/wangzw/deepflow/internal/flow/decide/task"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const (
+	project ids.ProjectID = "0190a0b2-0000-7000-8000-000000000e01"
+	theTask ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e02"
+	unitA   ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e03"
+	unitB   ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e04"
+	// asker is the session of the architect of another task, who asks the
+	// task's architect.
+	asker ids.SessionID = "0190a0b2-0000-7000-8000-000000000e05"
+)
+
+var (
+	t0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	taskRef = core.ObjectRef{Kind: core.ObjectTask, ID: string(theTask)}
+)
+
+// The rows of design-flow the task's cases reach, as the plans and next
+// steps name them.
+const (
+	rowTaskInputs   = "design-flow#任务的判定表|"
+	rowDecompose    = rowTaskInputs + "拆解中"
+	rowAwaitUnits   = rowTaskInputs + "等单元"
+	rowVerifying    = rowTaskInputs + "验收中"
+	rowTakeOrEnd    = rowTaskInputs + "拆解中、等单元、验收中"
+	rowPassed       = rowTaskInputs + "验收通过"
+	rowFailed       = rowTaskInputs + "验收不通过"
+	rowNoMore       = rowTaskInputs + "“没有后续”的声明"
+	rowUnitEnded    = rowTaskInputs + "名下一个单元结束"
+	rowAsked        = rowTaskInputs + "engineer 或别的 architect 的提问"
+	rowAnswered     = rowTaskInputs + "对 architect 提问的答复"
+	rowStopped      = rowTaskInputs + "architect 已经停下"
+	rowMatter       = "design-flow#交给 architect 的事和它的结论|"
+	rowConcludeLate = "design-flow#迟到或重复的输入|对交办的事的结论"
+)
+
+// answers gives the valid results of the task's architect for the brief of
+// the start that began its run.
+type answers func(w *modelcheck.World, b core.SessionBrief) []kinds.Result
+
+// taskCase is one scenario of the task: the snapshot it starts from, what
+// the architect returns, the other sources, the budgets of the adverse
+// events, the ceiling and the rows it must reach.
+type taskCase struct {
+	name    string
+	snap    *core.Snapshot
+	answers answers
+	sources []modelcheck.Source
+	budgets map[string]int
+	ceiling int
+	rows    []string
+	props   []modelcheck.Property
+	// goal is the end every world must be able to reach, nil for the
+	// default: the task ended and no action unfinished.
+	goal func(*modelcheck.World) bool
+}
+
+// runTask explores c over decide.Rules with decidetest's stand-ins for the
+// rules c reaches that decide.Rules lacks, under the built-in properties
+// and the agreement check.
+func runTask(t *testing.T, c taskCase) modelcheck.Stats {
+	t.Helper()
+	r, err := decide.Rules()
+	if err == nil {
+		err = decidetest.TaskStandIns(r)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := decidetest.Stages(r, decidetest.TaskRecheck(r))
+	w := started(t, st, c.snap)
+	sc := modelcheck.Scenario{
+		Name:       c.name,
+		World:      w,
+		Rules:      r,
+		Stages:     st,
+		Actions:    decidetest.SessionStarts(),
+		Sources:    append([]modelcheck.Source{decidetest.SessionRuns(architectResults(c.answers))}, c.sources...),
+		Budgets:    c.budgets,
+		Ceiling:    c.ceiling,
+		Rows:       c.rows,
+		Properties: c.props,
+		Goal:       c.goal,
+	}
+	return modelcheck.Run(t, sc)
+}
+
+// started returns the world of snap over the abstract ledger after the pass
+// the engine makes when it starts, before it reads the first input
+// (design-flow "处理一条输入"): the next step of each unit and then of the
+// task that has not ended, each kind in identifier order, worked out on one
+// snapshot and applied in order.
+func started(t *testing.T, st modelcheck.Stages, snap *core.Snapshot) *modelcheck.World {
+	t.Helper()
+	w, err := modelcheck.NewWorld(snap, ledgermodel.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var objects []core.ObjectRef
+	for _, id := range slices.Sorted(maps.Keys(w.Snapshot.Units)) {
+		if !w.Snapshot.Units[id].Ledger.Status.Ended() {
+			objects = append(objects, core.ObjectRef{Kind: core.ObjectUnit, ID: string(id)})
+		}
+	}
+	if !w.Snapshot.Tasks[theTask].Ledger.Status.Ended() {
+		objects = append(objects, taskRef)
+	}
+	read := w.Clone().Snapshot
+	for _, o := range objects {
+		n, ok, err := st.Next(read, o)
+		if err == nil && ok {
+			err = w.ApplyNext(n, &modelcheck.Applied{})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w
+}
+
+// quietOnly makes the events of src happen only in a world with no input to
+// process, no change of the ledger to read and no action unfinished, which
+// keeps a case of the gate small; a run in progress does not count.
+func quietOnly(src modelcheck.Source) modelcheck.Source {
+	return modelcheck.Source{Name: src.Name, Events: func(w *modelcheck.World) []modelcheck.Event {
+		if len(w.Pending) > 0 || len(w.Changes) > 0 ||
+			slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Phase != modelcheck.PhaseFinished }) {
+			return nil
+		}
+		return src.Events(w)
+	}}
+}
+
+// architectResults returns the valid results of the runs of the task's
+// architect: those a gives for the brief of the task's latest start of its
+// architect, which began the run, since no start is recorded while the
+// architect runs.
+func architectResults(a answers) func(*modelcheck.World, modelcheck.Session) []kinds.Result {
+	return func(w *modelcheck.World, s modelcheck.Session) []kinds.Result {
+		if a == nil || s != (modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}) {
+			return nil
+		}
+		for _, r := range slices.Backward(w.Actions) {
+			if r.Action.Kind == core.ActionStartArchitect && r.Action.Object == taskRef {
+				b, err := core.DecodeSessionBrief(r.Action)
+				if err != nil {
+					return nil
+				}
+				return a(w, b)
+			}
+		}
+		return nil
+	}
+}
+
+// matterOf is the matter the brief hands, as the architect names it in its
+// conclusion: the entry it carries, or the matter of the task's state.
+func matterOf(b core.SessionBrief) string {
+	for _, c := range b.Carried {
+		if c.Kind == core.CarriedQueueEntry {
+			return task.MatterID(core.QueueEntry{No: c.No})
+		}
+	}
+	return b.Matter
+}
+
+func concluded(b core.SessionBrief, o kinds.Outcome) *kinds.ArchitectResult {
+	return &kinds.ArchitectResult{
+		Envelope:   kinds.Envelope{Kind: kinds.KindArchitectResult},
+		Conclusion: kinds.Conclusion{Matter: matterOf(b), Outcome: o},
+	}
+}
+
+// passed is the verification that passes, with the statement that no units
+// follow.
+func passed(b core.SessionBrief) *kinds.ArchitectResult {
+	r := concluded(b, kinds.OutcomeVerify)
+	r.Verification = &kinds.Verification{Result: kinds.VerificationResultPassed, Text: "The task meets its done criteria."}
+	r.NoMoreUnits = true
+	return r
+}
+
+// decomposeThenVerify answers 拆解 with no units and 验收 with a pass.
+func decomposeThenVerify(_ *modelcheck.World, b core.SessionBrief) []kinds.Result {
+	switch b.Origin {
+	case flow.OriginDecompose:
+		return []kinds.Result{concluded(b, kinds.OutcomeNoUnits)}
+	case flow.OriginVerify:
+		return []kinds.Result{passed(b)}
+	}
+	return nil
+}
+
+// withUnits gives the task in 等单元 the units, each implementing, with
+// taskEdit applied to the task and unitEdit to each unit.
+func withUnits(taskEdit func(*core.TaskView), unitEdit func(*core.UnitView), units ...ids.ItemID) []coretest.Option {
+	opts := []coretest.Option{coretest.WithTask(theTask, flow.TaskAwaitingUnits, func(t *core.TaskView) {
+		t.Ledger.Units = nil
+		for _, id := range units {
+			t.Ledger.Units = append(t.Ledger.Units, port.ItemInfo{ID: id, Kind: port.ItemKindUnit, Project: project, Task: theTask, Status: port.StatusStarted})
+		}
+		taskEdit(t)
+	})}
+	for _, id := range units {
+		opts = append(opts, coretest.WithUnit(id, flow.UnitImplementing, coretest.OfTask(theTask), unitEdit))
+	}
+	return opts
+}
+
+func snapshot(opts ...coretest.Option) *core.Snapshot {
+	return coretest.NewSnapshot(project, t0, opts...)
+}
+
+// asks is another architect asking the task's architect a question, once,
+// while the task awaits its units. A question read after the task ended
+// would resume the ended task's architect only to answer (design-flow
+// "任务的判定表", row 已结束), which the cases leave out.
+func asks() modelcheck.Source {
+	const flag = "model_task asked"
+	q := port.QuestionRecord{ID: "q-other", Run: "0190a0b2-0000-7000-8000-000000000e06", Session: asker, Target: theTask, Text: "Which unit owns the schema?", AskedAt: t0}
+	return modelcheck.Source{Name: "other architect", Events: func(w *modelcheck.World) []modelcheck.Event {
+		if st, err := w.Snapshot.TaskState(theTask); w.Env[flag] != "" || err != nil || st != flow.TaskAwaitingUnits {
+			return nil
+		}
+		return []modelcheck.Event{{Label: "asks the task's architect", Apply: func(w *modelcheck.World) ([]core.Input, error) {
+			if w.Env == nil {
+				w.Env = map[string]string{}
+			}
+			w.Env[flag] = "yes"
+			return []core.Input{coretest.Question(project, w.Snapshot.Now, q)}, nil
+		}}}
+	}}
+}
+
+// answersWait is the answer to the question a run of the task's architect
+// asked before concluding that it waits: once, while an entry of the task is
+// held back for a question of that run.
+func answersWait() modelcheck.Source {
+	const flag = "model_task answered"
+	return modelcheck.Source{Name: "answerer", Events: func(w *modelcheck.World) []modelcheck.Event {
+		if w.Env[flag] != "" {
+			return nil
+		}
+		for _, e := range w.Snapshot.Tasks[theTask].Queue {
+			if h := e.HeldBack; h == nil || h.Kind != flow.HeldBackQuestion {
+				continue
+			}
+			run := ids.RunID(e.HeldBack.Ref)
+			var session ids.SessionID
+			for id, of := range w.Sessions {
+				if of == (modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}) {
+					session = id
+				}
+			}
+			q := port.QuestionRecord{
+				ID: "q-wait", Run: run, Session: session, Target: coretest.OtherTask, Text: "May the schema change?", AskedAt: t0,
+				Answer: &port.Answer{Text: "Yes.", Source: port.AnswerSourceUser, At: w.Snapshot.Now},
+			}
+			return []modelcheck.Event{{Label: "answers the question of run " + string(run), Apply: func(w *modelcheck.World) ([]core.Input, error) {
+				if w.Env == nil {
+					w.Env = map[string]string{}
+				}
+				w.Env[flag] = "yes"
+				return []core.Input{coretest.Question(project, w.Snapshot.Now, q)}, nil
+			}}}
+		}
+		return nil
+	}}
+}
+
+// takenInOrder fails when a start of the task's architect hands an entry
+// while an entry before it in want is still queued.
+func takenInOrder(want []int64) modelcheck.Property {
+	return modelcheck.Property{Name: "order of the queue", Step: func(_ *modelcheck.World, mv modelcheck.Move) error {
+		if mv.Step == nil {
+			return nil
+		}
+		queued := map[int64]bool{}
+		for _, e := range mv.To.Snapshot.Tasks[theTask].Queue {
+			queued[e.No] = true
+		}
+		for _, n := range mv.Step.Next {
+			if n.Action == nil || n.Action.Kind != core.ActionStartArchitect {
+				continue
+			}
+			b, err := core.DecodeSessionBrief(*n.Action)
+			if err != nil {
+				return err
+			}
+			for _, c := range b.Carried {
+				if c.Kind != core.CarriedQueueEntry {
+					continue
+				}
+				for _, earlier := range want[:max(slices.Index(want, c.No), 0)] {
+					if queued[earlier] {
+						return fmt.Errorf("entry %d was handed while entry %d is queued", c.No, earlier)
+					}
+				}
+			}
+		}
+		return nil
+	}}
+}
+
+// idle is the end of a case whose units do not end: the architect's queue
+// is empty, no input is left to process, no action is unfinished and the
+// architect is not running.
+func idle(w *modelcheck.World) bool {
+	return len(w.Snapshot.Tasks[theTask].Queue) == 0 && len(w.Pending) == 0 && len(w.Changes) == 0 && len(w.Runs) == 0 &&
+		!slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Phase != modelcheck.PhaseFinished })
+}
+
+// taskCases are the task's cases of a tier. The gate's units end only in a
+// quiet world, and in the cases of a question and of the order of the queue
+// they do not end at all; it allows one stop of a run in the first case.
+// The deep tier lets the units end at any time, lets them end in every case,
+// and allows a restart of the service in every case and stops of the run in
+// the cases where the architect works. Each ceiling is 1.2 times the worlds
+// measured in its tier.
+func taskCases(deep bool) []taskCase {
+	theme := func(u *core.UnitView) { u.Ledger.Theme = true }
+	declared := func(t *core.TaskView) { t.Ledger.NoMoreUnits = true }
+	priority := func(u *core.UnitView) { u.Ledger.Priority = port.PriorityHigh }
+	none, plain := func(*core.TaskView) {}, func(*core.UnitView) {}
+	entry := func(no int64, origin flow.QueueOrigin, ref string, units ...ids.ItemID) core.QueueEntry {
+		return core.QueueEntry{No: no, Origin: origin, Ref: ref, Units: units, Since: t0}
+	}
+	ends := quietOnly(decidetest.UnitEnds())
+	if deep {
+		ends = decidetest.UnitEnds()
+	}
+	tier := func(gate, deepCeiling int, gateBudgets, deepBudgets map[string]int) (int, map[string]int) {
+		if deep {
+			return deepCeiling, deepBudgets
+		}
+		return gate, gateBudgets
+	}
+	restart := map[string]int{modelcheck.ClassRestart: 1}
+	restartStop := map[string]int{modelcheck.ClassRestart: 1, decidetest.ClassRunStopped: 1}
+	replies := func(w *modelcheck.World, b core.SessionBrief) []kinds.Result {
+		if b.Origin == flow.OriginQuestion || b.Origin == flow.OriginUserMessage {
+			return []kinds.Result{concluded(b, kinds.OutcomeReply)}
+		}
+		return decomposeThenVerify(w, b)
+	}
+
+	var cases []taskCase
+	c := taskCase{
+		name:    "拆解写明不需要单元，验收通过并声明没有后续，architect 中途停下",
+		snap:    snapshot(coretest.WithTask(theTask, flow.TaskDecomposing)),
+		answers: decomposeThenVerify,
+		rows:    []string{rowDecompose, rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowStopped, rowMatter + "拆解", rowMatter + "验收"},
+	}
+	c.ceiling, c.budgets = tier(138, 630, map[string]int{decidetest.ClassRunStopped: 1},
+		map[string]int{modelcheck.ClassRestart: 1, decidetest.ClassRunStopped: 2})
+	cases = append(cases, c)
+
+	c = taskCase{
+		name:    "一个主题单元结束，有没有后续的声明，不经验收就结束",
+		snap:    snapshot(withUnits(declared, theme, unitA)...),
+		sources: []modelcheck.Source{ends},
+		rows:    []string{rowUnitEnded, rowTakeOrEnd},
+	}
+	c.ceiling, c.budgets = tier(6, 13, nil, restart)
+	cases = append(cases, c)
+
+	c = taskCase{
+		name:    "两个单元以任意先后结束，然后验收",
+		snap:    snapshot(withUnits(none, plain, unitA, unitB)...),
+		answers: decomposeThenVerify,
+		sources: []modelcheck.Source{ends},
+		rows:    []string{rowAwaitUnits, rowUnitEnded, rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowMatter + "验收"},
+	}
+	c.ceiling, c.budgets = tier(109, 792, nil, restartStop)
+	cases = append(cases, c)
+
+	c = taskCase{
+		name: "验收不通过而没有新的单元，重新交回，再验收通过",
+		snap: snapshot(coretest.WithTask(theTask, flow.TaskVerifying)),
+		answers: func(_ *modelcheck.World, b core.SessionBrief) []kinds.Result {
+			if b.Reason == "" {
+				r := concluded(b, kinds.OutcomeVerify)
+				r.Verification = &kinds.Verification{Result: kinds.VerificationResultFailed, Text: "The schema is missing."}
+				return []kinds.Result{r}
+			}
+			return []kinds.Result{passed(b)}
+		},
+		rows: []string{rowVerifying, rowTakeOrEnd, rowFailed, rowPassed, rowNoMore, rowMatter + "验收"},
+	}
+	c.ceiling, c.budgets = tier(45, 320, nil, restartStop)
+	cases = append(cases, c)
+
+	c = taskCase{
+		name: "拆解时等提问的答复，答复放行之后写明不需要单元，再验收",
+		snap: snapshot(coretest.WithTask(theTask, flow.TaskDecomposing)),
+		answers: func(w *modelcheck.World, b core.SessionBrief) []kinds.Result {
+			if b.Origin != flow.OriginDecompose {
+				return decomposeThenVerify(w, b)
+			}
+			// The answer reached the architect's session once a start carried
+			// it, even when that run stopped before using it.
+			if slices.ContainsFunc(w.Snapshot.Tasks[theTask].Deliveries, func(d core.Delivery) bool { return d.Kind == core.DeliveryAnswer }) {
+				return []kinds.Result{concluded(b, kinds.OutcomeNoUnits)}
+			}
+			return []kinds.Result{concluded(b, kinds.OutcomeWaiting)}
+		},
+		sources: []modelcheck.Source{quietOnly(answersWait())},
+		rows:    []string{rowDecompose, rowVerifying, rowTakeOrEnd, rowAnswered, rowPassed, rowNoMore, rowMatter + "拆解", rowMatter + "验收"},
+	}
+	c.ceiling, c.budgets = tier(58, 500, nil, restartStop)
+	cases = append(cases, c)
+
+	// The question comes while the task awaits its units and the units end
+	// only in a quiet world, so it is read before the task can end.
+	c = taskCase{
+		name: "别的 architect 提问，排进队列并答复",
+		snap: snapshot(append(withUnits(none, plain, unitA),
+			coretest.WithSession(asker, port.SessionKindArchitect, core.ObjectRef{Kind: core.ObjectTask, ID: string(coretest.OtherTask)}))...),
+		answers: replies,
+		sources: []modelcheck.Source{quietOnly(asks())},
+		goal:    idle,
+		rows:    []string{rowAsked, rowAwaitUnits, rowTakeOrEnd},
+	}
+	c.ceiling, c.budgets = tier(14, 978, nil, restartStop)
+	if deep {
+		c.name += "，单元结束之后验收"
+		c.sources, c.goal = append(c.sources, quietOnly(decidetest.UnitEnds())), nil
+		c.rows = append(c.rows, rowUnitEnded, rowVerifying, rowPassed, rowNoMore, rowMatter+"验收")
+	}
+	cases = append(cases, c)
+
+	c = taskCase{
+		name: "几类事同时排队，按类别和优先取",
+		snap: snapshot(withUnits(func(t *core.TaskView) {
+			t.Queue = []core.QueueEntry{
+				entry(1, flow.OriginQuestion, "q-a", unitA),
+				entry(2, flow.OriginUserMessage, "tell-1"),
+				entry(3, flow.OriginQuestion, "q-b"),
+			}
+		}, priority, unitA)...),
+		answers: replies,
+		goal:    idle,
+		rows:    []string{rowTakeOrEnd, rowAwaitUnits},
+		props:   []modelcheck.Property{takenInOrder([]int64{2, 1, 3})},
+	}
+	c.ceiling, c.budgets = tier(33, 1904, nil, restartStop)
+	if deep {
+		c.name += "，单元随时结束"
+		c.sources, c.goal = []modelcheck.Source{ends}, nil
+		c.rows = append(c.rows, rowUnitEnded, rowVerifying, rowPassed, rowMatter+"验收", rowConcludeLate)
+	}
+	return append(cases, c)
+}
+
+// TestModelTaskQuick explores the task's cases of the gate: the rows of the
+// task itself in design-flow "任务的判定表", its next step, the queue of its
+// architect and the dispatch of the conclusions, with the units' own
+// progression left out and their ends arriving as changes of the ledger.
+func TestModelTaskQuick(t *testing.T) {
+	runTier(t, taskCases(false))
+}
+
+// runTier runs each case of a tier as a subtest.
+func runTier(t *testing.T, cases []taskCase) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if st := runTask(t, c); st.States < 2 {
+				t.Errorf("%s explored %d worlds", c.name, st.States)
+			}
+		})
+	}
+}

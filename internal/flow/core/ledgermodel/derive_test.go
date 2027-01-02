@@ -618,6 +618,7 @@ func TestTaskValues(t *testing.T) {
 	info := func(id ids.ItemID, s port.Status) port.ItemInfo {
 		return port.ItemInfo{ID: id, Kind: port.ItemKindUnit, Project: "p", Parent: "t", Task: "t", Unit: id, Status: s}
 	}
+	passedInForce := true
 	want := port.TaskValues{
 		ID: "t", Project: "p", Title: "T", Status: port.StatusRegistered, StatusSince: t0,
 		Origin: port.Origin{Report: "r"}, Scope: "scope", DoneCriteria: "done", TargetBranch: "main", Interfaces: "api",
@@ -628,17 +629,19 @@ func TestTaskValues(t *testing.T) {
 			{Event: failed, At: tm(3), Passed: false, Grounds: "g1"},
 			{Event: passed, At: tm(5), Passed: true, Grounds: "g2"},
 		},
-		UnitsEnded: true,
-		Holds:      []port.Hold{{ID: "h", Item: "t"}},
-		Pendings:   []port.PendingValue{{ID: "p", Subject: port.PendingSubject{Project: "p", Item: "t"}}},
+		Verification: &passedInForce,
+		UnitsEnded:   true,
+		Holds:        []port.Hold{{ID: "h", Item: "t"}},
+		Pendings:     []port.PendingValue{{ID: "p", Subject: port.PendingSubject{Project: "p", Item: "t"}}},
 	}
 	if got := b.taskValues(t, "t"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("taskValues = %+v, want %+v", got, want)
 	}
 
 	b.at(6).unit("u3", "t")
-	if got := b.taskValues(t, "t"); got.UnitsEnded || got.NoMoreUnits {
-		t.Fatalf("after a new unit UnitsEnded %v NoMoreUnits %v, want both false", got.UnitsEnded, got.NoMoreUnits)
+	if got := b.taskValues(t, "t"); got.UnitsEnded || got.NoMoreUnits || got.Verification != nil {
+		t.Fatalf("after a new unit UnitsEnded %v NoMoreUnits %v Verification %v, want false, false and none",
+			got.UnitsEnded, got.NoMoreUnits, verdictText(got.Verification))
 	}
 }
 
@@ -673,6 +676,53 @@ func TestNoMoreUnits(t *testing.T) {
 	if got := b.taskValues(t, "t"); !got.Reopened || got.Status != port.StatusRegistered || !got.StatusSince.Equal(tm(2)) {
 		t.Fatalf("reopened task: Reopened %v Status %s since %v", got.Reopened, got.Status, got.StatusSince)
 	}
+}
+
+// TestVerificationInForce checks the verification conclusion in force: the
+// latest since the task was last reopened, a pass losing its force to a unit
+// registered after it, a failure keeping it.
+func TestVerificationInForce(t *testing.T) {
+	yes, no := true, false
+	cases := []struct {
+		name  string
+		build func(b *book)
+		want  *bool
+	}{
+		{"none", func(*book) {}, nil},
+		{"passed", func(b *book) { b.at(1).ev("t", port.VerificationPassed{Grounds: "g"}) }, &yes},
+		{"failed", func(b *book) { b.at(1).ev("t", port.VerificationFailed{Grounds: "g"}) }, &no},
+		{"failed, then passed", func(b *book) {
+			b.at(1).ev("t", port.VerificationFailed{Grounds: "g1"}, port.VerificationPassed{Grounds: "g2"})
+		}, &yes},
+		{"passed, then failed", func(b *book) {
+			b.at(1).ev("t", port.VerificationPassed{Grounds: "g1"}, port.VerificationFailed{Grounds: "g2"})
+		}, &no},
+		{"unit registered after a pass", func(b *book) { b.at(1).ev("t", port.VerificationPassed{Grounds: "g"}); b.unit("u2", "t") }, nil},
+		{"unit registered after a failure", func(b *book) { b.at(1).ev("t", port.VerificationFailed{Grounds: "g"}); b.unit("u2", "t") }, &no},
+		{"unit registered before at the same instant", func(b *book) { b.at(1).unit("u2", "t"); b.ev("t", port.VerificationPassed{Grounds: "g"}) }, &yes},
+		{"reopened", func(b *book) {
+			b.at(1).ev("t", port.VerificationPassed{Grounds: "g"}, port.Completed{}, port.Reopened{})
+		}, nil},
+		{"verification deleted", func(b *book) { b.del("t", b.at(1).ev("t", port.VerificationPassed{Grounds: "g"})) }, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBook()
+			b.task("t")
+			b.unit("u1", "t")
+			c.build(b)
+			if got := b.taskValues(t, "t").Verification; !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("Verification = %s, want %s", verdictText(got), verdictText(c.want))
+			}
+		})
+	}
+}
+
+func verdictText(v *bool) string {
+	if v == nil {
+		return "none"
+	}
+	return fmt.Sprint(*v)
 }
 
 // TestUnitRecords checks a unit's holds, pending items, open work items,

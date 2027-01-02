@@ -21,4 +21,10 @@
 //   - The re-check of an action about a report, a triage session's start,
 //     looks only at the precondition and whether the report is still being
 //     handled, while the rules have no next step for a report.
+//
+// The scenarios of a task use more of them: TaskStandIns stands in for the
+// rules of other units those scenarios reach and for the precondition,
+// with the task's own premise, TaskRecheck for the re-check of a start of
+// the task's architect, and UnitEnds ends the units as their own
+// progression would.
 package decidetest

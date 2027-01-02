@@ -78,23 +78,30 @@ func (l *Ledger) taskValues(id ids.ItemID) (port.TaskValues, error) {
 		return port.TaskValues{}, err
 	}
 	v.UnitsEnded = len(v.Units) > 0 && !slices.ContainsFunc(v.Units, func(u port.ItemInfo) bool { return !u.Status.Ended() })
-	var declared int64
+	var declared, verified int64
+	var passed bool
 	for _, e := range live {
 		switch p := e.Payload.(type) {
 		case port.Reopened:
-			v.Reopened, declared = true, 0
+			v.Reopened, declared, verified = true, 0, 0
 		case port.NoMoreUnits:
 			declared = e.Seq
 		case port.VerificationPassed:
 			v.Verifications = append(v.Verifications, port.Verification{Event: e.ID, At: e.At, Passed: true, Grounds: p.Grounds})
+			verified, passed = e.Seq, true
 		case port.VerificationFailed:
 			v.Verifications = append(v.Verifications, port.Verification{Event: e.ID, At: e.At, Grounds: p.Grounds})
+			verified, passed = e.Seq, false
 		}
 	}
 	// A unit's first event is its created event.
-	v.NoMoreUnits = declared != 0 && !slices.ContainsFunc(v.Units, func(u port.ItemInfo) bool {
-		return l.events[u.ID][0].Seq > declared
-	})
+	unitSince := func(seq int64) bool {
+		return slices.ContainsFunc(v.Units, func(u port.ItemInfo) bool { return l.events[u.ID][0].Seq > seq })
+	}
+	v.NoMoreUnits = declared != 0 && !unitSince(declared)
+	if verified != 0 && (!passed || !unitSince(verified)) {
+		v.Verification = &passed
+	}
 	return v, nil
 }
 
