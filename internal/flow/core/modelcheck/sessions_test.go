@@ -219,6 +219,11 @@ func TestWorldStallViews(t *testing.T) {
 	stopView := core.StallView{Kind: flow.StallDispatchStop, Object: projectRef, Since: t1}
 	impossible := core.StallView{Kind: flow.StallImpossible, Object: taskRef, Since: t1}
 	equal(t, "stalls", w.Snapshot.ProjectView.Stalls, []core.StallView{limitView, stopView, impossible, stopView})
+	for _, x := range w.Records.Stalls {
+		if x.Kind == flow.StallNoValidResult {
+			equal(t, "record written again", x, limit)
+		}
+	}
 
 	cleared := stop(flow.DispatchStopLoginExpired)
 	cleared.Cleared = true

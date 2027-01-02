@@ -464,8 +464,8 @@ func (w *World) stall(x core.StallWrite) error {
 	}
 	i := slices.Index(r.StallKeys, key)
 	if !x.Cleared {
-		put(&r.Stalls, key, x)
 		if i < 0 {
+			put(&r.Stalls, key, x)
 			v := core.StallView{Kind: x.Kind, Object: x.Object, Run: x.Run, Since: w.Snapshot.Now}
 			if run, ok := w.Agent.Runs[x.Run]; ok && x.Run != "" {
 				v.Session = run.Session
