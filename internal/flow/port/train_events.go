@@ -72,6 +72,9 @@ type ReportPayload struct {
 // YieldedPayload is the content of a yielded event.
 type YieldedPayload struct {
 	Cause YieldCause
+	// NotRestored tells that the build location is handed over without the
+	// restore it needs.
+	NotRestored bool
 }
 
 // TargetBrokenPayload is the content of a target-broken event.
@@ -144,6 +147,9 @@ type Evidence struct {
 	ChangedFiles     []string
 	Basis            string
 	UnlandedInBase   bool
+	// NotRestored tells that the build location is handed over without the
+	// restore it needs.
+	NotRestored bool
 }
 
 // FailedCheck is a check that failed; FilesKnown tells whether Files is the

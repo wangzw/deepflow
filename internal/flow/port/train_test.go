@@ -136,3 +136,15 @@ func TestTrainRejections(t *testing.T) {
 		t.Errorf("Error() = %q", got)
 	}
 }
+
+// TestTrainNotRestored checks that the two values that tell a hand-over
+// without the restore it needs carry the flag.
+func TestTrainNotRestored(t *testing.T) {
+	t.Parallel()
+	if !(YieldedPayload{Cause: YieldCauseHold, NotRestored: true}).NotRestored {
+		t.Error("YieldedPayload.NotRestored is not kept")
+	}
+	if !(Evidence{NotRestored: true}).NotRestored {
+		t.Error("Evidence.NotRestored is not kept")
+	}
+}

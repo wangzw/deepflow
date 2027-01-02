@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"gorm.io/gorm"
-
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/port"
@@ -143,7 +141,8 @@ func trainOutcome(op string, o train.Outcome, err error) (port.TrainOutcome, err
 
 type trainAdapter struct {
 	changeseq.Waiter
-	ops train.Operations
+	ops   train.Operations
+	reads train.Reader
 }
 
 var _ port.Train = (*trainAdapter)(nil)
@@ -155,7 +154,7 @@ var _ port.Train = (*trainAdapter)(nil)
 // port.ErrInvalidRequest without a call to train, and a value train returns
 // outside the port's fails the call.
 func NewTrain(o train.Operations, r train.Reader) port.Train {
-	return &trainAdapter{Waiter: r, ops: o}
+	return &trainAdapter{Waiter: r, ops: o, reads: r}
 }
 
 func (t *trainAdapter) SetParams(ctx context.Context, project ids.ProjectID, p port.TrainParams) error {
@@ -274,18 +273,4 @@ func trainAnswer(a port.TrainAnswer) (train.Answer, error) {
 		return train.LandAsLandedAnswer{}, nil
 	}
 	return nil, fmt.Errorf("%w: answer", port.ErrInvalidRequest)
-}
-
-var errTrainReads = errors.New("flow train adapter: reads are not implemented")
-
-func (t *trainAdapter) Events(context.Context, *gorm.DB, ids.ProjectID, int64, int) ([]port.TrainEvent, error) {
-	return nil, errTrainReads
-}
-
-func (t *trainAdapter) TargetBranches(context.Context, *gorm.DB, ids.ProjectID) ([]port.TargetBranchState, error) {
-	return nil, errTrainReads
-}
-
-func (t *trainAdapter) Entry(context.Context, *gorm.DB, ids.ProjectID, ids.ItemID) (port.TrainEntry, error) {
-	return port.TrainEntry{}, errTrainReads
 }
