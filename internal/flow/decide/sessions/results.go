@@ -90,10 +90,22 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 		plan.Flow = append(plan.Flow, core.StallWrite{Kind: flow.StallPlanCopyMismatch, Object: o, Cleared: true})
 	}
 	plan.Flow = append(plan.Flow, dispatch.Succeeded(s, o, true)...)
-	if core.RunShouldStop(s, o) {
+	if core.RunShouldStop(s, o) && stillRunning(s, o, st) {
 		plan.Actions = []core.Action{core.StopRunAction(s.Project, st.Session, st.Run)}
 	}
 	return plan
+}
+
+// stillRunning reports whether the run st began still runs: its outcome was
+// not processed before the start's result, by the engine's run record of its
+// role on o or the project's dispatcher run, and it has not ended.
+func stillRunning(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) bool {
+	if s.RunRecordOf(o, st.Purpose.Role()).Processed == st.Run ||
+		o.Kind == core.ObjectProject && s.ProjectView.ProcessedDispatcherRun == st.Run {
+		return false
+	}
+	r := s.Runs[st.Run]
+	return r == nil || !r.Ended
 }
 
 // endedWithoutResult reports whether run has already ended without a valid

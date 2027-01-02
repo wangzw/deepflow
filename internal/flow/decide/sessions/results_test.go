@@ -510,6 +510,60 @@ func TestOtherRowsStopAfterStart(t *testing.T) {
 	}
 }
 
+// TestOtherRowsNoStopForEndedRun checks that a done start whose object
+// should stop gets no stop-run for a run that no longer runs: its outcome was
+// processed before the start's result, as the engine's run record of the
+// role or the project's dispatcher run shows, or the run has ended. A run
+// that still runs gets one.
+func TestOtherRowsNoStopForEndedRun(t *testing.T) {
+	r := registered(t)
+	paused := coretest.WithProjectView(func(p *core.ProjectView) { p.PausedSince = &earlier })
+	processed := func(role port.SessionKind) map[port.SessionKind]core.RunRecord {
+		return map[port.SessionKind]core.RunRecord{role: {Processed: newRun}}
+	}
+	unitWith := func(state flow.UnitState, role port.SessionKind) coretest.Option {
+		return coretest.WithUnit(unit, state, coretest.OfTask(task), func(u *core.UnitView) { u.Flow.RunRecords = processed(role) })
+	}
+	run := func(edits ...func(*core.RunView)) []coretest.Option {
+		return []coretest.Option{
+			coretest.WithSession(newSession, port.SessionKindEngineer, unitObj), coretest.WithSessionRun(newSession, newRun, edits...),
+		}
+	}
+	apply := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+	stopped := engineerRun(apply)
+	stopped.Actions = stopNew()
+	for _, c := range []struct {
+		name    string
+		kind    core.ActionKind
+		purpose core.RunPurpose
+		obj     core.ObjectRef
+		s       *core.Snapshot
+		want    core.Plan
+	}{
+		{"engineer outcome processed, unit ended", core.ActionStartEngineer, core.PurposeEngineerImplement, unitObj,
+			unitIn(flow.UnitEnded, 0, unitWith(flow.UnitEnded, port.SessionKindEngineer)), apply},
+		{"review outcome processed, project paused", core.ActionStartReview, core.PurposeReview, unitObj,
+			unitIn(flow.UnitInReview, 0, paused, unitWith(flow.UnitInReview, port.SessionKindReviewer)), apply},
+		{"architect outcome processed, task paused", core.ActionStartArchitect, core.PurposeArchitectWork, taskObj,
+			coretest.NewSnapshot(project, now, coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) {
+				v.Ledger.Holds, v.RunRecords = userPause(), processed(port.SessionKindArchitect)
+			})), apply},
+		{"dispatcher outcome processed, project paused", core.ActionStartDispatcher, core.PurposeDispatcherInvestigate, projectObj,
+			coretest.NewSnapshot(project, now, coretest.WithProjectView(func(p *core.ProjectView) {
+				p.PausedSince, p.ProcessedDispatcherRun = &earlier, newRun
+			})), apply},
+		{"engineer run ended, project paused", core.ActionStartEngineer, core.PurposeEngineerImplement, unitObj,
+			unitIn(flow.UnitImplementing, 0, append(run(func(v *core.RunView) { v.Ended = true }), paused)...), engineerRun(apply)},
+		{"engineer run running, project paused", core.ActionStartEngineer, core.PurposeEngineerImplement, unitObj,
+			unitIn(flow.UnitImplementing, 0, append(run(), paused)...), stopped},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := result(c.kind, c.obj, doneWith(t, core.SessionStarted{Purpose: c.purpose}))
+			samePlan(t, registerStart(t, r, c.s, in, c.obj), c.want)
+		})
+	}
+}
+
 func userPause() []port.Hold {
 	return []port.Hold{{Reason: string(flow.HoldUserPause)}}
 }
