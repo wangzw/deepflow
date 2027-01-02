@@ -12,16 +12,26 @@ const (
 	inputWithdrawn core.TableInput = "收回计划"
 	inputSubmitted core.TableInput = "交回新计划"
 	inputTaskPlans core.TableInput = "新增、修改或撤销单元，交回计划"
+	inputEnded     core.TableInput = "定义冲突的对方结束"
+	inputCollated  core.TableInput = "对照计划的结论"
+	inputStopped   core.TableInput = "已经停下"
+	inputInvalid   core.TableInput = "没有合法的结果"
+	inputDuring    core.TableInput = "对照期间批里的单元撤销、计划收回，或写明按原计划继续"
 )
 
 // The rows that hold the cells' handling, as core.RuleEntry.Row writes them;
-// rowGeneral and rowPending are followed by the input.
+// rowGeneral, rowPending, rowDispatcher and rowNext are followed by the
+// input or the row's condition.
 const (
-	rowGeneral    = "design-flow#各状态通用的规定|"
-	rowPending    = "design-flow#计划待生效|"
-	rowLate       = "design-flow#迟到或重复的输入|新版本成为当前版本、新版本没有通过"
-	rowImpossible = "design-flow#不会出现的输入|新版本成为当前版本、新版本没有通过"
-	rowTask       = "design-flow#任务的判定表|新增、修改或撤销单元，交回计划"
+	rowGeneral     = "design-flow#各状态通用的规定|"
+	rowPending     = "design-flow#计划待生效|"
+	rowLate        = "design-flow#迟到或重复的输入|新版本成为当前版本、新版本没有通过"
+	rowLateChanges = "design-flow#迟到或重复的输入|改优先级、修改单元、交回新计划、收回计划"
+	rowImpossible  = "design-flow#不会出现的输入|新版本成为当前版本、新版本没有通过"
+	rowTask        = "design-flow#任务的判定表|新增、修改或撤销单元，交回计划"
+	rowDispatcher  = "design-flow#任务的判定表|"
+	rowQueue       = "design-flow#任务的判定表|每个项目有一个调度的队列"
+	rowNext        = "design-flow#单元的下一步|"
 )
 
 var (
@@ -56,6 +66,28 @@ func Register(r *core.Rules) error {
 	add(inputWithdrawn, core.WhereGeneral, rowGeneral+string(inputWithdrawn), withdrawn, startedStates...)
 	add(inputSubmitted, core.WhereGeneral, rowGeneral+string(inputSubmitted), submitted, notStarted...)
 	add(inputSubmitted, core.WhereGeneral, rowGeneral+string(inputSubmitted), submitted, startedStates...)
+	add(inputEnded, core.WhereGeneral, rowGeneral+string(inputEnded), counterpartEnded, notStarted...)
+	add(inputEnded, core.WhereGeneral, rowGeneral+string(inputEnded), counterpartEnded, startedStates...)
+	for _, input := range []core.TableInput{"改优先级", "修改单元", inputSubmitted, inputWithdrawn} {
+		add(input, core.WhereLate, rowLateChanges, lateChange, flow.UnitEnded)
+	}
+	for _, d := range []struct {
+		input core.TableInput
+		rule  core.RegisterRule
+	}{{inputCollated, collated}, {inputStopped, stopped}, {inputInvalid, invalid}, {inputDuring, during}} {
+		if err == nil {
+			err = r.Dispatcher.Add(d.input, core.WhereOwn, rowDispatcher+string(d.input), d.rule)
+		}
+	}
+	if err == nil {
+		err = r.UnitNext.Add(flow.UnitPlanPending, 3, rowNext+"所在的一批还没有对照", nextQueued)
+	}
+	if err == nil {
+		err = r.UnitNext.Add(flow.UnitPlanPending, 4, rowNext+"所在的一批没有通过", nextFailed)
+	}
+	if err == nil {
+		err = r.SetDispatcherNext(dispatcherNext)
+	}
 	for _, state := range []flow.TaskState{flow.TaskDecomposing, flow.TaskAwaitingUnits, flow.TaskVerifying, flow.TaskWithdrawing, flow.TaskEnded} {
 		if err != nil {
 			break
