@@ -26,7 +26,7 @@ var modules = []string{
 
 // tagSets are the build-tag sets every dependency check runs under: none, then
 // the tags of the scheduled suites.
-var tagSets = []string{"", "integration,browser,deepcheck,ledgerdeep"}
+var tagSets = []string{"", "integration,browser,deepcheck,ledgerdeep,flowagree"}
 
 // sharedPackages are the top-level packages under internal/ that are not business modules and import none.
 var sharedPackages = []string{"base", "stepkit"}

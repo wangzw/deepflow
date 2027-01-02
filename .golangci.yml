@@ -9,6 +9,7 @@ run:
     - browser
     - deepcheck
     - ledgerdeep
+    - flowagree
 
 linters:
   default: standard

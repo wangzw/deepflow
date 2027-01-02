@@ -150,23 +150,27 @@ type UnitValues struct {
 	// Returns is every return of every submission not deleted, ordered by
 	// time (单元的计划和送审).
 	Returns []Return
-	// Holds is every hold on the unit, released ones included (搁置).
+	// Holds is every hold on the unit, released ones included, in no
+	// particular order (搁置).
 	Holds []Hold
-	// Dependencies is the unit's dependencies with their values (先后要求).
+	// Dependencies is the unit's dependencies with their values, in no
+	// particular order (先后要求).
 	Dependencies []DependencyValue
-	// Waits is the unit's waits with their values (先后要求).
+	// Waits is the unit's waits with their values, in no particular order
+	// (先后要求).
 	Waits []DependencyValue
 	// StartableAt is when the unit became startable, nil while it is not
 	// (单元可以开工的时刻).
 	StartableAt *time.Time
-	// OpenWorkItems is the unit's work items that have not ended (条目).
+	// OpenWorkItems is the unit's work items that have not ended, in no
+	// particular order (条目).
 	OpenWorkItems []ids.ItemID
 	// WorkItemDependencies is the dependencies of the open work items, each
 	// with the work item as the waiting side, ordered by work item and then
 	// as registered (先后要求).
 	WorkItemDependencies []DependencyValue
-	// Pendings is the pending items whose subject is the unit
-	// (决策、待定事项).
+	// Pendings is the pending items whose subject is the unit, in no
+	// particular order (决策、待定事项).
 	Pendings []PendingValue
 }
 
@@ -193,7 +197,8 @@ type TaskValues struct {
 	Scope, DoneCriteria, TargetBranch, Interfaces string
 	// Issue is the issue last linked to the task, nil when none (条目).
 	Issue *IssueRef
-	// Units is every unit of the task, ended ones included (条目).
+	// Units is every unit of the task, ended ones included, in no particular
+	// order (条目).
 	Units []ItemInfo
 	// Versions is every version of the task's interface list with its state
 	// (单元的计划和送审).
@@ -210,10 +215,11 @@ type TaskValues struct {
 	// UnitsEnded reports whether the task has units and all of them have
 	// ended (任务的声明和结论).
 	UnitsEnded bool
-	// Holds is every hold on the task, released ones included (搁置).
+	// Holds is every hold on the task, released ones included, in no
+	// particular order (搁置).
 	Holds []Hold
-	// Pendings is the pending items whose subject is the task
-	// (决策、待定事项).
+	// Pendings is the pending items whose subject is the task, in no
+	// particular order (决策、待定事项).
 	Pendings []PendingValue
 }
 
