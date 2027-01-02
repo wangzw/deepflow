@@ -200,17 +200,28 @@ func TestStatsUsageFailures(t *testing.T) {
 
 func TestStatsUsageNotFound(t *testing.T) {
 	ctx := ledgerCtx(t)
-	summary := dashboard.UsageSummary{Categories: []dashboard.CategoryUsage{}, PerDay: []dashboard.DayUsage{}}
+	zeroCategories := func() []dashboard.CategoryUsage {
+		out := []dashboard.CategoryUsage{}
+		for _, c := range stats.Categories() {
+			out = append(out, dashboard.CategoryUsage{Category: usageCategories[c]})
+		}
+		return out
+	}
+	summary := dashboard.UsageSummary{Categories: zeroCategories(), PerDay: []dashboard.DayUsage{}}
+	parts := []dashboard.PartUsage{}
+	for _, p := range []dashboard.UsagePart{dashboard.PartTasks, dashboard.PartJudgement, dashboard.PartAssistant} {
+		parts = append(parts, dashboard.PartUsage{Part: p, Categories: zeroCategories()})
+	}
 	for _, c := range []struct {
 		project ids.ProjectID
 		want    dashboard.UsageFact
 	}{
-		{"pr-2", dashboard.UsageFact{Summary: summary, Project: &dashboard.UsageProjectFact{Parts: []dashboard.PartUsage{}, Tasks: []dashboard.UsageTaskFact{}}}},
+		{"pr-2", dashboard.UsageFact{Summary: summary, Project: &dashboard.UsageProjectFact{Parts: parts, Tasks: []dashboard.UsageTaskFact{}}}},
 		{"", dashboard.UsageFact{Summary: summary, Service: &dashboard.ServiceUsage{Projects: []dashboard.ProjectUsageLine{}}}},
 	} {
 		got, err := newUsageStats(&statstest.Fake{}).Usage(ctx, nil, dashboard.UsageQuery{Project: c.project, From: "2026-03-01", To: "2026-03-07"})
 		if err != nil || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("Usage(%q) of what stats does not find = %+v, %v; want the empty usage %+v", c.project, got, err, c.want)
+			t.Errorf("Usage(%q) of what stats does not find = %+v, %v; want the usage at zero %+v", c.project, got, err, c.want)
 		}
 	}
 }

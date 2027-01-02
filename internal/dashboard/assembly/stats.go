@@ -50,6 +50,14 @@ func categoriesOf(in []stats.CategoryUsage) ([]dashboard.CategoryUsage, error) {
 	return out, nil
 }
 
+func zeroCategories() []stats.CategoryUsage {
+	out := make([]stats.CategoryUsage, 0, len(usageCategories))
+	for _, c := range stats.Categories() {
+		out = append(out, stats.CategoryUsage{Category: c})
+	}
+	return out
+}
+
 func summaryOf(s stats.Summary) (dashboard.UsageSummary, error) {
 	categories, err := categoriesOf(s.Categories)
 	if err != nil {
@@ -113,7 +121,8 @@ func newUsageStats(s stats.Service) dashboard.UsageStats { return usageStats{sta
 
 // Usage asks stats for the service or, with a project, the project, over the
 // days of q, and gives back what stats answers. A scope stats does not find
-// has no usage, as UnitsAgent takes it.
+// has no usage, as UnitsAgent takes it: the four categories, and for a project
+// the three parts, at zero.
 func (a usageStats) Usage(ctx context.Context, tx *gorm.DB, q dashboard.UsageQuery) (dashboard.UsageFact, error) {
 	from, err := stats.ParseDate(string(q.From))
 	if err != nil {
@@ -130,9 +139,13 @@ func (a usageStats) Usage(ctx context.Context, tx *gorm.DB, q dashboard.UsageQue
 	res, err := a.stats.Usage(ctx, tx, scope, &stats.DateRange{From: from, To: to})
 	switch {
 	case errors.Is(err, stats.ErrNotFound) && q.Project == "":
-		res = stats.Result{Service: &stats.ServiceDetail{}}
+		res = stats.Result{Summary: stats.Summary{Categories: zeroCategories()}, Service: &stats.ServiceDetail{}}
 	case errors.Is(err, stats.ErrNotFound):
-		res = stats.Result{Project: &stats.ProjectDetail{}}
+		parts := make([]stats.PartUsage, 0, len(usageParts))
+		for _, p := range []stats.Part{stats.PartTasks, stats.PartJudgement, stats.PartAssistant} {
+			parts = append(parts, stats.PartUsage{Part: p, Categories: zeroCategories()})
+		}
+		res = stats.Result{Summary: stats.Summary{Categories: zeroCategories()}, Project: &stats.ProjectDetail{Parts: parts}}
 	case err != nil:
 		return dashboard.UsageFact{}, failure("stats", "read usage", err)
 	}

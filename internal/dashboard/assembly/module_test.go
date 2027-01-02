@@ -36,6 +36,7 @@ import (
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/agenttest"
 	"github.com/wangzw/deepflow/internal/base/dbtest"
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/dashboard"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/externaltest"
@@ -83,6 +84,17 @@ func (zeroStats) Usage(_ context.Context, _ *gorm.DB, scope stats.Scope, dates *
 	return res, nil
 }
 
+// unknownProjectStats answers the service as zeroStats does and every project
+// with stats.ErrNotFound, as stats answers a project it has not seen.
+type unknownProjectStats struct{ zeroStats }
+
+func (u unknownProjectStats) Usage(ctx context.Context, tx *gorm.DB, scope stats.Scope, dates *stats.DateRange) (stats.Result, error) {
+	if scope.Kind == stats.ScopeProject {
+		return stats.Result{}, stats.ErrNotFound
+	}
+	return u.zeroStats.Usage(ctx, tx, scope, dates)
+}
+
 // lowerDoubles are the doubles of the capabilities the module takes up. The
 // ledger double answers the reads of an empty ledger.
 type lowerDoubles struct {
@@ -90,7 +102,7 @@ type lowerDoubles struct {
 	projects      *externaltest.Fake
 	ledger        *ledgertest.Fake
 	agent         *agenttest.Fake
-	stats         zeroStats
+	stats         stats.Service
 	reconcile     *reconciletest.FakeService
 	flow          *flowtest.Fake
 	train         *traintest.Fake
@@ -339,7 +351,7 @@ func TestModuleMountsRoutes(t *testing.T) {
 				return err
 			}
 			root := "http://" + addr + "/api/v1"
-			if err := checkStream(ctx, root, d); err != nil {
+			if err := checkStream(ctx, root+dashboard.PathStream, "pr-1", d); err != nil {
 				return fmt.Errorf("%w; the log holds:\n%s", err, logs)
 			}
 			return checkConversationRoutes(ctx, root)
@@ -350,12 +362,49 @@ func TestModuleMountsRoutes(t *testing.T) {
 	}
 }
 
-// checkStream opens the stream under root and checks its snapshot, then
-// makes flow's projects show a stop of dispatch and checks the update.
-func checkStream(ctx context.Context, root string, d *lowerDoubles) error {
+const unknownProject ids.ProjectID = "0b9c7d1e-2f4a-4c53-9a60-5d8e1f3b7a42"
+
+// TestModuleUsageOfUnknownProject checks that the stream of a project stats
+// does not know keeps its usage block and stays open for updates.
+func TestModuleUsageOfUnknownProject(t *testing.T) {
+	d := newLowerDoubles()
+	d.stats = unknownProjectStats{}
+	d.train.TrainViewFunc = func(context.Context, *gorm.DB, ids.ProjectID) (train.TrainView, error) {
+		return train.TrainView{}, nil
+	}
+	reg, names, logs := moduleRegistry(t, d)
+	err := reg.Drive(t.Context(), core.Drive{
+		Depth: core.StageServe, Participants: names,
+		Action: func(ctx context.Context, reg *core.Registry) error {
+			router, err := core.Resolve[speedhttp.Router](reg)
+			if err != nil {
+				return err
+			}
+			addrs, ok := router.(speedhttp.ListenerAddresses)
+			if !ok {
+				return fmt.Errorf("the router %T reports no listener address", router)
+			}
+			addr, err := addrs.ListenAddr(moduleListener)
+			if err != nil {
+				return err
+			}
+			if err := checkStream(ctx, "http://"+addr+"/api/v1"+dashboard.PathStream+"?project="+string(unknownProject), unknownProject, d); err != nil {
+				return fmt.Errorf("%w; the log holds:\n%s", err, logs)
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("drive: %v", err)
+	}
+}
+
+// checkStream opens the stream at url and checks its snapshot, then makes
+// flow's project show a stop of dispatch and checks the update.
+func checkStream(ctx context.Context, url string, project ids.ProjectID, d *lowerDoubles) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, root+dashboard.PathStream, nil)
+	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
@@ -379,7 +428,7 @@ func checkStream(ctx context.Context, root string, d *lowerDoubles) error {
 	if snap.PageVersion != dashboard.PageVersion() {
 		return fmt.Errorf("the snapshot's page version is %q, want %q", snap.PageVersion, dashboard.PageVersion())
 	}
-	d.flow.SetProjects([]flow.ProjectView{{Project: "pr-1", DispatchStops: []flow.DispatchStopView{
+	d.flow.SetProjects([]flow.ProjectView{{Project: project, DispatchStops: []flow.DispatchStopView{
 		{Reason: flow.DispatchStopSandboxBackend, Since: moduleNow},
 	}}})
 	var up dashboard.UpdateEvent
