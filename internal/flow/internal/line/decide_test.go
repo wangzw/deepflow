@@ -222,3 +222,42 @@ func TestDecideScope(t *testing.T) {
 		t.Errorf("reads = %v, want %v among them", got, kinds)
 	}
 }
+
+// TestDecideSessionResultOwner checks that processing the result of ending a
+// session decides its owner again, as the sessions of the snapshot read
+// before registration show it: a unit's reviewer session its unit, whose
+// kind is read from the ledger in the caller's transaction, and the
+// dispatcher session the dispatcher queue.
+func TestDecideSessionResultOwner(t *testing.T) {
+	const reviewer, dispatcher = ids.SessionID("session-reviewer"), ids.SessionID("session-dispatcher")
+	pre := coretest.NewSnapshot(project, at(0),
+		coretest.WithSession(reviewer, port.SessionKindReviewer, decWRef),
+		coretest.WithSession(dispatcher, port.SessionKindDispatcher, projectRef))
+	for _, c := range []struct {
+		session ids.SessionID
+		want    core.Scope
+		reads   []string
+	}{
+		{reviewer, core.Scope{Units: []ids.ItemID{decW}}, []string{read("Items", []ids.ItemID{decW})}},
+		{dispatcher, core.Scope{Dispatcher: true}, nil},
+	} {
+		t.Run(string(c.session), func(t *testing.T) {
+			ctx, tx, _, led := decideRig(t)
+			a := core.EndSessionAction(project, c.session)
+			ref := core.ActionRef{Kind: a.Kind, Key: a.Key, Object: a.Object}
+			in := coretest.ActionResult(project, at(1), ref, core.ActionOutcome{Status: core.StatusDone})
+			routes, err := core.RouteInput(in, nil)
+			if err != nil {
+				t.Fatalf("RouteInput: %v", err)
+			}
+			reg := core.Registration{Input: in, Routes: routes, Plans: make([]core.Plan, len(routes)), Actions: []core.ActionRef{ref}}
+			got, err := line.Decide(led)(ctx, tx, pre, reg)
+			if err != nil || !reflect.DeepEqual(got, c.want) {
+				t.Errorf("Decide = %+v, %v; want %+v", got, err, c.want)
+			}
+			if got := reads(t, led, tx); !slices.Equal(got, c.reads) {
+				t.Errorf("reads = %v, want %v", got, c.reads)
+			}
+		})
+	}
+}

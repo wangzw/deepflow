@@ -71,6 +71,7 @@ func DecidedSet(s *Snapshot, in Input, objects []ObjectRef, reg Registered, rel 
 	}
 	seeds, work := d.resolve(append(d.name(named), reg.Changed...))
 	d.relate(seeds, work)
+	d.owner(s, in)
 	d.widen(s, in, reg, named)
 	d.batchMembers(s)
 	return d.result()
@@ -166,6 +167,27 @@ func (d *decision) relate(seeds []port.ItemInfo, work []ids.ItemID) {
 	d.out.Need.Open = !d.rel.HasOpen()
 	for _, info := range d.rel.Open {
 		if info.Kind == port.ItemKindUnit && slices.Contains(tasks, info.Task) {
+			d.add(info)
+		}
+	}
+}
+
+// owner adds the owner of the session whose action's result in is, as s
+// shows the session: its unit or task unless that has ended, its report, or
+// the dispatcher queue; the owner's relations are not followed.
+func (d *decision) owner(s *Snapshot, in Input) {
+	p, ok := in.Payload.(ActionResultInput)
+	if !ok || p.Action.Object.Kind != ObjectSession {
+		return
+	}
+	v := s.Sessions[ids.SessionID(p.Action.Object.ID)]
+	if v == nil {
+		return
+	}
+	items := d.name([]ObjectRef{v.Object})
+	d.out.Need.Info = append(d.out.Need.Info, d.rel.MissingInfo(items)...)
+	for _, id := range items {
+		if info, ok := d.rel.Info[id]; ok && !info.Status.Ended() {
 			d.add(info)
 		}
 	}

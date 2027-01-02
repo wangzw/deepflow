@@ -361,3 +361,63 @@ func TestDecidedSetNamesDispatcherForBatchMember(t *testing.T) {
 		})
 	}
 }
+
+// TestDecidedSessionResultOwner checks that the result of an action on a
+// session, ending it or asking its run to stop, re-decides the session's
+// owner as the snapshot read before registration shows it: a unit's reviewer
+// session its unit, a task's architect session its task, a report's triage
+// session its report and the dispatcher session the dispatcher queue. A
+// session whose unit or task has ended, a session the snapshot lacks and
+// another input naming a session add nothing.
+func TestDecidedSessionResultOwner(t *testing.T) {
+	const (
+		reviewer, architect, triager = ids.SessionID("session-reviewer"), ids.SessionID("session-architect"), ids.SessionID("session-triager")
+		dispatcher, endedU, endedT   = ids.SessionID("session-dispatcher"), ids.SessionID("session-ended-unit"), ids.SessionID("session-ended-task")
+		reviewerRun                  = ids.RunID("run-reviewer")
+	)
+	s := coretest.NewSnapshot(testProject, stateNow,
+		coretest.WithUnit(decA, flow.UnitInReview), coretest.WithUnit(decB, flow.UnitEnded),
+		coretest.WithTask(decTask, flow.TaskDecomposing), coretest.WithTask(decTask2, flow.TaskEnded),
+		coretest.WithReport(decR1, flow.ReportTriaging),
+		coretest.WithSession(reviewer, port.SessionKindReviewer, unitRef(decA)),
+		coretest.WithSession(architect, port.SessionKindArchitect, taskRef(decTask)),
+		coretest.WithSession(triager, port.SessionKindTriager, core.ObjectRef{Kind: core.ObjectReport, ID: string(decR1)}),
+		coretest.WithSession(dispatcher, port.SessionKindDispatcher, core.ObjectRef{Kind: core.ObjectProject}),
+		coretest.WithSession(endedU, port.SessionKindReviewer, unitRef(decB)),
+		coretest.WithSession(endedT, port.SessionKindArchitect, taskRef(decTask2)))
+	result := func(a core.Action) core.Input {
+		ref := core.ActionRef{Kind: a.Kind, Key: a.Key, Object: a.Object}
+		return coretest.ActionResult(testProject, stateNow, ref, core.ActionOutcome{Status: core.StatusDone})
+	}
+	end := func(session ids.SessionID) core.Input { return result(core.EndSessionAction(testProject, session)) }
+	for _, c := range []struct {
+		name       string
+		in         core.Input
+		items      []ids.ItemID
+		reports    []ids.ReportID
+		dispatcher bool
+	}{
+		{name: "unit's reviewer ended", in: end(reviewer), items: []ids.ItemID{decA}},
+		{name: "unit's reviewer asked to stop", in: result(core.StopRunAction(testProject, reviewer, reviewerRun)), items: []ids.ItemID{decA}},
+		{name: "task's architect ended", in: end(architect), items: []ids.ItemID{decTask}},
+		{name: "report's triager ended", in: end(triager), reports: []ids.ReportID{decR1}},
+		{name: "dispatcher ended", in: end(dispatcher), dispatcher: true},
+		{name: "ended unit's reviewer ended", in: end(endedU)},
+		{name: "ended task's architect ended", in: end(endedT)},
+		{name: "session not in the snapshot", in: end("session-gone")},
+		{name: "another input naming a session", in: decInput},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			objects := []core.ObjectRef{{Kind: core.ObjectSession, ID: string(reviewer)}}
+			var reg core.Registered
+			if p, ok := c.in.Payload.(core.ActionResultInput); ok {
+				objects, reg.Actions = []core.ObjectRef{p.Action.Object}, []core.ActionRef{p.Action}
+			}
+			d := core.DecidedSet(s, c.in, objects, reg, core.RelationsOf(s))
+			checkItems(t, d, c.items...)
+			if !slices.Equal(d.Reports, c.reports) || d.Dispatcher != c.dispatcher || d.Whole {
+				t.Errorf("Reports = %v, Dispatcher = %v, Whole = %v; want %v, %v, false", d.Reports, d.Dispatcher, d.Whole, c.reports, c.dispatcher)
+			}
+		})
+	}
+}
