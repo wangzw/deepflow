@@ -95,23 +95,34 @@ func (a *ledgerAdapter) HoldsNaming(ctx context.Context, tx *gorm.DB, items []id
 // keeps those about no item.
 func (a *ledgerAdapter) ProjectPendings(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]port.PendingValue, error) {
 	no := false
-	f := ledger.PendingFilter{Project: project, Answered: &no, Withdrawn: &no, Limit: pageLimit}
+	records, err := a.pendingRecords(ctx, tx, ledger.PendingFilter{Project: project, Answered: &no, Withdrawn: &no})
+	if err != nil {
+		return nil, err
+	}
 	out := []port.PendingValue{}
+	for _, p := range records {
+		if p.Subject.Item != "" {
+			continue
+		}
+		v, convErr := portPendingValue(p)
+		if convErr != nil {
+			return nil, unmappedResult("pendings", convErr)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// pendingRecords reads every page of the pending items f selects.
+func (a *ledgerAdapter) pendingRecords(ctx context.Context, tx *gorm.DB, f ledger.PendingFilter) ([]ledger.PendingRecord, error) {
+	f.Limit = pageLimit
+	var out []ledger.PendingRecord
 	for {
 		page, err := a.ledger.Pendings(ctx, tx, f)
 		if err != nil {
 			return nil, portError("pendings", err)
 		}
-		for _, p := range page.Pendings {
-			if p.Subject.Item != "" {
-				continue
-			}
-			v, convErr := portPendingValue(p)
-			if convErr != nil {
-				return nil, unmappedResult("pendings", convErr)
-			}
-			out = append(out, v)
-		}
+		out = append(out, page.Pendings...)
 		if page.Next == "" {
 			return out, nil
 		}
