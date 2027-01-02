@@ -9,6 +9,10 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
 )
 
+// reviewDeepStates is how many states the scenarios of TestModelReviewDeep
+// reach in all, as design-flow "算法保持的性质和验证" states it.
+const reviewDeepStates = 12_685
+
 // TestModelReviewDeep runs the gate scenarios of the review and look rules
 // with the agreement check, and the wider ones: the limit of review
 // returns reached a second time; every review result of
@@ -16,7 +20,8 @@ import (
 // re-review, and every re-review result; looks of an engineer that runs,
 // with looks already passed, the user's words and the submission that
 // follows them, over two time moves; and both answers with the look ahead
-// or passed.
+// or passed. When every scenario ran, their states add up to
+// reviewDeepStates.
 func TestModelReviewDeep(t *testing.T) {
 	specs := append(reviewGate(t), revisitGate(t)...)
 	specs = append(specs,
@@ -32,7 +37,14 @@ func TestModelReviewDeep(t *testing.T) {
 		answersSpec(t, "answers, look ahead, two time moves", t0.Add(time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 2}, 118),
 		answersSpec(t, "answers, look passed", t0.Add(-time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 1}, 111),
 	)
+	var ran, states int
 	for _, sp := range specs {
-		t.Run(sp.name, func(t *testing.T) { run(t, sp) })
+		t.Run(sp.name, func(t *testing.T) {
+			states += run(t, sp).States
+			ran++
+		})
+	}
+	if ran == len(specs) && states != reviewDeepStates {
+		t.Errorf("the scenarios reached %d states in all, want the %d measured", states, reviewDeepStates)
 	}
 }
