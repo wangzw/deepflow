@@ -78,12 +78,22 @@ func recordsAt(t *testing.T, logs *syncBuffer, level string) []map[string]any {
 	return slices.DeleteFunc(logRecords(t, logs), func(r map[string]any) bool { return r["level"] != level })
 }
 
+// sseStream carries the events read from an event stream. The channel closes
+// when the stream ends; Err then tells whether the reader stopped on an error.
+type sseStream struct {
+	events chan sentEvent
+	err    error
+}
+
+// Err returns the error that stopped the reader. Call it after events closes.
+func (s *sseStream) Err() error { return s.err }
+
 // sseEvents reads the events of an event stream on a goroutine that ends with
 // the body.
-func sseEvents(body io.Reader) <-chan sentEvent {
-	out := make(chan sentEvent, 16)
+func sseEvents(body io.Reader) *sseStream {
+	out := &sseStream{events: make(chan sentEvent, 16)}
 	go func() {
-		defer close(out)
+		defer close(out.events)
 		sc := bufio.NewScanner(body)
 		sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
 		var ev sentEvent
@@ -92,7 +102,7 @@ func sseEvents(body io.Reader) <-chan sentEvent {
 			switch {
 			case line == "":
 				if ev.Name != "" || len(ev.Data) > 0 {
-					out <- ev
+					out.events <- ev
 				}
 				ev = sentEvent{}
 			case strings.HasPrefix(line, "event: "):
@@ -101,15 +111,19 @@ func sseEvents(body io.Reader) <-chan sentEvent {
 				ev.Data = append(ev.Data, strings.TrimPrefix(line, "data: ")...)
 			}
 		}
+		out.err = sc.Err()
 	}()
 	return out
 }
 
-func nextSSE(t *testing.T, events <-chan sentEvent) sentEvent {
+func nextSSE(t *testing.T, stream *sseStream) sentEvent {
 	t.Helper()
 	select {
-	case ev, ok := <-events:
+	case ev, ok := <-stream.events:
 		if !ok {
+			if err := stream.Err(); err != nil {
+				t.Fatalf("the stream stopped on an error: %v", err)
+			}
 			t.Fatal("the stream ended")
 		}
 		return ev
@@ -117,6 +131,21 @@ func nextSSE(t *testing.T, events <-chan sentEvent) sentEvent {
 		t.Fatal("no event arrived")
 	}
 	return sentEvent{}
+}
+
+func TestSSEReaderReportsScannerError(t *testing.T) {
+	long := strings.Repeat("x", 4<<20+1)
+	stream := sseEvents(strings.NewReader("event: a\ndata: " + long + "\n\n"))
+	select {
+	case <-stream.events:
+	case <-time.After(testGuard):
+		t.Fatal("the reader did not finish")
+	}
+	for range stream.events {
+	}
+	if stream.Err() == nil {
+		t.Error("a line over the scanner limit ended the stream without an error")
+	}
 }
 
 func newRigStream(t *testing.T) (*streamRig, *stream) {
