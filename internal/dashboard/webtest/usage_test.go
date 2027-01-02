@@ -214,6 +214,9 @@ func TestBrowserUsageEmpty(t *testing.T) {
 		t.Run(c.lang, func(t *testing.T) {
 			p := openUsage(t, "snapshot-empty.json", c.lang)
 			usagePanels(t, p, []string{"range", "empty"})
+			for _, key := range []string{"projects", "parts", "tasks", "chart"} {
+				usageCount(t, p, fmt.Sprintf(`section[data-key=%q]`, key), 0)
+			}
 			usageText(t, p, `section[data-key="empty"] .empty`, c.text)
 			usageNoViolations(t, p)
 		})
@@ -243,6 +246,7 @@ func TestBrowserUsageProjectsTable(t *testing.T) {
 		usageCount(t, p, `section[data-key="projects"] caption`, 1)
 		usageCount(t, p, `section[data-key="projects"] th[scope="col"]`, 5)
 		usageCount(t, p, `section[data-key="projects"] tr[data-key]`, 4)
+		usageCount(t, p, `tr[data-key="project-b"] button[data-focus-key="usage.project.project-b"]`, 1)
 		usageRow(t, p, "project-a", "Project A", [4]string{"542.4K", "$1.97", "48", "1h 12m"})
 		usageRow(t, p, "project-b", "Project B", [4]string{"22.6K", "$0.08", "2", "3m"})
 		usageRow(t, p, "global", "Global assistant sessions", [4]string{"22.6K", "$0.08", "2", "3m"})
@@ -320,6 +324,7 @@ func TestBrowserUsagePartsAndTasks(t *testing.T) {
 		usageText(t, p, ".usage-average", "Average per ended unit: 45.2K tokens and $0.16")
 
 		usageCount(t, p, `section[data-key="tasks"] tr.usage-task`, 2)
+		usageText(t, p, `section[data-key="tasks"] thead th:nth-child(2)`, "Issue")
 		usageCount(t, p, `section[data-key="tasks"] tbody tr:nth-child(1)[data-key="10"]`, 1)
 		usageCount(t, p, `section[data-key="tasks"] tr[data-key="9"]`, 1)
 		usageTaskRow(t, p, "10", [6]string{"Export the audit log", "#10", "Open", "180.8K", "$0.66", "0 of 3"})
@@ -348,10 +353,27 @@ func TestBrowserUsagePartsAndTasks(t *testing.T) {
 		usageCount(t, p, `section[data-key="tasks"] a`, 7)
 		usageCount(t, p, `section[data-key="tasks"] a:not([rel="noopener noreferrer"])`, 0)
 
+		// The harness replaces the panels without restoring focus, so the test
+		// records where the focus is each time it does; the skeleton restores it
+		// by key.
+		p.eval(`(() => {
+  const box = document.getElementById("harness-view");
+  const replace = box.replaceChildren.bind(box);
+  window.__focusAtRebuild = [];
+  box.replaceChildren = (...nodes) => {
+    window.__focusAtRebuild.push(document.activeElement.getAttribute("data-focus-key") ?? "");
+    replace(...nodes);
+  };
+})()`, nil)
 		p.Click(`section[data-key="tasks"] button.more`)
 		usageHasCall(t, p, "ui.set", `["usage.tasks.limit",10]`)
 		usageCount(t, p, `section[data-key="tasks"] tr.usage-task`, 10)
 		usageCount(t, p, `section[data-key="tasks"] button.more`, 0)
+		var focused []string
+		p.eval(`window.__focusAtRebuild`, &focused)
+		if len(focused) == 0 || focused[len(focused)-1] != "usage.tasks.list" {
+			t.Errorf("focus keys when the panels were rebuilt = %q, want the last to be usage.tasks.list", focused)
+		}
 
 		p.Click(`tr[data-key="26"] button`)
 		usageText(t, p, `tr[data-key="46"] .tag`, "paused")
@@ -372,7 +394,8 @@ func TestBrowserUsagePartsAndTasks(t *testing.T) {
 		usageText(t, p, `tr[data-key="13"] .tag`, "实施中")
 		p.Apply("usage/tasks-many.json")
 		usageText(t, p, ".usage-average", "这段时间没有结束的单元")
-		usageText(t, p, `section[data-key="tasks"] button.more`, "再显示 2 个")
+		usageText(t, p, `section[data-key="tasks"] thead th:nth-child(2)`, "Issue")
+		usageText(t, p, `section[data-key="tasks"] button.more`, "再显示 2 条")
 		p.Click(`section[data-key="tasks"] button.more`)
 		p.Click(`tr[data-key="26"] button`)
 		usageText(t, p, `tr[data-key="46"] .tag`, "paused")
@@ -472,5 +495,65 @@ func TestBrowserUsageKeepsChoicesAcrossUpdates(t *testing.T) {
 	usageCount(t, p, `tr[data-key="10"] button[aria-expanded="true"]`, 1)
 	usageCount(t, p, `button[data-focus-key="usage.chart-table"][aria-expanded="true"]`, 1)
 	usageCount(t, p, `section[data-key="chart"] tbody tr`, 7)
+	usageNoViolations(t, p)
+}
+
+// TestBrowserUsageNoIssueAndBackFilled checks a task and a unit without an
+// issue (a row without a link, not a failed view), the back-filled line, and
+// that the progress bars follow the chosen measure when the cost shares
+// differ from the token shares, in English and Chinese.
+func TestBrowserUsageNoIssueAndBackFilled(t *testing.T) {
+	const fixture = "usage/no-issue-back-filled.json"
+
+	t.Run("en", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "en")
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		p.Apply(fixture)
+		usageCount(t, p, `section[data-key="tasks"] tr.usage-task`, 1)
+		usageCount(t, p, `tr[data-key="60"] a`, 0)
+		usageText(t, p, `tr[data-key="60"] td:nth-child(2)`, "")
+		usageText(t, p, `tr[data-key="60"] th button`, "Task without an issue")
+		p.Click(`tr[data-key="60"] button`)
+		usageCount(t, p, `tr[data-key="61"] a`, 0)
+		usageText(t, p, `tr[data-key="61"] td:nth-child(2)`, "")
+		usageText(t, p, `tr[data-key="61"] .tag`, "Planning")
+		usageText(t, p, ".usage-backfilled", "Runs with back-filled usage, possibly too small: 3")
+
+		names := []string{"Implementation", "Review", "Architect", "Coordination"}
+		usageCheckCategories(t, p, names, []string{"50%", "25%", "16.7%", "8.3%"}, []string{"0.5", "0.25", "0.1667", "0.0833"})
+		p.Click(`button[data-focus-key="usage.metric.cost"]`)
+		usageCheckCategories(t, p, names, []string{"10%", "20%", "30%", "40%"}, []string{"0.1", "0.2", "0.3", "0.4"})
+		p.Click(`button[data-focus-key="usage.metric.tokens"]`)
+		usageCheckCategories(t, p, names, []string{"50%", "25%", "16.7%", "8.3%"}, []string{"0.5", "0.25", "0.1667", "0.0833"})
+		usageNoViolations(t, p)
+	})
+
+	t.Run("zh", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "zh")
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		p.Apply(fixture)
+		usageText(t, p, ".usage-backfilled", "用量为补记、可能偏小的运行：3 个")
+		usageCount(t, p, `tr[data-key="60"] a`, 0)
+		usageNoViolations(t, p)
+	})
+}
+
+// TestBrowserUsageNarrowTables checks that the task table and the chart
+// table scroll sideways inside their panel when the container is narrow.
+func TestBrowserUsageNarrowTables(t *testing.T) {
+	p := openUsage(t, "snapshot.json", "en")
+	p.Click(`button[data-focus-key="usage.days.7"]`)
+	p.Click(`button[data-focus-key="usage.chart-table"]`)
+	var got []string
+	p.eval(`["tasks", "chart"].map((key) => {
+  const section = document.querySelector('section[data-key="' + key + '"]');
+  section.style.inlineSize = "240px";
+  const box = section.querySelector("table").parentElement;
+  return getComputedStyle(box).overflowX + " " + (box.scrollWidth > box.clientWidth);
+})`, &got)
+	want := []string{"auto true", "auto true"}
+	if !slices.Equal(got, want) {
+		t.Errorf("overflow and scrolling of the table boxes = %q, want %q", got, want)
+	}
 	usageNoViolations(t, p)
 }

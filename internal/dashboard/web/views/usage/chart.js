@@ -3,7 +3,7 @@
 
 import { ATTR, signature } from "../../lib/contract.js";
 import { el, svg } from "../../lib/dom.js";
-import { CATEGORY_NAMES, categoryName, measureOf } from "./common.js";
+import { CATEGORY_NAMES, categoryName, measureOf, scrollBox } from "./common.js";
 import { panel } from "./totals.js";
 
 const WIDTH = 640;
@@ -118,14 +118,15 @@ function legend(ctx) {
 }
 
 function dataTable(ctx, metric, days, values) {
-  return el("table", { class: "usage-table usage-chart-table" },
+  return scrollBox(el("table", { class: "usage-table usage-chart-table" },
     el("caption", { class: "usage-caption" }, ctx.t("Daily usage")),
     el("thead", null, el("tr", null,
       el("th", { scope: "col" }, ctx.t("Day")),
       CATEGORIES.map((c) => el("th", { scope: "col" }, categoryName(ctx, c))))),
     el("tbody", null, days.map((day, i) => el("tr", { "data-key": day },
       el("th", { scope: "row" }, ctx.fmt.date(day)),
-      CATEGORIES.map((c) => el("td", null, valueText(ctx, metric, values[c][i])))))));
+      CATEGORIES.map((c) => el("td", null, valueText(ctx, metric, values[c][i]))))))),
+    ctx.t("Daily usage"));
 }
 
 /**

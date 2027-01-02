@@ -1,7 +1,7 @@
 // The projects table of the usage view: every project's usage, the global
 // assistant sessions apart, and the total as the server gives it.
 
-import { signature } from "../../lib/contract.js";
+import { ATTR, signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
 import { figures, row } from "./common.js";
 import { panel } from "./totals.js";
@@ -41,6 +41,7 @@ export function projectsPanel(ctx, service, total) {
             el("th", { scope: "row" }, el("button", {
               type: "button",
               class: "usage-project-link",
+              [ATTR.focusKey]: `usage.project.${p.project}`,
               on: { click: () => ctx.navigate({ project: p.project }) },
             }, p.name)),
             figures(ctx, p.total)))),

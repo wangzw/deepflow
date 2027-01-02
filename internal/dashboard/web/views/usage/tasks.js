@@ -3,7 +3,7 @@
 
 import { ATTR, signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { refLink, tokenSum } from "./common.js";
+import { refLink, scrollBox, tokenSum } from "./common.js";
 import { panel } from "./totals.js";
 
 const FIRST_TASKS = 8;
@@ -25,7 +25,7 @@ const STATUS_NAMES = Object.freeze({
 /** Chinese texts of this module. */
 export const MESSAGES = Object.freeze({
   "Task": "任务",
-  "Issue": "议题",
+  "Issue": "Issue",
   "Status": "状态",
   "Open": "进行中",
   "Planning": "待计划",
@@ -38,7 +38,7 @@ export const MESSAGES = Object.freeze({
   "Boarding problem": "处理上车问题",
   "Ended": "已结束",
   "{ended} of {total}": "{ended} / {total}",
-  "Show {n} more": "再显示 {n} 个",
+  "Show {n} more": "再显示 {n} 条",
 });
 
 function statusTag(ctx, status) {
@@ -96,7 +96,7 @@ export function tasksPanel(ctx, tasks) {
     key: "tasks",
     signature: signature([ctx.lang, shown, open, rest]),
     build: () => panel("tasks", ctx.t("Tasks"), null,
-      el("table", { class: "usage-table" },
+      scrollBox(el("table", { class: "usage-table", tabindex: "-1", [ATTR.focusKey]: "usage.tasks.list" },
         el("caption", { class: "usage-caption" }, ctx.t("Tasks")),
         el("thead", null, el("tr", null,
           el("th", { scope: "col" }, ctx.t("Task")),
@@ -105,12 +105,17 @@ export function tasksPanel(ctx, tasks) {
           el("th", { scope: "col" }, ctx.t("Tokens")),
           el("th", { scope: "col" }, ctx.t("Estimated cost")),
           el("th", { scope: "col" }, ctx.t("Units ended")))),
-        el("tbody", null, shown.map((t, i) => taskRows(ctx, t, open[i])))),
+        el("tbody", null, shown.map((t, i) => taskRows(ctx, t, open[i])))), ctx.t("Tasks")),
       more === 0 ? null : el("button", {
         type: "button",
         class: "more",
         [ATTR.focusKey]: "usage.tasks.more",
-        on: { click: () => ctx.ui.set("usage.tasks.limit", limit + more) },
+        on: { click: (event) => {
+          if (more === rest) {
+            event.currentTarget.closest("section").querySelector("table").focus();
+          }
+          ctx.ui.set("usage.tasks.limit", limit + more);
+        } },
       }, ctx.t("Show {n} more", { n: ctx.fmt.number(more) }))),
   };
 }

@@ -281,6 +281,8 @@ func checkOpenConversation(t *testing.T, path string, o OpenConversation) {
 var streamSnapshots = map[string]string{
 	"testdata/events/update.json":           "testdata/events/snapshot.json",
 	"testdata/events/usage/tasks-many.json": "testdata/events/snapshot.json",
+
+	"testdata/events/usage/no-issue-back-filled.json": "testdata/events/snapshot.json",
 }
 
 // checkStream fails for a block of a fixture that does not fit the stream's

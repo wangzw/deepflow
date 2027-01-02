@@ -78,12 +78,15 @@ export function percent(ctx, fraction) {
 
 /**
  * Returns a link to a platform object when its URL is absolute http or https,
- * and its text otherwise.
+ * its text otherwise, and nothing when there is no reference.
  *
- * @param {{text: string, url: string}} ref
- * @returns {HTMLElement|string}
+ * @param {{text: string, url: string}|null} ref
+ * @returns {HTMLElement|string|null}
  */
 export function refLink(ref) {
+  if (ref === null) {
+    return null;
+  }
   let url = null;
   try {
     url = new URL(ref.url);
@@ -93,6 +96,19 @@ export function refLink(ref) {
   return url !== null && LINK_PROTOCOLS.has(url.protocol)
     ? el("a", { href: url.href, rel: "noopener noreferrer" }, ref.text)
     : ref.text;
+}
+
+/**
+ * Returns the table in a box that scrolls sideways when the container is
+ * narrower than the table; it takes the keyboard focus so the scrolling
+ * works without a mouse.
+ *
+ * @param {HTMLElement} table
+ * @param {string} label The name of the region.
+ * @returns {HTMLElement}
+ */
+export function scrollBox(table, label) {
+  return el("div", { class: "usage-scroll", role: "region", tabindex: "0", "aria-label": label }, table);
 }
 
 /**

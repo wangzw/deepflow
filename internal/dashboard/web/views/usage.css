@@ -187,6 +187,10 @@
   inline-size: 100%;
 }
 
+.usage-scroll {
+  overflow-x: auto;
+}
+
 .usage-caption {
   position: absolute;
   inline-size: 1px;
