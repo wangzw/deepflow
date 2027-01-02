@@ -18,7 +18,9 @@ const designFlow = "../../../docs/design/modules/design-flow.md"
 var complete = []string{}
 
 // TestRulesValid checks that the assembled rule set is built without error
-// and holds the precondition of the stop rules.
+// and holds the precondition of the stop rules: it lets the dispatcher's
+// session start when nothing holds it back, and not while the project is
+// paused.
 func TestRulesValid(t *testing.T) {
 	r, err := decide.Rules()
 	if err != nil {
@@ -31,9 +33,13 @@ func TestRulesValid(t *testing.T) {
 	if !ok {
 		t.Fatal("no precondition is registered")
 	}
+	const project = "0190a0b2-0000-7000-8000-000000000d01"
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
-	s := coretest.NewSnapshot("0190a0b2-0000-7000-8000-000000000d01", now, coretest.PausedProject(now))
-	if pre(s, core.ObjectRef{Kind: core.ObjectProject}, core.ActionStartDispatcher) {
+	dispatcher := core.ObjectRef{Kind: core.ObjectProject}
+	if !pre(coretest.NewSnapshot(project, now), dispatcher, core.ActionStartDispatcher) {
+		t.Error("the precondition holds back the dispatcher's start on a project nothing holds back")
+	}
+	if pre(coretest.NewSnapshot(project, now, coretest.PausedProject(now)), dispatcher, core.ActionStartDispatcher) {
 		t.Error("the precondition lets a paused project start a dispatcher session")
 	}
 }
