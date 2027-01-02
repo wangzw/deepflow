@@ -14,7 +14,7 @@ import (
 
 // TestTaskRecordKind checks flow.task_record: the filters, the summary, the
 // record with the architect's unconcluded runs decoded, null when there are
-// none, and the tenant.
+// none, and what the last of them lacked, and the tenant.
 func TestTaskRecordKind(t *testing.T) {
 	f := newFixture(t)
 	k := kindNamed(t, "flow.task_record")
@@ -22,7 +22,7 @@ func TestTaskRecordKind(t *testing.T) {
 		for _, r := range []store.TaskRecord{
 			{
 				Project: "p1", Task: "t-1", ArchitectReturned: true, UnconcludedRuns: []ids.RunID{"r-1", "r-2"},
-				UpdatedAt: t0.Add(time.Minute),
+				UnconcludedMissing: "the plan is missing", UpdatedAt: t0.Add(time.Minute),
 			},
 			{Project: "p1", Task: "t-2", UpdatedAt: t0},
 			{Project: "p2", Task: "t-3", UpdatedAt: t0},
@@ -49,11 +49,11 @@ func TestTaskRecordKind(t *testing.T) {
 		querykind.Summary{ID: "t-2", Title: "t-2", Time: t0})
 	wantRecord(t, f, f.ctxA, k, "t-1", querykind.Record{
 		"id": "t-1", "project": "p1", "task": "t-1", "architect_returned": true,
-		"unconcluded_runs": []any{"r-1", "r-2"}, "updated_at": "2027-01-01T00:01:00Z",
+		"unconcluded_runs": []any{"r-1", "r-2"}, "unconcluded_missing": "the plan is missing", "updated_at": "2027-01-01T00:01:00Z",
 	})
 	rec, err := f.get(t, f.ctxA, k, "t-2")
-	if runs, ok := rec["unconcluded_runs"]; err != nil || !ok || runs != nil {
-		t.Errorf("t-2: got %#v, %v; want null unconcluded runs", rec, err)
+	if runs, ok := rec["unconcluded_runs"]; err != nil || !ok || runs != nil || rec["unconcluded_missing"] != "" {
+		t.Errorf("t-2: got %#v, %v; want null unconcluded runs and nothing missing", rec, err)
 	}
 	wantNotFound(t, f, f.ctxA, k, "t-9")
 }

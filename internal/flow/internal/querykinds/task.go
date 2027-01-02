@@ -10,11 +10,12 @@ import (
 
 type taskRecordRow struct {
 	tenant.Model
-	TaskID            string
-	Project           string `gorm:"column:project_id"`
-	ArchitectReturned bool
-	UnconcludedRuns   any `gorm:"serializer:json"`
-	UpdatedAt         time.Time
+	TaskID             string
+	Project            string `gorm:"column:project_id"`
+	ArchitectReturned  bool
+	UnconcludedRuns    any `gorm:"serializer:json"`
+	UnconcludedMissing string
+	UpdatedAt          time.Time
 }
 
 func taskRecordKind() querykind.Kind {
@@ -29,6 +30,10 @@ func taskRecordKind() querykind.Kind {
 			{
 				Name: "unconcluded_runs", Type: querykind.FieldList,
 				Description: "runs of the architect that returned a valid result without concluding their matter, oldest first",
+			},
+			{
+				Name: "unconcluded_missing", Type: querykind.FieldText,
+				Description: "what the conclusion of the last unconcluded run lacked, empty when no text was written",
 			},
 			{Name: "updated_at", Type: querykind.FieldTime, Description: "time of its last change"},
 		},
@@ -49,7 +54,7 @@ func taskRecordKind() querykind.Kind {
 		record: func(r taskRecordRow) querykind.Record {
 			return querykind.Record{
 				"project": r.Project, "task": r.TaskID, "architect_returned": r.ArchitectReturned,
-				"unconcluded_runs": r.UnconcludedRuns, "updated_at": timeText(r.UpdatedAt),
+				"unconcluded_runs": r.UnconcludedRuns, "unconcluded_missing": r.UnconcludedMissing, "updated_at": timeText(r.UpdatedAt),
 			}
 		},
 	}
