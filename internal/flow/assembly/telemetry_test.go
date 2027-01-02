@@ -3,7 +3,13 @@ package assembly
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +75,87 @@ func TestTelemetryCommandRecordsStatesTotal(t *testing.T) {
 			t.Errorf("state %q: got %q, err %v", s, got["r"].State, err)
 		}
 	}
+}
+
+// TestTelemetryEnumsFromTelemetry checks that every completion state, command
+// result and command source the telemetry package declares has a port value
+// of the same text that converts back to it, so a value telemetry adds fails
+// here until the adapter maps it.
+func TestTelemetryEnumsFromTelemetry(t *testing.T) {
+	declared := telemetryConstants(t)
+	fromTelemetry(t, completionTable, declared["CompletionState"])
+	fromTelemetry(t, commandResultTable, declared["Result"])
+	fromTelemetry(t, commandSourceTable, declared["Source"])
+}
+
+// fromTelemetry reports each of telemetry's values that table does not map to
+// a port value of the same text and back.
+func fromTelemetry[P portEnum, L ~string](t *testing.T, table enumTable[P, L], values []string) {
+	t.Helper()
+	if len(values) == 0 {
+		t.Errorf("telemetry declares no %s values", table.name)
+	}
+	for _, v := range values {
+		p, err := table.portOf(L(v))
+		if err != nil {
+			t.Errorf("portOf(%q): %v", v, err)
+			continue
+		}
+		if back, err := table.ledgerOf(p); string(p) != v || err != nil || string(back) != v {
+			t.Errorf("%s %q: port value %q, back %q, %v", table.name, v, p, back, err)
+		}
+	}
+}
+
+// telemetryConstants returns, by type name, the texts of the string constants
+// that the telemetry package's non-test files declare with an explicit type.
+func telemetryConstants(t *testing.T) map[string][]string {
+	t.Helper()
+	dir := filepath.Join("..", "..", "telemetry")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != token.CONST {
+				continue
+			}
+			for _, s := range g.Specs {
+				v, ok := s.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				typ, ok := v.Type.(*ast.Ident)
+				if !ok {
+					continue
+				}
+				for _, val := range v.Values {
+					lit, ok := val.(*ast.BasicLit)
+					if !ok || lit.Kind != token.STRING {
+						continue
+					}
+					text, err := strconv.Unquote(lit.Value)
+					if err != nil {
+						t.Fatal(err)
+					}
+					out[typ.Name] = append(out[typ.Name], text)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func TestTelemetryCommandRecordsError(t *testing.T) {
