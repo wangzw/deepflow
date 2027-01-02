@@ -1,6 +1,7 @@
 package decide_test
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -76,13 +77,13 @@ func noError(t *testing.T, err error) {
 }
 
 // modelRules returns the assembled rules with those of dispatch and
-// credentials, and stand-ins for the rows the scenarios reach that none of
-// them registers: the next step of a unit implementing starts or resumes its
-// engineer until a run returns a valid result; a start that started confirms
-// the sandbox backend for the stops that dispatched its unit
-// (dispatch.Succeeded); a valid result lifts the stops that dispatched its
-// unit; the replies change nothing; the user's answer to a pending item about
-// a unit is recorded and gives the actions credentials.Answered gives.
+// credentials, and stand-ins for the rows the scenarios reach, each added
+// only where no rule is registered: the next step of a unit implementing
+// starts or resumes its engineer until a run returns a valid result; a start
+// that started confirms the sandbox backend for the stops that dispatched its
+// unit (dispatch.Succeeded); a valid result lifts the stops that dispatched
+// its unit; the replies change nothing; the user's answer to a pending item
+// about a unit is recorded and gives the actions credentials.Answered gives.
 func modelRules(t *testing.T) *core.Rules {
 	t.Helper()
 	r, err := decide.Rules()
@@ -107,17 +108,45 @@ func modelRules(t *testing.T) *core.Rules {
 		{replyRow, nothing},
 		{answerUnitRow, answered},
 	} {
-		noError(t, r.Units.Add(e.row, flow.UnitImplementing, core.WhereGeneral, standIn(string(e.row)), plan(e.row, e.rule)))
-	}
-	noError(t, r.Other.Add(startName, standIn("start results"), func(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
-		p := core.Plan{Row: standIn("start results"), Verdict: core.VerdictApply}
-		if a, ok := in.Payload.(core.ActionResultInput); ok && a.Outcome.Status == core.StatusDone {
-			p.Flow = dispatch.Succeeded(s, o, true)
+		if _, ok := r.Units.Lookup(e.row, flow.UnitImplementing); !ok {
+			noError(t, r.Units.Add(e.row, flow.UnitImplementing, core.WhereGeneral, standIn(string(e.row)), plan(e.row, e.rule)))
 		}
-		return p
-	}))
-	noError(t, r.UnitNext.Add(flow.UnitImplementing, 1, standIn("engineer"), engineerNext))
+	}
+	if _, ok := r.Other.Lookup(startName); !ok {
+		noError(t, r.Other.Add(startName, standIn("start results"), func(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
+			p := core.Plan{Row: standIn("start results"), Verdict: core.VerdictApply}
+			if a, ok := in.Payload.(core.ActionResultInput); ok && a.Outcome.Status == core.StatusDone {
+				p.Flow = dispatch.Succeeded(s, o, true)
+			}
+			return p
+		}))
+	}
+	if err := r.UnitNext.Add(flow.UnitImplementing, 1, standIn("engineer"), engineerNext); !errors.Is(err, core.ErrDuplicate) {
+		noError(t, err)
+	}
 	return r
+}
+
+// unitRow returns the row of the rule r holds for input on a unit
+// implementing: a stand-in's or the engine's.
+func unitRow(t *testing.T, r *core.Rules, input core.TableInput) string {
+	t.Helper()
+	e, ok := r.Units.Lookup(input, flow.UnitImplementing)
+	if !ok {
+		t.Fatalf("no rule for %s on a unit implementing", input)
+	}
+	return e.Row
+}
+
+// otherRow returns the row of the rule r holds for the input outside the
+// decision tables: a stand-in's or the engine's.
+func otherRow(t *testing.T, r *core.Rules, input core.TableInput) string {
+	t.Helper()
+	e, ok := r.Other.Lookup(input)
+	if !ok {
+		t.Fatalf("no rule for %s", input)
+	}
+	return e.Row
 }
 
 // answered records the user's answer to the pending item of the unit o and
@@ -524,7 +553,7 @@ func dispatchScenario(t *testing.T, c modelCase) modelcheck.Scenario {
 	actions := decidetest.StartRefusals(nil)
 	sources := []modelcheck.Source{engineerRuns(), {Name: "platform", Events: platform}}
 	m := &modelcheck.Model{Stages: st, Actions: actions, Sources: sources}
-	rows := []string{standIn("engineer"), standIn("start results"), standIn(string(blockedRow)), listRow("停止派发之后再试")}
+	rows := []string{standIn("engineer"), otherRow(t, r, startName), unitRow(t, r, blockedRow), listRow("停止派发之后再试")}
 	for class, names := range map[string][]string{
 		decidetest.ClassBackendUnreachable: {"因沙箱后端连不上而没有执行的动作"},
 		decidetest.ClassRunLoginExpired:    {"因登录过期、限流或额度用完而失败"},
@@ -568,17 +597,17 @@ func credentialScenario(t *testing.T, missing string, c modelCase) modelcheck.Sc
 		return slices.DeleteFunc(slices.Clone(list), func(n string) bool { return !slices.Contains(names(w), n) })
 	})
 	sources := []modelcheck.Source{{Name: "user", Events: user}}
-	rows := []string{"design-flow#各状态通用的规定|凭证取不到而没有启动", standIn("engineer"), standIn("start results")}
+	rows := []string{"design-flow#各状态通用的规定|凭证取不到而没有启动", standIn("engineer"), otherRow(t, r, startName)}
 	if c.budgets[decidetest.ClassBackendUnreachable] > 0 {
 		sources = append(sources, engineerRuns())
-		rows = append(rows, standIn(string(blockedRow)), listRow("因沙箱后端连不上而没有执行的动作"), listRow("停止派发之后再试"))
+		rows = append(rows, unitRow(t, r, blockedRow), listRow("因沙箱后端连不上而没有执行的动作"), listRow("停止派发之后再试"))
 	}
 	m := &modelcheck.Model{Stages: st, Actions: actions, Sources: sources}
 	var edit func(*flow.Policy)
 	if missing == buildName {
 		edit = func(p *flow.Policy) { p.BuildCredentials = []string{buildName} }
 	} else {
-		rows = append(rows, listRow("用户答复凭证已经放好之后再读一次凭证目录"), standIn(string(answerUnitRow)), rowHoldReleased)
+		rows = append(rows, listRow("用户答复凭证已经放好之后再读一次凭证目录"), unitRow(t, r, answerUnitRow), rowHoldReleased)
 	}
 	w := modelWorld(t, st, edit, c.units...)
 	w.Budgets = map[string]int{decidetest.ClassCredentialsMissing: 1}
