@@ -119,10 +119,10 @@ export function unitDetail(ctx, u) {
       total: ctx.fmt.number(u.work_items.total),
     })),
     u.dependencies.length === 0 ? null :
-      field(ctx.t("Dependencies and waits"), list(u.dependencies.map((d, i) => dependency(ctx, d, `${scope}.dependency.${i}`)))),
-    u.holds.length === 0 ? null : field(ctx.t("Holds"), list(u.holds.map((h, i) => hold(ctx, h, `${scope}.hold.${i}`)))),
+      field(ctx.t("Dependencies and waits"), list(u.dependencies.map((d) => dependency(ctx, d, `${scope}.dependency.${d.kind}.${d.step}.${d.limits}`)))),
+    u.holds.length === 0 ? null : field(ctx.t("Holds"), list(u.holds.map((h) => hold(ctx, h, `${scope}.hold.${h.kind}.${h.since}`)))),
     u.questions.length === 0 ? null :
-      field(ctx.t("Unanswered questions"), list(u.questions.map((q, i) => question(ctx, q, `${scope}.question.${i}`)))),
+      field(ctx.t("Unanswered questions"), list(u.questions.map((q) => question(ctx, q, `${scope}.question.${q.by === null ? "" : q.by.id}.${q.asked_at}`)))),
     u.blocks.length === 0 ? null : field(ctx.t("Blocks"), list(u.blocks.map((b, i) => itemLabel(b, `${scope}.blocks.${i}`)))),
     u.tokens === null ? null : field(ctx.t("Tokens"), tokens(ctx, u.tokens)));
 }

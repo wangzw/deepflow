@@ -98,6 +98,13 @@ func TestBrowserPropertyFocusKeys(t *testing.T) {
 const propsUnitLinks = `[...document.querySelectorAll('.work-card[data-key="120"] :is(.work-hold, .work-question) a')].map((a) =>
   [a.textContent, a.getAttribute("data-focus-key")])`
 
+// propsNowUnitLinks lists the place and text and the data-focus-key of each
+// link in the hold marks and the detail lists of unit 120's row in the
+// current view; the place is "hold marks" or the label of the detail's field.
+const propsNowUnitLinks = `[...document.querySelectorAll('.now-unit[data-key="unit.project-a.120"] :is(.now-wait-holds, .now-detail-list) a')].map((a) =>
+  [(a.closest(".now-wait-holds") ? "hold marks" : a.closest("dd").previousElementSibling.textContent) + " " + a.textContent,
+    a.getAttribute("data-focus-key")])`
+
 // propsScrollBoxes lists the data-focus-key and label of each scroll box of
 // the main slot.
 const propsScrollBoxes = `[...document.querySelectorAll('#main [role="region"][tabindex="0"]')].map((box) =>
@@ -105,57 +112,77 @@ const propsScrollBoxes = `[...document.querySelectorAll('#main [role="region"][t
 
 // TestBrowserPropertyFocusKeysStable checks that focus keys name the same
 // element across changes, so the focus the skeleton restores after a push is
-// where the user left it. On the work board, with unit 120 holding three
-// holds and three questions, the first hold's reason holding three links,
-// a push without the middle hold, the middle question and the middle link
-// leaves every remaining link with the key it had. On the usage view, every
-// scroll box keeps its key when the language changes.
+// where the user left it. On the work board and in the current view, with
+// unit 120 holding three holds, three questions and three dependencies, the
+// first hold's reason holding three links, a push without the middle hold,
+// question, dependency and link leaves every remaining link with the key it
+// had. On the usage view, every scroll box keeps its key when the language
+// changes.
 func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 	fixtures := propsFixtures(t)
 	r := openProps(t, "en")
 	board := propsFixtureAt(t, fixtures, "work/snapshot-board.json")
 	link := func(name string) string { return fmt.Sprintf(`<a href="https://example.com/%s">%s</a>`, name, name) }
-	holds := []map[string]any{
-		{"kind": "halted", "reason_html": "<p>" + link("h1") + " " + link("h2") + " " + link("h3") + "</p>", "since": "2027-01-01T00:30:00Z", "by_user": false},
-		{"kind": "re-review", "reason_html": "<p>" + link("h4") + "</p>", "since": "2027-01-01T00:40:00Z", "by_user": false},
-		{"kind": "user-pause", "reason_html": "<p>" + link("h5") + "</p>", "since": "2027-01-01T00:50:00Z", "by_user": true},
-	}
-	questions := []map[string]any{
-		{"html": "<p>" + link("q1") + "</p>", "asked_at": "2027-01-01T09:00:00Z", "by": nil},
-		{"html": "<p>" + link("q2") + "</p>", "asked_at": "2027-01-01T09:10:00Z", "by": nil},
-		{"html": "<p>" + link("q3") + "</p>", "asked_at": "2027-01-01T09:20:00Z", "by": nil},
-	}
-	keys := func(holds, questions []map[string]any) map[string]string {
+	keys := func(entry, links string, middle bool) map[string]string {
 		t.Helper()
 		data := eventData(t, board.path)
 		unit := propsUnit(t, data, "120")
-		unit["holds"], unit["questions"] = holds, questions
-		r.at = "work board with unit 120's holds and questions"
+		holds := []any{
+			map[string]any{"kind": "halted", "reason_html": "<p>" + link("h1") + " " + link("h2") + " " + link("h3") + "</p>", "since": "2027-01-01T00:30:00Z", "by_user": false},
+			map[string]any{"kind": "re-review", "reason_html": "<p>" + link("h4") + "</p>", "since": "2027-01-01T00:40:00Z", "by_user": false},
+			map[string]any{"kind": "user-pause", "reason_html": "<p>" + link("h5") + "</p>", "since": "2027-01-01T00:50:00Z", "by_user": true},
+		}
+		questions := []any{
+			map[string]any{"html": "<p>" + link("q1") + "</p>", "asked_at": "2027-01-01T09:00:00Z", "by": nil},
+			map[string]any{"html": "<p>" + link("q2") + "</p>", "asked_at": "2027-01-01T09:10:00Z", "by": nil},
+			map[string]any{"html": "<p>" + link("q3") + "</p>", "asked_at": "2027-01-01T09:20:00Z", "by": nil},
+		}
+		dependencies, _ := unit["dependencies"].([]any)
+		if len(dependencies) != 3 {
+			t.Fatalf("%s: unit 120 has %d dependencies, want 3", board.path, len(dependencies))
+		}
+		if !middle {
+			holds[0].(map[string]any)["reason_html"] = "<p>" + link("h1") + " " + link("h3") + "</p>"
+			holds, questions, dependencies = slices.Delete(holds, 1, 2), slices.Delete(questions, 1, 2), slices.Delete(dependencies, 1, 2)
+		}
+		unit["holds"], unit["questions"], unit["dependencies"] = holds, questions, dependencies
+		r.at = entry + " with unit 120's holds, questions and dependencies"
 		r.follow(board)
 		r.s.Eval(`void (__props.sent = __props.blocks)`, nil)
 		r.s.Stream.SendEvent("snapshot", data)
 		r.settle()
-		r.enter(propsEntryNamed(t, "work board"))
+		r.enter(propsEntryNamed(t, entry))
 		r.closeBar()
 		r.expandAll()
 		r.violations()
 		var pairs [][2]string
-		r.s.Eval(propsUnitLinks, &pairs)
+		r.s.Eval(links, &pairs)
 		found := map[string]string{}
 		for _, p := range pairs {
 			found[p[0]] = p[1]
 		}
 		return found
 	}
-	before := keys(holds, questions)
-	holds[0]["reason_html"] = "<p>" + link("h1") + " " + link("h3") + "</p>"
-	after := keys([]map[string]any{holds[0], holds[2]}, []map[string]any{questions[0], questions[2]})
-	if want := []string{"h1", "h3", "h5", "q1", "q3"}; !slices.Equal(slices.Sorted(maps.Keys(after)), want) {
-		t.Fatalf("after the push, unit 120's card holds the links %v, want %v", slices.Sorted(maps.Keys(after)), want)
-	}
-	for _, name := range slices.Sorted(maps.Keys(after)) {
-		if after[name] != before[name] {
-			t.Errorf("the link %s had the data-focus-key %q, after a push that removed the middle hold, question and link it has %q", name, before[name], after[name])
+	for _, view := range []struct {
+		entry, links string
+		want         []string
+	}{
+		{"work board", propsUnitLinks, []string{"h1", "h3", "h5", "q1", "q3"}},
+		{"now", propsNowUnitLinks, []string{
+			"hold marks h1", "hold marks h3", "hold marks h5", "Holds h1", "Holds h3", "Holds h5",
+			"Dependencies and waits #121", "Dependencies and waits #11", "Unanswered questions q1", "Unanswered questions q3", "Blocks #123", "Blocks #124",
+		}},
+	} {
+		before := keys(view.entry, view.links, true)
+		after := keys(view.entry, view.links, false)
+		if got, want := slices.Sorted(maps.Keys(after)), slices.Sorted(slices.Values(view.want)); !slices.Equal(got, want) {
+			t.Fatalf("%s: after the push, unit 120 holds the links %q, want %q", view.entry, got, want)
+		}
+		for _, name := range slices.Sorted(maps.Keys(after)) {
+			if after[name] != before[name] {
+				t.Errorf("%s: the link %s had the data-focus-key %q, after a push that removed the middle hold, question, dependency and link it has %q",
+					view.entry, name, before[name], after[name])
+			}
 		}
 	}
 

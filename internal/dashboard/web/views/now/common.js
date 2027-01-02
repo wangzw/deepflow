@@ -336,7 +336,8 @@ export function joined(ctx, parts) {
 /**
  * A `div` of class `className` holding server HTML through
  * insertServerHTML, or null when `html` is empty. Its links get the focus
- * keys `now.html.<scope>.<n>`, so `scope` must be unique on the page.
+ * keys `now.html.<scope>.<n>.<href>`, `<n>` numbering the links with the
+ * same address from 1, so `scope` must be unique on the page.
  *
  * @param {string} html
  * @param {string} scope
@@ -348,7 +349,12 @@ export function serverHTML(html, scope, className = "now-html") {
     return null;
   }
   const box = insertServerHTML(el("div", { class: className }), html);
-  box.querySelectorAll("a").forEach((a, i) => a.setAttribute(ATTR.focusKey, `now.html.${scope}.${i}`));
+  const seen = new Map();
+  for (const a of box.querySelectorAll("a")) {
+    const href = a.getAttribute("href");
+    seen.set(href, (seen.get(href) ?? 0) + 1);
+    a.setAttribute(ATTR.focusKey, `now.html.${scope}.${seen.get(href)}.${href}`);
+  }
   return box;
 }
 
