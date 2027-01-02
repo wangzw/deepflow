@@ -140,8 +140,10 @@ func TestProposalsCollationCountsStoredConclusions(t *testing.T) {
 			coretest.WithUnit(unitB, flow.UnitPlanPending, coretest.OfTask(task), pending),
 			coretest.WithBatch(b), runningEntry(1))
 	}
-	b := core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)},
-		Notes: []core.MemberNote{depth(unitA, 0), depth(unitB, 0)}}
+	b := core.Batch{
+		No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)},
+		Notes: []core.MemberNote{depth(unitA, 0), depth(unitB, 0)},
+	}
 	first := batchWrites(decideQueue(t, world(b), inputCollated, conclusions(nil, conclude(unitA, 1, kinds.PlanConclusionWait, "", unitB))).Flow)
 	if len(first) != 1 {
 		t.Fatalf("batch writes of the first result %+v, want the batch with unitA's conclusion", first)
