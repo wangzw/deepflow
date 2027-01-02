@@ -149,10 +149,10 @@ return s.blocks.recent.events.map((e) => ctx.t(vocab.RECENT_KINDS[e.kind]));`, &
 
 			for id, want := range map[string]string{
 				"ev-408": nowPick(lang, "Completed", "已完成"),
-				"ev-404": nowPick(lang, "Accepted", "已采纳"),
+				"ev-404": nowPick(lang, "Accepted", "已受理"),
 				"ev-402": nowPick(lang, "Withdrawn", "已撤回"),
 				"ev-401": nowPick(lang, "Done", "已做完"),
-				"ev-406": nowPick(lang, "Cancel", "取消"),
+				"ev-406": nowPick(lang, "Cancel", "撤销"),
 				"ev-411": nowPick(lang, "Run without output", "运行没有输出"),
 			} {
 				if got := p.Text(fmt.Sprintf(`%s [data-key="%s"] .now-event-outcome`, nowRecentPanel, id)); got != want {

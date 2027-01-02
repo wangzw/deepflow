@@ -222,6 +222,11 @@ func TestNowChineseWording(t *testing.T) {
 		"Paused":                        "已暂停",
 		"Recent activity":               "最近动态",
 		"Nothing has happened recently": "最近没有动态",
+		"Cancel":                        "撤销",
+		"Cancelled":                     "已撤销",
+		"Accepted":                      "已受理",
+		"Declined":                      "没有受理",
+		"Insufficient":                  "信息不够",
 	}
 	var got map[string]string
 	p.eval(`import("/web/views/now.js").then((m) => m.default.messages.zh)`, &got)
