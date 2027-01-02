@@ -32,6 +32,7 @@ internal/flow/core/coretest/*.go devflow-test
 internal/flow/core/tablecheck/*.go devflow-test
 internal/flow/core/modelcheck/*.go devflow-test
 internal/flow/core/ledgermodel/*.go devflow-test
+internal/flow/decide/decidetest/*.go devflow-test
 internal/flow/internal/line/linetest/*.go devflow-test
 internal/stats/port/porttest/*.go devflow-test
 internal/ledger/internal/reads/readstest/*.go devflow-test

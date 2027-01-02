@@ -1,0 +1,282 @@
+package decidetest
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+// The budget classes of the adverse outcomes of SessionStarts and
+// SessionRuns: a start without a sandbox place or whose result is unknown,
+// and each way a run ends that is neither a valid result nor the stop it was
+// asked for (design-flow "启动、恢复和结束会话", the outcome table).
+const (
+	ClassNoSandboxPlace     = "no-sandbox-place"
+	ClassStartUnknown       = "start-unknown"
+	ClassRunStopped         = "run-stopped"
+	ClassRunNoResult        = "run-no-result"
+	ClassRunInvalidResult   = "run-invalid-result"
+	ClassRunLost            = "run-lost"
+	ClassRunLostUnconfirmed = "run-lost-unconfirmed"
+	ClassRunServerError     = "run-server-error"
+	ClassRunLoginExpired    = "run-login-expired"
+	ClassRunRateLimited     = "run-rate-limited"
+)
+
+// SessionStarts returns the models of the actions that start or resume a
+// session (start-engineer, start-review, start-architect, start-dispatcher,
+// start-triage), ask a run to stop (stop-run) and end a session
+// (end-session).
+//
+// A start decodes its brief and begins a run with World.BeginRun: on the
+// brief's session, or on a new session when the brief names none. The new
+// session's identifier comes from the action's key and the execution's
+// failures, the run's from the key and the outcomes recorded before, so
+// equal histories give equal identifiers; a resend begins nothing, as agent
+// returns the run it began. The start ends done, its data a
+// core.SessionStarted with the session, the run and the brief's purpose,
+// plan version and carried items; with no sandbox place, while its run has
+// not ended, which ends the run as never started; or with its result
+// unknown. Until it ends done or without a place, the session and run it
+// began are kept in World.Env under "decidetest.start <key>".
+//
+// stop-run ends done and marks the run as asked to stop, a run the world no
+// longer holds left as it is. end-session ends done and ends the session, or
+// fails with cause session-running while a run of the session has not
+// ended.
+func SessionStarts() map[core.ActionKind]modelcheck.ActionModel {
+	start := modelcheck.ActionModel{Begin: beginStart, Outcomes: startOutcomes}
+	return map[core.ActionKind]modelcheck.ActionModel{
+		core.ActionStartEngineer: start, core.ActionStartReview: start, core.ActionStartArchitect: start,
+		core.ActionStartDispatcher: start, core.ActionStartTriage: start,
+		core.ActionStopRun:    {Outcomes: stopOutcomes},
+		core.ActionEndSession: {Outcomes: endOutcomes},
+	}
+}
+
+func startEnv(key ids.IdempotencyKey) string { return "decidetest.start " + string(key) }
+
+// derived returns the identifier of what from key and n, canonical UUID text
+// of a hash, so it is the same for the same arguments.
+func derived[T ids.SessionID | ids.RunID](key ids.IdempotencyKey, what string, n int) T {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d", what, key, n))
+	h := hex.EncodeToString(sum[:16])
+	return T(h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:])
+}
+
+func beginStart(w *modelcheck.World, r modelcheck.ActionRecord) error {
+	if r.Begun || r.Status == core.StatusStartUnknown {
+		return nil
+	}
+	b, err := core.DecodeSessionBrief(r.Action)
+	if err != nil {
+		return err
+	}
+	of, _ := modelcheck.SessionOf(r.Action)
+	session, run := b.Session, derived[ids.RunID](r.Action.Key, "run", r.Tries)
+	if session == "" {
+		session = derived[ids.SessionID](r.Action.Key, "session", r.Failures)
+	}
+	if err := w.BeginRun(session, of, run, b.Submission); err != nil {
+		return err
+	}
+	if w.Env == nil {
+		w.Env = map[string]string{}
+	}
+	w.Env[startEnv(r.Action.Key)] = string(session) + " " + string(run)
+	return nil
+}
+
+func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
+	key := r.Action.Key
+	s, rid, ok := strings.Cut(w.Env[startEnv(key)], " ")
+	session, run := ids.SessionID(s), ids.RunID(rid)
+	b, err := core.DecodeSessionBrief(r.Action)
+	var data json.RawMessage
+	if err == nil {
+		data, err = core.EncodeSessionStarted(core.SessionStarted{
+			Session: session, Run: run, Purpose: b.Purpose, PlanVersion: b.PlanVersion, Carried: b.Carried,
+		})
+	}
+	done := modelcheck.Outcome{Outcome: core.ActionOutcome{Status: core.StatusDone, Data: data}, Effect: func(w *modelcheck.World) error {
+		switch {
+		case !ok:
+			return fmt.Errorf("start %s began no run the model knows", key)
+		case err != nil:
+			return err
+		}
+		delete(w.Env, startEnv(key))
+		return nil
+	}}
+	out := []modelcheck.Outcome{done}
+	if a, known := w.Agent.Runs[run]; ok && known && a.Outcome == nil {
+		out = append(out, modelcheck.Outcome{
+			Outcome: core.ActionOutcome{Status: core.StatusNoSandboxPlace, Detail: "no sandbox place"},
+			Class:   ClassNoSandboxPlace,
+			Effect: func(w *modelcheck.World) error {
+				delete(w.Env, startEnv(key))
+				return notStarted(w, session, run)
+			},
+		})
+	}
+	unknown := core.ActionOutcome{Status: core.StatusStartUnknown, Detail: "the sandbox backend is unreachable"}
+	return append(out, modelcheck.Outcome{Outcome: unknown, Class: ClassStartUnknown})
+}
+
+// notStarted ends run as never started: agent records no run change for it,
+// so no input follows, and the object no longer shows the run.
+func notStarted(w *modelcheck.World, session ids.SessionID, run ids.RunID) error {
+	of := w.Sessions[session]
+	if w.Runs[of] == run {
+		delete(w.Runs, of)
+	}
+	if _, err := w.EndRun(run, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity}); err != nil {
+		return err
+	}
+	for s := range w.Runs {
+		if s.Object == of.Object {
+			return nil
+		}
+	}
+	switch s, id := w.Snapshot, of.Object.ID; of.Object.Kind {
+	case core.ObjectUnit:
+		if u := s.Units[ids.ItemID(id)]; u != nil {
+			u.Flow.Run = flow.RunNone
+		}
+	case core.ObjectTask:
+		if t := s.Tasks[ids.ItemID(id)]; t != nil {
+			t.Run = flow.RunNone
+		}
+	case core.ObjectReport:
+		if r := s.Reports[ids.ReportID(id)]; r != nil {
+			r.Run = flow.RunNone
+		}
+	}
+	return nil
+}
+
+func stopOutcomes(_ *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
+	p, err := core.DecodeStopRun(r.Action)
+	return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone}, Effect: func(w *modelcheck.World) error {
+		if _, ok := w.Agent.Runs[p.Run]; err != nil || !ok {
+			return err
+		}
+		return w.StopAsked(p.Run)
+	}}}
+}
+
+func endOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
+	session := ids.SessionID(r.Action.Object.ID)
+	for _, run := range w.Agent.Sessions[session].Runs {
+		if w.Agent.Runs[run].Outcome == nil {
+			return []modelcheck.Outcome{{Outcome: core.ActionOutcome{
+				Status: core.StatusFailed, Detail: "the session has a run in progress", Cause: "session-running",
+			}}}
+		}
+	}
+	return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone}, Effect: func(w *modelcheck.World) error {
+		return w.EndSession(session)
+	}}}
+}
+
+type runEnd struct {
+	class   string
+	outcome port.Outcome
+	result  kinds.Result
+}
+
+// adverse are the adverse ends of a run not asked to stop, in the order of
+// the outcome table.
+var adverse = []runEnd{
+	{ClassRunStopped, port.Outcome{Kind: port.OutcomeStopped}, nil},
+	{ClassRunNoResult, port.Outcome{Kind: port.OutcomeNoResult}, nil},
+	{ClassRunInvalidResult, port.Outcome{Kind: port.OutcomeInvalidResult}, nil},
+	{ClassRunLost, port.Outcome{Kind: port.OutcomeLost}, nil},
+	{ClassRunLostUnconfirmed, port.Outcome{Kind: port.OutcomeLost, NeverConfirmedStarted: true}, nil},
+	{ClassRunServerError, port.Outcome{Kind: port.OutcomeServerError}, nil},
+	{ClassRunLoginExpired, port.Outcome{Kind: port.OutcomeLoginExpired}, nil},
+	{ClassRunRateLimited, port.Outcome{Kind: port.OutcomeRateLimited}, nil},
+}
+
+// SessionRuns returns the source of the ends of the runs in progress: for
+// each run in World.Runs that agent's records hold and that has not ended,
+// an event per outcome ending it with World.EndRun, whose input becomes
+// pending. A run not asked to stop ends stopped, without a result, with an
+// invalid result, lost, lost before confirming its start, with a server
+// error, with its login expired or rate limited, each under its budget
+// class, or with each valid result valid gives for its session as a normal
+// event. A run asked to stop ends only stopped, as a normal event: without
+// a result, or with each valid result where the processing line accepts a
+// stopped outcome carrying one (core.Input.Validate). Each valid result
+// carries its kind member.
+func SessionRuns(valid func(w *modelcheck.World, s modelcheck.Session) []kinds.Result) modelcheck.Source {
+	return modelcheck.Source{Name: "session runs", Events: func(w *modelcheck.World) []modelcheck.Event {
+		var out []modelcheck.Event
+		for _, of := range slices.SortedFunc(maps.Keys(w.Runs), func(a, b modelcheck.Session) int {
+			return cmp.Or(cmp.Compare(a.Role, b.Role), cmp.Compare(a.Object.Kind, b.Object.Kind), cmp.Compare(a.Object.ID, b.Object.ID))
+		}) {
+			id := w.Runs[of]
+			r, ok := w.Agent.Runs[id]
+			if !ok || r.Outcome != nil {
+				continue
+			}
+			ends, kind := slices.Clone(adverse), port.OutcomeValidResult
+			if r.StopAsked {
+				ends, kind = []runEnd{{outcome: port.Outcome{Kind: port.OutcomeStopped}}}, port.OutcomeStopped
+			}
+			var results []kinds.Result
+			if valid != nil {
+				results = valid(w, of)
+			}
+			for _, res := range results {
+				o := port.Outcome{Kind: kind, Result: &port.Result{Kind: string(res.ResultKind())}}
+				p := core.RunInput{Run: id, Session: r.Session, Outcome: o, Result: res}
+				in := core.Input{Kind: core.InputRunOutcome, Identity: p.Identity(), Project: w.Snapshot.Project, At: w.Snapshot.Now, Payload: p}
+				if in.Validate() == nil {
+					ends = append(ends, runEnd{outcome: o, result: res})
+				}
+			}
+			for _, e := range ends {
+				out = append(out, runEvent(id, e))
+			}
+		}
+		return out
+	}}
+}
+
+func runEvent(id ids.RunID, e runEnd) modelcheck.Event {
+	label := fmt.Sprintf("run %s %s", id, e.outcome.Kind)
+	switch {
+	case e.result != nil:
+		label += " " + string(e.result.ResultKind())
+	case e.outcome.NeverConfirmedStarted:
+		label += " unconfirmed"
+	}
+	return modelcheck.Event{Label: label, Class: e.class, Apply: func(w *modelcheck.World) ([]core.Input, error) {
+		o := e.outcome
+		if e.result != nil {
+			raw, err := json.Marshal(e.result)
+			if err != nil {
+				return nil, fmt.Errorf("result of kind %s: %w", e.result.ResultKind(), err)
+			}
+			o.Result = &port.Result{Kind: o.Result.Kind, Raw: raw}
+			for _, reply := range e.result.ResultReplies() {
+				o.Result.Replies = append(o.Result.Replies, port.Reply{To: reply.To, Text: reply.Text})
+			}
+		}
+		in, err := w.EndRun(id, o)
+		return []core.Input{in}, err
+	}}
+}
