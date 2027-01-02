@@ -37,7 +37,7 @@ func (segmentKind) Descriptor() querykind.Descriptor {
 			{Name: "id", Type: querykind.FieldString, Description: "The segment's id within the project."},
 			{Name: "entry", Type: querykind.FieldString, Description: "Id of the segment's boarding entry."},
 			{Name: "target", Type: querykind.FieldString, Description: "The target branch."},
-			{Name: "position", Type: querykind.FieldInteger, Description: "The segment's position on the train."},
+			{Name: "position", Type: querykind.FieldInteger, Description: "The segment's position on the train of its target branch, counted from 1; 0 once the segment ended."},
 			{Name: "base", Type: querykind.FieldString, Description: "The commit the segment is built on."},
 			{Name: "tip", Type: querykind.FieldString, Description: "The segment's tip commit."},
 			{Name: "branch", Type: querykind.FieldString, Description: "The segment's branch."},
