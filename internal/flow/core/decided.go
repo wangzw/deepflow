@@ -173,8 +173,10 @@ func (d *decision) relate(seeds []port.ItemInfo, work []ids.ItemID) {
 }
 
 // owner adds the owner of the session whose action's result in is, as s
-// shows the session: its unit or task unless that has ended, its report, or
-// the dispatcher queue; the owner's relations are not followed.
+// shows the session: its unit unless that has ended, its task even when that
+// has ended, whose architect is resumed only to answer once its session has
+// ended, its report, or the dispatcher queue; the owner's relations are not
+// followed.
 func (d *decision) owner(s *Snapshot, in Input) {
 	p, ok := in.Payload.(ActionResultInput)
 	if !ok || p.Action.Object.Kind != ObjectSession {
@@ -187,7 +189,7 @@ func (d *decision) owner(s *Snapshot, in Input) {
 	items := d.name([]ObjectRef{v.Object})
 	d.out.Need.Info = append(d.out.Need.Info, d.rel.MissingInfo(items)...)
 	for _, id := range items {
-		if info, ok := d.rel.Info[id]; ok && !info.Status.Ended() {
+		if info, ok := d.rel.Info[id]; ok && (info.Kind == port.ItemKindTask || !info.Status.Ended()) {
 			d.add(info)
 		}
 	}

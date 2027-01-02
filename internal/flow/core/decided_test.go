@@ -401,10 +401,10 @@ func TestDecidedSetNamesDispatcherForBatchMember(t *testing.T) {
 // TestDecidedSessionResultOwner checks that the result of an action on a
 // session, ending it or asking its run to stop, re-decides the session's
 // owner as the snapshot read before registration shows it: a unit's reviewer
-// session its unit, a task's architect session its task, a report's triage
-// session its report and the dispatcher session the dispatcher queue. A
-// session whose unit or task has ended, a session the snapshot lacks and
-// another input naming a session add nothing.
+// session its unit, a task's architect session its task, ended or not, a
+// report's triage session its report and the dispatcher session the
+// dispatcher queue. A session whose unit has ended, a session the snapshot
+// lacks and another input naming a session add nothing.
 func TestDecidedSessionResultOwner(t *testing.T) {
 	const (
 		reviewer, architect, triager = ids.SessionID("session-reviewer"), ids.SessionID("session-architect"), ids.SessionID("session-triager")
@@ -439,7 +439,7 @@ func TestDecidedSessionResultOwner(t *testing.T) {
 		{name: "report's triager ended", in: end(triager), reports: []ids.ReportID{decR1}},
 		{name: "dispatcher ended", in: end(dispatcher), dispatcher: true},
 		{name: "ended unit's reviewer ended", in: end(endedU)},
-		{name: "ended task's architect ended", in: end(endedT)},
+		{name: "ended task's architect ended", in: end(endedT), items: []ids.ItemID{decTask2}},
 		{name: "session not in the snapshot", in: end("session-gone")},
 		{name: "another input naming a session", in: decInput},
 	} {

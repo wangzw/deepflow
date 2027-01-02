@@ -361,6 +361,31 @@ func takenInOrder(want []int64) modelcheck.Property {
 	}}
 }
 
+// answersAfterEnd fails when a next step resumes the task's architect only
+// to answer while the world shows its session not ended: agent refuses to
+// end a session while a run of it is in progress (design-flow "任务的判定表",
+// row 已结束).
+func answersAfterEnd() modelcheck.Property {
+	return modelcheck.Property{Name: "reply-only after the end", Step: func(from *modelcheck.World, mv modelcheck.Move) error {
+		if mv.Step == nil {
+			return nil
+		}
+		for _, n := range mv.Step.Next {
+			if n.Action == nil || n.Action.Kind != core.ActionStartArchitect || n.Action.Object != taskRef {
+				continue
+			}
+			b, err := core.DecodeSessionBrief(*n.Action)
+			if err != nil {
+				return err
+			}
+			if v := from.Snapshot.Sessions[b.Session]; b.Purpose == core.PurposeArchitectReplyOnly && (v == nil || !v.Ended) {
+				return fmt.Errorf("session %s is resumed only to answer before it has ended", b.Session)
+			}
+		}
+		return nil
+	}}
+}
+
 // replied reports whether a run of the task's architect returned a result
 // that answers the question asked, which agent records on the question with
 // the run's outcome.
@@ -392,8 +417,8 @@ func idle(w *modelcheck.World) bool {
 // case of a question queued for the architect and at any time in the
 // others, and allows a restart of the service in every case and stops of
 // the run in the cases where the architect works. In both tiers the
-// question to the ended task comes only in a quiet world. Each ceiling is
-// 1.2 times the worlds measured in its tier.
+// question to the ended task comes at any time after the task ended. Each
+// ceiling is 1.2 times the worlds measured in its tier.
 func taskCases(deep bool) []taskCase {
 	theme := func(u *core.UnitView) { u.Ledger.Theme = true }
 	declared := func(t *core.TaskView) { t.Ledger.NoMoreUnits = true }
@@ -512,27 +537,29 @@ func taskCases(deep bool) []taskCase {
 	cases = append(cases, c)
 
 	// The task ends on its verification, which ends its architect's
-	// session; the question comes in a quiet world, so after that end, and
-	// reaches the ended session through a run that only answers, which may
-	// stop; the question is then handed again until a run answers it. A
-	// question read before the end of the session is executed is left out:
-	// the run that answers it may begin first, and agent refuses to end a
-	// session while it runs. So is a run that ends before the result of the
-	// start that began it is processed, whose start result would then mark
-	// the question delivered to a run that has already ended.
+	// session; the question comes at any time after the task ended, also
+	// before the end of the session is done, and reaches the ended session
+	// through a run that only answers, which may stop; the question is then
+	// handed again until a run answers it. A question read before the end of
+	// the session is done waits for it, as agent refuses to end a session
+	// while a run of it is in progress, and the end's result decides the
+	// task again. A run that ends before the result of the start that began
+	// it is processed is left out, whose start result would then mark the
+	// question delivered to a run that has already ended.
 	c = taskCase{
 		name: "任务结束之后别的 architect 提问，恢复 architect 只作答复",
 		snap: snapshot(coretest.WithTask(theTask, flow.TaskVerifying),
 			coretest.WithSession(asker, port.SessionKindArchitect, core.ObjectRef{Kind: core.ObjectTask, ID: string(coretest.OtherTask)})),
 		answers: replies,
-		sources: []modelcheck.Source{quietOnly(asks(flow.TaskEnded))},
+		sources: []modelcheck.Source{asks(flow.TaskEnded)},
 		goal: func(w *modelcheck.World) bool {
 			return idle(w) && w.Snapshot.Tasks[theTask].Ledger.Status.Ended() && replied(w)
 		},
 		rows:         []string{rowVerifying, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded, taskRowStopped},
+		props:        []modelcheck.Property{answersAfterEnd()},
 		startedFirst: true,
 	}
-	c.ceiling, c.budgets = tier(76, 184, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
+	c.ceiling, c.budgets = tier(301, 722, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
 	cases = append(cases, c)
 
 	c = taskCase{
