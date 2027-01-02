@@ -80,7 +80,7 @@ func TestNotStartedError(t *testing.T) {
 	}
 	for _, other := range []error{
 		ErrInvalidRequest, ErrUnknownSession, ErrUnknownRun, ErrUnknownQuestion,
-		ErrSessionRunning, ErrSessionEnded, ErrKindNotAllowed, ErrKeyConflict,
+		ErrSessionRunning, ErrSessionEnded, ErrKindNotAllowed, ErrKeyConflict, ErrNotDelivered,
 	} {
 		if errors.Is(wrapped, other) {
 			t.Errorf("*NotStartedError is also %v", other)

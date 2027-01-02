@@ -486,6 +486,7 @@ var (
 	ErrKindNotAllowed  = errors.New("port: result kind not allowed")
 	ErrKeyConflict     = errors.New("port: idempotency key used with another request")
 	ErrNotStarted      = errors.New("port: run not started")
+	ErrNotDelivered    = errors.New("port: interrupt request not delivered")
 )
 
 // NotStartedError is ErrNotStarted with the reason and what is missing.
@@ -530,7 +531,9 @@ type Agent interface {
 	Send(ctx context.Context, run ids.RunID, msg MessageID, text string) (Delivery, error)
 	// RequestStop asks a run to stop.
 	RequestStop(ctx context.Context, run ids.RunID) error
-	// Interrupt interrupts a run and returns its outcome.
+	// Interrupt interrupts a run: the outcome when the run has already ended,
+	// nil when the request was made. ErrNotDelivered means the request was not
+	// written; calling again tries the write again.
 	Interrupt(ctx context.Context, run ids.RunID) (*Outcome, error)
 	// Terminate terminates a run and returns its outcome.
 	Terminate(ctx context.Context, run ids.RunID) (*Outcome, error)
