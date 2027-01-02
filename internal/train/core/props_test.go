@@ -82,8 +82,8 @@ func (sc *scenario) stepProperty(from world, t transition[world, step]) error {
 	return nil
 }
 
-// check explores sc with every state and transition check, then runs the reachability checks on the graph it
-// built. observe, when not nil, sees the label of every transition explored.
+// check explores sc with every state, transition and self-loop check, then runs the reachability checks on the graph
+// it built. observe, when not nil, sees the label of every transition explored.
 func (sc *scenario) check(observe func(step)) (*exploration[world, step], error) {
 	sys := sc.system()
 	sys.invariant = sc.invariant
@@ -92,6 +92,9 @@ func (sc *scenario) check(observe func(step)) (*exploration[world, step], error)
 			observe(t.label)
 		}
 		return sc.stepProperty(from, t)
+	}
+	if sc.unchecked != 12 {
+		sys.loop = property12Loop
 	}
 	sys.marks = sc.marks
 	g, err := explore(sys)
@@ -138,10 +141,23 @@ func (sc *scenario) marks(w world) uint64 {
 	return m
 }
 
-// property12 fails when rounds, environment results, pending reads included, and time advances alone form a cycle
-// through two or more configurations.
+// property12Kinds are the transitions that, by property 12, must not repeat without the caller: rounds,
+// environment results, pending reads included, and time advances.
+var property12Kinds = kindsOf(kindSuccess, kindFailure, kindPending, kindRound, kindTime)
+
+// property12 fails when transitions of property12Kinds alone form a cycle through two or more configurations.
 func property12(g *exploration[world, step]) error {
-	return g.cycle(kindsOf(kindSuccess, kindFailure, kindPending, kindRound, kindTime), "property 12")
+	return g.cycle(property12Kinds, "property 12")
+}
+
+// property12Loop fails when a transition of property12Kinds that leads back to its own configuration emits an event
+// or an action: such a step could repeat it without end.
+func property12Loop(_ world, t transition[world, step]) error {
+	if !property12Kinds.has(t.kind) || len(t.label.events)+len(t.label.actions) == 0 {
+		return nil
+	}
+	return fmt.Errorf("property 12: a %s step that changes nothing emits %d events and %d actions",
+		kindNames[t.kind], len(t.label.events), len(t.label.actions))
 }
 
 // property13 fails when a configuration cannot reach one where every boarding entry has landed or alighted, with
@@ -1509,6 +1525,36 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 		}
 	})
 
+	t.Run("self-loops", func(t *testing.T) {
+		pending := CheckConcluded{Key: "conclude/1", Conclusion: ConclusionPending}
+		for _, c := range []struct {
+			name     string
+			property int // zero for a valid self-loop
+			t        transition[world, step]
+		}{
+			{"a round that changes nothing emits nothing", 0, at(kindRound, nil, nil, nil, nil, valid)},
+			{"a time advance that changes nothing", 0, at(kindTime, nil, nil, nil, nil, valid)},
+			{"a round that changes nothing emits the fetch in flight again", 12, at(kindRound, nil, nil, nil, valid.Flights, valid)},
+			{"a result that changes nothing emits an event", 12, at(kindSuccess, read("T0"), nil, landing, nil, valid)},
+			{"a pending read that changes nothing emits an action", 12, at(kindPending, pending, nil, nil, startA, valid)},
+			{"a failure that changes nothing emits an event", 12, at(kindFailure, ffDone, nil, externalVoid, nil, valid)},
+			{"a hold that changes nothing emits an event", 0, at(kindHold, Hold{Unit: "a"}, &Reply{}, []Event{
+				Yielded{Unit: "a", Approval: "ap-a", Cause: YieldHold},
+			}, nil, valid)},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				err := property12Loop(valid, c.t)
+				if c.property == 0 {
+					if err != nil {
+						t.Fatalf("valid self-loop fails: %v", err)
+					}
+					return
+				}
+				wantProperty(t, err, c.property)
+			})
+		}
+	})
+
 	t.Run("reachability", func(t *testing.T) {
 		empty := sc.initial()
 		flipped := changed(empty, func(w *world) { w.State.Branch.WaiveRefused = true })
@@ -1847,6 +1893,20 @@ func flipFlop(s State, now time.Time) Decision {
 	return d
 }
 
+// retryTipAgain emits the retry of the recorded tip's checks again, while that retry is in flight (its conclusion
+// not yet read), in every round that changes nothing.
+func retryTipAgain(s State, now time.Time) Decision {
+	d := Round(s, now)
+	b := &s.Branch
+	if b.TipRetries == 0 || b.Broken || len(d.Events)+len(d.Actions) > 0 || !reflect.DeepEqual(d.State, s) {
+		return d
+	}
+	d.Actions = append(d.Actions, RetryTipCheck{
+		keyed: keyed{ActionKey(fmt.Sprintf("retry-tip/%s/%d", b.RecordedTip, b.TipRetries))}, Target: b.Name, Tip: b.RecordedTip,
+	})
+	return d
+}
+
 // seededFault is a fault seeded around Apply or Round, the property it breaks and the scenario it shows in.
 type seededFault struct {
 	name     string
@@ -1905,6 +1965,9 @@ func TestExplorerFindsSeededFaults(t *testing.T) {
 		{"no rebuild after an answer", 13, scenario{units: []scenarioUnit{a}, budget: budget{budgetCheckFailure: 1}, apply: noRebuild}},
 		{"no yield to priority", 14, scenario{units: []scenarioUnit{a, pb}, budget: budget{budgetHold: 1}, round: noYield}},
 		{"a round that flips a field", 12, scenario{units: []scenarioUnit{a}, round: flipFlop}},
+		{"a round that changes nothing emitting the tip's retry in flight again", 12, scenario{
+			units: []scenarioUnit{a}, budget: budget{budgetTipInfra: 1}, round: retryTipAgain, ceiling: 2000,
+		}},
 		{"a failed push redone while held", 4, scenario{
 			units: []scenarioUnit{a}, budget: budget{budgetHold: 1, budgetRemoteFailure: 1}, apply: redoHeldPush,
 		}},

@@ -48,19 +48,30 @@ type system[C any, L fmt.Stringer] struct {
 	invariant func(c C) error
 	// step checks a transition property on every transition explored; nil checks none.
 	step func(from C, t transition[C, L]) error
+	// loop checks a transition property on every transition explored that leads back to its own configuration,
+	// after step; nil checks none.
+	loop func(c C, t transition[C, L]) error
 	// marks returns the predicates reachability checks refer to, one bit each; nil marks nothing.
 	marks func(c C) uint64
 	// ceiling is how many configurations the search may reach; passing it fails the search.
 	ceiling int
+	// limit, when positive, is how many configurations the search reaches before it stops: a transition to one more
+	// ends the search without an error and marks the exploration truncated. It is checked before the ceiling.
+	limit int
 }
 
-// errCeiling is wrapped by the error of a search that passed its ceiling.
-var errCeiling = errors.New("state ceiling passed")
+var (
+	// errCeiling is wrapped by the error of a search that passed its ceiling.
+	errCeiling = errors.New("state ceiling passed")
+	// errTruncated is wrapped by the error of a reachability check asked of a truncated exploration.
+	errTruncated = errors.New("exploration truncated")
+)
 
 // exploration is the graph a search built: every configuration reached, its breadth-first parent, and every
 // transition between two different configurations. Self-loops are counted but not stored. seen holds the 128-bit
 // FNV-1a hash of each key, not the key: two configurations merge if their keys are equal or their hashes collide.
-// The hash takes no seed, so every search of a system reaches the same configurations in the same order.
+// The hash takes no seed, so every search of a system reaches the same configurations in the same order. In a
+// truncated exploration the configurations not yet searched have no transitions.
 type exploration[C any, L fmt.Stringer] struct {
 	sys    *system[C, L]
 	hasher hash.Hash
@@ -79,21 +90,27 @@ type exploration[C any, L fmt.Stringer] struct {
 
 // exploreStats are the measurements of one search. edges counts every transition explored, self-loops and
 // transitions to configurations already reached included. peakHeap is sampled from the whole process. digest is
-// a hash of the visited set in the order the configurations were reached.
+// a hash of the visited set in the order the configurations were reached. truncated tells that the search stopped
+// at its limit.
 type exploreStats struct {
-	states   int
-	edges    int
-	depth    int
-	wall     time.Duration
-	peakHeap uint64
-	digest   [16]byte
+	states    int
+	edges     int
+	depth     int
+	wall      time.Duration
+	peakHeap  uint64
+	digest    [16]byte
+	truncated bool
 }
 
 func (s exploreStats) perSecond() float64 { return float64(s.states) / s.wall.Seconds() }
 
 func (s exploreStats) String() string {
-	return fmt.Sprintf("states=%d edges=%d depth=%d wall=%.2fs states/s=%.0f peak_heap=%.1fMiB digest=%x",
+	line := fmt.Sprintf("states=%d edges=%d depth=%d wall=%.2fs states/s=%.0f peak_heap=%.1fMiB digest=%x",
 		s.states, s.edges, s.depth, s.wall.Seconds(), s.perSecond(), float64(s.peakHeap)/(1<<20), s.digest)
+	if s.truncated {
+		line += " truncated"
+	}
+	return line
 }
 
 // violation is a failed check with the shortest trace from the initial configuration to where it failed.
@@ -117,7 +134,7 @@ const heapSampleEvery = 4096
 
 // explore searches sys breadth first from its initial configuration. It stops at the first failed check, at a
 // configuration the system cannot continue from, or when the ceiling is passed; the exploration it returns then
-// covers what was reached so far.
+// covers what was reached so far. It also stops, without an error, at the limit.
 func explore[C any, L fmt.Stringer](sys *system[C, L]) (*exploration[C, L], error) {
 	g := &exploration[C, L]{
 		sys:    sys,
@@ -146,7 +163,7 @@ func explore[C any, L fmt.Stringer](sys *system[C, L]) (*exploration[C, L], erro
 		var count int
 		var failed error
 		err := sys.next(c, func(t transition[C, L]) {
-			if failed != nil {
+			if failed != nil || g.stats.truncated {
 				return
 			}
 			i := count
@@ -165,6 +182,10 @@ func explore[C any, L fmt.Stringer](sys *system[C, L]) (*exploration[C, L], erro
 			k := g.hash(t.to)
 			id, ok := g.seen[k]
 			if !ok {
+				if sys.limit > 0 && len(g.parent) >= sys.limit {
+					g.stats.truncated = true
+					return
+				}
 				if len(g.parent) >= sys.ceiling {
 					failed = fmt.Errorf("%w: more than %d states, at depth %d", errCeiling, sys.ceiling, g.depth[n]+1)
 					return
@@ -176,16 +197,28 @@ func explore[C any, L fmt.Stringer](sys *system[C, L]) (*exploration[C, L], erro
 					return
 				}
 			}
-			if id != n {
-				g.to = append(g.to, id)
-				g.kind = append(g.kind, t.kind)
+			if id == n {
+				if sys.loop != nil {
+					if err := sys.loop(c, t); err != nil {
+						failed = g.violation(n, []int{i}, err)
+					}
+				}
+				return
 			}
+			g.to = append(g.to, id)
+			g.kind = append(g.kind, t.kind)
 		})
 		if failed != nil {
 			return g, failed
 		}
 		if err != nil {
 			return g, g.violation(n, nil, fmt.Errorf("no defined transitions: %w", err))
+		}
+		if g.stats.truncated {
+			for len(g.first) <= len(g.parent) {
+				g.first = append(g.first, int32(len(g.to)))
+			}
+			return g, nil
 		}
 		if n%heapSampleEvery == 0 {
 			g.sampleHeap()
@@ -360,10 +393,22 @@ func (g *exploration[C, L]) components(ks kindSet) (comp []int32, size []int32) 
 	return comp, size
 }
 
+// refuseTruncated returns an error wrapping errTruncated when the search behind g stopped at its limit: a
+// reachability check on part of the graph could miss what it looks for.
+func (g *exploration[C, L]) refuseTruncated(what string) error {
+	if g.stats.truncated {
+		return fmt.Errorf("%s: %w at %d states", what, errTruncated, len(g.parent))
+	}
+	return nil
+}
+
 // cycle returns a violation when the transitions whose kinds are in ks form a cycle through two or more
 // configurations; self-loops do not count. The trace leads to the shallowest configuration on such a cycle and
-// then once around it.
+// then once around it. It refuses a truncated exploration.
 func (g *exploration[C, L]) cycle(ks kindSet, what string) error {
+	if err := g.refuseTruncated(what); err != nil {
+		return err
+	}
 	comp, size := g.components(ks)
 	start := int32(-1)
 	for v := range int32(len(g.parent)) {
@@ -436,8 +481,11 @@ func (g *exploration[C, L]) edgeTo(c C, w int32, ks kindSet) (transition[C, L], 
 
 // cannotReach returns a violation when a configuration marked with bit from (every configuration when from is
 // negative) has no path of transitions whose kinds are in ks to a configuration marked with bit goal. The trace
-// leads to the shallowest such configuration.
+// leads to the shallowest such configuration. It refuses a truncated exploration.
 func (g *exploration[C, L]) cannotReach(from, goal int, ks kindSet, what string) error {
+	if err := g.refuseTruncated(what); err != nil {
+		return err
+	}
 	n := len(g.parent)
 	rfirst := make([]int32, n+1)
 	for v := range int32(n) {
@@ -562,7 +610,8 @@ func mustExplore[C any, L fmt.Stringer](t *testing.T, sys *system[C, L]) *explor
 }
 
 // TestExplorerOnToyModels checks the explorer on toy systems with known answers: the state count, the shortest
-// trace of a violation, a configuration that cannot reach the goal, a cycle within a set of kinds, and the ceiling.
+// trace of a violation, a self-loop that fails its check, a configuration that cannot reach the goal, a cycle within
+// a set of kinds, the ceiling, and the limit.
 func TestExplorerOnToyModels(t *testing.T) {
 	t.Run("state count", func(t *testing.T) {
 		g := mustExplore(t, grid(4, 3))
@@ -600,6 +649,41 @@ func TestExplorerOnToyModels(t *testing.T) {
 		}
 		wantTrace(t, err, "up", "up", "up")
 	})
+	t.Run("self-loop violation", func(t *testing.T) {
+		// Nodes 0 to 2 in a row; each stays put, with a label only at node 2.
+		sys := &system[toy, toyLabel]{
+			next: func(c toy, emit func(transition[toy, toyLabel])) error {
+				if c.x < 2 {
+					emit(transition[toy, toyLabel]{label: "on", to: toy{x: c.x + 1}})
+				}
+				stay := toyLabel("")
+				if c.x == 2 {
+					stay = "stay"
+				}
+				emit(transition[toy, toyLabel]{label: stay, to: c})
+				return nil
+			},
+			key:     toyKey,
+			ceiling: 3,
+		}
+		bad := errors.New("a labelled self-loop")
+		var checked []toy
+		sys.loop = func(c toy, tr transition[toy, toyLabel]) error {
+			checked = append(checked, c)
+			if tr.label != "" {
+				return bad
+			}
+			return nil
+		}
+		_, err := explore(sys)
+		if !errors.Is(err, bad) {
+			t.Fatalf("got %v, want %v", err, bad)
+		}
+		wantTrace(t, err, "on", "on", "stay")
+		if want := []toy{{x: 0}, {x: 1}, {x: 2}}; !slices.Equal(checked, want) {
+			t.Fatalf("self-loop check called at %v, want only the self-loops at %v", checked, want)
+		}
+	})
 	t.Run("cannot reach the goal", func(t *testing.T) {
 		const a, b edgeKind = 0, 1
 		g := mustExplore(t, listed(3,
@@ -628,6 +712,30 @@ func TestExplorerOnToyModels(t *testing.T) {
 		_, err := explore(sys)
 		if !errors.Is(err, errCeiling) || !strings.Contains(err.Error(), "more than 50 states") {
 			t.Fatalf("got %v, want the ceiling of 50 passed", err)
+		}
+	})
+	t.Run("limit", func(t *testing.T) {
+		sys := grid(10, 10)
+		sys.limit = 50
+		g := mustExplore(t, sys)
+		if !g.stats.truncated || g.stats.states != 50 || !strings.HasSuffix(g.stats.String(), " truncated") {
+			t.Fatalf("got %v, want the search stopped at 50 states and marked truncated", g.stats)
+		}
+		if err := g.cycle(kindsOf(0), "loop"); !errors.Is(err, errTruncated) {
+			t.Fatalf("cycle on a truncated exploration: got %v, want it refused", err)
+		}
+		if err := g.cannotReach(-1, 0, kindsOf(0), "goal"); !errors.Is(err, errTruncated) {
+			t.Fatalf("cannotReach on a truncated exploration: got %v, want it refused", err)
+		}
+		exact := grid(4, 3)
+		exact.limit = 12
+		if g := mustExplore(t, exact); g.stats.truncated || g.stats.states != 12 {
+			t.Fatalf("got %v, want all 12 states and no truncation when no 13th exists", g.stats)
+		}
+		low := grid(10, 10)
+		low.limit, low.ceiling = 50, 50
+		if g := mustExplore(t, low); !g.stats.truncated {
+			t.Fatalf("got %v, want the limit to stop the search before the equal ceiling fails it", g.stats)
 		}
 	})
 }
