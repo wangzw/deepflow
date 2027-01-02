@@ -99,7 +99,8 @@ func startReview(s *core.Snapshot, o core.ObjectRef, u *core.UnitView, purpose c
 // began at since: its newest run started no earlier, the engine has not
 // processed a conclusion of it, and that run did not stop without a result.
 // A session whose conclusion was processed is to end, and one that stopped
-// without a conclusion is ended, not resumed.
+// without a conclusion is ended, not resumed. A session enters the snapshot
+// only with its runs, so one without a run is met only in tests.
 func openedFor(s *core.Snapshot, u *core.UnitView, id ids.SessionID, since time.Time) bool {
 	r := newestRun(s, id)
 	switch {
