@@ -38,19 +38,28 @@ func MatterID(e core.QueueEntry) string {
 // the architect counts as having returned. An entry that is not in the queue,
 // such as the matter of 拆解 or 验收, is queued by this write. The caller
 // passes the run that returned the result; a run marked twice is marked once.
+// The mark that brings the runs marked to the limit of runs without a valid
+// result records the stall that stops resuming the session, as returned
+// says.
 func Rehand(s *core.Snapshot, task ids.ItemID, e core.QueueEntry, run ids.RunID) core.Fragment {
 	e.Taken, e.HeldBack = run, nil
-	return core.Fragment{Flow: []core.FlowWrite{core.QueueWrite{Task: task, Entry: e}, returned(s, task, run)}}
+	return core.Fragment{Flow: append([]core.FlowWrite{core.QueueWrite{Task: task, Entry: e}}, returned(s, task, run)...)}
 }
 
-// returned returns the write of the task record after a result that returned
-// from the architect: with run, when it is not zero, marked as not
-// concluding; without any mark when it is zero, the marks of the runs before
-// it cleared.
-func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) core.TaskRecordWrite {
+// returned returns the writes of a result that returned from the architect:
+// the task record with run, when it is not zero, marked as not concluding,
+// and without any mark when it is zero, the marks of the runs before it
+// cleared. The runs marked, which are those since the last run that
+// concluded, count as runs without a valid result (design-flow "核心数据结构",
+// row 任务的引擎记录); when they reach the limit of such runs and the
+// session is not at it yet, the no-valid-result stall about the run is
+// recorded too (design-flow "启动、恢复和结束会话"). The runs without a
+// result between them are not counted here: the rows of those runs count
+// them with the session's count, which takes the marks.
+func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) []core.FlowWrite {
 	w := core.TaskRecordWrite{Task: task, ArchitectReturned: true}
 	if run == "" {
-		return w
+		return []core.FlowWrite{w}
 	}
 	if t := s.Tasks[task]; t != nil {
 		w.Unconcluded = slices.Clone(t.Unconcluded)
@@ -58,7 +67,11 @@ func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) core.TaskRecordW
 	if !slices.Contains(w.Unconcluded, run) {
 		w.Unconcluded = append(w.Unconcluded, run)
 	}
-	return w
+	o := taskObject(task)
+	if limit := s.ProjectView.Policy.Loops.InvalidResults; limit > 0 && len(w.Unconcluded) >= limit && !core.SessionAtLimit(s, o, port.SessionKindArchitect) {
+		return []core.FlowWrite{w, core.StallWrite{Kind: flow.StallNoValidResult, Object: o, Run: run}}
+	}
+	return []core.FlowWrite{w}
 }
 
 type dispatcher struct{ matters *core.MatterRules }
@@ -126,7 +139,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		if handed != nil {
 			Rehand(s, task, *handed, run).AppendTo(&p)
 		} else {
-			p.Flow = append(p.Flow, returned(s, task, run))
+			p.Flow = append(p.Flow, returned(s, task, run)...)
 		}
 		return p
 	}
@@ -149,7 +162,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		if ok {
 			e.HeldBack = &flow.HeldBack{Kind: flow.HeldBackPending, Ref: string(pending)}
 		}
-		p.Flow = append(p.Flow, core.QueueWrite{Task: task, Entry: e}, returned(s, task, ""))
+		p.Flow = append(append(p.Flow, core.QueueWrite{Task: task, Entry: e}), returned(s, task, "")...)
 		return p
 	}
 	if !slices.Contains(m.Outcomes, c.Outcome) || lacks(e.Origin, c.Outcome, a) {
@@ -167,7 +180,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		return rp
 	}
 	core.Fragment{Ledger: rp.Ledger, Bound: rp.Bound, Flow: rp.Flow, Actions: rp.Actions}.AppendTo(&p)
-	p.Flow = append(p.Flow, returned(s, task, ""))
+	p.Flow = append(p.Flow, returned(s, task, "")...)
 	return p
 }
 
