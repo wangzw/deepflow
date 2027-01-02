@@ -13,10 +13,10 @@ import (
 type inner struct{ M map[string]int }
 
 // TestCopyPlanRefusesSharedFields checks that building the copy plan of a
-// type panics, naming what it cannot copy, when the type holds what a copy
-// would share with its source: a pointer, slice, map or interface in an
-// unexported field, an embedded struct of an unexported type included, or a
-// func, chan or unsafe pointer anywhere.
+// type refuses it with a panic of its own that names what it cannot copy,
+// when the type holds what a copy would share with its source: a pointer,
+// slice, map or interface in an unexported field, an embedded struct of an
+// unexported type included, or a func, chan or unsafe pointer anywhere.
 func TestCopyPlanRefusesSharedFields(t *testing.T) {
 	type row struct{ table map[string]int }
 	raw := reflect.StructOf([]reflect.StructField{{Name: "Raw", Type: reflect.TypeOf(reflect.Value.UnsafePointer).Out(0)}})
@@ -42,8 +42,8 @@ func TestCopyPlanRefusesSharedFields(t *testing.T) {
 				switch r := recover(); {
 				case r == nil:
 					t.Errorf("built the copy plan of %T, want a panic", c.value)
-				case !strings.Contains(fmt.Sprint(r), c.names):
-					t.Errorf("panic %q does not name %s", r, c.names)
+				case !strings.HasPrefix(fmt.Sprint(r), "modelcheck: cannot copy ") || !strings.Contains(fmt.Sprint(r), c.names):
+					t.Errorf("panic %q, want the plan's refusal naming %s", r, c.names)
 				}
 			}()
 			copierOf(reflect.TypeOf(c.value))
