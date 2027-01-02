@@ -80,8 +80,8 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 	}
 	left := endedWithoutResult(s, st.Run)
 	for _, c := range st.Carried {
-		if left && (c.Kind == core.CarriedEngineerItem ||
-			!current && (c.Kind == core.CarriedQueueEntry || c.Kind == core.CarriedMailboxEntry)) {
+		if left && (c.Kind == core.CarriedEngineerItem || !current && (c.Kind == core.CarriedQueueEntry ||
+			c.Kind == core.CarriedMailboxEntry || c.Kind == core.CarriedDelivery)) {
 			continue
 		}
 		plan.Flow = append(plan.Flow, carriedGone(s, o, st, c)...)

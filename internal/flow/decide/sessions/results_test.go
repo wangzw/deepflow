@@ -449,6 +449,88 @@ func TestOtherRowsCarriedTaskRunProcessed(t *testing.T) {
 	}
 }
 
+// TestOtherRowsCarriedDeliveryRunProcessed checks, on a unit, a task and
+// the reply-only resume of an ended task, that a done start whose run's
+// outcome, without a valid result, was processed before its result, as the
+// run record of its role shows, leaves the deliveries it carried undelivered
+// for the next run, while one whose run still runs, has ended with its
+// outcome not processed yet, or gave a valid result processed first records
+// them as delivered to that run.
+func TestOtherRowsCarriedDeliveryRunProcessed(t *testing.T) {
+	r := registered(t)
+	endedWith := func(o port.Outcome) func(*core.RunView) {
+		return func(v *core.RunView) { v.Ended, v.Outcome = true, &o }
+	}
+	type snap func(ds []core.Delivery, recs map[port.SessionKind]core.RunRecord, opts ...coretest.Option) *core.Snapshot
+	onTask := func(state flow.TaskState) snap {
+		return func(ds []core.Delivery, recs map[port.SessionKind]core.RunRecord, opts ...coretest.Option) *core.Snapshot {
+			return coretest.NewSnapshot(project, now, append([]coretest.Option{coretest.WithTask(task, state, func(v *core.TaskView) {
+				v.Deliveries, v.RunRecords = ds, recs
+			})}, opts...)...)
+		}
+	}
+	for _, o := range []struct {
+		name    string
+		kind    core.ActionKind
+		obj     core.ObjectRef
+		role    port.SessionKind
+		purpose core.RunPurpose
+		first   core.DeliveryKind
+		result  string
+		in      snap
+	}{
+		{
+			"unit", core.ActionStartEngineer, unitObj, port.SessionKindEngineer, core.PurposeEngineerImplement, core.DeliveryAnswer, "engineer.blocked",
+			func(ds []core.Delivery, recs map[port.SessionKind]core.RunRecord, opts ...coretest.Option) *core.Snapshot {
+				return unitIn(flow.UnitImplementing, 0, append([]coretest.Option{coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
+					u.Flow.Deliveries, u.Flow.RunRecords = ds, recs
+				})}, opts...)...)
+			},
+		},
+		{
+			"task", core.ActionStartArchitect, taskObj, port.SessionKindArchitect, core.PurposeArchitectWork, core.DeliveryAnswer, "architect.result",
+			onTask(flow.TaskAwaitingUnits),
+		},
+		{
+			"ended task", core.ActionStartArchitect, taskObj, port.SessionKindArchitect, core.PurposeArchitectReplyOnly, core.DeliveryQuestion, "architect.reply_only",
+			onTask(flow.TaskEnded),
+		},
+	} {
+		open := []core.Delivery{{Kind: o.first, Ref: "q-1"}, {Kind: core.DeliveryWords, Ref: "ctl-1"}}
+		var carried []core.CarriedItem
+		var handed []core.FlowWrite
+		for _, d := range open {
+			carried = append(carried, core.CarriedItem{Kind: core.CarriedDelivery, Delivery: d.Kind, Ref: d.Ref})
+			d.Delivered, d.DeliveredRun = true, newRun
+			handed = append(handed, core.DeliveryWrite{State: d, Item: ids.ItemID(o.obj.ID)})
+		}
+		in := result(o.kind, o.obj, doneWith(t, core.SessionStarted{Purpose: o.purpose, Carried: carried}))
+		late := core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: handed}
+		left := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+		valid := port.Outcome{Kind: port.OutcomeValidResult, Result: &port.Result{Kind: o.result}}
+		for _, c := range []struct {
+			name      string
+			processed bool
+			run       func(*core.RunView)
+			want      core.Plan
+		}{
+			{"running", false, func(*core.RunView) {}, withRun(late, o.obj, o.role)},
+			{"ended, outcome not processed", false, endedWith(port.Outcome{Kind: port.OutcomeNoResult}), withRun(late, o.obj, o.role)},
+			{"processed without a result", true, endedWith(port.Outcome{Kind: port.OutcomeNoResult}), left},
+			{"processed stopped", true, endedWith(port.Outcome{Kind: port.OutcomeStopped}), left},
+			{"processed lost", true, endedWith(port.Outcome{Kind: port.OutcomeLost}), left},
+			{"processed with a valid result", true, endedWith(valid), late},
+		} {
+			var recs map[port.SessionKind]core.RunRecord
+			if c.processed {
+				recs = map[port.SessionKind]core.RunRecord{o.role: {Processed: newRun}}
+			}
+			s := o.in(open, recs, coretest.WithSession(newSession, o.role, o.obj), coretest.WithSessionRun(newSession, newRun, c.run))
+			t.Run(o.name+"/"+c.name, func(t *testing.T) { samePlan(t, registerStart(t, r, s, in, o.obj), c.want) })
+		}
+	}
+}
+
 // dispatcherQueue returns the snapshot of the project whose dispatcher queue
 // holds entries and whose last dispatcher run processed is processed.
 func dispatcherQueue(processed ids.RunID, entries ...core.DispatcherEntry) *core.Snapshot {
