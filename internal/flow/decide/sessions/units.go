@@ -9,6 +9,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -76,7 +77,8 @@ func registerUnits(r *core.Rules) error {
 
 // stopped registers a stop. A run that stopped carrying a valid result, which
 // the rows of its items handle, leaves no work and has concluded, so only its
-// stalls are cleared.
+// stalls are cleared. Either way the run ended, which lifts the dispatch
+// stops whose retry dispatched its unit.
 func stopped(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	run, v, problem := unitRun(s, in)
 	if problem != "" {
@@ -91,6 +93,7 @@ func stopped(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 		p.Actions = []core.Action{core.EndSessionAction(s.Project, run.Session)}
 	}
 	p.Flow = append(p.Flow, core.RunStallsCleared(o, run.Run)...)
+	p.Flow = append(p.Flow, dispatch.Succeeded(s, o, false)...)
 	return p
 }
 
@@ -117,6 +120,7 @@ func invalid(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 		p.Flow = workLeft(s, o)
 	}
 	p.Flow = append(p.Flow, core.RunStallsCleared(o, run.Run)...)
+	p.Flow = append(p.Flow, dispatch.Succeeded(s, o, false)...)
 	return p
 }
 

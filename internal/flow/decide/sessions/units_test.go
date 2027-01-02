@@ -15,6 +15,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -441,4 +442,40 @@ func TestUnitRowsLateRunClearsStalls(t *testing.T) {
 		Kind: core.ActionCheckSubmission, Key: "check-submission/1", Object: unitObj,
 	}, core.ActionOutcome{Status: core.StatusDone})
 	samePlan(t, registerUnit(t, r, unitIn(flow.UnitEnded, 0), check, "已经停下"), core.Plan{Row: rowLate, Verdict: core.VerdictDiscard})
+}
+
+// TestUnitRowsDispatchTrial checks that a run of the unit a retry dispatched
+// that stopped, with or without a valid result, or ended without one lifts
+// every stop whose trial it was (dispatch.Succeeded with started false),
+// after what the row writes without stops, and that a login that expired or
+// a rate limit lifts none.
+func TestUnitRowsDispatchTrial(t *testing.T) {
+	r := registered(t)
+	s := unitIn(flow.UnitImplementing, 0, stopsTried(unitObj))
+	both := []flow.DispatchStopReason{flow.DispatchStopSandboxBackend, flow.DispatchStopLoginExpired}
+	for _, c := range []struct {
+		name  string
+		input core.TableInput
+		in    core.Input
+		want  []flow.DispatchStopReason
+	}{
+		{"stopped", inStopped, runOutcome(engineerSession, port.Outcome{Kind: port.OutcomeStopped}), both},
+		{"stopped with a result", inStopped, stoppedWith(t, reviewSession, &kinds.ReviewerApprove{}), both},
+		{"no result", inInvalid, runOutcome(engineerSession, port.Outcome{Kind: port.OutcomeNoResult}), both},
+		{"server error", inInvalid, runOutcome(reviewSession, port.Outcome{Kind: port.OutcomeServerError}), both},
+		{"login expired", inInvalid, runOutcome(engineerSession, port.Outcome{Kind: port.OutcomeLoginExpired}), nil},
+		{"rate limited", inInvalid, runOutcome(engineerSession, port.Outcome{Kind: port.OutcomeRateLimited}), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := registerUnit(t, r, s, c.in, c.input)
+			if reasons := lifted(got.Flow); !reflect.DeepEqual(reasons, c.want) {
+				t.Errorf("stops lifted %v, want %v", reasons, c.want)
+			}
+			want := registerUnit(t, r, unitIn(flow.UnitImplementing, 0), c.in, c.input)
+			if c.want != nil {
+				want.Flow = append(want.Flow, dispatch.Succeeded(s, unitObj, false)...)
+			}
+			samePlan(t, got, want)
+		})
+	}
 }
