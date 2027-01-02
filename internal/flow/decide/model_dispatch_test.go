@@ -560,7 +560,7 @@ type modelCase struct {
 var (
 	dispatchGate = modelCase{"dispatch stops, one unit", []ids.ItemID{firstUnit}, map[string]int{
 		modelcheck.ClassTime: 1, decidetest.ClassBackendUnreachable: 1, decidetest.ClassRunLoginExpired: 1,
-	}, 564}
+	}, 499}
 	grantGate = modelCase{"credentials missing, grant", []ids.ItemID{firstUnit}, map[string]int{modelcheck.ClassTime: 0}, 178}
 	buildGate = modelCase{"credentials missing, build", []ids.ItemID{firstUnit}, map[string]int{
 		modelcheck.ClassTime: 0, decidetest.ClassCredentialsMissing: 1,

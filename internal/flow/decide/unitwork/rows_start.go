@@ -8,6 +8,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -226,6 +227,7 @@ func needWorktreeRule(at string) core.RegisterRule {
 		}
 		rec.Needed, rec.ChangesCode, rec.RequestedBy = true, ask.Mode == kinds.WorktreeModeCode, core.WorktreeByEngineer
 		plan.Flow = append(plan.Flow, core.RunStallsCleared(object, run.Run)...)
+		plan.Flow = append(plan.Flow, dispatch.Returned(s, in)...)
 		plan.Flow = append(plan.Flow, core.WorktreeWrite{Unit: unit, Record: rec})
 		return plan
 	}

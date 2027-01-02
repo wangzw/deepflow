@@ -4,6 +4,7 @@ import (
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -18,7 +19,7 @@ func taskRow(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 		return core.Plan{Row: rowTask, Verdict: core.VerdictDiscard}
 	}
 	task := ids.ItemID(o.ID)
-	var w writes
+	w := writes{flow: dispatch.Returned(s, in)}
 	reasons := gateReasons(in)
 	var np newPlans
 	if len(reasons) == 0 && len(a.AddUnits) > 0 {

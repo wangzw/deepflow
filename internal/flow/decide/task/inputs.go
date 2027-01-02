@@ -8,6 +8,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/decide/loops"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -105,6 +106,7 @@ func updateScope(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Pl
 		p.Verdict = core.VerdictDiscard
 		return p
 	}
+	p.Flow = dispatch.Returned(s, in)
 	u := port.UpdateItem{Item: task, By: byRun(r.Run, "architect changed the task's scope and done criteria")}
 	if a.Task != nil && a.Task.Scope != "" {
 		scope := a.Task.Scope
@@ -172,6 +174,7 @@ func registerTasks(s *core.Snapshot, in core.Input, object core.ObjectRef) core.
 		return badInput(inRegisterTask, in)
 	}
 	p := plan(inRegisterTask)
+	p.Flow = dispatch.Returned(s, in)
 	parent := s.Tasks[taskOf(object)]
 	if parent == nil || len(a.AddTasks) == 0 {
 		return p
@@ -193,24 +196,26 @@ func registerTasks(s *core.Snapshot, in core.Input, object core.ObjectRef) core.
 
 // noMoreUnits is row “没有后续”的声明: the statement is recorded; the end of
 // a verifying task is the next step's.
-func noMoreUnits(_ *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
+func noMoreUnits(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 	r, _, ok := architectResult(in)
 	if !ok {
 		return badInput(inNoMoreUnits, in)
 	}
 	p := plan(inNoMoreUnits)
+	p.Flow = dispatch.Returned(s, in)
 	p.Ledger = []port.LedgerWrite{port.RecordEvent{Item: taskOf(object), Payload: port.NoMoreUnits{}, By: byRun(r.Run, "architect declared no more units")}}
 	return p
 }
 
 // verifyPassed is row 验收通过: the conclusion is recorded; the end waits for
 // the queue to be empty, which the next step reads.
-func verifyPassed(_ *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
+func verifyPassed(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 	r, a, ok := architectResult(in)
 	if !ok || a.Verification == nil {
 		return badInput(inVerified, in)
 	}
 	p := plan(inVerified)
+	p.Flow = dispatch.Returned(s, in)
 	p.Ledger = []port.LedgerWrite{port.RecordEvent{
 		Item: taskOf(object), Payload: port.VerificationPassed{Grounds: a.Verification.Text}, By: byRun(r.Run, "architect verified the task"),
 	}}
@@ -227,6 +232,7 @@ func verifyFailed(s *core.Snapshot, in core.Input, object core.ObjectRef) core.P
 		return badInput(inVerifyFailed, in)
 	}
 	p := plan(inVerifyFailed)
+	p.Flow = dispatch.Returned(s, in)
 	task := taskOf(object)
 	t := s.Tasks[task]
 	if len(a.AddUnits) == 0 || t == nil {

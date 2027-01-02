@@ -9,6 +9,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/decide/loops"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -238,6 +239,7 @@ func stuckRule(at string) core.RegisterRule {
 			return plan
 		}
 		plan.Flow = append(plan.Flow, core.RunStallsCleared(object, run.Run)...)
+		plan.Flow = append(plan.Flow, dispatch.Returned(s, in)...)
 		if openHold(u, detailEngineerStuck) {
 			return plan
 		}

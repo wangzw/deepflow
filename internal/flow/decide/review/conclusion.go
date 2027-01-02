@@ -5,6 +5,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/decide/loops"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -22,6 +23,7 @@ func conclude(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	p := core.Plan{
 		Row:     rowConclusion,
 		Verdict: core.VerdictApply,
+		Flow:    dispatch.Returned(s, in),
 		Actions: []core.Action{core.EndSessionAction(s.Project, run.Session)},
 	}
 	if run.Submission == u.Ledger.ValidSubmission {

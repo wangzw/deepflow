@@ -9,6 +9,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -117,11 +118,13 @@ func (d dispatcher) rule(row string, viaUnit, late bool) core.RegisterRule {
 			}
 			task = u.Ledger.Task
 		}
-		t := s.Tasks[task]
-		if t == nil || t.Ledger.Status.Ended() {
-			return p
+		if t := s.Tasks[task]; t != nil && !t.Ledger.Status.Ended() {
+			p = d.conclude(s, in, p, task, unit, t, r.Run, a, late)
 		}
-		return d.conclude(s, in, p, task, unit, t, r.Run, a, late)
+		if p.Verdict == core.VerdictApply {
+			p.Flow = append(p.Flow, dispatch.Returned(s, in)...)
+		}
+		return p
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -69,7 +70,7 @@ func looked(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	}
 	rec := counted(u)
 	rec.Key, rec.At, rec.Run = "", rv.At, run.Run
-	p := core.Plan{Row: rowLook, Verdict: core.VerdictApply}
+	p := core.Plan{Row: rowLook, Verdict: core.VerdictApply, Flow: dispatch.Returned(s, in)}
 	limit := s.ProjectView.Policy.Loops.ScheduledResumes
 	switch {
 	case limit > 0 && rec.Resumes >= limit:

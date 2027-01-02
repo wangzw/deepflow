@@ -5,6 +5,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -20,7 +21,7 @@ func collated(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	if !ok || u == nil {
 		return stall(rowCollation, "the input is not the end of a collation run about a unit the snapshot holds")
 	}
-	p := core.Plan{Row: rowCollation, Verdict: core.VerdictApply}
+	p := core.Plan{Row: rowCollation, Verdict: core.VerdictApply, Flow: dispatch.Returned(s, in)}
 	var needed bool
 	switch run.Result.(type) {
 	case *kinds.EngineerNoRework:
@@ -92,7 +93,7 @@ func collatedAfterEnd(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Pl
 	if !ok || u == nil {
 		return stall(rowCollationEnded, "the input is not the end of a collation run about a unit the snapshot holds")
 	}
-	p := core.Plan{Row: rowCollationEnded, Verdict: core.VerdictApply}
+	p := core.Plan{Row: rowCollationEnded, Verdict: core.VerdictApply, Flow: dispatch.Returned(s, in)}
 	if _, needed := run.Result.(*kinds.EngineerRework); needed && u.Ledger.Status == port.StatusLanded {
 		p.Flow = append(p.Flow, queueEntry(u.Ledger.Task, flow.OriginEndedWithOpenPlan, unit, s.Now))
 	}

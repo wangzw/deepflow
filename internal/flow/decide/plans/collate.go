@@ -7,6 +7,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -23,7 +24,7 @@ func collated(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	if !ok || res == nil {
 		return core.Plan{Row: row, Verdict: core.VerdictDiscard}
 	}
-	w := writes{flow: runProcessed(r)}
+	w := writes{flow: append(runProcessed(r), dispatch.Returned(s, in)...)}
 	end := []core.Action{core.EndSessionAction(s.Project, r.Session)}
 	i := entryOfRun(s, r)
 	if i < 0 || s.ProjectView.DispatcherQueue[i].Kind != flow.DispatcherCollation {

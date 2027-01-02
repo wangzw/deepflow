@@ -21,6 +21,7 @@ var allowedImports = []string{
 	"github.com/wangzw/deepflow/internal/flow",
 	"github.com/wangzw/deepflow/internal/flow/core",
 	"github.com/wangzw/deepflow/internal/flow/port",
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch",
 	"github.com/wangzw/deepflow/internal/flow/decide/loops",
 }
 

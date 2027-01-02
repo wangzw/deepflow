@@ -57,6 +57,19 @@ func Succeeded(s *core.Snapshot, object core.ObjectRef, started bool) []core.Flo
 	return out
 }
 
+// Returned writes what in, the end of a run that returned a valid result,
+// does to the stops whose retry dispatched the object the run's session
+// works on: every reason lifts, as Succeeded with started false. The rows
+// that take a valid result call it; any other input, or a session the
+// snapshot does not hold, writes nothing.
+func Returned(s *core.Snapshot, in core.Input) []core.FlowWrite {
+	r, ok := in.Payload.(core.RunInput)
+	if !ok || r.Result == nil || s.Sessions[r.Session] == nil {
+		return nil
+	}
+	return Succeeded(s, s.Sessions[r.Session].Object, false)
+}
+
 func stopOf(s *core.Snapshot, reason flow.DispatchStopReason) (core.DispatchStop, bool) {
 	for _, d := range s.ProjectView.DispatchStops {
 		if d.Reason == reason {
