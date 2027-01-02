@@ -299,6 +299,44 @@ func TestSecondRoundWritesOwnRecords(t *testing.T) {
 	planted(t, sc, "the second round's step of task "+string(task)+" wrote the records of unit "+string(unit), 1)
 }
 
+// TestWholeScopeSecondRoundWritesOwnRecords checks that the framework also
+// reports a second-round step that writes another object's records when
+// only deciding every open object reaches it. While the task's record says
+// that the architect returned, the task's step clears that and writes the
+// unit's engine record, and the report's step writes the task's record back
+// as it was. The decided set gives the task alone, and the unit, decided
+// again, waits. Over every open object the report's step, worked out on the
+// same snapshot, undoes the task's, so the task is decided again and writes
+// the unit's record in the second round. Both scopes end in the same world,
+// so the agreement holds, and there every object waits.
+func TestWholeScopeSecondRoundWritesOwnRecords(t *testing.T) {
+	w := newWorld(t)
+	w.Pending = []core.Input{revisit}
+	m := quiet()
+	m.Stages.Decided = func(*core.Snapshot, core.Input, []core.ObjectRef, core.Registered, core.Relations) core.Decided {
+		return core.Decided{Items: []ids.ItemID{task}}
+	}
+	m.Stages.Next = func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error) {
+		n := core.Next{Object: o, Row: row}
+		if !s.Tasks[task].ArchitectReturned {
+			return n, true, nil
+		}
+		switch o {
+		case taskRef:
+			n.Flow = []core.FlowWrite{core.TaskRecordWrite{Task: task}, core.EngineRecordWrite{Unit: unit}}
+		case reportRef:
+			n.Flow = []core.FlowWrite{core.TaskRecordWrite{Task: task, ArchitectReturned: true}}
+		}
+		return n, true, nil
+	}
+	sc := modelcheck.Scenario{
+		Name: "second round over every open object writes another object's records", World: w, Stages: m.Stages,
+		Ceiling: 20, Goal: func(*modelcheck.World) bool { return true },
+	}
+	planted(t, sc, "over every open object: after input "+delivery(revisit)+
+		" the second round's step of task "+string(task)+" wrote the records of unit "+string(unit), 1)
+}
+
 // TestStepReportsStallAndUnregistered checks that a cell that cannot occur
 // and a cell with no rule are recorded on the step, the first with its stall
 // record, and that any other error of the stage fails the move.
