@@ -69,6 +69,48 @@ func newAgent() *porttest.Agent {
 	}
 }
 
+// keyedAgent is an agent double that, as agent does, starts one session or
+// run per key and answers a repeated key with what it started under it; the
+// session's runs are what runs returns.
+type keyedAgent struct {
+	*porttest.Agent
+
+	mu   sync.Mutex
+	held map[ids.IdempotencyKey]port.SessionStarted
+}
+
+func newKeyedAgent(runs func() []port.RunInfo) *keyedAgent {
+	k := &keyedAgent{held: map[ids.IdempotencyKey]port.SessionStarted{}}
+	k.Agent = &porttest.Agent{
+		StartFunc: func(_ context.Context, req port.StartSession) (port.SessionStarted, error) {
+			return k.hold(req.Key, ids.New[ids.SessionID]()), nil
+		},
+		ResumeFunc: func(_ context.Context, req port.ResumeSession) (port.SessionStarted, error) {
+			return k.hold(req.Key, req.Session), nil
+		},
+		RunsFunc: func(context.Context, *gorm.DB, port.RunQuery) ([]port.RunInfo, error) { return runs(), nil },
+	}
+	return k
+}
+
+func (k *keyedAgent) hold(key ids.IdempotencyKey, session ids.SessionID) port.SessionStarted {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if got, ok := k.held[key]; ok {
+		return got
+	}
+	got := port.SessionStarted{Session: session, Run: ids.New[ids.RunID]()}
+	k.held[key] = got
+	return got
+}
+
+// started returns how many runs the agent started.
+func (k *keyedAgent) started() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.held)
+}
+
 // planCopy returns the path and content of the copy of plan version v that
 // the default ledger names.
 func planCopy(v int) (path, content string) {
@@ -183,7 +225,7 @@ func (e *env) starter(t *testing.T) *Starter {
 // start runs Start for b on the action of its purpose's kind.
 func (e *env) start(t *testing.T, b core.SessionBrief) (core.SessionStarted, *core.ActionOutcome, error) {
 	t.Helper()
-	return e.starter(t).Start(tenantCtx(t), action(t, b.Purpose.StartKind(), b), execKey, b)
+	return e.starter(t).Start(tenantCtx(t), action(t, b.Purpose.StartKind(), b), core.Execution{Key: execKey}, b)
 }
 
 // message returns the message of the only start or resume agent got.

@@ -355,7 +355,7 @@ func TestExportedStart(t *testing.T) {
 
 	agent := newAgent()
 	s := newStarter(t, agent, clocktest.New(t0))
-	started, o, err := s.Start(tenantCtx(t), fix, execKey, brief)
+	started, o, err := s.Start(tenantCtx(t), fix, core.Execution{Key: execKey}, brief)
 	want := core.SessionStarted{Session: newSession, Run: newRun, Purpose: core.PurposeFixCheck}
 	if err != nil || o != nil || !reflect.DeepEqual(started, want) {
 		t.Errorf("Start = %+v, %+v, %v; want %+v, nil, nil", started, o, err, want)
@@ -371,7 +371,7 @@ func TestExportedStart(t *testing.T) {
 	agent.StartFunc = func(context.Context, port.StartSession) (port.SessionStarted, error) {
 		return port.SessionStarted{}, &port.NotStartedError{Reason: port.NotStartedNoCapacity}
 	}
-	started, o, err = newStarter(t, agent, clocktest.New(t0)).Start(tenantCtx(t), fix, execKey, brief)
+	started, o, err = newStarter(t, agent, clocktest.New(t0)).Start(tenantCtx(t), fix, core.Execution{Key: execKey}, brief)
 	if err != nil || o == nil || o.Status != core.StatusNoSandboxPlace || !reflect.DeepEqual(started, core.SessionStarted{}) {
 		t.Errorf("Start without a session = %+v, %+v, %v; want an outcome", started, o, err)
 	}
@@ -389,7 +389,7 @@ func TestExportedStart(t *testing.T) {
 		"purpose of another kind": review,
 		"not valid":               {Purpose: core.PurposeFixCheck, PlanVersion: 2},
 	} {
-		if _, o, err := s.Start(tenantCtx(t), fix, execKey, b); !errors.Is(err, ErrInvalid) || o != nil {
+		if _, o, err := s.Start(tenantCtx(t), fix, core.Execution{Key: execKey}, b); !errors.Is(err, ErrInvalid) || o != nil {
 			t.Errorf("%s: Start = %+v, %v; want ErrInvalid", name, o, err)
 		}
 	}
@@ -426,4 +426,101 @@ func TestNewConfig(t *testing.T) {
 	if _, err := New(cfg); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "Materials") {
 		t.Errorf("New with a nil material source = %v, want ErrInvalid naming Materials", err)
 	}
+}
+
+// TestResendNeverFailsBeforeAgent checks that a start or resume resent after
+// a crash reports start-unknown for a failure before agent is called, so the
+// retry under the same key gets the run agent already started and no second
+// one, while a first execution keeps the failure.
+func TestResendNeverFailsBeforeAgent(t *testing.T) {
+	// after returns the execution the executor makes after the outcome o: a
+	// failure replaces the key, an unknown start keeps it as a resend.
+	after := func(o core.ActionOutcome) core.Execution {
+		if o.Status == core.StatusFailed {
+			return core.Execution{Key: "start/1/1"}
+		}
+		return core.Execution{Key: execKey, Resend: o.Status == core.StatusStartUnknown}
+	}
+	run := func(t *testing.T, e *env, b core.SessionBrief, ex core.Execution) core.ActionOutcome {
+		t.Helper()
+		h, err := e.starter(t).Handler(core.ActionStartEngineer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := h.Execute(tenantCtx(t), action(t, core.ActionStartEngineer, b), ex)
+		if err != nil {
+			t.Fatalf("Execute: %v", err)
+		}
+		return o
+	}
+	readFails := map[string]error{"Grants": errors.New("database is locked")}
+
+	t.Run("start meets a failing read", func(t *testing.T) {
+		e := newEnv(t)
+		k := newKeyedAgent(func() []port.RunInfo { return nil })
+		e.agent = k.Agent
+		b := core.SessionBrief{Purpose: core.PurposeEngineerImplement, PlanVersion: 3, Task: "implement"}
+
+		first := decodeStarted(t, run(t, e, b, core.Execution{Key: execKey}))
+		e.records.err = readFails
+		resent := run(t, e, b, core.Execution{Key: execKey, Resend: true})
+		e.records.err = nil
+		if resent.Status != core.StatusStartUnknown || resent.Detail == "" || resent.Cause != "" || resent.Uncounted {
+			t.Errorf("resend outcome %+v, want start-unknown with a Detail", resent)
+		}
+		retried := decodeStarted(t, run(t, e, b, after(resent)))
+		if retried.Session != first.Session || retried.Run != first.Run {
+			t.Errorf("retry started %s/%s, want the held %s/%s", retried.Session, retried.Run, first.Session, first.Run)
+		}
+		if n := k.started(); n != 1 {
+			t.Errorf("%d sessions started, want 1", n)
+		}
+		for _, req := range calls[port.StartSession](k.Agent, "Start") {
+			if req.Key != execKey {
+				t.Errorf("start under %s, want %s", req.Key, execKey)
+			}
+		}
+	})
+
+	t.Run("resume after a model server error", func(t *testing.T) {
+		session := ids.New[ids.SessionID]()
+		var runs []port.RunInfo
+		e := newEnv(t)
+		k := newKeyedAgent(func() []port.RunInfo { return runs })
+		e.agent = k.Agent
+		b := core.SessionBrief{Purpose: core.PurposeEngineerImplement, Session: session, PlanVersion: 3, Task: "go on"}
+
+		first := decodeStarted(t, run(t, e, b, core.Execution{Key: execKey}))
+		runs = []port.RunInfo{ended(session, t0, port.OutcomeServerError)}
+		e.clock.Set(t0.Add(5 * time.Second))
+		resent := run(t, e, b, core.Execution{Key: execKey, Resend: true})
+		if resent.Status != core.StatusStartUnknown || resent.RetryAt != t0.Add(retryMin) || resent.Cause != "" || resent.Uncounted {
+			t.Errorf("resend outcome %+v, want start-unknown retried at %s", resent, t0.Add(retryMin))
+		}
+		e.clock.Set(resent.RetryAt)
+		retried := decodeStarted(t, run(t, e, b, after(resent)))
+		if retried.Session != session || retried.Run != first.Run {
+			t.Errorf("retry resumed %s/%s, want the held %s/%s", retried.Session, retried.Run, session, first.Run)
+		}
+		if n := k.started(); n != 1 {
+			t.Errorf("%d runs started, want 1", n)
+		}
+		for _, req := range calls[port.ResumeSession](k.Agent, "Resume") {
+			if req.Key != execKey {
+				t.Errorf("resume under %s, want %s", req.Key, execKey)
+			}
+		}
+	})
+
+	t.Run("first execution keeps the failure", func(t *testing.T) {
+		e := newEnv(t)
+		e.records.err = readFails
+		b := core.SessionBrief{Purpose: core.PurposeEngineerImplement, PlanVersion: 3, Task: "implement"}
+		if o := run(t, e, b, core.Execution{Key: execKey}); o.Status != core.StatusFailed {
+			t.Errorf("outcome %+v, want failed", o)
+		}
+		if n := len(calls[port.StartSession](e.agent, "Start")); n != 0 {
+			t.Errorf("%d starts, want none", n)
+		}
+	})
 }

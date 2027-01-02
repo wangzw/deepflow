@@ -541,7 +541,7 @@ func TestMaterialFiles(t *testing.T) {
 			t.Errorf("written %v, want the paths %v", got, want)
 		}
 		other := newEnv(t)
-		if _, o, err := other.starter(t).Start(tenantCtx(t), action(t, core.ActionStartReview, brief), "start/1/1", brief); err != nil || o != nil {
+		if _, o, err := other.starter(t).Start(tenantCtx(t), action(t, core.ActionStartReview, brief), core.Execution{Key: "start/1/1"}, brief); err != nil || o != nil {
 			t.Fatalf("Start = %+v, %v", o, err)
 		}
 		if _, ok := other.writtenFiles()[materialsDir("start/1/1")+"/review-brief.md"]; !ok || materialsDir("start/1/1") == dir {
