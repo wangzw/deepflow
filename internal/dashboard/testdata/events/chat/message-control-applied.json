@@ -1,0 +1,26 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 6,
+      "kind": "control",
+      "time": "2027-01-01T10:05:00Z",
+      "settled": true,
+      "text": "hold unit 13",
+      "html": "",
+      "user": null,
+      "reply": null,
+      "control": {
+        "key": "c-0002",
+        "control": "hold",
+        "target": "13",
+        "words": "hold unit 13",
+        "outcome": "applied",
+        "reason": ""
+      },
+      "tell": null,
+      "answer": null
+    }
+  }
+}

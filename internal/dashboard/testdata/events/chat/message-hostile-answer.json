@@ -1,0 +1,25 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 10,
+      "kind": "answer",
+      "time": "2027-01-01T10:32:00Z",
+      "settled": true,
+      "text": "",
+      "html": "<p>Use <b>CSV</b>.<img src=\"x\" onerror=\"globalThis.__pwned = 'html'\"></p>",
+      "user": null,
+      "reply": null,
+      "control": null,
+      "tell": null,
+      "answer": {
+        "session": "sess-9",
+        "session_label": null,
+        "item": "10",
+        "answers": 4,
+        "question": "Which <b>format</b>? <img src=\"x\" onerror=\"globalThis.__pwned = 'question'\">"
+      }
+    }
+  }
+}

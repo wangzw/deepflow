@@ -1,0 +1,35 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 15,
+      "kind": "answer",
+      "time": "2027-01-01T10:44:00Z",
+      "settled": true,
+      "text": "",
+      "html": "<p>Done.</p>",
+      "user": null,
+      "reply": null,
+      "control": null,
+      "tell": null,
+      "answer": {
+        "session": "sess-5",
+        "session_label": {
+          "id": "sess-5",
+          "kind": "other",
+          "item": {
+            "id": "10",
+            "kind": "task",
+            "project": "project-a",
+            "issue": null,
+            "title": "Export the audit log"
+          }
+        },
+        "item": "10",
+        "answers": 11,
+        "question": ""
+      }
+    }
+  }
+}

@@ -1,0 +1,141 @@
+/* Entries of an open conversation. */
+
+.chat-flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.chat-entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chat-entry {
+  min-inline-size: 0;
+}
+
+.chat-meta,
+.chat-relayed,
+.chat-line {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.chat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chat-time {
+  white-space: nowrap;
+}
+
+.chat-user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.chat-user > .chat-words {
+  max-inline-size: 85%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--accent-wash);
+  white-space: pre-wrap;
+}
+
+.chat-html > * + * {
+  margin-block-start: var(--space-2);
+}
+
+.chat-html ul {
+  padding-inline-start: var(--space-5);
+  list-style: disc;
+}
+
+.chat-html ol {
+  padding-inline-start: var(--space-5);
+  list-style: decimal;
+}
+
+.chat-html pre {
+  overflow-x: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  white-space: pre;
+}
+
+.chat-html blockquote,
+.chat-question {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--line);
+  color: var(--ink-2);
+}
+
+.chat-reply > .chat-meta {
+  margin-block-start: var(--space-1);
+}
+
+.chat-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+
+.chat-clamp {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.chat-warn > svg {
+  flex: none;
+  color: var(--warn);
+}
+
+.chat-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 3px solid var(--accent);
+  background: var(--surface-2);
+}
+
+.chat-answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.chat-answer-head > .chat-time {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+  font-weight: 400;
+}
+
+.chat-question {
+  font-size: var(--text-12);
+  white-space: pre-wrap;
+}

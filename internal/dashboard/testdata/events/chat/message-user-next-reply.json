@@ -1,0 +1,23 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 16,
+      "kind": "user",
+      "time": "2027-01-01T10:45:00Z",
+      "settled": false,
+      "text": "One more thing.",
+      "html": "",
+      "user": {
+        "key": "k-2",
+        "delivery": "next-reply",
+        "from_conversation": ""
+      },
+      "reply": null,
+      "control": null,
+      "tell": null,
+      "answer": null
+    }
+  }
+}

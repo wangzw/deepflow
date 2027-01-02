@@ -1,0 +1,29 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 12,
+      "kind": "tell",
+      "time": "2027-01-01T10:41:00Z",
+      "settled": true,
+      "text": "Are you there?",
+      "html": "",
+      "user": null,
+      "reply": null,
+      "control": null,
+      "tell": {
+        "key": "t-0003",
+        "session": "sess-4",
+        "session_label": {
+          "id": "sess-4",
+          "kind": "assistant",
+          "item": null
+        },
+        "outcome": "ended",
+        "reason": ""
+      },
+      "answer": null
+    }
+  }
+}

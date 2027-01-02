@@ -1,0 +1,26 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 13,
+      "kind": "control",
+      "time": "2027-01-01T10:42:00Z",
+      "settled": true,
+      "text": "pause the project",
+      "html": "",
+      "user": null,
+      "reply": null,
+      "control": {
+        "key": "c-0003",
+        "control": "pause",
+        "target": "",
+        "words": "pause the project",
+        "outcome": "",
+        "reason": ""
+      },
+      "tell": null,
+      "answer": null
+    }
+  }
+}

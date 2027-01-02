@@ -1,0 +1,25 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 11,
+      "kind": "tell",
+      "time": "2027-01-01T10:40:00Z",
+      "settled": true,
+      "text": "Please check the export.",
+      "html": "",
+      "user": null,
+      "reply": null,
+      "control": null,
+      "tell": {
+        "key": "t-0002",
+        "session": "sess-3",
+        "session_label": null,
+        "outcome": "handed-to-engine",
+        "reason": ""
+      },
+      "answer": null
+    }
+  }
+}
