@@ -565,6 +565,19 @@ func (l *Ledger) pendingsOf(id ids.ItemID) []port.PendingValue {
 	return out
 }
 
+// projectPendings returns the pending items about project itself, with no
+// item, in the order raised, answered and withdrawn ones included, as the
+// ledger's ProjectPendings does.
+func (l *Ledger) projectPendings(project ids.ProjectID) []port.PendingValue {
+	var out []port.PendingValue
+	for _, p := range l.pendings {
+		if p.Subject.Item == "" && p.Subject.Project == project {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // openWorkItems returns the work items of unit id that have not ended,
 // sorted.
 func (l *Ledger) openWorkItems(id ids.ItemID) []ids.ItemID {

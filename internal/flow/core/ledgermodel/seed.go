@@ -28,8 +28,10 @@ var _ modelcheck.LedgerModel = (*Ledger)(nil)
 // compared: they are computed from the events, which Seed writes from s.
 // Seed adds the valid submission when s does not list it. When there are
 // open review issues and s lists no return, Seed adds a return of the last
-// submission; if there is no submission at that point, Seed fails. l is
-// unchanged on failure.
+// submission; if there is no submission at that point, Seed fails. The
+// pending items about the project itself in s.ProjectView are stored as they
+// are; one about an item or another project makes Seed fail. l is unchanged
+// on failure.
 func (l *Ledger) Seed(s *core.Snapshot) error {
 	d := &seeder{l: New(), s: s, events: map[ids.EventID]bool{}}
 	if err := d.run(); err != nil {
@@ -44,7 +46,8 @@ func (l *Ledger) Seed(s *core.Snapshot) error {
 func (l *Ledger) Clone() modelcheck.LedgerModel { return l.fork() }
 
 // Fill sets the ledger values of every unit and task l holds in s, adding a
-// view for one s lacks, and the tasks of every report s holds.
+// view for one s lacks, the tasks of every report s holds, and the pending
+// items about s's project itself, answered and withdrawn ones included.
 func (l *Ledger) Fill(s *core.Snapshot) error {
 	if s.Units == nil {
 		s.Units = map[ids.ItemID]*core.UnitView{}
@@ -81,6 +84,7 @@ func (l *Ledger) Fill(s *core.Snapshot) error {
 	for id, r := range s.Reports {
 		r.Tasks = byReport[id]
 	}
+	s.ProjectView.Pendings = l.projectPendings(s.Project)
 	return nil
 }
 
@@ -148,6 +152,12 @@ func (d *seeder) run() error {
 		if err := d.constraints(d.s.Units[id].Ledger); err != nil {
 			return err
 		}
+	}
+	for _, p := range d.s.ProjectView.Pendings {
+		if p.Subject.Item != "" || p.Subject.Project != d.s.Project {
+			return fmt.Errorf("ledgermodel: cannot seed pending item %s: it is not about project %s itself", p.ID, d.s.Project)
+		}
+		d.l.pendings = append(d.l.pendings, p)
 	}
 	return d.verify(units, tasks)
 }

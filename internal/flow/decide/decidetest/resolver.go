@@ -18,12 +18,14 @@ import (
 // actions the world recorded, as the engine's router answers them from
 // flow's store and the ports: items as core.RelationsOf gives them, those it
 // does not give left out, as the ledger leaves out the items it does not
-// know; sessions and runs from s.Sessions and s.Runs; an action's object
-// from any recorded action, finished ones included, or else from an
-// unfinished advancing action s shows; an issue no item of the project has
-// is not the service's; the units whose close-out is unfinished are those
-// with a worktree, engine or train record. Any other lookup s and the
-// actions cannot answer is an error naming what it looked for.
+// know; sessions and runs from s.Sessions and s.Runs, where modelcheck's
+// routing stage shows the runs the world dropped as ended runs without an
+// outcome (modelcheck.RunSessions); an action's object from any recorded
+// action, finished ones included, or else from an unfinished advancing
+// action s shows; an issue no item of the project has is not the service's;
+// the units whose close-out is unfinished are those with a worktree, engine
+// or train record. Any other lookup s and the actions cannot answer is an
+// error naming what it looked for.
 func Resolver(s *core.Snapshot, actions []modelcheck.ActionRecord) core.Resolver {
 	return resolver{s: s, actions: actions}
 }

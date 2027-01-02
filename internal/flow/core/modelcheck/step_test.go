@@ -349,3 +349,73 @@ func TestTimePassesToDueTimes(t *testing.T) {
 		}
 	}
 }
+
+// TestRoutingShowsDroppedRuns processes a control naming a run the world
+// dropped: the routing stage's snapshot shows it as an ended run of its
+// session without an outcome, as agent answers about any run it began, while
+// the snapshot the registration reads and the world's own do not hold it.
+func TestRoutingShowsDroppedRuns(t *testing.T) {
+	w := newWorld(t)
+	first := dropFirstRun(t, w)
+	var routed, registered *core.Snapshot
+	m := quiet()
+	m.Stages.Routes = func(s *core.Snapshot, _ []modelcheck.ActionRecord, _ core.Input) ([]core.Route, error) {
+		routed = s
+		return []core.Route{{Table: core.TableUnits, Input: "fixture", Object: unitRef}}, nil
+	}
+	m.Stages.Register = func(s *core.Snapshot, _ core.Input, _ core.Route) (core.Plan, error) {
+		registered = s
+		return core.Plan{Row: row, Verdict: core.VerdictDiscard}, nil
+	}
+	in := coretest.Control(project, t0, "interrupt", flow.InterruptRun{Run: first})
+	w.Pending = append(w.Pending, in)
+	after := take(t, moves(t, m, w), delivery(in)).To
+	equal(t, "the dropped run as routing reads it", routed.Runs[first], &core.RunView{ID: first, Session: session, Ended: true})
+	if registered.Runs[first] != nil || after.Snapshot.Runs[first] != nil {
+		t.Errorf("run %s shown to the registration %v, in the world %v", first, registered.Runs[first], after.Snapshot.Runs[first])
+	}
+}
+
+// TestProcessShowsNamedActions processes the result of an action: the first
+// route is registered on a snapshot that holds the action record the input
+// names, For and status included and not finished, the second, after the
+// first wrote, on one that shows it finished, and the next stage reads no
+// action records.
+func TestProcessShowsNamedActions(t *testing.T) {
+	w := newWorld(t)
+	a := action(core.ActionCheckCredentials, "check")
+	a.Object, a.For = projectRef, "pending-1"
+	w.Actions = append(w.Actions, modelcheck.ActionRecord{Action: a, Phase: modelcheck.PhaseRecorded, Status: core.StatusDone, Tries: 1})
+	in := coretest.ActionResult(project, t0, a.Ref(), core.ActionOutcome{Status: core.StatusDone})
+	var seen []*core.ActionView
+	m := quiet()
+	m.Stages.Routes = func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) {
+		return []core.Route{{Table: core.TableUnits, Input: "first", Object: unitRef}, {Table: core.TableUnits, Input: "second", Object: unitRef}}, nil
+	}
+	m.Stages.Register = func(s *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
+		seen = append(seen, s.Actions[a.Key])
+		if r.Input == "first" {
+			return plan([]core.FlowWrite{core.EngineerItemWrite{Unit: unit, Item: core.EngineerItem{Kind: flow.EngineerItemWorkUnfinished, Since: t0}}}), nil
+		}
+		return core.Plan{Row: row, Verdict: core.VerdictDiscard}, nil
+	}
+	var next []map[ids.IdempotencyKey]*core.ActionView
+	m.Stages.Next = func(s *core.Snapshot, _ core.ObjectRef) (core.Next, bool, error) {
+		next = append(next, s.Actions)
+		return core.Next{}, false, nil
+	}
+	w.Pending = append(w.Pending, in)
+	after := take(t, moves(t, m, w), delivery(in)).To
+	view := core.ActionView{Ref: a.Ref(), For: "pending-1", Status: core.StatusDone}
+	finished := view
+	finished.Finished = true
+	equal(t, "the action record each route read", seen, []*core.ActionView{&view, &finished})
+	for _, got := range next {
+		if len(got) > 0 {
+			t.Errorf("the next stage read action records %v", got)
+		}
+	}
+	if len(after.Snapshot.Actions) > 0 {
+		t.Errorf("the world keeps action records %v", after.Snapshot.Actions)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/decide/credentials"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -43,13 +44,15 @@ const (
 // A start decodes its brief and begins a run with World.BeginRun: on the
 // brief's session, or on a new session when the brief names none. The new
 // session's identifier comes from the action's key and the execution's
-// failures, the run's from the key and the outcomes recorded before, so
-// equal histories give equal identifiers; a resend begins nothing, as agent
-// returns the run it began. The start ends done, its data a
-// core.SessionStarted with the session, the run and the brief's purpose,
-// plan version and carried items; with no sandbox place, while its run has
-// not ended, which ends the run as never started; or with its result
-// unknown. Until it ends done or without a place, the session and run it
+// failures, the run's from the key, the session and the outcomes recorded
+// before, so equal histories give equal identifiers and a run identifier
+// names one session in every world (modelcheck.RunSessions), though one key
+// may start a new session in one world and resume a session in another; a
+// resend begins nothing, as agent returns the run it began. The start ends
+// done, its data a core.SessionStarted with the session, the run and the
+// brief's purpose, plan version and carried items; with no sandbox place,
+// while its run has not ended, which ends the run as never started; or with
+// its result unknown. Until it ends done or without a place, the session and run it
 // began are kept in World.Env under "decidetest.start <key>".
 //
 // stop-run ends done and marks the run as asked to stop, a run the world no
@@ -85,10 +88,11 @@ func beginStart(w *modelcheck.World, r modelcheck.ActionRecord) error {
 		return err
 	}
 	of, _ := modelcheck.SessionOf(r.Action)
-	session, run := b.Session, derived[ids.RunID](r.Action.Key, "run", r.Tries)
+	session := b.Session
 	if session == "" {
 		session = derived[ids.SessionID](r.Action.Key, "session", r.Failures)
 	}
+	run := derived[ids.RunID](r.Action.Key, "run "+string(session), r.Tries)
 	if err := w.BeginRun(session, of, run, b.Submission); err != nil {
 		return err
 	}
@@ -127,7 +131,7 @@ func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.
 			Class:   ClassNoSandboxPlace,
 			Effect: func(w *modelcheck.World) error {
 				delete(w.Env, startEnv(key))
-				return notStarted(w, session, run)
+				return notStarted(w, session, run, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity})
 			},
 		})
 	}
@@ -135,14 +139,14 @@ func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.
 	return append(out, modelcheck.Outcome{Outcome: unknown, Class: ClassStartUnknown})
 }
 
-// notStarted ends run as never started: agent records no run change for it,
-// so no input follows, and the object no longer shows the run.
-func notStarted(w *modelcheck.World, session ids.SessionID, run ids.RunID) error {
+// notStarted ends run as never started with o: agent records no run change
+// for it, so no input follows, and the object no longer shows the run.
+func notStarted(w *modelcheck.World, session ids.SessionID, run ids.RunID, o port.Outcome) error {
 	of := w.Sessions[session]
 	if w.Runs[of] == run {
 		delete(w.Runs, of)
 	}
-	if _, err := w.EndRun(run, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity}); err != nil {
+	if _, err := w.EndRun(run, o); err != nil {
 		return err
 	}
 	for s := range w.Runs {
@@ -278,5 +282,91 @@ func runEvent(id ids.RunID, e runEnd) modelcheck.Event {
 		}
 		in, err := w.EndRun(id, o)
 		return []core.Input{in}, err
+	}}
+}
+
+// The budget classes of the refusals StartRefusals adds: a start the
+// sandbox backend did not take and an engineer's start that found
+// credentials missing.
+const (
+	ClassBackendUnreachable = "backend-unreachable"
+	ClassCredentialsMissing = "credentials-missing"
+)
+
+// StartRefusals returns the models of SessionStarts with two more ways a
+// start that began a run may end, as the start handler returns them when
+// agent did not start it, each ending that run as never started for its
+// reason: the sandbox backend unreachable, under ClassBackendUnreachable,
+// and, for start-engineer while missing gives names, those credentials
+// missing, under ClassCredentialsMissing, the names sorted and each once in
+// the outcome's core.CredentialsMissing; such a start does not end done, as
+// the credentials are read before the command starts. missing nil finds none
+// missing. A resend after a start result unknown is not refused.
+func StartRefusals(missing func(w *modelcheck.World, r modelcheck.ActionRecord) []string) map[core.ActionKind]modelcheck.ActionModel {
+	models := SessionStarts()
+	for kind, m := range models {
+		if !kind.Props().StartsSession {
+			continue
+		}
+		m.Outcomes = func(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
+			out, refused := startOutcomes(w, r), refusals(w, r, missing)
+			if slices.ContainsFunc(refused, func(o modelcheck.Outcome) bool { return o.Outcome.Status == core.StatusCredentialsMissing }) {
+				out = slices.DeleteFunc(out, func(o modelcheck.Outcome) bool { return o.Outcome.Status == core.StatusDone })
+			}
+			return append(out, refused...)
+		}
+		models[kind] = m
+	}
+	return models
+}
+
+// refusals returns the refusals of StartRefusals for the start r, none when
+// it began no run that has not ended or is a resend after a start result
+// unknown.
+func refusals(w *modelcheck.World, r modelcheck.ActionRecord, missing func(*modelcheck.World, modelcheck.ActionRecord) []string) []modelcheck.Outcome {
+	key := r.Action.Key
+	s, rid, ok := strings.Cut(w.Env[startEnv(key)], " ")
+	session, run := ids.SessionID(s), ids.RunID(rid)
+	if a, known := w.Agent.Runs[run]; !ok || !known || a.Outcome != nil || r.Status == core.StatusStartUnknown {
+		return nil
+	}
+	refuse := func(o core.ActionOutcome, class string, reason port.NotStartedReason, names []string) modelcheck.Outcome {
+		o.Detail = "not started: " + string(reason)
+		return modelcheck.Outcome{Outcome: o, Class: class, Effect: func(w *modelcheck.World) error {
+			delete(w.Env, startEnv(key))
+			return notStarted(w, session, run, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: reason, MissingCredentials: names})
+		}}
+	}
+	out := []modelcheck.Outcome{refuse(core.ActionOutcome{Status: core.StatusSandboxBackendUnreachable, Cause: "sandbox-backend"},
+		ClassBackendUnreachable, port.NotStartedBackendUnreachable, nil)}
+	if missing == nil || r.Action.Kind != core.ActionStartEngineer {
+		return out
+	}
+	names := slices.Compact(slices.Sorted(slices.Values(missing(w, r))))
+	if len(names) == 0 {
+		return out
+	}
+	data, err := core.EncodeCredentialsMissing(names)
+	if err != nil {
+		return out
+	}
+	return append(out, refuse(core.ActionOutcome{Status: core.StatusCredentialsMissing, Data: data, Cause: "credential:" + names[0]},
+		ClassCredentialsMissing, port.NotStartedCredentialsMissing, names))
+}
+
+// CredentialChecks returns the model of check-credentials: an execution ends
+// done, its data, as credentials.EncodeCheckResult gives it, the names of
+// the action's payload that missing finds missing, none when it finds none.
+func CredentialChecks(missing func(w *modelcheck.World, names []string) []string) modelcheck.ActionModel {
+	return modelcheck.ActionModel{Outcomes: func(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
+		list, err := credentials.DecodeCheck(r.Action)
+		found := []string{}
+		if err == nil {
+			found = append(found, missing(w, list)...)
+		}
+		data, derr := credentials.EncodeCheckResult(found)
+		return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone, Data: data}, Effect: func(*modelcheck.World) error {
+			return cmp.Or(err, derr)
+		}}}
 	}}
 }

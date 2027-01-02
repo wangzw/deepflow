@@ -320,3 +320,49 @@ func TestWorldKeyDropsSpentRuns(t *testing.T) {
 		t.Error("histories with different counts give equal keys")
 	}
 }
+
+// dropFirstRun begins and ends two runs of the engineer's session, the first
+// with a valid result and the second without one, so the world drops the
+// first (TestWorldKeyDropsSpentRuns), and returns the first.
+func dropFirstRun(t *testing.T, w *modelcheck.World) ids.RunID {
+	t.Helper()
+	first, second := runID(1), runID(2)
+	begin(t, w, session, engineer, first)
+	end(t, w, first, validOutcome(t))
+	begin(t, w, session, engineer, second)
+	end(t, w, second, port.Outcome{Kind: port.OutcomeInvalidResult})
+	if w.Snapshot.Runs[first] != nil {
+		t.Fatalf("the world keeps run %s", first)
+	}
+	return first
+}
+
+// TestRunSessionsOutlastDroppedRuns checks the record of the runs' sessions:
+// a run the world dropped stays in it, a copy of the world shares it, the
+// key leaves it out, and beginning a run of another session under a
+// recorded identifier panics, naming both sessions.
+func TestRunSessionsOutlastDroppedRuns(t *testing.T) {
+	w := newWorld(t)
+	first := dropFirstRun(t, w)
+	if got, ok := w.Began.Session(first); !ok || got != session {
+		t.Fatalf("the record gives run %s to session %q, %v", first, got, ok)
+	}
+	key := w.AppendKey(nil)
+	c := w.Clone()
+	begin(t, c, session, engineer, runID(3))
+	if got, ok := w.Began.Session(runID(3)); !ok || got != session {
+		t.Errorf("a run its copy began is not in the world's record: %q, %v", got, ok)
+	}
+	if !bytes.Equal(w.AppendKey(nil), key) {
+		t.Error("the key changed with the record")
+	}
+
+	other := ids.SessionID("0190a0b2-0000-7000-8000-0000000000b7")
+	defer func() {
+		msg := fmt.Sprint(recover())
+		if !strings.Contains(msg, string(session)) || !strings.Contains(msg, string(other)) {
+			t.Errorf("beginning run %s in a second session: panic %q", first, msg)
+		}
+	}()
+	_ = w.BeginRun(other, engineer, first, "")
+}

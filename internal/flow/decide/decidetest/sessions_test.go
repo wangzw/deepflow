@@ -9,6 +9,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/decide/credentials"
 	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -267,4 +268,148 @@ func TestSessionRunsOutcomes(t *testing.T) {
 		want = append(want, ending{"", port.OutcomeStopped, string(kinds.KindEngineerBlocked)})
 	}
 	equal(t, "ends after a stop was asked", ends(asked), want)
+}
+
+// refusedMoves begins the start a on a world with a unit implementing and
+// returns the moves that end it under the models StartRefusals(missing)
+// gives, by label.
+func refusedMoves(t *testing.T, a core.Action, missing func(*modelcheck.World, modelcheck.ActionRecord) []string) map[string]modelcheck.Move {
+	t.Helper()
+	m := sessionModel()
+	m.Actions = decidetest.StartRefusals(missing)
+	w, begin, _ := recorded(t, newWorld(t, coretest.WithUnit(unit, flow.UnitImplementing)), a)
+	w.Budgets = map[string]int{decidetest.ClassBackendUnreachable: 1, decidetest.ClassCredentialsMissing: 1}
+	var begun *modelcheck.World
+	must(t, m.Moves(w, func(mv modelcheck.Move) {
+		if mv.Label == begin {
+			begun = mv.To
+		}
+	}))
+	if begun == nil {
+		t.Fatalf("no move %q", begin)
+	}
+	out := map[string]modelcheck.Move{}
+	must(t, m.Moves(begun, func(mv modelcheck.Move) { out[mv.Label] = mv }))
+	return out
+}
+
+// TestStartRefusals checks the two refusals StartRefusals adds to a start:
+// the sandbox backend unreachable and, for an engineer's start only, the
+// credentials missing, each under its budget class, with the outcome the
+// start handler gives, and with the run it began ended as never started for
+// that reason, so the unit no longer shows a run. A start whose credentials
+// are missing does not end done.
+func TestStartRefusals(t *testing.T) {
+	payload, err := core.EncodeSessionBrief(core.SessionBrief{Purpose: core.PurposeEngineerImplement})
+	must(t, err)
+	a := core.Action{Kind: core.ActionStartEngineer, Project: project, Object: unitRef, Key: "start-engineer/1", Payload: payload}
+	prefix := "end " + string(a.Kind) + " " + string(a.Key) + " "
+	missing := func(*modelcheck.World, modelcheck.ActionRecord) []string { return []string{"B", "A", "B"} }
+	moves := refusedMoves(t, a, missing)
+	data, err := core.EncodeCredentialsMissing([]string{"A", "B"})
+	must(t, err)
+	for _, c := range []struct {
+		status core.ActionStatus
+		class  string
+		want   core.ActionOutcome
+		run    port.Outcome
+	}{
+		{
+			core.StatusSandboxBackendUnreachable, decidetest.ClassBackendUnreachable,
+			core.ActionOutcome{Status: core.StatusSandboxBackendUnreachable, Detail: "not started: backend_unreachable", Cause: "sandbox-backend"},
+			port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedBackendUnreachable},
+		},
+		{
+			core.StatusCredentialsMissing, decidetest.ClassCredentialsMissing,
+			core.ActionOutcome{Status: core.StatusCredentialsMissing, Detail: "not started: credentials_missing", Data: data, Cause: "credential:A"},
+			port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedCredentialsMissing, MissingCredentials: []string{"A", "B"}},
+		},
+	} {
+		mv, ok := moves[prefix+string(c.status)]
+		if !ok {
+			t.Errorf("no move ends the start %s", c.status)
+			continue
+		}
+		var runs []port.Outcome
+		for _, r := range mv.To.Agent.Runs {
+			if r.Outcome != nil {
+				runs = append(runs, *r.Outcome)
+			}
+		}
+		equal(t, string(c.status)+": class, outcome, run, unit's run", []any{mv.Class, result(t, mv.To), runs, runState(mv.To, unitRef)},
+			[]any{c.class, c.want, []port.Outcome{c.run}, flow.RunNone})
+	}
+
+	if _, ok := moves[prefix+string(core.StatusDone)]; ok {
+		t.Error("a start whose credentials are missing ends done")
+	}
+	none := refusedMoves(t, a, nil)
+	if _, ok := none[prefix+string(core.StatusCredentialsMissing)]; ok {
+		t.Error("a start ends with credentials missing while none are")
+	}
+	if _, ok := none[prefix+string(core.StatusDone)]; !ok {
+		t.Error("a start whose credentials are all there does not end done")
+	}
+	review := a
+	review.Kind, review.Key = core.ActionStartReview, "start-review/1"
+	review.Payload, err = core.EncodeSessionBrief(core.SessionBrief{Purpose: core.PurposeReview, Submission: coretest.Submission, PlanVersion: 1})
+	must(t, err)
+	if _, ok := refusedMoves(t, review, missing)["end "+string(review.Kind)+" "+string(review.Key)+" "+string(core.StatusCredentialsMissing)]; ok {
+		t.Error("a review's start ends with credentials missing")
+	}
+}
+
+// TestCredentialChecks executes a check-credentials action: it ends done,
+// its data the names of its payload the model finds missing, none when it
+// finds every name.
+func TestCredentialChecks(t *testing.T) {
+	a := credentials.CheckAction(project, "pending-1", []string{"A", "B"})
+	for _, c := range []struct {
+		missing []string
+		want    string
+	}{{[]string{"B"}, `{"names":["B"]}`}, {nil, `{"names":[]}`}} {
+		var asked []string
+		m := sessionModel()
+		m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionCheckCredentials: decidetest.CredentialChecks(func(_ *modelcheck.World, names []string) []string {
+			asked = names
+			return c.missing
+		})}
+		w, begin, end := recorded(t, newWorld(t), a)
+		var begun, done *modelcheck.World
+		must(t, m.Moves(w, func(mv modelcheck.Move) {
+			if mv.Label == begin {
+				begun = mv.To
+			}
+		}))
+		must(t, m.Moves(begun, func(mv modelcheck.Move) {
+			if mv.Label == end+string(core.StatusDone) {
+				done = mv.To
+			}
+		}))
+		if done == nil {
+			t.Fatal("the check does not end done")
+		}
+		got := result(t, done)
+		equal(t, "names asked, data", []any{asked, string(got.Data)}, []any{[]string{"A", "B"}, c.want})
+	}
+}
+
+// TestStartRunsNameTheirSession begins, in two worlds, starts under one key
+// whose briefs differ in the session: one starts a new session, the other
+// resumes the unit's engineer. Each run belongs to its own session, so the
+// two runs have different identifiers, as a run of agent never changes its
+// session.
+func TestStartRunsNameTheirSession(t *testing.T) {
+	var runs []ids.RunID
+	for _, session := range []ids.SessionID{"", engineer} {
+		payload, err := core.EncodeSessionBrief(core.SessionBrief{Purpose: core.PurposeEngineerImplement, Session: session})
+		must(t, err)
+		a := core.Action{Kind: core.ActionStartEngineer, Project: project, Object: unitRef, Key: "start-engineer/1", Payload: payload}
+		w, begin, _ := recorded(t, newWorld(t, coretest.WithUnit(unit, flow.UnitImplementing), coretest.WithSession(engineer, port.SessionKindEngineer, unitRef)), a)
+		_, run := runOf(t, take(t, w, begin), port.SessionKindEngineer, unitRef)
+		runs = append(runs, run)
+	}
+	if runs[0] == runs[1] {
+		t.Errorf("the runs of a new session and of the resumed one are both %s", runs[0])
+	}
 }

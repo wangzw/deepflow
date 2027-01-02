@@ -22,6 +22,70 @@ type Agent struct {
 	Runs     map[ids.RunID]AgentRun
 }
 
+// RunSessions records the session of every run the worlds of one
+// exploration began, for the routing stage, which asks about runs the worlds
+// no longer keep (showSessions) as the router asks agent about any run. A
+// run's identifier comes from the key of the action that started it, and
+// that action fixes the session, so a run has the same session in every
+// world: the record is shared by a world and its copies and left out of the
+// key.
+type RunSessions struct{ runs map[ids.RunID]ids.SessionID }
+
+// Session returns the session of run and whether the record holds run.
+func (t *RunSessions) Session(run ids.RunID) (ids.SessionID, bool) {
+	if t == nil {
+		return "", false
+	}
+	s, ok := t.runs[run]
+	return s, ok
+}
+
+// began records that run is a run of session, creating the record on the
+// first run. It panics when the record holds run under another session,
+// which would make the record unsound.
+func (w *World) began(run ids.RunID, session ids.SessionID) {
+	if w.Began == nil {
+		w.Began = &RunSessions{}
+	}
+	if s, ok := w.Began.runs[run]; ok && s != session {
+		panic(fmt.Sprintf("modelcheck: run %s began in session %s and in session %s", run, s, session))
+	}
+	put(&w.Began.runs, run, session)
+}
+
+// routing returns s as the routing stage reads it: each run the record holds
+// that s does not, of a session s holds, is shown as an ended run of that
+// session without an outcome. s itself is not changed.
+func (w *World) routing(s *core.Snapshot) *core.Snapshot {
+	var c *core.Snapshot
+	for run, session := range w.Began.all() {
+		if s.Runs[run] != nil || s.Sessions[session] == nil {
+			continue
+		}
+		if c == nil {
+			x := *s
+			x.Runs = maps.Clone(s.Runs)
+			if x.Runs == nil {
+				x.Runs = map[ids.RunID]*core.RunView{}
+			}
+			c = &x
+		}
+		c.Runs[run] = &core.RunView{ID: run, Session: session, Ended: true}
+	}
+	if c == nil {
+		return s
+	}
+	return c
+}
+
+// all returns the runs the record holds by identifier, nil for no record.
+func (t *RunSessions) all() map[ids.RunID]ids.SessionID {
+	if t == nil {
+		return nil
+	}
+	return t.runs
+}
+
 // AgentSession is one session as agent records it.
 type AgentSession struct {
 	// Of is the session's role and object.
@@ -76,6 +140,8 @@ func roleOf(k port.SessionKind) (Role, bool) {
 // every other run. It returns an error for a role the engine does not
 // manage, an ended session, a session registered with another role or
 // object, or a run identifier the world holds; the world is then unchanged.
+// It records the run's session in w.Began and panics when w.Began holds the
+// run under another session.
 func (w *World) BeginRun(session ids.SessionID, of Session, run ids.RunID, submission ids.SubmissionID) error {
 	rec, known := w.Agent.Sessions[session]
 	if !known {
@@ -93,6 +159,7 @@ func (w *World) BeginRun(session ids.SessionID, of Session, run ids.RunID, submi
 	case inUse:
 		return fmt.Errorf("run %s is in use", run)
 	}
+	w.began(run, session)
 	rec.Runs = append(slices.Clip(rec.Runs), run)
 	put(&w.Agent.Sessions, session, rec)
 	put(&w.Agent.Runs, run, AgentRun{Session: session, Submission: submission, StartedAt: w.Snapshot.Now})
@@ -166,10 +233,11 @@ func (w *World) StopAsked(run ids.RunID) error {
 	return nil
 }
 
-// seedAgent takes the snapshot's sessions and runs as agent's records. A run
-// not ended is in progress and in w.Runs. A session's runs began in the
-// order of their start times, its latest run last among equal ones and then
-// by identifier, and its ended runs ended in that order. A session of a kind
+// seedAgent takes the snapshot's sessions and runs as agent's records, each
+// run's session also in w.Began. A run not ended is in progress and in
+// w.Runs. A session's runs began in the order of their start times, its
+// latest run last among equal ones and then by identifier, and its ended
+// runs ended in that order. A session of a kind
 // the engine does not manage, the assistant's, a run of a session the
 // snapshot lacks, a run whose Ended and Outcome disagree and a second run in
 // progress of one session are errors.
@@ -202,6 +270,7 @@ func (w *World) seedAgent() error {
 		case r.Ended != (r.Outcome != nil):
 			return fmt.Errorf("run %s ended %v with outcome %v", r.ID, r.Ended, r.Outcome)
 		}
+		w.began(r.ID, r.Session)
 		rec.Runs = append(rec.Runs, r.ID)
 		put(&w.Agent.Runs, r.ID, AgentRun{Session: r.Session, StartedAt: r.StartedAt, Outcome: cloneOf(r.Outcome), StopAsked: r.StopAsked})
 		if r.Ended {

@@ -25,8 +25,9 @@ type LedgerModel interface {
 	// "账的变化"). After an error the model is unchanged.
 	Apply(w port.LedgerWrite, now time.Time) (port.WriteResult, []port.LedgerChange, error)
 	// Fill sets the ledger values in s: the Ledger of each unit and task the
-	// model holds, adding a view for one s lacks, and the Tasks of each
-	// report s holds.
+	// model holds, adding a view for one s lacks, the Tasks of each report s
+	// holds, and the project's pending items about itself, answered and
+	// withdrawn ones included (ProjectView.Pendings).
 	Fill(s *core.Snapshot) error
 	// Clone returns a copy that shares no mutable state with the model.
 	Clone() LedgerModel
@@ -78,6 +79,10 @@ type World struct {
 	Agent Agent
 	// Records are flow's records the snapshot does not carry.
 	Records Records
+	// Began is the session of every run the worlds of the exploration began,
+	// shared by a world and its copies and left out of the key
+	// (RunSessions).
+	Began *RunSessions
 }
 
 // Numbers are the largest numbers flow's store has given in each numbering
@@ -185,9 +190,10 @@ type DeliveryRef struct {
 // NewWorld returns the world of s, holding a copy of s, with l seeded from
 // s's ledger values, the numbers from the largest ones s shows, and agent's
 // records and the stall records from s's sessions, runs and stall views
-// (seedAgent, seedStalls).
+// (seedAgent, seedStalls), and a record of the runs' sessions that every
+// world explored from it shares.
 func NewWorld(s *core.Snapshot, l LedgerModel) (*World, error) {
-	w := &World{Snapshot: cloneOf(s), Ledger: l, Numbers: numbersOf(s)}
+	w := &World{Snapshot: cloneOf(s), Ledger: l, Numbers: numbersOf(s), Began: &RunSessions{}}
 	if err := l.Seed(w.Snapshot); err != nil {
 		return nil, fmt.Errorf("seeding the ledger: %w", err)
 	}
@@ -241,7 +247,8 @@ func (w *World) seedStalls() error {
 	return nil
 }
 
-// Clone returns a copy of w that shares no mutable state with it.
+// Clone returns a copy of w that shares no mutable state with it, except
+// w.Began, which the copies of a world share.
 func (w *World) Clone() *World {
 	c := *w
 	fixWorld()(reflect.ValueOf(&c).Elem())

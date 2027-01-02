@@ -19,7 +19,8 @@ var timeType = reflect.TypeFor[time.Time]()
 // their encodings, since any of them may be processed next; nil and empty
 // are alike. The records beside the snapshot are left out, except which
 // requirements are withdrawn, the keys of the open stall records in order
-// and when each delivery was first written.
+// and when each delivery was first written; so is the sessions' record of
+// the runs begun (RunSessions).
 func (w *World) AppendKey(buf []byte) []byte {
 	v := reflect.ValueOf(w).Elem()
 	for _, f := range worldKeyFields() {

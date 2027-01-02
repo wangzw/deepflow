@@ -8,6 +8,9 @@
 // caller. SessionStarts models the actions that start or resume a session,
 // ask a run to stop and end a session; SessionRuns is the source of the ends
 // of the runs in progress, the valid results coming from the caller.
+// StartRefusals adds the starts the sandbox backend refuses and those that
+// find credentials missing; CredentialChecks models reading the credential
+// directory again.
 //
 // Two stand-ins take the place of rules the engine does not register yet; a
 // property checked on a rule that relies on one is not checked on the

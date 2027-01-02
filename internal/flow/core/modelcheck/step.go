@@ -19,7 +19,9 @@ type Stages struct {
 	// Routes maps an input to its registrations, normally core.RouteInput
 	// with a resolver over the snapshot and the actions the world recorded,
 	// finished ones included, as flow's store keeps them; it does not
-	// change actions.
+	// change actions. The snapshot also shows the runs the exploration
+	// began that it no longer keeps, of sessions it holds, as ended runs
+	// without an outcome (RunSessions), as agent answers about any run.
 	Routes func(s *core.Snapshot, actions []ActionRecord, in core.Input) ([]core.Route, error)
 	// Register returns the plan of one route, normally
 	// (*core.Rules).Register; an error matching core.ErrNoRule is a cell
@@ -69,16 +71,21 @@ type Step struct {
 // routes the input and registers it route by route on the snapshot read
 // before, each plan applied before the next route and the snapshot read
 // again after a route that wrote or stalled, works out what the input
-// re-decides and applies the next steps of those objects.
+// re-decides and applies the next steps of those objects. The
+// registration's reads hold the action records the input names
+// (core.Names), as the loader reads them; the next stage's read holds none.
 func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
+	named := core.Names(in).Actions
+	w.Snapshot.Actions = w.namedActions(named)
 	step := &Step{Input: in, Before: cloneOf(w.Snapshot)}
 	var out Applied
 	w.endRun(in)
 	w.finishResult(in, &out)
-	routes, err := st.Routes(step.Before, w.Actions, in)
+	w.Snapshot.Actions = w.namedActions(named)
+	routes, err := st.Routes(w.routing(step.Before), w.Actions, in)
 	if err != nil {
 		return nil, fmt.Errorf("routing input %s: %w", in.Kind, err)
 	}
@@ -115,6 +122,7 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 		step.Plans[i] = p
 		stale = p.Verdict == core.VerdictStall || len(p.Ledger)+len(p.Bound)+len(p.Flow)+len(p.Actions) > 0
 	}
+	w.Snapshot.Actions = nil
 	step.Registered = core.Registered{Flow: out.Flow, Actions: out.Actions, Changed: out.Changed}
 	if st.Decided == nil {
 		step.Objects = w.openObjects()
@@ -125,6 +133,19 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 		}
 	}
 	return step, w.nextStage(st, step)
+}
+
+// namedActions returns the recorded actions whose keys are in keys as the
+// loader reads the action records an input names, nil for none.
+func (w *World) namedActions(keys []ids.IdempotencyKey) map[ids.IdempotencyKey]*core.ActionView {
+	var out map[ids.IdempotencyKey]*core.ActionView
+	for _, key := range keys {
+		if i := w.action(key); i >= 0 {
+			r := w.Actions[i]
+			put(&out, key, &core.ActionView{Ref: r.Action.Ref(), For: r.Action.For, Status: r.Status, Finished: r.Phase == PhaseFinished})
+		}
+	}
+	return out
 }
 
 // nextStage works out the next step of each of step's objects on one

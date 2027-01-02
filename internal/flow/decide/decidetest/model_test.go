@@ -237,3 +237,66 @@ func sessionSupportScenario(t testing.TB) modelcheck.Scenario {
 		},
 	}
 }
+
+// TestModelRoutesDroppedRuns processes, on a world that dropped the first of
+// two ended runs of the unit's engineer, an interrupt and a termination of
+// that run and the user's answer to a pending item it raised: each is routed
+// and registered as on the snapshot that still holds the run.
+func TestModelRoutesDroppedRuns(t *testing.T) {
+	const (
+		first   ids.RunID     = "0190a0b2-0000-7000-8000-0000000000d3"
+		pending ids.PendingID = "0190a0b2-0000-7000-8000-0000000000d4"
+	)
+	valid := &port.Outcome{Kind: port.OutcomeValidResult}
+	s := coretest.NewSnapshot(project, t0,
+		coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
+			u.Ledger.Pendings = []port.PendingValue{{
+				ID: pending, Subject: port.PendingSubject{Project: project, Item: unit}, Kind: port.PendingKindDecision, Raiser: first,
+			}}
+		}),
+		coretest.WithSession(engineer, port.SessionKindEngineer, unitRef),
+		coretest.WithSessionRun(engineer, first, func(r *core.RunView) { r.StartedAt, r.Ended, r.Outcome = t0.Add(-2*time.Hour), true, valid }),
+		coretest.WithSessionRun(engineer, engineerRun, func(r *core.RunView) { r.StartedAt, r.Ended, r.Outcome = t0.Add(-time.Hour), true, valid }),
+	)
+	r := &core.Rules{}
+	for _, row := range []core.TableInput{rowStop, "engineer 的待定事项和用户的答复"} {
+		must(t, r.Units.Add(row, flow.UnitImplementing, core.WhereGeneral, fixtureRow(string(row)), func(*core.Snapshot, core.Input, core.ObjectRef) core.Plan {
+			return core.Plan{Row: fixtureRow(string(row)), Verdict: core.VerdictDiscard}
+		}))
+	}
+	st := decidetest.Stages(r, nil)
+	m := &modelcheck.Model{Stages: st}
+	for _, in := range []core.Input{
+		coretest.Control(project, t0, "interrupt", flow.InterruptRun{Run: first}),
+		coretest.Control(project, t0, "terminate", flow.TerminateRun{Run: first}),
+		coretest.Control(project, t0, "answer", flow.AnswerPending{Pending: pending, Choice: "continue"}),
+	} {
+		t.Run(string(in.Kind), func(t *testing.T) {
+			w, err := modelcheck.NewWorld(s, quietLedger{})
+			must(t, err)
+			if w.Snapshot.Runs[first] != nil {
+				t.Fatalf("the world keeps run %s", first)
+			}
+			routes, err := core.RouteInput(in, decidetest.Resolver(s, nil))
+			must(t, err)
+			var plans []core.Plan
+			for _, route := range routes {
+				p, err := r.Register(s, in, route)
+				must(t, err)
+				plans = append(plans, p)
+			}
+			w.Pending = []core.Input{in}
+			var step *modelcheck.Step
+			must(t, m.Moves(w, func(mv modelcheck.Move) {
+				if mv.Step != nil && mv.Step.Before != nil {
+					step = mv.Step
+				}
+			}))
+			if step == nil {
+				t.Fatal("the input was not processed")
+			}
+			equal(t, "routes", step.Routes, routes)
+			equal(t, "plans", step.Plans, plans)
+		})
+	}
+}

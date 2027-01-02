@@ -1,6 +1,7 @@
 package ledgermodel
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -219,6 +220,12 @@ func TestSeedRefuses(t *testing.T) {
 			s.Units[unitID].Ledger.Waits[0].CounterpartKind = ""
 			s.Units[unitID].Ledger.Waits[0].Dependency.Counterpart = "zz"
 		},
+		"project pending item about an item": func(s *core.Snapshot) {
+			s.ProjectView.Pendings = []port.PendingValue{{ID: "q", Subject: port.PendingSubject{Project: "p", Item: unitID}}}
+		},
+		"project pending item of another project": func(s *core.Snapshot) {
+			s.ProjectView.Pendings = []port.PendingValue{{ID: "q", Subject: port.PendingSubject{Project: "other", Credential: "NPM"}}}
+		},
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -361,5 +368,62 @@ func TestSeedInModelWorld(t *testing.T) {
 	c := w.Clone()
 	if string(c.AppendKey(nil)) != string(w.AppendKey(nil)) {
 		t.Error("a cloned world has another key")
+	}
+}
+
+// TestFillProjectPendings seeds a pending item about the project itself and
+// raises another and one about a unit: Fill lists the two about the project
+// in the order raised, and still both, with the answer and the withdrawal,
+// once one is answered and the other withdrawn, as the ledger's
+// ProjectPendings does.
+func TestFillProjectPendings(t *testing.T) {
+	seededItem := port.PendingValue{
+		ID: "q-seeded", Subject: port.PendingSubject{Project: "p", Credential: "NPM"},
+		Kind: port.PendingKindBlocker, Stops: port.PendingStopsAction, RaisedAt: t0,
+	}
+	s := coretest.NewSnapshot("p", t0, coretest.WithUnit(unitID, flow.UnitImplementing),
+		coretest.WithProjectView(func(v *core.ProjectView) { v.Pendings = []port.PendingValue{seededItem} }))
+	l, out := seeded(t, s)
+	if !reflect.DeepEqual(out.ProjectView.Pendings, []port.PendingValue{seededItem}) {
+		t.Fatalf("pending items after Seed = %+v", out.ProjectView.Pendings)
+	}
+	raise := func(subject port.PendingSubject) ids.PendingID {
+		t.Helper()
+		r, _, err := l.Apply(port.RaisePending{
+			Subject: subject, Kind: port.PendingKindBlocker, Stops: port.PendingStopsAction,
+			Question: "placed?", Background: "missing", Options: []string{"placed"}, By: by,
+		}, t0)
+		if err != nil {
+			t.Fatalf("raise: %v", err)
+		}
+		return r.Pending
+	}
+	raised := raise(port.PendingSubject{Project: "p", Credential: "PIP"})
+	raise(port.PendingSubject{Project: "p", Item: unitID})
+	if err := l.Fill(out); err != nil {
+		t.Fatal(err)
+	}
+	var got []ids.PendingID
+	for _, p := range out.ProjectView.Pendings {
+		got = append(got, p.ID)
+	}
+	if !slices.Equal(got, []ids.PendingID{seededItem.ID, raised}) {
+		t.Fatalf("pending items about the project = %v", got)
+	}
+	want := slices.Clone(out.ProjectView.Pendings)
+	answeredAt := t0.Add(time.Minute)
+	want[0].Answered, want[0].AnsweredAt, want[0].Answer = true, &answeredAt, "placed"
+	want[1].Withdrawn = true
+	if _, _, err := l.Apply(port.AnswerPending{Pending: seededItem.ID, Text: "placed", By: by}, answeredAt); err != nil {
+		t.Fatalf("answer: %v", err)
+	}
+	if _, _, err := l.Apply(port.WithdrawPending{Pending: raised, By: by}, answeredAt); err != nil {
+		t.Fatalf("withdraw: %v", err)
+	}
+	if err := l.Fill(out); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out.ProjectView.Pendings, want) {
+		t.Errorf("pending items about the project = %+v\nwant %+v", out.ProjectView.Pendings, want)
 	}
 }
