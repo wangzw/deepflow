@@ -31,7 +31,7 @@ func engineBy(run ids.RunID, reason string) port.By {
 // written into the unit's engine record once the hold has its identifier.
 func placeHold(s *core.Snapshot, unit ids.ItemID, reason flow.HoldReason, mark core.HoldMark, by port.By) core.Fragment {
 	f := core.Fragment{Ledger: []port.LedgerWrite{port.PlaceHold{Item: unit, Reason: string(reason), By: by}}}
-	if mark == (core.HoldMark{}) {
+	if holdMarkEmpty(mark) {
 		return f
 	}
 	rec := s.Units[unit].Flow.Engine
@@ -48,6 +48,12 @@ func placeHold(s *core.Snapshot, unit ids.ItemID, reason flow.HoldReason, mark c
 		return core.EngineRecordWrite{Unit: unit, Record: out}, nil
 	}}}
 	return f
+}
+
+// holdMarkEmpty reports whether every field of m is zero, a Credentials slice
+// that is empty but not nil counting as zero.
+func holdMarkEmpty(m core.HoldMark) bool {
+	return m.Report == 0 && !m.ReReview && m.Loop == "" && len(m.Credentials) == 0
 }
 
 // concluded returns s with the unit's engine record naming session as the

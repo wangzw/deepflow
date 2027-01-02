@@ -2,6 +2,7 @@ package review_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -195,6 +196,12 @@ func checkHold(t *testing.T, w port.LedgerWrite, reason flow.HoldReason) {
 	}
 }
 
+// sameHoldMark reports whether a and b have the same fields, the credential
+// lists compared by their elements.
+func sameHoldMark(a, b core.HoldMark) bool {
+	return a.Report == b.Report && a.ReReview == b.ReReview && a.Loop == b.Loop && slices.Equal(a.Credentials, b.Credentials)
+}
+
 // TestReviewApprove checks an approval of a submission with commits whose
 // plan was handed: the approval and a mailbox entry, no hold.
 func TestReviewApprove(t *testing.T) {
@@ -381,7 +388,7 @@ func TestReviewReturnAtLimit(t *testing.T) {
 			t.Fatalf("%d flow writes, want the mark and the limit's queue entry: %+v", len(flows), flows)
 		}
 		rec, ok := flows[0].(core.EngineRecordWrite)
-		if !ok || rec.Record.Holds["hold-1"] != (core.HoldMark{Loop: core.LoopReviewReturns}) {
+		if !ok || !sameHoldMark(rec.Record.Holds["hold-1"], core.HoldMark{Loop: core.LoopReviewReturns}) {
 			t.Errorf("flow write %+v, want the mark of the review-return loop on the limit hold", flows[0])
 		}
 		checkQueue(t, flows[1], flow.OriginIterationLimit)

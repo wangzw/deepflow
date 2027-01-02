@@ -38,8 +38,8 @@ const (
 )
 
 var (
-	t0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
-	unitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
+	t0            = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	reviewUnitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
 )
 
 // The rows of the review package the scenarios name (section 3.1 of the
@@ -197,9 +197,9 @@ func (f *fixtures) register() {
 	f.unit(inChecked, checked(fixtureRow(string(inChecked))), flow.UnitImplementing)
 	f.other(inDecisions, decisions(fixtureRow(string(inDecisions))))
 	f.unit(inMatter, concluded)
-	f.unit(inAnswer, answered(fixtureRow(string(inAnswer))))
+	f.unit(inAnswer, reviewAnswered(fixtureRow(string(inAnswer))))
 	f.next(flow.UnitImplementing, posCheck, "实施中/核对送审", checkNext)
-	f.next(flow.UnitImplementing, posEngineer, "实施中/恢复 engineer", engineerNext)
+	f.next(flow.UnitImplementing, posEngineer, "实施中/恢复 engineer", reviewEngineerNext)
 	f.next(flow.UnitImplementing, posWait, "实施中/等待", waitNext("实施中/等待"))
 	f.next(flow.UnitApproved, posApproved, "已批准/等待", waitNext("已批准/等待"))
 	f.next(flow.UnitOnTrain, posOnTrain, "在合并列车上/等待", waitNext("在合并列车上/等待"))
@@ -345,7 +345,7 @@ func concluded(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	return p
 }
 
-func answered(row string) core.RegisterRule {
+func reviewAnswered(row string) core.RegisterRule {
 	return func(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 		c, ok := in.Payload.(core.ControlInput)
 		a, isAnswer := c.Request.Control.(flow.AnswerPending)
@@ -394,7 +394,7 @@ func checkNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	return core.Next{Object: o, Row: row, Action: &a}, true
 }
 
-func engineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+func reviewEngineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	row := fixtureRow("实施中/恢复 engineer")
 	u := s.Units[ids.ItemID(o.ID)]
 	switch {
@@ -418,11 +418,11 @@ func engineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	return core.Next{Object: o, Row: row, Action: &a}, true
 }
 
-// recheckOver is the stand-in for the re-check of a session start: the start
-// is due while the next step of its object, read with the object's own
-// unfinished advancing action left out, records an action of its kind with
-// the same payload.
-func recheckOver(next func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error)) func(*core.Snapshot, core.Action) (bool, error) {
+// reviewRecheckOver is the stand-in for the re-check of a session start:
+// the start is due while the next step of its object, read with the
+// object's own unfinished advancing action left out, records an action of
+// its kind with the same payload.
+func reviewRecheckOver(next func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error)) func(*core.Snapshot, core.Action) (bool, error) {
 	return func(s *core.Snapshot, a core.Action) (bool, error) {
 		c := *s
 		switch id := ids.ItemID(a.Object.ID); a.Object.Kind {
@@ -553,7 +553,7 @@ func scenario(t testing.TB, sp spec) (modelcheck.Scenario, []string) {
 	if _, ok := r.Precondition(); !ok {
 		must(t, r.SetPrecondition(precondition))
 	}
-	st := decidetest.Stages(r, recheckOver(r.NextStep))
+	st := decidetest.Stages(r, reviewRecheckOver(r.NextStep))
 	if sp.plant != nil {
 		sp.plant(&st, r)
 	}
@@ -637,7 +637,7 @@ func submissions(withCommits bool, returns int) coretest.UnitEdit {
 // with a valid result two hours before t0.
 func engineerSession() []coretest.Option {
 	return []coretest.Option{
-		coretest.WithSession(engineer, port.SessionKindEngineer, unitRef),
+		coretest.WithSession(engineer, port.SessionKindEngineer, reviewUnitRef),
 		coretest.WithSessionRun(engineer, engineerRun, func(r *core.RunView) {
 			r.StartedAt, r.Ended = t0.Add(-2*time.Hour), true
 			r.Outcome = &port.Outcome{Kind: port.OutcomeValidResult}
@@ -938,7 +938,7 @@ func looksSpec(t testing.TB, name string, written bool, budgets map[string]int, 
 		})}
 	}
 	opts = append(opts,
-		coretest.WithSession(engineer, port.SessionKindEngineer, unitRef),
+		coretest.WithSession(engineer, port.SessionKindEngineer, reviewUnitRef),
 		coretest.WithSessionRun(engineer, engineerRun, func(r *core.RunView) {
 			r.StartedAt = t0.Add(-time.Hour)
 			if written {
@@ -948,7 +948,7 @@ func looksSpec(t testing.TB, name string, written bool, budgets map[string]int, 
 	)
 	w := newWorld(t, opts...)
 	if written {
-		w.Timers = map[string]core.TimerWrite{key: {Key: key, Kind: core.InputTimerRevisit, Object: unitRef, At: at}}
+		w.Timers = map[string]core.TimerWrite{key: {Key: key, Kind: core.InputTimerRevisit, Object: reviewUnitRef, At: at}}
 	}
 	return spec{
 		name:    name,
@@ -1103,7 +1103,7 @@ func TestReviewPropertiesCatchPlantedViolations(t *testing.T) {
 			ceiling: 2,
 			plant: func(st *modelcheck.Stages, r *core.Rules) {
 				st.Next = handedNext(r)
-				st.Recheck = recheckOver(st.Next)
+				st.Recheck = reviewRecheckOver(st.Next)
 			},
 		}
 		planted(t, sp, "property 16: begin start-review", 1)

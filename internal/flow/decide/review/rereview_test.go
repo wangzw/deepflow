@@ -216,7 +216,7 @@ func TestReReviewReturnPlanIssues(t *testing.T) {
 	for _, w := range flows {
 		switch w := w.(type) {
 		case core.EngineRecordWrite:
-			marked = w.Record.Holds["hold-3"] == core.HoldMark{ReReview: true}
+			marked = sameHoldMark(w.Record.Holds["hold-3"], core.HoldMark{ReReview: true})
 		case core.QueueWrite:
 			queued = true
 			checkQueue(t, w, flow.OriginReviewPlanIssues)
@@ -248,7 +248,7 @@ func TestReReviewReturnAtLimit(t *testing.T) {
 	for _, w := range flows {
 		switch w := w.(type) {
 		case core.EngineRecordWrite:
-			marked = w.Record.Holds["hold-3"] == core.HoldMark{ReReview: true, Loop: core.LoopReviewReturns}
+			marked = sameHoldMark(w.Record.Holds["hold-3"], core.HoldMark{ReReview: true, Loop: core.LoopReviewReturns})
 		case core.QueueWrite:
 			queued = w.Entry.Origin == flow.OriginIterationLimit
 		}
