@@ -43,7 +43,8 @@ type Prepared struct {
 // MaterialSource supplies the materials of its purpose when the start runs.
 // It is called with no transaction open and reads with none or a read-only
 // one of its own. An error wrapping planprep.ErrCopyMismatch means a plan
-// copy does not match the ledger.
+// copy does not match the ledger. A source may return port.ErrSymlink or
+// port.ErrPathNotAllowed only when it reads the plan copy.
 type MaterialSource interface {
 	Materials(ctx context.Context, a core.Action, b core.SessionBrief) (Materials, error)
 }
