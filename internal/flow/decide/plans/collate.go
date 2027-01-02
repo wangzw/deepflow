@@ -89,24 +89,32 @@ func decideBatch(s *core.Snapshot, in core.Input, b core.Batch, w *writes) {
 }
 
 // noted returns the notes of b with the conclusions res gives its adopted
-// members, and whether each of them has one; an adopted member without one
-// keeps only its depth.
+// members, and whether each of them has one. A member res gives none keeps
+// the conclusion an earlier result gave on its version: a note is reset
+// whenever the member's version in b changes, so a note with a conclusion
+// is one on the version b holds.
 func noted(s *core.Snapshot, b core.Batch, res *kinds.DispatcherPlanCheck) ([]core.MemberNote, bool) {
 	notes := slices.Clone(b.Notes)
 	complete := true
 	for _, m := range adopted(s, b) {
-		n := core.MemberNote{Unit: m.Unit}
-		if c := slices.IndexFunc(res.Units, func(c kinds.UnitConclusion) bool { return c.Unit == m.Unit && c.Version == m.Version }); c >= 0 {
+		k := slices.IndexFunc(notes, func(x core.MemberNote) bool { return x.Unit == m.Unit })
+		c := slices.IndexFunc(res.Units, func(c kinds.UnitConclusion) bool { return c.Unit == m.Unit && c.Version == m.Version })
+		switch {
+		case c >= 0:
 			u := res.Units[c]
-			n.Conclusion, n.On, n.Explanation, n.Missing = u.Conclusion, u.On, u.Explanation, u.Missing
-		} else {
+			n := core.MemberNote{Unit: m.Unit, Conclusion: u.Conclusion, On: u.On, Explanation: u.Explanation, Missing: u.Missing}
+			if k >= 0 {
+				n.Depth = notes[k].Depth
+				notes[k] = n
+			} else {
+				notes = append(notes, n)
+			}
+		case k >= 0 && notes[k].Conclusion != "":
+		default:
 			complete = false
-		}
-		if k := slices.IndexFunc(notes, func(x core.MemberNote) bool { return x.Unit == m.Unit }); k >= 0 {
-			n.Depth = notes[k].Depth
-			notes[k] = n
-		} else {
-			notes = append(notes, n)
+			if k < 0 {
+				notes = append(notes, core.MemberNote{Unit: m.Unit})
+			}
 		}
 	}
 	return notes, complete

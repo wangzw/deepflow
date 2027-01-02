@@ -152,6 +152,22 @@ func TestCollationConclusions(t *testing.T) {
 			t.Errorf("ledger writes %v, want none", got.Ledger)
 		}
 	})
+	// The resumed session answers only for the member the earlier result
+	// left without a conclusion; the earlier conclusion still counts.
+	t.Run("rest of a partial result", func(t *testing.T) {
+		b := batch1
+		b.Notes = []core.MemberNote{{Unit: unitA, Depth: 1, Conclusion: kinds.PlanConclusionStart}, depth(unitB, 2)}
+		s := coretest.NewSnapshot(project, now, append(units, coretest.WithBatch(b), runningEntry(1))...)
+		got := decideQueue(t, s, inputCollated, conclusions(nil, conclude(unitB, 2, kinds.PlanConclusionStart, "")))
+		passed := batch1
+		passed.Stage = flow.BatchPassed
+		passed.Notes = []core.MemberNote{
+			{Unit: unitA, Depth: 1, Conclusion: kinds.PlanConclusionStart}, {Unit: unitB, Depth: 2, Conclusion: kinds.PlanConclusionStart},
+		}
+		wantWrites(t, got.Ledger, got.Flow, []port.LedgerWrite{activate(unitA, 1), activate(unitB, 2)},
+			[]core.FlowWrite{runDone(dispatcherRun), core.BatchWrite{Batch: passed, Settled: true}, settledEntry(1)})
+		wantActions(t, got.Actions, endSession())
+	})
 	t.Run("cycle", func(t *testing.T) {
 		b := core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitC, 1)}}
 		s := coretest.NewSnapshot(project, now, append(units, coretest.WithBatch(b), runningEntry(1))...)
