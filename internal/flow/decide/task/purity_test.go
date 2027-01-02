@@ -15,7 +15,7 @@ import (
 // packages that do no I/O, start no goroutine and read no clock, and the
 // core with the contracts it is built on.
 var allowedImports = []string{
-	"cmp", "encoding/json", "errors", "fmt", "maps", "reflect", "slices", "sort", "strings", "time",
+	"cmp", "crypto/sha256", "encoding/json", "errors", "fmt", "maps", "reflect", "slices", "sort", "strings", "time",
 	"github.com/wangzw/deepflow/internal/agent/results/kinds",
 	"github.com/wangzw/deepflow/internal/base/ids",
 	"github.com/wangzw/deepflow/internal/flow",
