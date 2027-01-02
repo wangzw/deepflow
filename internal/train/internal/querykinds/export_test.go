@@ -22,3 +22,11 @@ func ReportKind(s store.ReadRepository) querykind.Kind { return reportKind{s: s}
 func SegmentKind(s store.ReadRepository, r train.Reader) querykind.Kind {
 	return segmentKind{s: s, r: r}
 }
+
+func ActionKind(s store.ReadRepository) querykind.Kind { return actionKind{s: s} }
+
+func EventKind(s store.ReadRepository) querykind.Kind { return eventKind{s: s} }
+
+func PeriodKind(s store.ReadRepository) querykind.Kind { return periodKind{s: s} }
+
+func BaseCheckKind(s store.ReadRepository) querykind.Kind { return baseCheckKind{s: s} }

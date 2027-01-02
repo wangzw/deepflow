@@ -50,6 +50,8 @@ func entryRef(seq int64, target string) *train.EntryRef {
 type fixture struct {
 	db    *gorm.DB
 	store *store.Store
+	// seq is the change sequence the store bumps on a write.
+	seq changeseq.Seq
 	// ctx is tenant-a's context, other tenant-b's.
 	ctx, other context.Context
 }
@@ -60,12 +62,13 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	db := storetest.Open(t)
-	s, err := store.New(store.Config{DB: db, Seq: changeseq.New()})
+	seq := changeseq.New()
+	s, err := store.New(store.Config{DB: db, Seq: seq})
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
 	f := &fixture{
-		db: db, store: s,
+		db: db, store: s, seq: seq,
 		ctx:   tenanttest.Enter(t, t.Context(), "tenant-a"),
 		other: tenanttest.Enter(t, t.Context(), "tenant-b"),
 	}
