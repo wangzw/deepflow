@@ -1,0 +1,76 @@
+/* The board layout of the work view: five columns by stage, each with its own
+   scrolling body. */
+
+.work-columns {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.work-column {
+  min-inline-size: 0;
+  border-block-start: 3px solid var(--stage-color);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.work-column-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.work-column-head > h3 {
+  font-size: var(--text-14);
+  font-weight: 600;
+}
+
+.work-column-count {
+  margin-inline-start: var(--space-1);
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.work-column-body {
+  max-block-size: 70vh;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.work-cards {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+}
+
+.work-more {
+  inline-size: 100%;
+  margin-block-start: var(--space-2);
+}
+
+.work-days > button[aria-pressed="true"] {
+  text-decoration: underline;
+}
+
+@container main (max-width: 1080px) {
+  .work-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container main (max-width: 640px) {
+  .work-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (forced-colors: active) {
+  .work-column {
+    border: 1px solid CanvasText;
+  }
+}

@@ -1,0 +1,142 @@
+/* The unit card of the work view. The shared classes (row, pill, tag,
+   progress) come from the skeleton; only work- classes are defined here. */
+
+.work-card {
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.work-head {
+  flex-wrap: wrap;
+  padding-block: var(--space-2);
+  border-block-end: 0;
+}
+
+.work-expand {
+  display: inline-flex;
+  flex: 1 1 12em;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-14);
+  text-align: start;
+}
+
+.work-chevron {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.work-title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-issue,
+.work-time,
+.work-meta {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.work-running {
+  color: var(--accent);
+  font-size: var(--text-13);
+}
+
+.work-waitline {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--text-13);
+  overflow-wrap: anywhere;
+}
+
+.work-detail {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-block-start: 1px solid var(--line);
+  font-size: var(--text-13);
+}
+
+.work-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.work-fields > dt {
+  color: var(--ink-2);
+}
+
+.work-fields > dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-fields ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-fields li + li {
+  margin-block-start: var(--space-1);
+}
+
+.work-fields p {
+  margin: var(--space-1) 0 0;
+}
+
+.work-reason > p {
+  margin: 0;
+}
+
+.work-unmet .work-met {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.work-items {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.work-items > progress {
+  flex: 0 1 8em;
+}
+
+.work-talk {
+  margin-block-start: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.work-expand:focus-visible,
+.work-talk:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@container main (max-width: 720px) {
+  .work-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (forced-colors: active) {
+  .work-card,
+  .work-talk {
+    border: 1px solid CanvasText;
+  }
+}
