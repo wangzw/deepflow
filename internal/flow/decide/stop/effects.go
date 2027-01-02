@@ -26,7 +26,7 @@ type HoldSpec struct {
 // that must stop, and the write asking train to hold the unit; a task's hold
 // is the ledger write alone, its runs stop and its units are held by the rule
 // that holds the task. It is empty for an item the snapshot lacks. Input is
-// the identity of the input that places the hold, for TrainHoldEffects.
+// InputKey of the input that places the hold, for TrainHoldEffects.
 func PlaceHold(s *core.Snapshot, item ids.ItemID, reason flow.HoldReason, mark core.HoldMark, input string, by port.By, detail string) core.Fragment {
 	return PlaceHolds(s, item, input, by, HoldSpec{Reason: reason, Mark: mark, Detail: detail})
 }

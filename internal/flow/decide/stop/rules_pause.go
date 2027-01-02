@@ -59,7 +59,7 @@ func pauseTask(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan
 // not advance the project, so the key comes from the control that asks: a
 // replayed control keeps one key and another control gets another.
 func projectTrainAction(s *core.Snapshot, kind core.ActionKind, control ids.IdempotencyKey) core.Action {
-	return core.Action{Kind: kind, Project: s.Project, Object: projectRef, Key: ids.IdempotencyKey(string(kind) + "/" + string(control))}
+	return core.Action{Kind: kind, Project: s.Project, Object: projectRef, Key: boundedKey(string(kind), string(control))}
 }
 
 // pauseProject is the input 暂停项目: the pause begins unless the project is

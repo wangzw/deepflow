@@ -14,8 +14,8 @@ import (
 // unit's runs and the train hold, as design-flow "停下来的办法" says for the
 // unit's state. An open halted hold is re-targeted with UpdateHold instead of
 // a second one placed. It is empty for a unit that has ended or that the
-// snapshot lacks. Input is the identity of the input that halts the unit,
-// for TrainHoldEffects.
+// snapshot lacks. Input is InputKey of the input that halts the unit, for
+// TrainHoldEffects.
 func Halt(s *core.Snapshot, unit ids.ItemID, after int, input string, by port.By) core.Fragment {
 	if state, err := s.UnitState(unit); err != nil || state == flow.UnitEnded {
 		return core.Fragment{}

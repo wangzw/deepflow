@@ -2,6 +2,7 @@ package stop_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -293,6 +294,11 @@ func TestProjectTrainActionKeys(t *testing.T) {
 			}
 			if first.Key == other.Key {
 				t.Errorf("keys of two controls are both %q", first.Key)
+			}
+			long := func(c byte) ids.IdempotencyKey { return ids.IdempotencyKey(strings.Repeat(string(c), 255)) }
+			longFirst, longAgain, longOther := plan(long('a')), plan(long('a')), plan(long('b'))
+			if longFirst.Key != longAgain.Key || longFirst.Key == longOther.Key {
+				t.Errorf("keys of 255-byte controls = %q, %q and %q, want the first two equal and the third another", longFirst.Key, longAgain.Key, longOther.Key)
 			}
 		})
 	}

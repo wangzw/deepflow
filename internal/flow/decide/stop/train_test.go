@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
@@ -222,4 +223,40 @@ func TestTrainHoldKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTrainHoldKeysOfKinds checks that two inputs of different kinds with the
+// same identity ask train with different keys, and that an identity that would
+// make the key pass the identifier limit still gives a valid key that is the
+// same for the same identity and another for another identity.
+func TestTrainHoldKeysOfKinds(t *testing.T) {
+	onTrain := coretest.NewSnapshot(project, now, unitIn(flow.UnitOnTrain)...)
+	key := func(t *testing.T, in core.Input) ids.IdempotencyKey {
+		t.Helper()
+		p := unitPlan(t, onTrain, in, "叫停单元")
+		i := slices.IndexFunc(p.Actions, func(a core.Action) bool { return a.Kind == core.ActionHoldOnTrain })
+		if i < 0 {
+			t.Fatalf("actions = %v, want %s", kindsOf(p.Actions), core.ActionHoldOnTrain)
+		}
+		return p.Actions[i].Key
+	}
+	halt := func(id string) core.Input {
+		return coretest.Control(project, now, ids.IdempotencyKey(id), flow.HaltUnit{Unit: unit})
+	}
+	architect := func(id string) core.Input {
+		return coretest.Run(project, now, ids.RunID(id), "s-arch", "",
+			&kinds.ArchitectResult{Halt: []kinds.UnitRequest{{Unit: unit}}})
+	}
+	t.Run("kinds", func(t *testing.T) {
+		if a, b := key(t, halt("same")), key(t, architect("same")); a == b {
+			t.Errorf("keys of a control and a run with one identity are both %q", a)
+		}
+	})
+	t.Run("long identity", func(t *testing.T) {
+		long := func(c string) string { return strings.Repeat(c, 255) }
+		first, again, other := key(t, halt(long("a"))), key(t, halt(long("a"))), key(t, halt(long("b")))
+		if first != again || first == other {
+			t.Errorf("keys of 255-byte identities = %q, %q and %q, want the first two equal and the third another", first, again, other)
+		}
+	})
 }

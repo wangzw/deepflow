@@ -1,6 +1,8 @@
 package stop
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -34,6 +36,26 @@ func TrainHoldWanted(s *core.Snapshot, unit ids.ItemID) bool {
 		slices.ContainsFunc(Holds(s, unit), func(h OpenHold) bool { return h.Effect().HoldsTrain })
 }
 
+// maxKeyLen is the longest key core accepts (ids.ParseKey).
+const maxKeyLen = 255
+
+// InputKey returns the part of an action's key that names the input that
+// asks: its kind and identity, which together recognise a repeated input.
+func InputKey(in core.Input) string {
+	return string(in.Kind) + "/" + in.Identity
+}
+
+// boundedKey returns prefix and part joined by a slash, or, when that passes
+// the limit of a key, prefix and the hex SHA-256 of part: the same part always
+// gives the same key and the key stays within the limit.
+func boundedKey(prefix, part string) ids.IdempotencyKey {
+	if k := prefix + "/" + part; len(k) <= maxKeyLen {
+		return ids.IdempotencyKey(k)
+	}
+	sum := sha256.Sum256([]byte(part))
+	return ids.IdempotencyKey(prefix + "/" + hex.EncodeToString(sum[:]))
+}
+
 // TrainHoldEffects returns the writes that bring train's hold of unit to what
 // wanted says, or nothing. Wanted asks train to hold a unit it does not hold.
 // Not wanted asks it to release a unit whose hold was yielded, unless the
@@ -41,7 +63,7 @@ func TrainHoldWanted(s *core.Snapshot, unit ids.ItemID) bool {
 // its worktree is handed over by the unboarding instead. While a release is
 // asked, or once unboarding is asked, it asks for nothing. The record is
 // written whole with the new Hold. The kinds do not advance the unit, so the
-// action's key comes from input, the identity of the input that asks, and
+// action's key comes from input, InputKey of the input that asks, and
 // the unit: a replayed input keeps the key and another input gets another.
 func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool, input string) core.Fragment {
 	rec := trainRecordOf(s, unit)
@@ -67,7 +89,7 @@ func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool, input stri
 			Kind:    kind,
 			Project: s.Project,
 			Object:  object,
-			Key:     ids.IdempotencyKey(string(kind) + "/" + string(unit) + "/" + input),
+			Key:     boundedKey(string(kind)+"/"+string(unit), input),
 		}},
 	}
 }
