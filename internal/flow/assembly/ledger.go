@@ -15,8 +15,9 @@ type ledgerAdapter struct {
 }
 
 // NewLedger returns flow's ledger port over l. db is the service's handle
-// outside any transaction, used only to open a read-only transaction when a
-// read made of several ledger reads is given a nil tx.
+// outside any transaction, used only by Units and Tasks: given a nil tx, each
+// opens one read-only transaction on it for all the ledger reads of the call.
+// Every other method passes its tx to the ledger as given, nil included.
 func NewLedger(db *gorm.DB, l ledger.Ledger) port.Ledger {
 	return &ledgerAdapter{db: db, ledger: l}
 }
