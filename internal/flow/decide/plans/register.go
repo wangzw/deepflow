@@ -41,7 +41,8 @@ var (
 	}
 )
 
-// Register adds the rules of design-flow "计划的生效" to r. It returns the
+// Register adds the rules of design-flow "计划的生效" to r, with the matters
+// the architect is given for plans that did not take effect. It returns the
 // error of the first registration r refuses.
 func Register(r *core.Rules) error {
 	var err error
@@ -100,6 +101,9 @@ func Register(r *core.Rules) error {
 	}
 	if err == nil {
 		err = r.SetProposals(proposals)
+	}
+	if err == nil {
+		err = registerMatters(r)
 	}
 	return err
 }

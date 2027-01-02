@@ -31,7 +31,8 @@ var (
 )
 
 // Register adds the package's rules to r: the precondition of the advancing
-// actions, and the rules of halting a unit, holding and releasing an item.
+// actions, the rules of halting a unit, holding and releasing an item, and
+// the matter of the new plan a halt asks for.
 // An error wraps core.ErrDuplicate or core.ErrInvalid.
 func Register(r *core.Rules) error {
 	if err := r.SetPrecondition(Precondition); err != nil {
@@ -41,6 +42,9 @@ func Register(r *core.Rules) error {
 		return fmt.Errorf("stop: %w", err)
 	}
 	if err := registerPauses(r); err != nil {
+		return fmt.Errorf("stop: %w", err)
+	}
+	if err := registerNewPlan(r); err != nil {
 		return fmt.Errorf("stop: %w", err)
 	}
 	return nil
