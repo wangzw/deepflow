@@ -1,0 +1,114 @@
+/* The dependency layout of the work view: per task four columns by the steps
+   to start, and the marks of the selected unit's relations. Dimmed cards use
+   the secondary text colour instead of opacity, so their text keeps its
+   contrast. */
+
+.work-deps-task > .panel-head > h2 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-deps-progress {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.work-deps-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.work-deps-column {
+  min-inline-size: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.work-deps-column > h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-14);
+  font-weight: 600;
+}
+
+.work-relation {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.work-select {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-13);
+}
+
+.work-select[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  font-weight: 600;
+}
+
+.work-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.work-card.work-selected {
+  border: 2px solid var(--accent);
+  background: var(--accent-wash);
+}
+
+.work-card.work-related-up,
+.work-card.work-related-down {
+  border-color: var(--accent);
+  border-inline-start-width: 3px;
+}
+
+.work-card.work-dimmed {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.work-card.work-dimmed .work-expand,
+.work-card.work-dimmed .work-waitline {
+  color: var(--ink-2);
+}
+
+@container main (max-width: 1080px) {
+  .work-deps-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container main (max-width: 640px) {
+  .work-deps-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (forced-colors: active) {
+  .work-deps-column,
+  .work-select {
+    border: 1px solid CanvasText;
+  }
+
+  .work-card.work-selected {
+    outline: 3px solid Highlight;
+  }
+
+  .work-card.work-related-up,
+  .work-card.work-related-down {
+    outline: 2px dashed Highlight;
+  }
+
+  .work-card.work-dimmed .work-expand {
+    color: GrayText;
+  }
+}
