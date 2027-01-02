@@ -297,9 +297,10 @@ func TestCheckout(t *testing.T) {
 }
 
 // TestCheckoutStepEndings checks the outcome of a start whose checkout did
-// not give its result: one case per ending, the step's cause copied, and
-// nothing started only for a step that did not start and for a runner error,
-// which is no ending of the step; a step that ran is redone under a new key.
+// not give its result: one case per ending, the step's cause copied, a step
+// whose start is unknown sent again under the same key, and nothing started
+// only for a step that did not start and for a runner error, which is no
+// ending of the step; a step that ran is redone under a new key.
 func TestCheckoutStepEndings(t *testing.T) {
 	const secret = "/var/lib/deepflow/secret"
 	errorDoc := &steps.Document{
@@ -319,7 +320,7 @@ func TestCheckoutStepEndings(t *testing.T) {
 		{steprun.EndLostNeverStarted, nil, core.StatusFailed, true, false},
 		{steprun.EndNoSandboxPlace, nil, core.StatusNoSandboxPlace, false, false},
 		{steprun.EndBackendUnreachable, nil, core.StatusSandboxBackendUnreachable, false, false},
-		{steprun.EndStartUnknown, nil, core.StatusFailed, true, false},
+		{steprun.EndStartUnknown, nil, core.StatusStartUnknown, false, false},
 		{steprun.EndSandboxUnusable, nil, core.StatusFailed, false, true},
 		{steprun.EndNotStarted, nil, core.StatusFailed, false, true},
 	} {

@@ -286,8 +286,8 @@ func (g *gatherer) checkout() error {
 
 // stepOutcome returns the outcome of a start whose checkout step did not give
 // its result, with the step's cause, and nil when it did. Only a step that
-// did not start leaves the key to the next execution: one that ran is redone
-// under a new key (design-flow "执行和结局").
+// did not start or whose start is unknown leaves the key to the next
+// execution: one that ran is redone under a new key (design-flow "执行和结局").
 func stepOutcome(res steprun.Result) *core.ActionOutcome {
 	if res.Done() && res.Document.Checkout != nil {
 		return nil
@@ -307,6 +307,8 @@ func stepOutcome(res steprun.Result) *core.ActionOutcome {
 		o.Status, o.Uncounted = core.StatusNoSandboxPlace, false
 	case steprun.EndBackendUnreachable:
 		o.Status, o.Uncounted = core.StatusSandboxBackendUnreachable, false
+	case steprun.EndStartUnknown:
+		o.Status, o.Uncounted = core.StatusStartUnknown, false
 	}
 	return o
 }
