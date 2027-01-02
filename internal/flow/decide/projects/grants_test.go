@@ -48,10 +48,20 @@ func rule(t *testing.T, name core.TableInput) core.RegisterRule {
 	if !ok {
 		t.Fatalf("no rule for %s", name)
 	}
-	if want := "design-flow#输入的清单|" + string(name); e.Row != want {
+	if want := rowOf(name); e.Row != want {
 		t.Errorf("row of %s = %q, want %q", name, e.Row, want)
 	}
 	return e.Rule
+}
+
+// rowOf returns the design row that holds the handling of name: its item of
+// "输入的清单", except for 设定列车参数, whose handling is stated in the
+// operations table of "与合并列车交界的判定表".
+func rowOf(name core.TableInput) string {
+	if name == nameSetTrainParams {
+		return "design-flow#与合并列车交界的判定表|" + string(name)
+	}
+	return "design-flow#输入的清单|" + string(name)
 }
 
 // control returns the input of the control c called as id with the user's
@@ -69,13 +79,7 @@ func control(id ids.IdempotencyKey, words string, c flow.Control) core.Input {
 // in it is a valid reply to in's control.
 func decide(t *testing.T, s *core.Snapshot, name core.TableInput, in core.Input) core.Plan {
 	t.Helper()
-	p := rule(t, name)(s, in, onProject)
-	if err := p.Validate(); err != nil {
-		t.Fatalf("plan of %s: %v", name, err)
-	}
-	if p.Verdict != core.VerdictApply {
-		t.Fatalf("verdict of %s = %s, want %s", name, p.Verdict, core.VerdictApply)
-	}
+	p := run(t, s, name, in)
 	kind := in.Payload.(core.ControlInput).Request.Control.Kind()
 	for _, w := range p.Flow {
 		if r, ok := w.(core.ControlResultWrite); ok {
@@ -83,6 +87,20 @@ func decide(t *testing.T, s *core.Snapshot, name core.TableInput, in core.Input)
 				t.Errorf("reply %+v: %v", r.Reply, err)
 			}
 		}
+	}
+	return p
+}
+
+// run returns the plan of the rule of name for in on s, after checking that it
+// is valid and applies.
+func run(t *testing.T, s *core.Snapshot, name core.TableInput, in core.Input) core.Plan {
+	t.Helper()
+	p := rule(t, name)(s, in, onProject)
+	if err := p.Validate(); err != nil {
+		t.Fatalf("plan of %s: %v", name, err)
+	}
+	if p.Verdict != core.VerdictApply {
+		t.Fatalf("verdict of %s = %s, want %s", name, p.Verdict, core.VerdictApply)
 	}
 	return p
 }

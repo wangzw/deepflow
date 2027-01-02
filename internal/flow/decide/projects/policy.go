@@ -46,8 +46,11 @@ func setPolicy(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 }
 
 // projectAction returns the action of kind about the project that in records,
-// carrying payload.
+// carrying payload, none when payload is nil.
 func projectAction(s *core.Snapshot, in core.Input, kind core.ActionKind, payload any) core.Action {
-	raw, _ := json.Marshal(payload)
+	var raw json.RawMessage
+	if payload != nil {
+		raw, _ = json.Marshal(payload)
+	}
 	return core.Action{Kind: kind, Project: s.Project, Object: core.ObjectRef{Kind: core.ObjectProject}, Key: ActionKey(kind, in), Payload: raw}
 }
