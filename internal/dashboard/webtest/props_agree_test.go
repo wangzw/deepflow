@@ -56,26 +56,26 @@ type propsTrainWords struct {
 // branch of a paused project; both views mark the project's pause on the
 // project, with its time when it has one.
 func TestBrowserPropertyBranchStateWord(t *testing.T) {
-	fixtures := []propsFixture{{path: "work/snapshot-board.json"}, {path: "work/snapshot-paused-broken.json"}}
-	views := []propsEntry{
+	fixtures := []RigFixture{{Path: "work/snapshot-board.json"}, {Path: "work/snapshot-paused-broken.json"}}
+	views := []RigEntry{
 		{name: "now", tab: "now"},
 		{name: "work board", tab: "work", press: []string{`.work-layout button[data-layout="board"]`}},
 	}
 	for _, lang := range propsLangs {
 		t.Run(lang, func(t *testing.T) {
-			r := openProps(t, lang)
+			r := openProps(t, lang, fixtures)
 			paused := nowPick(lang, "Paused", "已暂停")
 			held := map[string]bool{}
 			for _, fixture := range fixtures {
-				r.at = "pushing " + fixture.path
+				r.at = "pushing " + fixture.Path
 				r.follow(fixture)
 				r.push(fixture)
 				words := make([]map[string]string, len(views))
 				states := map[string]string{}
 				for i, e := range views {
-					r.at = e.name + " with " + fixture.path
+					r.at = e.name + " with " + fixture.Path
 					r.enter(e)
-					r.violations()
+					r.Violations()
 					var found propsTrainWords
 					r.s.Eval(propsBranchWords, &found)
 					words[i] = map[string]string{}
@@ -100,14 +100,14 @@ func TestBrowserPropertyBranchStateWord(t *testing.T) {
 				}
 				for branch, state := range states {
 					if now, work := words[0][branch], words[1][branch]; now != work {
-						t.Errorf("%s, %s: branch %s (%s) reads %q in the current view and %q in the work view", lang, fixture.path, branch, state, now, work)
+						t.Errorf("%s, %s: branch %s (%s) reads %q in the current view and %q in the work view", lang, fixture.Path, branch, state, now, work)
 					}
 				}
 				for i, e := range views {
 					stateOfWord := map[string]string{}
 					for branch, word := range words[i] {
 						if other, seen := stateOfWord[word]; seen && other != states[branch] {
-							t.Errorf("%s, %s with %s: the states %s and %s both read %q", lang, e.name, fixture.path, other, states[branch], word)
+							t.Errorf("%s, %s with %s: the states %s and %s both read %q", lang, e.name, fixture.Path, other, states[branch], word)
 						}
 						stateOfWord[word] = states[branch]
 					}

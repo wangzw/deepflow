@@ -100,8 +100,8 @@ type propsWidthFound struct {
 // however far the page scrolls. Each problem is reported once, with the
 // widths it showed at, the first place and how many places showed it.
 func TestBrowserPropertyNarrowWidths(t *testing.T) {
-	fixtures := propsFixtures(t)
-	r := openProps(t, "en")
+	fixtures := RigFixtures(t)
+	r := openProps(t, "en", fixtures)
 	type seen struct {
 		first  string
 		widths []string
@@ -138,7 +138,7 @@ func TestBrowserPropertyNarrowWidths(t *testing.T) {
 			note("content spills out of its element: "+s.What, width, fmt.Sprintf("%s: %d wide in %d", at, s.Scroll, s.Client))
 		}
 	}
-	for _, e := range propsMatrix {
+	for _, e := range rigMatrix {
 		if e.tab == "usage" && !slices.Contains(e.press, `[data-focus-key="usage.days.7"]`) {
 			continue
 		}
@@ -147,7 +147,7 @@ func TestBrowserPropertyNarrowWidths(t *testing.T) {
 				continue
 			}
 			r.visit(e, f)
-			r.violations()
+			r.Violations()
 			for _, w := range propsWidths {
 				r.s.Resize(w, propsHeight)
 				measure(strconv.FormatInt(w, 10))
@@ -157,7 +157,7 @@ func TestBrowserPropertyNarrowWidths(t *testing.T) {
 				r.openBar()
 				measure(fmt.Sprintf("%d with the conversation bar open", propsWidths[0]))
 			}
-			r.violations()
+			r.Violations()
 		}
 	}
 	for _, problem := range slices.Sorted(maps.Keys(problems)) {
@@ -198,11 +198,11 @@ const propsHeaderCut = `[...document.querySelectorAll("#header *")].filter((e) =
 // stay within their width, put a title on every part that cuts its text, and
 // leave the top of the bar below the header however far the page scrolls.
 func TestBrowserPropertyHeaderFits(t *testing.T) {
-	fixtures := propsFixtures(t)
+	fixtures := RigFixtures(t)
 	busy := propsFixtureAt(t, fixtures, "now/snapshot-busy.json")
 	now := propsEntryNamed(t, "now")
 	long := strings.TrimSpace(strings.Repeat("A project with a long name ", 4))
-	measure := func(r *propsRig) {
+	measure := func(r *Rig) {
 		t.Helper()
 		for _, w := range propsWidths {
 			r.s.Resize(w, propsHeight)
@@ -226,9 +226,9 @@ func TestBrowserPropertyHeaderFits(t *testing.T) {
 			}
 		}
 		r.s.Resize(propsWidths[0], propsHeight)
-		r.violations()
+		r.Violations()
 	}
-	lose := func(r *propsRig) {
+	lose := func(r *Rig) {
 		t.Helper()
 		r.at += ", the connection lost"
 		r.s.Stream.Refuse(1000, 503)
@@ -236,17 +236,17 @@ func TestBrowserPropertyHeaderFits(t *testing.T) {
 		r.s.Wait(`document.querySelector("body > header .pill-warn") !== null`)
 		measure(r)
 	}
-	r := openProps(t, "en")
+	r := openProps(t, "en", fixtures)
 	for _, c := range []struct {
 		what  string
 		count int
 	}{{"the only project", 1}, {"the first of two projects", 2}} {
-		data := eventData(t, busy.path)
+		data := eventData(t, busy.Path)
 		blocks, _ := data["blocks"].(map[string]any)
 		projects, _ := blocks["projects"].(map[string]any)
 		list, _ := projects["projects"].([]any)
 		if len(list) < c.count {
-			t.Fatalf("%s: %d projects, want at least %d", busy.path, len(list), c.count)
+			t.Fatalf("%s: %d projects, want at least %d", busy.Path, len(list), c.count)
 		}
 		list[0].(map[string]any)["name"] = long
 		projects["projects"] = list[:c.count]
@@ -262,8 +262,8 @@ func TestBrowserPropertyHeaderFits(t *testing.T) {
 	lose(r)
 	// The page would reconnect only at its next retry, so the notice with
 	// the fixture's own names has a page of its own.
-	own := openProps(t, "en")
-	own.at = "now with " + busy.path
+	own := openProps(t, "en", fixtures)
+	own.at = "now with " + busy.Path
 	own.follow(busy)
 	own.push(busy)
 	own.enter(now)

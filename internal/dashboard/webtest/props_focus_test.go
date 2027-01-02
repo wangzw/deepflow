@@ -35,7 +35,7 @@ const propsFocusScan = `(() => {
 
 // openBar opens the conversation bar with the header's button when it is
 // closed and expands what it shows.
-func (r *propsRig) openBar() {
+func (r *Rig) openBar() {
 	r.t.Helper()
 	var open bool
 	if r.s.Eval(`!document.getElementById("side").hidden`, &open); open {
@@ -55,8 +55,8 @@ func (r *propsRig) openBar() {
 // one language is enough. Each problem is reported once, with the first place
 // it showed and how many places showed it.
 func TestBrowserPropertyFocusKeys(t *testing.T) {
-	fixtures := propsFixtures(t)
-	r := openProps(t, "en")
+	fixtures := RigFixtures(t)
+	r := openProps(t, "en", fixtures)
 	type seen struct {
 		first string
 		times int
@@ -72,11 +72,11 @@ func TestBrowserPropertyFocusKeys(t *testing.T) {
 			}
 		}
 	}
-	r.walk(fixtures, func(e propsEntry, _ propsFixture) {
+	r.Walk(func(e RigEntry, _ RigFixture) {
 		if !e.bar {
 			r.openBar()
 		}
-		r.violations()
+		r.Violations()
 		var scan struct {
 			Missing    []string `json:"missing"`
 			Duplicated []string `json:"duplicated"`
@@ -148,8 +148,8 @@ const propsScrollBoxes = `[...document.querySelectorAll('#main [role="region"][t
 // affected objects leaves every remaining link with the key it had. On the
 // usage view, every scroll box keeps its key when the language changes.
 func TestBrowserPropertyFocusKeysStable(t *testing.T) {
-	fixtures := propsFixtures(t)
-	r := openProps(t, "en")
+	fixtures := RigFixtures(t)
+	r := openProps(t, "en", fixtures)
 	board := propsFixtureAt(t, fixtures, "work/snapshot-board.json")
 	busy := propsFixtureAt(t, fixtures, "now/snapshot-busy.json")
 	link := func(name string) string { return fmt.Sprintf(`<a href="https://example.com/%s">%s</a>`, name, name) }
@@ -161,10 +161,10 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 			}
 			return slices.Delete(list, 1, 2)
 		}
-		data := eventData(t, board.path)
+		data := eventData(t, board.Path)
 		blocks, _ := data["blocks"].(map[string]any)
 		var anomalies, stops []any
-		busyBlocks, _ := eventData(t, busy.path)["blocks"].(map[string]any)
+		busyBlocks, _ := eventData(t, busy.Path)["blocks"].(map[string]any)
 		for _, a := range busyBlocks["anomalies"].(map[string]any)["anomalies"].([]any) {
 			switch a := a.(map[string]any); a["key"] {
 			case "run-silent:run-301":
@@ -181,14 +181,14 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 			}
 		}
 		if len(anomalies) != 2 || len(stops) != 1 {
-			t.Fatalf("%s: %d of the anomalies run-silent:run-301 and usage-limit and %d usage-limit dispatch stops", busy.path, len(anomalies), len(stops))
+			t.Fatalf("%s: %d of the anomalies run-silent:run-301 and usage-limit and %d usage-limit dispatch stops", busy.Path, len(anomalies), len(stops))
 		}
 		blocks["anomalies"] = map[string]any{"anomalies": anomalies}
 		blocks["dispatch_stop"] = map[string]any{"reasons": stops}
 		branch := blocks["train"].(map[string]any)["projects"].([]any)[0].(map[string]any)["branches"].([]any)[0].(map[string]any)
 		first := branch["blockers"].([]any)[0].(map[string]any)
 		if unit := first["unit"].(map[string]any)["id"]; unit != "134" {
-			t.Fatalf("%s: the first blocker of the first branch is unit %v, want 134", board.path, unit)
+			t.Fatalf("%s: the first blocker of the first branch is unit %v, want 134", board.Path, unit)
 		}
 		first["holds"] = drop([]any{
 			map[string]any{"kind": "architect", "reason_html": "<p>" + link("t1") + "</p>", "since": "2026-12-31T23:50:00Z", "by_user": false},
@@ -216,7 +216,7 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 		}
 		dependencies, _ := unit["dependencies"].([]any)
 		if len(dependencies) != 3 {
-			t.Fatalf("%s: unit 120 has %d dependencies, want 3", board.path, len(dependencies))
+			t.Fatalf("%s: unit 120 has %d dependencies, want 3", board.Path, len(dependencies))
 		}
 		if !middle {
 			holds[0].(map[string]any)["reason_html"] = "<p>" + link("h1") + " " + link("h3") + "</p>"
@@ -231,7 +231,7 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 		r.enter(propsEntryNamed(t, entry))
 		r.closeBar()
 		r.expandAll()
-		r.violations()
+		r.Violations()
 		var pairs [][2]string
 		r.s.Eval(links, &pairs)
 		found := map[string]string{}
@@ -272,7 +272,7 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 		r.choose(`body > header [data-focus-key="lang:zh"]`, "aria-pressed", "true")
 		r.s.Eval(propsScrollBoxes, &zh)
 		r.choose(`body > header [data-focus-key="lang:en"]`, "aria-pressed", "true")
-		r.violations()
+		r.Violations()
 		if len(en) == 0 || len(zh) != len(en) {
 			t.Fatalf("%s: the usage view shows the scroll boxes %v in English and %v in Chinese", r.at, en, zh)
 		}
@@ -288,23 +288,23 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 }
 
 // propsFixtureAt returns the fixture of fixtures at path.
-func propsFixtureAt(t *testing.T, fixtures []propsFixture, path string) propsFixture {
+func propsFixtureAt(t *testing.T, fixtures []RigFixture, path string) RigFixture {
 	t.Helper()
-	i := slices.IndexFunc(fixtures, func(f propsFixture) bool { return f.path == path })
+	i := slices.IndexFunc(fixtures, func(f RigFixture) bool { return f.Path == path })
 	if i < 0 {
 		t.Fatalf("no snapshot fixture %s", path)
 	}
 	return fixtures[i]
 }
 
-// propsEntryNamed returns the entry of propsMatrix named name.
-func propsEntryNamed(t *testing.T, name string) propsEntry {
+// propsEntryNamed returns the entry of rigMatrix named name.
+func propsEntryNamed(t *testing.T, name string) RigEntry {
 	t.Helper()
-	i := slices.IndexFunc(propsMatrix, func(e propsEntry) bool { return e.name == name })
+	i := slices.IndexFunc(rigMatrix, func(e RigEntry) bool { return e.name == name })
 	if i < 0 {
 		t.Fatalf("no view state %s in the matrix", name)
 	}
-	return propsMatrix[i]
+	return rigMatrix[i]
 }
 
 // propsUnit returns the unit with id in the units block of a snapshot's data.

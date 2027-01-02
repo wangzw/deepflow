@@ -145,16 +145,16 @@ func propsSessionWord(lang, kind string) string {
 // paused without a time shows as paused with no time. Each of these must be
 // met at least once in each language.
 func TestBrowserPropertyNullsRender(t *testing.T) {
-	fixtures := propsFixtures(t)
+	fixtures := RigFixtures(t)
 	for _, lang := range propsLangs {
 		t.Run(lang, func(t *testing.T) {
-			r := openProps(t, lang)
+			r := openProps(t, lang, fixtures)
 			unnamed := nowPick(lang, "Unnamed object", "未命名的对象")
 			paused := nowPick(lang, "Paused", "已暂停")
 			met := map[string]int{}
-			r.walk(fixtures, func(propsEntry, propsFixture) {
-				r.violations()
-				r.checkPanels()
+			r.Walk(func(RigEntry, RigFixture) {
+				r.Violations()
+				r.CheckPanels()
 				var found propsNullFound
 				r.s.Eval(propsNullScan, &found)
 				for _, s := range found.Stray {
