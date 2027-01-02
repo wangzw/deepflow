@@ -128,7 +128,7 @@ export function moveFocus(key) {
   document.querySelector(`[${ATTR.focusKey}="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
-function warnIcon() {
+export function warnIcon() {
   return svg("svg", { viewBox: "0 0 16 16", width: 12, height: 12, "aria-hidden": "true" },
     svg("path", { d: WARN_ICON, fill: "currentColor", "fill-rule": "evenodd" }));
 }

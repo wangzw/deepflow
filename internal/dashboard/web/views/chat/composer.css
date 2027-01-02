@@ -1,0 +1,53 @@
+/* The input and the words not yet confirmed. */
+
+.chat-composer {
+  flex: none;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+
+.chat-input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-block-size: 40vh;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  field-sizing: content;
+  resize: none;
+}
+
+.chat-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.chat-outbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.chat-outbox-item {
+  min-inline-size: 0;
+}
+
+.chat-outbox-reason {
+  color: var(--ink-2);
+}
+
+@media (forced-colors: active) {
+  .chat-input {
+    border-color: CanvasText;
+  }
+
+  .chat-input:focus-visible {
+    outline-color: Highlight;
+  }
+}

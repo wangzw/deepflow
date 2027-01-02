@@ -1,0 +1,19 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 9,
+      "kind": "user",
+      "time": "2027-01-01T10:30:00Z",
+      "settled": true,
+      "text": "Let it continue.",
+      "html": "",
+      "user": {"key": "k-1", "delivery": "delivered", "from_conversation": ""},
+      "reply": null,
+      "control": null,
+      "tell": null,
+      "answer": null
+    }
+  }
+}

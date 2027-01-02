@@ -18,6 +18,8 @@ const record = {
   calls: [],
   apply,
   setAPI,
+  setUI,
+  setLocal,
   get state() {
     return state;
   },
@@ -296,6 +298,17 @@ function setAPI(op, result) {
     throw new Error(`setAPI: unknown operation ${JSON.stringify(op)}`);
   }
   apiResults.set(op, deepFreeze(structuredClone(result)));
+}
+
+// setUI stores value as ctx.ui.get returns it and renders again; setLocal
+// stores value for ctx.local.get. Neither is recorded as a call of the view.
+function setUI(key, value) {
+  uiValues.set(key, structuredClone(value));
+  scheduleRender();
+}
+
+function setLocal(key, value) {
+  localValues.set(key, structuredClone(value));
 }
 
 async function mount() {

@@ -60,7 +60,7 @@ const EARLIER_KEY = "chat-earlier";
  * lowest entry of the state (a gap after a reconnect); then the state's own
  * flag decides.
  */
-function merged(open, ctx) {
+export function merged(open, ctx) {
   const entries = [...open.entries].sort((a, b) => a.no - b.no);
   const kept = ctx.ui.get(keptKey(open.id), null);
   if (kept === null || entries.length === 0 || kept.entries.length === 0) {
