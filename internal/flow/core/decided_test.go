@@ -341,6 +341,39 @@ func TestTouchedCoversEveryFlowWrite(t *testing.T) {
 	}
 }
 
+// TestWrittenOtherObjects checks the objects a next step wrote for besides its
+// own (design-flow "处理一条输入"): the touched table's objects of its flow
+// writes, sessions left out, and the units and tasks of the project among the
+// items its ledger writes changed, a work item standing for its unit, items
+// of other projects and items without an answer left out; each object once,
+// in the order found, the step's own object never.
+func TestWrittenOtherObjects(t *testing.T) {
+	session := core.ObjectRef{Kind: core.ObjectSession, ID: "0190a0b2-0000-7000-8000-0000000000f1"}
+	flows := []core.FlowWrite{
+		core.TaskRecordWrite{Task: decTask},
+		core.QueueWrite{Task: decTask2},
+		core.EngineRecordWrite{Unit: decA},
+		core.ActionWrite{Action: core.ActionRef{Kind: core.ActionEndSession, Object: session, Key: "end"}},
+		core.DispatcherWrite{},
+		core.MailboxWrite{Task: decTask2},
+	}
+	info := map[ids.ItemID]port.ItemInfo{
+		decB:    {ID: decB, Kind: port.ItemKindUnit, Project: testProject},
+		decWork: {ID: decWork, Kind: port.ItemKindWorkItem, Project: testProject, Unit: decC},
+		decTask: {ID: decTask, Kind: port.ItemKindTask, Project: testProject},
+		decFar:  {ID: decFar, Kind: port.ItemKindUnit, Project: decFarP},
+	}
+	changed := []ids.ItemID{decB, decWork, decFar, decX, decTask}
+	got := core.Written(testProject, taskRef(decTask), flows, changed, info)
+	want := []core.ObjectRef{taskRef(decTask2), unitRef(decA), {Kind: core.ObjectProject}, unitRef(decB), unitRef(decC)}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Written = %+v, want %+v", got, want)
+	}
+	if got := core.Written(testProject, unitRef(decC), nil, []ids.ItemID{decWork}, info); len(got) != 0 {
+		t.Errorf("a unit's step changing its own work item wrote for %+v, want nothing", got)
+	}
+}
+
 // TestDecidedSetNamesDispatcherForBatchMember checks that a decided unit that
 // is a member of a batch of the snapshot also decides the dispatcher queue,
 // and one in no batch does not.

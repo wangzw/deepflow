@@ -224,12 +224,28 @@ func (p *processor) check(ctx context.Context, tx *gorm.DB, pre *core.Snapshot, 
 // each unit and then each task of scope in id order; with scope.Whole, of
 // each unit and task of the project the snapshot holds, not the
 // counterparts of other projects. Then, with scope.Dispatcher or
-// scope.Whole, it applies the project's, the dispatcher queue's.
+// scope.Whole, it applies the project's, the dispatcher queue's. The units,
+// tasks and dispatcher queue whose records a step of another object wrote
+// (core.Written) are then loaded again and decided once more in the same
+// order (design-flow "处理一条输入").
 func (p *processor) nextSteps(ctx context.Context, tx *gorm.DB, scope core.Scope, now time.Time, out *applied) error {
-	s, err := p.Loader.Load(ctx, tx, p.project, scope, now)
-	if err != nil {
-		return err
+	for round := 0; round < 2; round++ {
+		if round > 0 && len(scope.Units)+len(scope.Tasks) == 0 && !scope.Dispatcher {
+			return nil
+		}
+		s, err := p.Loader.Load(ctx, tx, p.project, scope, now)
+		if err != nil {
+			return err
+		}
+		if scope, err = p.decideEach(ctx, tx, s, p.objects(s, scope), now, out); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// objects returns what nextSteps decides of scope on s, in order.
+func (p *processor) objects(s *core.Snapshot, scope core.Scope) []core.ObjectRef {
 	units, tasks := scope.Units, scope.Tasks
 	if scope.Whole {
 		units, tasks = nil, nil
@@ -248,16 +264,52 @@ func (p *processor) nextSteps(ctx context.Context, tx *gorm.DB, scope core.Scope
 	if scope.Dispatcher || scope.Whole {
 		objects = append(objects, core.ObjectRef{Kind: core.ObjectProject})
 	}
+	return objects
+}
+
+// decideEach applies, on s, the next step of each of objects in order and
+// returns the scope of the units, tasks and dispatcher queue whose records a
+// step of another object wrote. The ledger's answers for the items a step's
+// ledger writes changed, other than its own object, are read in tx.
+func (p *processor) decideEach(ctx context.Context, tx *gorm.DB, s *core.Snapshot, objects []core.ObjectRef, now time.Time, out *applied) (core.Scope, error) {
+	var again core.Scope
 	for _, o := range objects {
 		n, ok, err := p.Rules.NextStep(s, o)
-		if err == nil && ok {
-			err = p.apply.next(ctx, tx, p.project, n, now, out)
-		}
 		if err != nil {
-			return err
+			return again, err
+		}
+		if !ok {
+			continue
+		}
+		var step applied
+		if err := p.apply.next(ctx, tx, p.project, n, now, &step); err != nil {
+			return again, err
+		}
+		out.add(step)
+		changed := slices.DeleteFunc(slices.Clone(step.Changed), func(id ids.ItemID) bool { return string(id) == o.ID })
+		var info map[ids.ItemID]port.ItemInfo
+		if len(changed) > 0 {
+			got, err := p.Ledger.Items(ctx, tx, changed)
+			if err != nil {
+				return again, err
+			}
+			info = make(map[ids.ItemID]port.ItemInfo, len(got))
+			for _, i := range got {
+				info[i.ID] = i
+			}
+		}
+		for _, w := range core.Written(p.project, o, step.Flow, changed, info) {
+			switch w.Kind {
+			case core.ObjectUnit:
+				again.Units = appendNew(again.Units, ids.ItemID(w.ID))
+			case core.ObjectTask:
+				again.Tasks = appendNew(again.Tasks, ids.ItemID(w.ID))
+			case core.ObjectProject:
+				again.Dispatcher = true
+			}
 		}
 	}
-	return nil
+	return again, nil
 }
 
 // settle is a project line's start-up pass (design-flow "处理一条输入"): one

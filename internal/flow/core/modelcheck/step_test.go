@@ -3,6 +3,7 @@ package modelcheck_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -217,9 +218,85 @@ func TestStepRegistersThenDecides(t *testing.T) {
 		w.Pending, m.Stages.Decided, decided = []core.Input{revisit}, nil, nil
 		mv := take(t, moves(t, m, w), delivery(revisit))
 		main := core.ObjectRef{Kind: core.ObjectTargetBranch, ID: "main"}
-		equal(t, "objects decided", decided, []core.ObjectRef{unitRef, taskRef, reportRef, projectRef, main})
-		equal(t, "step's objects", mv.Step.Objects, decided)
+		open := []core.ObjectRef{unitRef, taskRef, reportRef, projectRef, main}
+		equal(t, "objects decided, the task again for the others' writes", decided, append(slices.Clone(open), taskRef))
+		equal(t, "step's objects", mv.Step.Objects, open)
+		equal(t, "step's objects decided again", mv.Step.Again, []core.ObjectRef{taskRef})
 	})
+}
+
+// queueingNext is a next stage over newWorld's objects: the project queues a
+// matter for the task while the task's queue is empty; the task waits while
+// its queue is empty and otherwise takes the matter out of its queue, also
+// writing the unit's engine record when other is set. It records the objects
+// decided and the entries the task's queue showed each time.
+func queueingNext(other bool, decided *[]core.ObjectRef, queued *[]int) func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error) {
+	entry := core.QueueEntry{Origin: flow.OriginWritePlan, Since: t0, Units: []ids.ItemID{unit}}
+	return func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool, error) {
+		*decided = append(*decided, o)
+		n := len(s.Tasks[task].Queue)
+		switch o.Kind {
+		case core.ObjectTask:
+			*queued = append(*queued, n)
+			if n == 0 {
+				return core.Next{}, false, nil
+			}
+			next := core.Next{Object: o, Row: row, Queue: []core.QueueWrite{{Task: task, Entry: s.Tasks[task].Queue[0], Removed: true}}}
+			if other {
+				next.Flow = []core.FlowWrite{core.EngineRecordWrite{Unit: unit}}
+			}
+			return next, true, nil
+		case core.ObjectProject:
+			if n == 0 {
+				return core.Next{Object: o, Row: row, Queue: []core.QueueWrite{{Task: task, Entry: entry}}}, true, nil
+			}
+		}
+		return core.Next{}, false, nil
+	}
+}
+
+// TestStepDecidesWrittenObjectsAgain checks the second round of design-flow
+// "处理一条输入": the next steps are worked out on one snapshot, and an object
+// whose records the step of another object wrote is decided once more on the
+// world those steps left. Here the project's step queues a matter for the
+// task, whose own step had waited on the empty queue; the second step takes
+// the matter up. The objects only their own steps wrote are not decided
+// again.
+func TestStepDecidesWrittenObjectsAgain(t *testing.T) {
+	w := newWorld(t)
+	w.Pending = []core.Input{revisit}
+	var (
+		decided []core.ObjectRef
+		queued  []int
+	)
+	m := quiet()
+	m.Stages.Next = queueingNext(false, &decided, &queued)
+	mv := take(t, moves(t, m, w), delivery(revisit))
+	equal(t, "objects decided", decided, []core.ObjectRef{unitRef, taskRef, reportRef, projectRef, taskRef})
+	equal(t, "entries the task's steps saw", queued, []int{0, 1})
+	equal(t, "entries left in the task's queue", len(mv.To.Snapshot.Tasks[task].Queue), 0)
+	equal(t, "steps applied", len(mv.Step.Next), 2)
+	equal(t, "objects decided again", mv.Step.Again, []core.ObjectRef{taskRef})
+}
+
+// TestSecondRoundWritesOwnRecords checks that the framework reports a
+// second-round step that writes another object's records, with the
+// shortest trace: here the task, decided again after the project queued a
+// matter for it, also writes the unit's engine record.
+func TestSecondRoundWritesOwnRecords(t *testing.T) {
+	w := newWorld(t)
+	w.Pending = []core.Input{revisit}
+	var (
+		decided []core.ObjectRef
+		queued  []int
+	)
+	m := quiet()
+	m.Stages.Next = queueingNext(true, &decided, &queued)
+	sc := modelcheck.Scenario{
+		Name: "second round writes another object's records", World: w, Stages: m.Stages,
+		Ceiling: 20, NoAgreement: true, Goal: func(*modelcheck.World) bool { return true },
+	}
+	planted(t, sc, "the second round's step of task "+string(task)+" wrote the records of unit "+string(unit), 1)
 }
 
 // TestStepReportsStallAndUnregistered checks that a cell that cannot occur

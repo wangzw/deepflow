@@ -215,6 +215,46 @@ func (d *decision) result() Decided {
 	return out
 }
 
+// Written returns the objects other than by whose records the next step of
+// by changed, each once, in the order found (design-flow "处理一条输入"):
+// those the touched table names for the flow writes flows, and the units and
+// tasks of project among changed, the items whose ledger records the step's
+// ledger writes changed, by info's answer for each, a work item standing for
+// its unit. An item info lacks is left out, and so are sessions and the
+// service, which have no next step.
+func Written(project ids.ProjectID, by ObjectRef, flows []FlowWrite, changed []ids.ItemID, info map[ids.ItemID]port.ItemInfo) []ObjectRef {
+	var out []ObjectRef
+	add := func(o ObjectRef) {
+		switch o.Kind {
+		case ObjectUnit, ObjectTask, ObjectReport, ObjectProject, ObjectTargetBranch:
+			if o != by && !slices.Contains(out, o) {
+				out = append(out, o)
+			}
+		}
+	}
+	for _, w := range flows {
+		objs, _ := touched(w)
+		for _, o := range objs {
+			add(o)
+		}
+	}
+	for _, id := range changed {
+		i, ok := info[id]
+		if !ok || i.Project != project {
+			continue
+		}
+		switch i.Kind {
+		case port.ItemKindUnit:
+			add(ObjectRef{Kind: ObjectUnit, ID: string(i.ID)})
+		case port.ItemKindWorkItem:
+			add(ObjectRef{Kind: ObjectUnit, ID: string(i.Unit)})
+		case port.ItemKindTask:
+			add(ObjectRef{Kind: ObjectTask, ID: string(i.ID)})
+		}
+	}
+	return out
+}
+
 // touched is the touched table: the objects whose next step reads the records
 // a flow write changes, as class 1 names objects, and whether it changes the
 // project's own state instead. A type without a case counts as changing the

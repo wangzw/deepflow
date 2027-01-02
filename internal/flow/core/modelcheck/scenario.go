@@ -91,8 +91,9 @@ type runner struct {
 
 // Run explores sc breadth first. On every world and move it checks the
 // built-in properties 1, 2, 3, 7, 13 and 19, property 5 when sc.Order is set,
-// and sc.Properties, and, unless switched off, the agreement of the decided
-// set of design-flow "处理一条输入" with deciding every open object. Once the
+// and sc.Properties; that the second round of next steps of design-flow
+// "处理一条输入" writes no other object's records; and, unless switched off,
+// the agreement of the decided set with deciding every open object. Once the
 // exploration is complete, it checks that the goal is reachable from every
 // world by normal moves and time passing, the adverse budget classes left
 // out (property 7), and that every row of sc.Rows was named. It reports each
@@ -279,8 +280,10 @@ func (r *runner) state(w *World) error {
 	return nil
 }
 
-// step names the rows of the move's plans and next steps, compares it with
-// the same input over every open object, and runs the properties' checks.
+// step names the rows of the move's plans and next steps, requires its
+// second round of next steps to write no other object's records, compares
+// it with the same input over every open object, and runs the properties'
+// checks.
 func (r *runner) step(from *World, t Transition[*World, edge]) error {
 	mv := t.Label
 	if mv.Step != nil {
@@ -291,6 +294,14 @@ func (r *runner) step(from *World, t Transition[*World, edge]) error {
 		}
 		for _, n := range mv.Step.Next {
 			r.named[n.Row] = true
+		}
+		if len(mv.Step.Spills) > 0 {
+			sp, after := mv.Step.Spills[0], "a restart"
+			if in := mv.Step.Input; mv.Step.Before != nil {
+				after = "input " + string(in.Kind) + " " + in.Identity
+			}
+			return fmt.Errorf("after %s the second round's step of %s %s wrote the records of %s %s",
+				after, sp.By.Kind, sp.By.ID, sp.Of.Kind, sp.Of.ID)
 		}
 	}
 	if mv.whole != nil {

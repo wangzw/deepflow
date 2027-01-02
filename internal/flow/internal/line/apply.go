@@ -48,6 +48,18 @@ type applied struct {
 	Wake bool
 }
 
+// add adds what b applied to a, an item b changed only once.
+func (a *applied) add(b applied) {
+	a.Flow = append(a.Flow, b.Flow...)
+	a.Actions = append(a.Actions, b.Actions...)
+	for _, id := range b.Changed {
+		if !slices.Contains(a.Changed, id) {
+			a.Changed = append(a.Changed, id)
+		}
+	}
+	a.Wake = a.Wake || b.Wake
+}
+
 // plan applies p's ledger writes, flow writes and actions.
 func (a *applier) plan(ctx context.Context, tx *gorm.DB, project ids.ProjectID, p core.Plan, at time.Time, out *applied) error {
 	if err := p.Validate(); err != nil {

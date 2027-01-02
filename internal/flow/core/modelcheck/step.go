@@ -9,6 +9,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
 // Stages are the engine's pure stages the model runs each input through
@@ -68,10 +69,22 @@ type Step struct {
 	// stage's errors for the cells with no rule; each breaks property 1.
 	Stalls       []core.Route
 	Unregistered []error
-	// Objects are the objects the next stage decided, in order, and Next the
-	// steps it applied.
+	// Objects are the objects the next stage decided first, in order, and
+	// Again those it decided a second time: the objects whose records the
+	// step of another object wrote. Next are the steps it applied, those of
+	// the second round after the first's.
 	Objects []core.ObjectRef
+	Again   []core.ObjectRef
 	Next    []core.Next
+	// Spills are the second round's writes to another object's records; each
+	// breaks the rule that a second round is the last.
+	Spills []Spill
+}
+
+// Spill is a next step of the second round that wrote the records of Of, an
+// object other than By, its own.
+type Spill struct {
+	By, Of core.ObjectRef
 }
 
 // process handles in on w as the processing line does (design-flow
@@ -80,7 +93,8 @@ type Step struct {
 // a result finishes, routes the input and registers it route by route on the
 // snapshot read before, each plan applied before the next route and the
 // snapshot read again after a route that wrote or stalled, works out what
-// the input re-decides and applies the next steps of those objects. The
+// the input re-decides and applies the next steps of those objects, and then
+// of the objects those steps wrote for (nextStage). The
 // registration's reads hold the action records the input names
 // (core.Names), as the loader reads them; the next stage's read holds none.
 func (w *World) process(st *Stages, in core.Input) (*Step, error) {
@@ -186,27 +200,104 @@ func (w *World) prepare(st *Stages, in core.Input) (core.Input, error) {
 
 // nextStage works out the next step of each of step's objects on one
 // snapshot, the one registration left, and applies the steps in order, as
-// the processing line does.
+// the processing line does. It then does the same for the objects whose
+// records the step of another object wrote (core.Written), on the world the
+// first round left, in the order of wholeObjects; what a step of this second
+// round writes for another object is a spill.
 func (w *World) nextStage(st *Stages, step *Step) error {
-	if len(step.Objects) == 0 {
-		return nil
+	again, err := w.decideEach(st, step, step.Objects, false)
+	if err != nil || len(again) == 0 {
+		return err
+	}
+	step.Again = again
+	_, err = w.decideEach(st, step, again, true)
+	return err
+}
+
+// decideEach applies the next steps of objects, worked out on one snapshot,
+// and returns the objects the world holds whose records a step of another
+// object wrote, in order; in the second round it records them as spills.
+func (w *World) decideEach(st *Stages, step *Step, objects []core.ObjectRef, second bool) ([]core.ObjectRef, error) {
+	if len(objects) == 0 {
+		return nil, nil
 	}
 	s := cloneOf(w.Snapshot)
-	for _, o := range step.Objects {
+	var units, tasks []ids.ItemID
+	var reports []ids.ReportID
+	var project bool
+	var branches []string
+	for _, o := range objects {
 		n, ok, err := st.Next(s, o)
 		if err != nil {
-			return fmt.Errorf("next step of %s %s: %w", o.Kind, o.ID, err)
+			return nil, fmt.Errorf("next step of %s %s: %w", o.Kind, o.ID, err)
 		}
 		if !ok {
 			continue
 		}
 		var out Applied
 		if err := w.ApplyNext(n, &out); err != nil {
-			return fmt.Errorf("applying the next step of row %s: %w", n.Row, err)
+			return nil, fmt.Errorf("applying the next step of row %s: %w", n.Row, err)
 		}
 		step.Next = append(step.Next, n)
+		for _, x := range w.written(o, out) {
+			if second {
+				step.Spills = append(step.Spills, Spill{By: o, Of: x})
+				continue
+			}
+			switch id := x.ID; x.Kind {
+			case core.ObjectUnit:
+				units = appendNew(units, ids.ItemID(id))
+			case core.ObjectTask:
+				tasks = appendNew(tasks, ids.ItemID(id))
+			case core.ObjectReport:
+				reports = appendNew(reports, ids.ReportID(id))
+			case core.ObjectProject:
+				project = true
+			case core.ObjectTargetBranch:
+				branches = appendNew(branches, id)
+			}
+		}
 	}
-	return nil
+	objs := refs(units, tasks, reports)
+	if project {
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectProject})
+	}
+	for _, b := range slices.Sorted(slices.Values(branches)) {
+		objs = append(objs, core.ObjectRef{Kind: core.ObjectTargetBranch, ID: b})
+	}
+	return objs, nil
+}
+
+// written returns the objects the world holds, other than by, whose records
+// by's next step wrote as out shows them (core.Written), the ledger's answers
+// for the items it changed read from the snapshot's relations.
+func (w *World) written(by core.ObjectRef, out Applied) []core.ObjectRef {
+	var info map[ids.ItemID]port.ItemInfo
+	if slices.ContainsFunc(out.Changed, func(id ids.ItemID) bool { return string(id) != by.ID }) {
+		info = core.RelationsOf(w.Snapshot).Info
+	}
+	s := w.Snapshot
+	return slices.DeleteFunc(core.Written(s.Project, by, out.Flow, out.Changed, info), func(o core.ObjectRef) bool {
+		switch o.Kind {
+		case core.ObjectUnit:
+			return s.Units[ids.ItemID(o.ID)] == nil
+		case core.ObjectTask:
+			return s.Tasks[ids.ItemID(o.ID)] == nil
+		case core.ObjectReport:
+			return s.Reports[ids.ReportID(o.ID)] == nil
+		case core.ObjectTargetBranch:
+			_, ok := s.ProjectView.Faults[o.ID]
+			return !ok
+		}
+		return false
+	})
+}
+
+func appendNew[T comparable](list []T, v T) []T {
+	if slices.Contains(list, v) {
+		return list
+	}
+	return append(list, v)
 }
 
 // openObjects returns the open objects of the world's project: its units and

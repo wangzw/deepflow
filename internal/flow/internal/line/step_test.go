@@ -963,6 +963,53 @@ func TestStepDecidesDispatcherQueue(t *testing.T) {
 	}
 }
 
+// TestStepDecidesWrittenObjectsAgain checks the second round of design-flow
+// "处理一条输入": after the next steps, worked out on one load, an object whose
+// records the step of another object wrote is decided once more, on a new
+// load of just those objects. Here the dispatcher queue's step queues a
+// matter for the task, whose own step had waited on the empty queue; the
+// second step takes the matter up.
+func TestStepDecidesWrittenObjectsAgain(t *testing.T) {
+	s := newStepRig(t)
+	entry := core.QueueWrite{Task: task, Entry: core.QueueEntry{Origin: flow.OriginWritePlan, Since: stepAt, Units: []ids.ItemID{unit}}}
+	again := core.Scope{Tasks: []ids.ItemID{task}}
+	s.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, scope core.Scope, now time.Time) (*core.Snapshot, error) {
+		snap := snapshot(p, now, flow.UnitImplementing)
+		if reflect.DeepEqual(scope, again) {
+			snap.Tasks[task].Queue = []core.QueueEntry{{No: 1, Origin: entry.Entry.Origin, Since: stepAt, Units: entry.Entry.Units}}
+		}
+		return snap, nil
+	}
+	var saw []*core.Snapshot
+	taskRule := func(snap *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+		saw = append(saw, snap)
+		if len(snap.Tasks[task].Queue) == 0 {
+			return core.Next{}, false
+		}
+		return core.Next{Object: o, Row: row, Flow: []core.FlowWrite{stepWrite(o)}}, true
+	}
+	err := errors.Join(s.rules.TaskNext.Add(flow.TaskAwaitingUnits, 1, row, taskRule),
+		s.rules.SetDispatcherNext(func(snap *core.Snapshot, _ func(core.ActionKind) bool) (core.Next, bool) {
+			if len(snap.Tasks[task].Queue) > 0 {
+				return core.Next{}, false
+			}
+			return core.Next{Object: projectRef, Row: row, Queue: []core.QueueWrite{entry}}, true
+		}))
+	if err != nil {
+		t.Fatalf("adding next-step rules: %v", err)
+	}
+	s.mustStep(t)
+	loads := s.loader.Loads()
+	if got := scopes(loads); len(got) != 3 || !reflect.DeepEqual(got[1:], []core.Scope{{Whole: true}, again}) {
+		t.Fatalf("loaded scopes %+v, want the registration's, the whole project's and the task's", got)
+	}
+	if len(saw) != 2 || saw[0] != loads[1].Snapshot || saw[1] != loads[2].Snapshot {
+		t.Errorf("task decided on %v, want on the next-step load and then on the task's", saw)
+	}
+	queued := linetest.Write{Project: project, Write: entry, At: stepAt}
+	s.check(t, state{Records: []linetest.Write{queued, stepOf(taskRef)}, Positions: map[flow.InputSource]int64{flow.SourceOwn: 1}})
+}
+
 // TestSettleDecidesDispatcherQueue checks that the start-up pass decides the
 // dispatcher queue on its whole-project load, after the units and tasks.
 func TestSettleDecidesDispatcherQueue(t *testing.T) {
