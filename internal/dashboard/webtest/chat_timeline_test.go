@@ -5,6 +5,7 @@ package webtest
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 )
@@ -229,6 +230,151 @@ func TestBrowserChatEntries(t *testing.T) {
 		}
 		if v, ok := params["conversation"]; len(params) != 1 || !ok || v != nil {
 			t.Errorf("navigate(%s), want {conversation: null}", navs[0][0])
+		}
+		noViolations(t, p)
+	})
+}
+
+// earlierResult is the result of api.earlier for the entries of the HTTP
+// fixture, with the more-flag set to earlier.
+func earlierResult(t *testing.T, earlier bool) json.RawMessage {
+	t.Helper()
+	data, err := os.ReadFile("../testdata/http/dashboard_conversation_earlier.200.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Response map[string]json.RawMessage `json:"response"`
+	}
+	if err = json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	fixture.Response["earlier"] = json.RawMessage(fmt.Sprint(earlier))
+	out, err := json.Marshal(map[string]any{"ok": true, "status": 200, "body": fixture.Response})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+var earlierButton = ".chat-earlier button"
+
+// seenMarks returns the values of the local.set calls for key, in order.
+func seenMarks(p *Page, key string) []string {
+	p.t.Helper()
+	var marks []string
+	for _, c := range callsNamed(p, "local.set") {
+		var k, v string
+		if len(c) == 2 && json.Unmarshal(c[0], &k) == nil && k == key && json.Unmarshal(c[1], &v) == nil {
+			marks = append(marks, v)
+		}
+	}
+	return marks
+}
+
+func dotShown(p *Page) bool {
+	p.t.Helper()
+	got := attr(p, "#harness-badge", "data-dot")
+	return got != nil && *got == "true"
+}
+
+// TestBrowserChatEarlierAndSeen checks the button for earlier entries, the
+// entries it fetches staying merged by number, and the seen marks that decide
+// the dot on the header button.
+func TestBrowserChatEarlierAndSeen(t *testing.T) {
+	t.Run("earlier", func(t *testing.T) {
+		p := openChat(t, "chat/snapshot-earlier.json", "en")
+		wantEntries(t, p, []string{"3 chat-user", "4 chat-tell", "5 chat-control", "6 chat-control", "7 chat-tell", "8 chat-answer", "9 chat-reply", "10 chat-user"})
+		wantText(t, p, earlierButton, "Earlier")
+
+		p.SetAPI("earlier", earlierResult(t, true))
+		p.Click(earlierButton)
+		calls := callsNamed(p, "api.earlier")
+		if len(calls) != 1 || string(calls[0][0]) != `"conv-7"` || string(calls[0][1]) != "3" {
+			t.Fatalf("api.earlier calls = %q, want one with [conv-7, 3]", calls)
+		}
+		wantEntries(t, p, []string{"1 chat-user", "2 chat-reply", "3 chat-user", "4 chat-tell", "5 chat-control", "6 chat-control", "7 chat-tell", "8 chat-answer", "9 chat-reply", "10 chat-user"})
+		wantText(t, p, earlierButton, "Earlier")
+
+		p.SetAPI("earlier", earlierResult(t, false))
+		p.Click(earlierButton)
+		calls = callsNamed(p, "api.earlier")
+		if len(calls) != 2 || string(calls[1][1]) != "1" {
+			t.Fatalf("api.earlier calls = %q, want the second with the lowest number 1", calls)
+		}
+		if n := p.Count(".chat-earlier button"); n != 0 {
+			t.Errorf("earlier buttons after the last fetch = %d, want 0", n)
+		}
+		noViolations(t, p)
+	})
+
+	t.Run("earlier fails", func(t *testing.T) {
+		p := openChat(t, "chat/snapshot-earlier.json", "en")
+		p.Click(earlierButton)
+		wantText(t, p, ".chat-earlier-error", "The earlier entries could not be loaded. Try again.")
+		if n := p.Count(earlierButton + ":not([disabled])"); n != 1 {
+			t.Errorf("usable earlier buttons after a failure = %d, want 1", n)
+		}
+		if n := p.Count(".chat-entry"); n != 8 {
+			t.Errorf("entries after a failure = %d, want 8", n)
+		}
+		p.SetAPI("earlier", earlierResult(t, false))
+		p.Click(earlierButton)
+		if n := p.Count(".chat-earlier-error"); n != 0 {
+			t.Errorf("error messages after a retry that worked = %d, want 0", n)
+		}
+		if n := p.Count(".chat-entry"); n != 10 {
+			t.Errorf("entries after the retry = %d, want 10", n)
+		}
+		noViolations(t, p)
+	})
+
+	t.Run("Chinese", func(t *testing.T) {
+		p := openChat(t, "chat/snapshot-earlier.json", "zh")
+		wantText(t, p, earlierButton, "更早的")
+		p.Click(earlierButton)
+		wantText(t, p, ".chat-earlier-error", "没能加载更早的内容，请重试。")
+		noViolations(t, p)
+	})
+
+	t.Run("gap", func(t *testing.T) {
+		p := openChat(t, "chat/snapshot-earlier.json", "en")
+		p.SetAPI("earlier", earlierResult(t, false))
+		p.Click(earlierButton)
+		if n := p.Count(".chat-entry"); n != 10 {
+			t.Fatalf("entries after the fetch = %d, want 10", n)
+		}
+		p.Apply("chat/snapshot-gap.json")
+		wantEntries(t, p, []string{"30 chat-reply", "31 chat-user"})
+		wantText(t, p, earlierButton, "Earlier")
+		noViolations(t, p)
+	})
+
+	t.Run("dot", func(t *testing.T) {
+		p := openChat(t, "snapshot-all.json", "en")
+		if !dotShown(p) {
+			t.Error("no dot with four conversations and no marks, want the dot")
+		}
+		if marks := callsNamed(p, "local.set"); len(marks) != 0 {
+			t.Errorf("local.set calls with no conversation open = %q, want none", marks)
+		}
+
+		p = openChat(t, "snapshot.json", "en")
+		if got := seenMarks(p, "chat.seen:conv-7"); !slices.Equal(got, []string{"2027-01-01T10:29:00Z"}) {
+			t.Errorf("seen marks of conv-7 = %q, want its active_at", got)
+		}
+		if !dotShown(p) {
+			t.Error("no dot after conv-7 was shown, want the dot for conv-3 and conv-9")
+		}
+
+		p.Apply("chat/update-active.json")
+		p.Apply("message.json")
+		want := []string{"2027-01-01T10:29:00Z", "2027-01-01T10:31:00Z"}
+		if got := seenMarks(p, "chat.seen:conv-7"); !slices.Equal(got, want) {
+			t.Errorf("seen marks of conv-7 = %q, want %q", got, want)
+		}
+		if !dotShown(p) {
+			t.Error("no dot after conv-7 moved on, want the dot for the others")
 		}
 		noViolations(t, p)
 	})

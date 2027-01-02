@@ -1,0 +1,16 @@
+{
+  "event": "update",
+  "data": {
+    "now": "2027-01-01T10:32:00Z",
+    "today": "2027-01-01",
+    "blocks": {
+      "conversations": {
+        "conversations": [
+          {"id": "conv-7", "project": "project-a", "title": "Resume the export unit", "state": "replying", "starting": false, "stop": null, "created_at": "2027-01-01T07:10:00Z", "active_at": "2027-01-01T10:31:00Z"},
+          {"id": "conv-3", "project": "", "title": "What is blocking the train?", "state": "stopped", "starting": false, "stop": "rate-limited", "created_at": "2026-12-31T01:10:00Z", "active_at": "2026-12-31T19:30:00Z"},
+          {"id": "conv-9", "project": "project-a", "title": "Starting a review", "state": "replying", "starting": true, "stop": null, "created_at": "2027-01-01T10:27:00Z", "active_at": "2027-01-01T10:27:00Z"}
+        ]
+      }
+    }
+  }
+}
