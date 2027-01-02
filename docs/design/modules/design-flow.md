@@ -972,6 +972,8 @@ architect 用查询工具查看对方项目在途和已经结束的条目，已�
 
 合并列车的参数，例如基础检查的命令、车上合并段数的上限和失败时限，由 `train` 保存，见[列车参数](design-train.md#列车参数)。用户用同一项控制设定它们，引擎转交，自己不另存。
 
+设定策略参数只改给出的几项，其余的照旧；改完的整份策略参数不合规定的，这次控制不生效。改了观察平台的间隔的，引擎把新的间隔交给 `external`；改了定时抓取目标分支的间隔的，下一次抓取按新的间隔重新排。合并列车的参数同样只改给出的几项：引擎转交时读出 `train` 此刻的取值，换上给出的几项，整份交给它；换上之后不合 `train` 的规定的，这次控制不生效，也不转交。
+
 首次登记的项目按下表存下策略参数，之后由用户改。
 
 | 策略参数 | 缺省 |
@@ -1765,13 +1767,13 @@ architect 对报告的答复与引擎的操作对应如下：
 | 到点恢复 | 部分实现 | `internal/flow/decide/review`：到点再看、到点恢复、连续到点恢复的次数和上限。用户答继续的答复交到这里待实现 |
 | 单元的优先级 | 未实现 | — |
 | 提问、答复、队列和信箱 | 未实现 | — |
-| 授权和对外动作 | 部分实现 | `internal/flow/internal/sessions`：启动和恢复 architect、engineer 和受理会话时把此刻有效的授权写进消息，按比对的结果把凭证的名字随 engineer 的运行交给 `agent`；`internal/flow/decide/credentials`：计划点名的凭证与有效授权附带的凭证的比对，凭证取不到时的待定事项和搁置，用户答已经放好之后再读一次凭证目录；`internal/flow/internal/handlers`：再读一次凭证目录的执行。授权的保存和期限、对外动作的待定事项待实现 |
-| 项目的指示 | 部分实现 | `internal/flow/internal/sessions`：启动和恢复会话时把项目此刻的全部指示写进消息。指示的保存、增加和删除待实现 |
+| 授权和对外动作 | 部分实现 | `internal/flow/decide/projects`：授权的保存和收回，期限的检查；`internal/flow/internal/sessions`：启动和恢复 architect、engineer 和受理会话时把此刻有效的授权写进消息，按比对的结果把凭证的名字随 engineer 的运行交给 `agent`；`internal/flow/decide/credentials`：计划点名的凭证与有效授权附带的凭证的比对，凭证取不到时的待定事项和搁置，用户答已经放好之后再读一次凭证目录；`internal/flow/internal/handlers`：再读一次凭证目录的执行。登记之前核对凭证的名字和对外动作的待定事项待实现 |
+| 项目的指示 | 已实现 | `internal/flow/decide/projects`：增加和删除项目的指示，删掉的留着记录；`internal/flow/internal/sessions`：启动和恢复会话时把项目此刻的全部指示写进消息 |
 | 停下来的办法 | 部分实现 | `internal/flow/decide/stop`：搁置和暂停压住哪些动作，单元和任务的推进动作的前提，叫停、搁置和解除条目、一条搁置解除、暂停和恢复项目的规则；`internal/flow/decide/dispatch`：停止派发的原因、再试和解除。重试、丢弃会话、中断和终止运行，长时间没有输出和不肯停下的停滞记录，丢弃助理对话，撤销单元、撤回需求、重开任务、删除和更正账上的事件待实现 |
 | 上车和合并段 | 未实现 | — |
 | 目标分支故障 | 未实现 | — |
 | 跨项目的依赖和提问 | 未实现 | — |
 | 跨项目的报告和受理 | 未实现 | — |
-| 上限和策略参数 | 部分实现 | `internal/flow/decide/loops`：从记录数出循环的轮数，到上限时的搁置、队列里的事和第二次起的待定事项。其余各循环的计数和策略参数的设定待实现 |
+| 上限和策略参数 | 部分实现 | `internal/flow/decide/loops`：从记录数出循环的轮数，到上限时的搁置、队列里的事和第二次起的待定事项；`internal/flow`：策略参数的缺省值；`internal/flow/decide/projects`：策略参数的设定，转交合并列车的参数和观察的间隔。其余各循环的计数待实现 |
 | 给 `intake` 的控制和查询，提出停住的运行的操作 | 部分实现 | `internal/flow`、`internal/flow/flowtest`：控制、流、停住的运行、状态查询和记录查询的类型及替身；`internal/flow/internal/service`：执行控制，按位置读控制的结果和答复，提出和撤掉停住的运行，等变化；`internal/flow/internal/queries`：需求、授权、项目的指示和跨项目的报告的记录，挡住合并列车的单元，用户没有生效的撤销，动作记录，停滞记录和暂缓的输入，处理位置，各项目的策略参数、暂停、停止派发、运行中的 engineer 数和不会满足的依赖，助理会话的策略参数；`internal/flow/internal/querykinds`：每张表的查询种类，带列出和取一条的方法，尚未接入 `host`，`intake` 的查询工具还看不到这些种类。条目的现状，会话的队列和会话在等什么待实现 |
 | 脚本步骤 | 已实现 | `internal/flow/steps`：十个子命令、它们的命令行和结果的两端；`cmd/deepflow-step` 的子命令表；`internal/flow/internal/steprun`：恢复专用沙箱，经 `exec` 启动步骤，等它结束，读出结果，归入“执行和结局”里的各种结局 |
