@@ -22,14 +22,14 @@ const (
 	rowTold      core.TableInput = "用户对 architect 说的话"
 )
 
-// StandInRow returns the row a stand-in's plans and next steps name, under
-// a heading design-flow does not have, so no scenario counts it among the
-// engine's rows.
-func StandInRow(name string) string { return "design-flow#decidetest|" + name }
+// TaskStandInRow returns the row a stand-in's plans and next steps name,
+// under a heading design-flow does not have, so no scenario counts it among
+// the engine's rows.
+func TaskStandInRow(name string) string { return "design-flow#decidetest|" + name }
 
 // TaskStandIns adds to r, for the scenarios of a task (design-flow
 // "任务的判定表"), a stand-in of each rule they reach that r does not have,
-// each naming the row StandInRow gives:
+// each naming the row TaskStandInRow gives:
 //
 //   - in each state of a unit other than 已结束 with no next-step row, a
 //     next step that waits, as the unit's own progression is not in the
@@ -49,7 +49,7 @@ func StandInRow(name string) string { return "design-flow#decidetest|" + name }
 // It returns the error of a registry that refuses a stand-in.
 func TaskStandIns(r *core.Rules) error {
 	wait := func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
-		return core.Next{Object: o, Row: StandInRow("单元自己的推进"), Wait: "unit's own progression"}, true
+		return core.Next{Object: o, Row: TaskStandInRow("单元自己的推进"), Wait: "unit's own progression"}, true
 	}
 	var errs []error
 	for _, st := range []flow.UnitState{
@@ -57,18 +57,18 @@ func TaskStandIns(r *core.Rules) error {
 		flow.UnitInReview, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport,
 	} {
 		if len(r.UnitNext.Rows(st)) == 0 {
-			errs = append(errs, r.UnitNext.Add(st, 1, StandInRow("单元自己的推进"), wait))
+			errs = append(errs, r.UnitNext.Add(st, 1, TaskStandInRow("单元自己的推进"), wait))
 		}
 	}
 	if _, ok := r.Other.Lookup(nameSessions); !ok {
-		errs = append(errs, r.Other.Add(nameSessions, StandInRow("会话动作的结果"), sessionResults))
+		errs = append(errs, r.Other.Add(nameSessions, TaskStandInRow("会话动作的结果"), sessionResults))
 	}
 	told := func(*core.Snapshot, core.Input, core.ObjectRef) core.Plan {
-		return core.Plan{Row: StandInRow(string(rowTold)), Verdict: core.VerdictApply}
+		return core.Plan{Row: TaskStandInRow(string(rowTold)), Verdict: core.VerdictApply}
 	}
 	for _, st := range []flow.TaskState{flow.TaskDecomposing, flow.TaskAwaitingUnits, flow.TaskVerifying, flow.TaskWithdrawing, flow.TaskEnded} {
 		if _, ok := r.Tasks.Lookup(rowTold, st); !ok {
-			errs = append(errs, r.Tasks.Add(rowTold, st, core.WhereOwn, StandInRow(string(rowTold)), told))
+			errs = append(errs, r.Tasks.Add(rowTold, st, core.WhereOwn, TaskStandInRow(string(rowTold)), told))
 		}
 	}
 	for origin, name := range map[flow.QueueOrigin]string{
@@ -78,7 +78,7 @@ func TaskStandIns(r *core.Rules) error {
 		if _, ok := r.Matters.Lookup(origin); ok {
 			continue
 		}
-		row := StandInRow(name)
+		row := TaskStandInRow(name)
 		errs = append(errs, r.Matters.Add(origin, row, []kinds.Outcome{kinds.OutcomeReply},
 			func(*core.Snapshot, core.Input, ids.ItemID, core.QueueEntry, kinds.Conclusion) core.Plan {
 				return core.Plan{Row: row, Verdict: core.VerdictApply}
@@ -93,7 +93,7 @@ func TaskStandIns(r *core.Rules) error {
 // sessionResults is the stand-in rule of the results of the session
 // actions.
 func sessionResults(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
-	p := core.Plan{Row: StandInRow("会话动作的结果"), Verdict: core.VerdictApply}
+	p := core.Plan{Row: TaskStandInRow("会话动作的结果"), Verdict: core.VerdictApply}
 	r, ok := in.Payload.(core.ActionResultInput)
 	if !ok || r.Action.Kind != core.ActionStartArchitect || r.Outcome.Status != core.StatusDone {
 		return p
