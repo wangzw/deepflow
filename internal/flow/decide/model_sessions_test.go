@@ -406,21 +406,26 @@ func withoutOwn(s *core.Snapshot, a core.Action) *core.Snapshot {
 }
 
 // stopAfterStart is the rule of design-flow "处理一条输入" that a session start
-// whose done result is processed while the run should stop by "搁置和暂停的
-// 判定表" (core.RunShouldStop) gets a stop-run for its run.
+// whose done result is processed while its run still runs and should stop by
+// "搁置和暂停的判定表" (core.RunShouldStop) gets a stop-run for its run; a run
+// that has ended, or whose outcome was processed first, is not looked at.
 func (c *checks) stopAfterStart(_ *modelcheck.World, mv modelcheck.Move) error {
 	if mv.Step == nil || mv.Step.Before == nil {
 		return nil
 	}
+	before := mv.Step.Before
 	p, ok := mv.Step.Input.Payload.(core.ActionResultInput)
-	if !ok || p.Outcome.Status != core.StatusDone || !p.Action.Kind.Props().StartsSession || !core.RunShouldStop(mv.Step.Before, p.Action.Object) {
+	if !ok || p.Outcome.Status != core.StatusDone || !p.Action.Kind.Props().StartsSession || !core.RunShouldStop(before, p.Action.Object) {
 		return nil
 	}
-	c.stops++
 	st, err := core.DecodeSessionStarted(p.Outcome)
 	if err != nil {
 		return err
 	}
+	if r := before.Runs[st.Run]; r != nil && r.Ended || before.RunRecordOf(p.Action.Object, st.Purpose.Role()).Processed == st.Run {
+		return nil
+	}
+	c.stops++
 	stop := core.StopRunAction(sessionsProject, st.Session, st.Run)
 	if !slices.ContainsFunc(mv.To.Actions, func(r modelcheck.ActionRecord) bool { return r.Action.Key == stop.Key }) {
 		return fmt.Errorf("%s processed the start of run %s, which should stop, and recorded no stop-run", mv.Label, st.Run)
@@ -591,13 +596,14 @@ var (
 // resumes it at any point: a start recorded before the pause is not
 // executed and the next step is worked out again after the resume; a start
 // executing when the pause comes gets a stop-run for its run once its result
-// is processed, and the run stops. It reaches 4,616 worlds; the ceiling is
-// 1.2 times that. The deep tier runs it whole; the gate's pauseDuringStart
-// is its narrowed version, and the gate runs it only with a planted defect.
+// is processed while the run still runs, and the run stops. It reaches 4,040
+// worlds; the ceiling is 1.2 times that. The deep tier runs it whole; the
+// gate's pauseDuringStart is its narrowed version, and the gate runs it only
+// with a planted defect.
 var pauseAroundStart = sessionsScenario{
 	name: "pause around a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 	budgets: map[string]int{"pause": 1}, user: userPause(nil, nil),
-	ceiling: 5_539,
+	ceiling: 4_848,
 	rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 }
 
