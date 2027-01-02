@@ -13,8 +13,8 @@ import (
 // and the waits: each wait with its text and whether it has an object, each
 // question whose session has no item with its "asked by" text, each train
 // item with a null waiting or behind with the wait and behind lines it shows,
-// and each branch of a paused project without a pause time with its state
-// text and time marks. It also lists the page text around each null,
+// and each project paused without a pause time with the text and time marks
+// of its pause mark. It also lists the page text around each null,
 // undefined, NaN or [object Object] that is not part of an identifier.
 const propsNullScan = `(() => {
   const blocks = globalThis.__props.blocks ?? {};
@@ -45,16 +45,17 @@ const propsNullScan = `(() => {
     });
   }
   for (const project of blocks.train?.projects ?? []) {
+    const block = document.querySelector("#main .work-train-project" + key(project.project));
+    if (block !== null && project.paused && project.paused_since === null) {
+      const mark = block.querySelector(".work-train-paused");
+      out.paused.push({ where: "project " + project.project, text: mark?.textContent.trim() ?? null, times: mark?.querySelectorAll(".work-time").length ?? 0 });
+    }
     for (const branch of project.branches) {
       const section = document.querySelector("#main .work-train-branch" + key(project.project + "/" + branch.target));
       if (section === null) {
         continue;
       }
       const where = "branch " + project.project + "/" + branch.target;
-      if (project.paused && project.paused_since === null) {
-        const state = section.querySelector(".work-train-state");
-        out.paused.push({ where, text: state?.textContent.trim() ?? null, times: state?.querySelectorAll(".work-time").length ?? 0 });
-      }
       for (const [list, items] of [["segments", branch.segments], ["queue", branch.queue]]) {
         for (const it of items) {
           const node = section.querySelector(".work-train-" + list + " .work-train-item" + key(it.unit.id));
@@ -140,9 +141,9 @@ func propsSessionWord(lang, kind string) string {
 // also checks what a null shows: a wait without an object shows no object,
 // only its kind, and a wait with one begins with the same word for its kind;
 // a question from a session without an item names the session kind alone; a
-// train item without a wait or a unit ahead shows no such line; a branch of a
-// project paused without a time shows as paused with no time. Each of these
-// must be met at least once in each language.
+// train item without a wait or a unit ahead shows no such line; a project
+// paused without a time shows as paused with no time. Each of these must be
+// met at least once in each language.
 func TestBrowserPropertyNullsRender(t *testing.T) {
 	fixtures := propsFixtures(t)
 	for _, lang := range propsLangs {
@@ -207,10 +208,10 @@ func TestBrowserPropertyNullsRender(t *testing.T) {
 				}
 				for _, p := range found.Paused {
 					if p.Text == nil || *p.Text != paused || p.Times != 0 {
-						t.Errorf("%s, %s: %s: the state of a branch paused without a time reads %s with %d time marks, want %q and none",
+						t.Errorf("%s, %s: %s: the pause of a project paused without a time reads %s with %d time marks, want %q and none",
 							lang, r.at, p.Where, propsText(p.Text), p.Times, paused)
 					}
-					met["a branch of a project paused without a time"]++
+					met["a project paused without a time"]++
 				}
 			})
 			for _, what := range []string{
@@ -219,7 +220,7 @@ func TestBrowserPropertyNullsRender(t *testing.T) {
 				"a question from a session without an item",
 				"a train item without a wait",
 				"a train item without a unit ahead",
-				"a branch of a project paused without a time",
+				"a project paused without a time",
 			} {
 				if met[what] == 0 {
 					t.Errorf("%s: no fixture shows %s in the work view", lang, what)

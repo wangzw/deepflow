@@ -11,7 +11,8 @@ import (
 
 // TestBrowserWorkTrain checks the merge train panel: the segments and the
 // queue in the order given, the state texts, the urgent mark, the check
-// request link, the blocker row and the branch states.
+// request link, the blocker row, the branch states and the pause mark of a
+// paused project, which carries the pause time.
 func TestBrowserWorkTrain(t *testing.T) {
 	const branch = `.work-train-branch[data-key="project-a/main"]`
 	states := map[string][]string{
@@ -105,8 +106,14 @@ func TestBrowserWorkTrain(t *testing.T) {
 			if got := p.Text(other + " .work-train-state"); !strings.Contains(got, paused[lang]) {
 				t.Errorf("project-b state = %q, want %q", got, paused[lang])
 			}
-			if got := p.Count(other + ` .work-train-state .work-time[data-time-format="since"]`); got != 1 {
-				t.Errorf("project-b time marks = %d, want 1", got)
+			if got := p.Count(other + ` .work-train-state .work-time`); got != 0 {
+				t.Errorf("project-b state time marks = %d, want none", got)
+			}
+			if got := workTexts(p, ".work-train-paused .pill"); !slices.Equal(got, []string{paused[lang]}) {
+				t.Errorf("pause marks = %q, want one %q", got, paused[lang])
+			}
+			if got := p.Count(`.work-train-project[data-key="project-b"] .work-train-paused .work-time[data-time-format="since"]`); got != 1 {
+				t.Errorf("project-b pause time marks = %d, want 1", got)
 			}
 			if got := p.Count(branch + " .work-last-landed .work-time[data-time]"); got != 1 {
 				t.Errorf("last landing time marks = %d, want 1", got)

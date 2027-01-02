@@ -7,8 +7,9 @@
 //   placeholder with the error and a console.error. Views land in any order.
 // - The main slot shows the view params.view names; it is the container
 //   named main. The side slot shows while ui chat.open is true or
-//   params.conversation is set; it is a flex column filling the bar's height
-//   with min-height 0.
+//   params.conversation is set, and a set params.conversation also sets
+//   chat.open to true; it is a flex column filling the bar's height with
+//   min-height 0.
 // - The side view's panels is called only while the side slot shows. Every
 //   loaded view's badge is called on every update, after that update's
 //   panels, whether or not its slot shows.

@@ -62,7 +62,14 @@ function schedule() {
   }
 }
 
+function openOnConversation(address) {
+  if (address.conversation !== null) {
+    contexts.ui.set("chat.open", true);
+  }
+}
+
 function moved(next) {
+  openOnConversation(next);
   state = withPage(state, { params: { ...next, project: state.params.project } });
   connection.setParams(next);
   schedule();
@@ -141,5 +148,6 @@ function update() {
 }
 
 setLang(chooseLang(local.get("lang"), navigator.language));
+openOnConversation(params.get());
 const connection = connect({ params: params.get(), onEvent: receive, onChange: schedule });
 startTicker({ now: clock.now, lang: () => lang });

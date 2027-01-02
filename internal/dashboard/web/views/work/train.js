@@ -1,7 +1,8 @@
-// The merge train panel of the work view: per project and target branch the
-// branch state, the last landing, the segments and the queue in the order the
-// server gives, and the units that block the branch. It reads the train and
-// projects blocks and the stream project; it reads no `state.now`.
+// The merge train panel of the work view: per project its pause, and per
+// target branch the branch's own state, the last landing, the segments and the
+// queue in the order the server gives, and the units that block the branch. It
+// reads the train and projects blocks and the stream project; it reads no
+// `state.now`.
 
 import { signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
@@ -10,7 +11,7 @@ import { itemText, messages as commonMessages, projectName, reasonHTML, refLink,
 export const styles = ["views/work/train.css"];
 
 const BRANCH_STATES = {
-  normal: ["Normal", "正常"],
+  normal: ["Healthy", "正常"],
   broken: ["Broken", "有故障"],
   paused: ["Paused", "已暂停"],
 };
@@ -67,9 +68,9 @@ function blocker(ctx, b, scope) {
       reasonHTML(h.reason_html, `${scope}:blocker:${b.unit.id}:hold:${i}`)))));
 }
 
-function stateText(ctx, project, branch) {
-  const state = project.paused ? "paused" : branch.state;
-  const since = project.paused ? project.paused_since : state === "broken" ? branch.broken_since : null;
+function stateText(ctx, branch) {
+  const state = branch.state;
+  const since = state === "broken" ? branch.broken_since : null;
   const text = Object.hasOwn(BRANCH_STATES, state) ? ctx.t(BRANCH_STATES[state][0]) : String(state);
   return el("span", { class: ["pill", state !== "normal" && "pill-warn", "work-train-state"] },
     text, since === null ? null : [" ", ctx.time(el("span", { class: "work-time" }), since, "since")]);
@@ -80,7 +81,7 @@ function branchBlock(ctx, project, branch) {
   return el("section", { class: "work-train-branch", "data-key": scope },
     el("div", { class: "work-train-branch-head" },
       el("h4", { class: "work-train-target" }, branch.target),
-      stateText(ctx, project, branch),
+      stateText(ctx, branch),
       branch.last_landed === null ? null : el("span", { class: "work-last-landed" },
         ctx.t("Last landed"), " ", itemText(branch.last_landed.unit), " ",
         ctx.time(el("span", { class: "work-time" }), branch.last_landed.at, "ago"))),
@@ -92,6 +93,10 @@ function branchBlock(ctx, project, branch) {
 function projectBlock(ctx, env, project) {
   return el("div", { class: "work-train-project", "data-key": project.project },
     env.tagProject ? el("h3", { class: "work-train-project-name" }, projectName(env.projects, project.project)) : null,
+    project.paused
+      ? el("p", { class: "work-train-paused" }, el("span", { class: "pill pill-warn" }, ctx.t("Paused")),
+        project.paused_since === null ? null : [" ", ctx.time(el("span", { class: "work-time" }), project.paused_since, "since")])
+      : null,
     project.branches.length === 0
       ? el("p", { class: "empty" }, ctx.t("No target branches"))
       : project.branches.map((branch) => branchBlock(ctx, project, branch)));
