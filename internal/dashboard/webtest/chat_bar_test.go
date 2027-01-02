@@ -92,10 +92,3 @@ func overflows(p *Page, selector string) bool {
 	}
 	return *over
 }
-
-func noViolations(t *testing.T, p *Page) {
-	t.Helper()
-	if v := p.Violations(); len(v) != 0 {
-		t.Errorf("violations = %q, want none", v)
-	}
-}
