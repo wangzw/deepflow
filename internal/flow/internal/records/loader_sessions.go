@@ -232,16 +232,24 @@ func (r *reading) stops(sessions []ids.SessionID) (map[ids.IdempotencyKey]bool, 
 }
 
 // session returns the view of session id from runs, all its runs, counting
-// those without a valid result ended after since. Its latest run is the one
-// that started last, equal starts going to the greater identifier, among
-// those that confirmed their start: every run but one that did not start and
-// one lost before confirming its start.
+// those without a valid result ended after since; an architect's run that
+// its task's record marks as not concluding its matter counts among them.
+// Its latest run is the one that started last, equal starts going to the
+// greater identifier, among those that confirmed their start: every run but
+// one that did not start and one lost before confirming its start.
 func (r *reading) session(id ids.SessionID, runs []port.RunInfo, since time.Time) (*core.SessionView, error) {
 	first := runs[0]
-	v := &core.SessionView{Role: first.Kind, InvalidRuns: core.CountInvalidRuns(runs, since, nil)}
+	v := &core.SessionView{Role: first.Kind}
+	var marks map[ids.RunID]bool
 	switch first.Kind {
 	case port.SessionKindArchitect:
 		v.Object = core.ObjectRef{Kind: core.ObjectTask, ID: string(first.Owner.Item)}
+		if t := r.s.Tasks[first.Owner.Item]; t != nil {
+			marks = make(map[ids.RunID]bool, len(t.Unconcluded))
+			for _, run := range t.Unconcluded {
+				marks[run] = true
+			}
+		}
 	case port.SessionKindTriager:
 		v.Object = core.ObjectRef{Kind: core.ObjectReport, ID: string(first.Owner.Report)}
 	case port.SessionKindDispatcher:
@@ -249,6 +257,7 @@ func (r *reading) session(id ids.SessionID, runs []port.RunInfo, since time.Time
 	default:
 		v.Object = core.ObjectRef{Kind: core.ObjectUnit, ID: string(first.Owner.Item)}
 	}
+	v.InvalidRuns = core.CountInvalidRuns(runs, since, marks)
 	var latest *port.RunInfo
 	running := false
 	for i, run := range runs {

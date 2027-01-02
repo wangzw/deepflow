@@ -76,7 +76,9 @@ type SessionView struct {
 	// InvalidRuns is the number of the session's latest runs in a row
 	// without a valid result, counted by CountInvalidRuns over its runs
 	// ended after the latest clearing of a no-valid-result stall record of
-	// one of them, so the user's retry starts it again (agent Runs, 停滞记录).
+	// one of them, so the user's retry starts it again; a run of a task's
+	// architect that the task's record marks as not concluding its matter
+	// counts as one without (agent Runs, 停滞记录, 任务的引擎记录).
 	InvalidRuns int
 	// PlanVersion is the plan version the session was started with, echoed
 	// by the start action's result (SessionStarted.PlanVersion); 0 when no

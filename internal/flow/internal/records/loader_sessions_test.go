@@ -194,6 +194,30 @@ func TestLoaderSessionsCount(t *testing.T) {
 	sameJSON(t, "runs without a valid result", got, map[ids.SessionID]int{"session-e": 3, "session-f": 1})
 }
 
+// TestLoaderSessionsCountUnconcluded checks that the count of an architect's
+// session takes a run that returned a valid result as one without a valid
+// result when its task's record marks it as not concluding its matter, with
+// the runs without a valid result around it, and that a valid result the
+// record does not mark still ends the count.
+func TestLoaderSessionsCountUnconcluded(t *testing.T) {
+	r := open(t)
+	r.apply(at(1), core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true, Unconcluded: []ids.RunID{"run-t3", "run-u1"}})
+	architect := func(id ids.RunID, session ids.SessionID, kind port.OutcomeKind, n int) port.RunInfo {
+		return ended(run(id, session, port.SessionKindArchitect, project, "task-a", n), kind, n+1)
+	}
+	agent := sessionAgent(map[ids.SessionID]port.SessionState{"session-t": port.SessionStateIdle, "session-u": port.SessionStateIdle},
+		architect("run-t1", "session-t", port.OutcomeValidResult, 1), architect("run-t2", "session-t", port.OutcomeNoResult, 3),
+		architect("run-t3", "session-t", port.OutcomeValidResult, 5), architect("run-t4", "session-t", port.OutcomeInvalidResult, 7),
+		architect("run-u1", "session-u", port.OutcomeValidResult, 9), architect("run-u2", "session-u", port.OutcomeValidResult, 11))
+
+	s := r.load(oneUnit(), agent, core.Scope{Tasks: []ids.ItemID{"task-a"}})
+	got := map[ids.SessionID]int{}
+	for id, v := range s.Sessions {
+		got[id] = v.InvalidRuns
+	}
+	sameJSON(t, "runs without a valid result", got, map[ids.SessionID]int{"session-t": 3, "session-u": 0})
+}
+
 // TestLoaderStalls checks that a load holds the project's open stall records
 // in the order they were written, each with its kind, object, run and time
 // and the session of its run, found among the runs held or read from agent,
