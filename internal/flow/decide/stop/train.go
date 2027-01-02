@@ -40,8 +40,10 @@ func TrainHoldWanted(s *core.Snapshot, unit ids.ItemID) bool {
 // unit is to be taken off, is decided for rework or waits for other items:
 // its worktree is handed over by the unboarding instead. While a release is
 // asked, or once unboarding is asked, it asks for nothing. The record is
-// written whole with the new Hold.
-func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool) core.Fragment {
+// written whole with the new Hold. The kinds do not advance the unit, so the
+// action's key comes from input, the identity of the input that asks, and
+// the unit: a replayed input keeps the key and another input gets another.
+func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool, input string) core.Fragment {
 	rec := trainRecordOf(s, unit)
 	if rec == nil {
 		return core.Fragment{}
@@ -65,7 +67,7 @@ func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool) core.Fragm
 			Kind:    kind,
 			Project: s.Project,
 			Object:  object,
-			Key:     s.NextAdvanceKey(kind, object),
+			Key:     ids.IdempotencyKey(string(kind) + "/" + string(unit) + "/" + input),
 		}},
 	}
 }

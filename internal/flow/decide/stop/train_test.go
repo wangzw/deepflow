@@ -2,12 +2,17 @@ package stop_test
 
 import (
 	"reflect"
+	"slices"
+	"strconv"
 	"testing"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/decide/stop"
+	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
 func trainRecord(edit func(*core.TrainRecord)) coretest.UnitEdit {
@@ -98,7 +103,7 @@ func TestTrainHoldEffects(t *testing.T) {
 			s := coretest.NewSnapshot(project, now,
 				coretest.WithTask(task, flow.TaskAwaitingUnits),
 				coretest.WithUnit(unit, c.state, append([]coretest.UnitEdit{coretest.OfTask(task)}, c.edits...)...))
-			f := stop.TrainHoldEffects(s, unit, c.wanted)
+			f := stop.TrainHoldEffects(s, unit, c.wanted, inputIdentity)
 			if c.want == "" {
 				if len(f.Actions)+len(f.Flow)+len(f.Ledger)+len(f.Bound) != 0 {
 					t.Fatalf("TrainHoldEffects = %+v, want nothing", f)
@@ -109,8 +114,11 @@ func TestTrainHoldEffects(t *testing.T) {
 				t.Fatalf("TrainHoldEffects = %+v, want one action and one flow write", f)
 			}
 			a := f.Actions[0]
-			if a.Kind != c.want || a.Project != project || a.Object != unitRef || a.Key != s.NextAdvanceKey(c.want, unitRef) {
-				t.Errorf("action = %+v, want %s about the unit with key %q", a, c.want, s.NextAdvanceKey(c.want, unitRef))
+			if a.Kind != c.want || a.Project != project || a.Object != unitRef {
+				t.Errorf("action = %+v, want %s about the unit", a, c.want)
+			}
+			if err := a.Validate(); err != nil {
+				t.Errorf("action = %+v is invalid: %v", a, err)
 			}
 			w, ok := f.Flow[0].(core.TrainRecordWrite)
 			if !ok || w.Unit != unit {
@@ -126,7 +134,92 @@ func TestTrainHoldEffects(t *testing.T) {
 			}
 		})
 	}
-	if f := stop.TrainHoldEffects(coretest.NewSnapshot(project, now), unit, true); len(f.Actions) != 0 {
+	if f := stop.TrainHoldEffects(coretest.NewSnapshot(project, now), unit, true, inputIdentity); len(f.Actions) != 0 {
 		t.Errorf("TrainHoldEffects of a unit the snapshot lacks = %+v", f)
+	}
+}
+
+// TestTrainHoldKeys checks the keys of the holds and releases on train that
+// each rule asks for: the helpers validate the plan, a replayed input asks
+// with the same keys, another input with others, and each unit one input
+// holds or releases gets a key of its own.
+func TestTrainHoldKeys(t *testing.T) {
+	other := ids.ItemID("0190a0b2-0000-7000-8000-000000000e05")
+	onTrain := func(edits ...coretest.UnitEdit) *core.Snapshot {
+		return coretest.NewSnapshot(project, now, unitIn(flow.UnitOnTrain, edits...)...)
+	}
+	taskOnTrain := func(edits ...coretest.UnitEdit) *core.Snapshot {
+		of := append([]coretest.UnitEdit{coretest.OfTask(task)}, edits...)
+		return coretest.NewSnapshot(project, now, coretest.WithTask(task, flow.TaskAwaitingUnits),
+			coretest.WithUnit(unit, flow.UnitOnTrain, of...), coretest.WithUnit(other, flow.UnitOnTrain, of...))
+	}
+	control := func(c flow.Control) func(int) core.Input {
+		return func(n int) core.Input {
+			return coretest.Control(project, now, ids.IdempotencyKey("ctl-"+strconv.Itoa(n)), c)
+		}
+	}
+	architect := func(n int) core.Input {
+		return coretest.Run(project, now, ids.RunID("run-"+strconv.Itoa(n)), "s-arch", "",
+			&kinds.ArchitectResult{Halt: []kinds.UnitRequest{{Unit: unit}}})
+	}
+	released := func(item ids.ItemID) func(int) core.Input {
+		return func(n int) core.Input {
+			return coretest.Ledger(project, now, port.LedgerChange{Number: int64(n), Item: item, Kind: port.LedgerChangeHoldReleased})
+		}
+	}
+	cases := []struct {
+		name  string
+		kind  core.ActionKind
+		input func(int) core.Input
+		plan  func(*testing.T, core.Input) core.Plan
+	}{
+		{"halt by a control", core.ActionHoldOnTrain, control(flow.HaltUnit{Unit: unit}), func(t *testing.T, in core.Input) core.Plan {
+			return unitPlan(t, onTrain(), in, "叫停单元")
+		}},
+		{"halt by the architect", core.ActionHoldOnTrain, architect, func(t *testing.T, in core.Input) core.Plan {
+			return unitPlan(t, onTrain(), in, "叫停单元")
+		}},
+		{"halt of a halted unit", core.ActionHoldOnTrain, control(flow.HaltUnit{Unit: unit}), func(t *testing.T, in core.Input) core.Plan {
+			return unitPlan(t, onTrain(hold(flow.HoldHalted)), in, "叫停单元")
+		}},
+		{"pause of a unit", core.ActionHoldOnTrain, control(flow.HoldItem{Item: unit}), func(t *testing.T, in core.Input) core.Plan {
+			return unitPlan(t, onTrain(), in, "搁置条目")
+		}},
+		{"pause of a task", core.ActionHoldOnTrain, control(flow.HoldItem{Item: task}), func(t *testing.T, in core.Input) core.Plan {
+			return taskPlan(t, taskOnTrain(), in, "搁置条目")
+		}},
+		{"release of a unit", core.ActionReleaseOnTrain, released(unit), func(t *testing.T, in core.Input) core.Plan {
+			return unitPlan(t, onTrain(yielded), in, "一条搁置解除")
+		}},
+		{"release of a task", core.ActionReleaseOnTrain, released(task), func(t *testing.T, in core.Input) core.Plan {
+			return otherPlan(t, taskOnTrain(yielded), in, "一条搁置解除", taskRef)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			keys := func(n int) []ids.IdempotencyKey {
+				p := c.plan(t, c.input(n))
+				var ks []ids.IdempotencyKey
+				for _, a := range p.Actions {
+					if a.Kind == c.kind {
+						ks = append(ks, a.Key)
+					}
+				}
+				if len(ks) == 0 {
+					t.Fatalf("actions = %v, want %s", kindsOf(p.Actions), c.kind)
+				}
+				return ks
+			}
+			first, again, second := keys(1), keys(1), keys(2)
+			if slices.Contains(first, "") || !slices.Equal(first, again) {
+				t.Errorf("keys of one input replayed = %q, then %q, want the same keys", first, again)
+			}
+			if slices.ContainsFunc(second, func(k ids.IdempotencyKey) bool { return slices.Contains(first, k) }) {
+				t.Errorf("keys of two inputs = %q and %q, want none shared", first, second)
+			}
+			if len(slices.Compact(slices.Sorted(slices.Values(first)))) != len(first) {
+				t.Errorf("keys of one input = %q, want one for each unit", first)
+			}
+		})
 	}
 }

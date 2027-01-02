@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
@@ -247,4 +248,52 @@ func TestTrainPauseResult(t *testing.T) {
 func stallEqual(w core.FlowWrite, want core.StallWrite) bool {
 	got, ok := w.(core.StallWrite)
 	return ok && got.Kind == want.Kind && got.Object == want.Object && got.Detail == want.Detail && !got.Cleared
+}
+
+// TestProjectTrainActionKeys checks that the pause and the resume of a
+// project on train carry a key core accepts, that a replayed control gives
+// the same key and that another control gives another one. The keys are not
+// advancing keys: the kinds do not advance their object.
+func TestProjectTrainActionKeys(t *testing.T) {
+	cases := []struct {
+		name    string
+		control func(ids.IdempotencyKey) core.Input
+		row     core.TableInput
+		kind    core.ActionKind
+		opts    []coretest.Option
+	}{
+		{"pause", func(id ids.IdempotencyKey) core.Input {
+			return coretest.Control(project, now, id, flow.PauseProject{Project: project})
+		}, "暂停项目", core.ActionPauseProjectOnTrain, nil},
+		{"resume", func(id ids.IdempotencyKey) core.Input {
+			return coretest.Control(project, now, id, flow.ResumeProject{Project: project})
+		}, "恢复项目", core.ActionResumeProjectOnTrain, []coretest.Option{pausedProject}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			plan := func(id ids.IdempotencyKey) core.Action {
+				s := coretest.NewSnapshot(project, now, c.opts...)
+				e, ok := newRules(t).Other.Lookup(c.row)
+				if !ok {
+					t.Fatalf("no rule for %s", c.row)
+				}
+				p := e.Rule(s, c.control(id), projectRef)
+				if err := p.Validate(); err != nil {
+					t.Fatalf("plan of %s is invalid: %v", p.Row, err)
+				}
+				i := slices.IndexFunc(p.Actions, func(a core.Action) bool { return a.Kind == c.kind })
+				if i < 0 {
+					t.Fatalf("actions = %v, want %s", kindsOf(p.Actions), c.kind)
+				}
+				return p.Actions[i]
+			}
+			first, again, other := plan("ctl-1"), plan("ctl-1"), plan("ctl-2")
+			if first.Key != again.Key {
+				t.Errorf("key of a replayed control = %q, then %q", first.Key, again.Key)
+			}
+			if first.Key == other.Key {
+				t.Errorf("keys of two controls are both %q", first.Key)
+			}
+		})
+	}
 }

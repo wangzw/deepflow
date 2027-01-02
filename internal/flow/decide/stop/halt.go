@@ -14,8 +14,9 @@ import (
 // unit's runs and the train hold, as design-flow "停下来的办法" says for the
 // unit's state. An open halted hold is re-targeted with UpdateHold instead of
 // a second one placed. It is empty for a unit that has ended or that the
-// snapshot lacks.
-func Halt(s *core.Snapshot, unit ids.ItemID, after int, by port.By) core.Fragment {
+// snapshot lacks. Input is the identity of the input that halts the unit,
+// for TrainHoldEffects.
+func Halt(s *core.Snapshot, unit ids.ItemID, after int, input string, by port.By) core.Fragment {
 	if state, err := s.UnitState(unit); err != nil || state == flow.UnitEnded {
 		return core.Fragment{}
 	}
@@ -23,11 +24,11 @@ func Halt(s *core.Snapshot, unit ids.ItemID, after int, by port.By) core.Fragmen
 	holds := Holds(s, unit)
 	i := slices.IndexFunc(holds, func(h OpenHold) bool { return h.Reason == flow.HoldHalted })
 	if i < 0 {
-		return PlaceHolds(s, unit, by, HoldSpec{Reason: flow.HoldHalted, Awaiting: awaiting})
+		return PlaceHolds(s, unit, input, by, HoldSpec{Reason: flow.HoldHalted, Awaiting: awaiting})
 	}
 	f := core.Fragment{Ledger: []port.LedgerWrite{port.UpdateHold{Hold: holds[i].ID, Awaiting: awaiting, By: by}}}
 	f.Actions = StopRuns(s, core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)})
-	g := TrainHoldEffects(s, unit, true)
+	g := TrainHoldEffects(s, unit, true, input)
 	f.Flow = append(f.Flow, g.Flow...)
 	f.Actions = append(f.Actions, g.Actions...)
 	return f

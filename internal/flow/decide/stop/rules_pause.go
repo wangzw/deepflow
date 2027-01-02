@@ -55,9 +55,11 @@ func pauseTask(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan
 	return core.Plan{Row: rowPauseTask, Verdict: core.VerdictApply, Actions: stopsOnPause(s, in, object)}
 }
 
-// projectTrainAction asks train to pause or resume the project.
-func projectTrainAction(s *core.Snapshot, kind core.ActionKind) core.Action {
-	return core.Action{Kind: kind, Project: s.Project, Object: projectRef, Key: s.NextAdvanceKey(kind, projectRef)}
+// projectTrainAction asks train to pause or resume the project. The kinds do
+// not advance the project, so the key comes from the control that asks: a
+// replayed control keeps one key and another control gets another.
+func projectTrainAction(s *core.Snapshot, kind core.ActionKind, control ids.IdempotencyKey) core.Action {
+	return core.Action{Kind: kind, Project: s.Project, Object: projectRef, Key: ids.IdempotencyKey(string(kind) + "/" + string(control))}
 }
 
 // pauseProject is the input 暂停项目: the pause begins unless the project is
@@ -68,7 +70,7 @@ func pauseProject(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	_, id, _ := controlOf(in)
 	if s.ProjectView.PausedSince == nil {
 		p.Flow = append(p.Flow, core.PauseWrite{At: in.At, Control: id})
-		p.Actions = append(p.Actions, projectTrainAction(s, core.ActionPauseProjectOnTrain))
+		p.Actions = append(p.Actions, projectTrainAction(s, core.ActionPauseProjectOnTrain, id))
 	}
 	p.Actions = append(p.Actions, StopRuns(s, projectRef)...)
 	p.Flow = append(p.Flow, applied(in)...)
@@ -83,7 +85,7 @@ func resumeProject(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan 
 	_, id, _ := controlOf(in)
 	if s.ProjectView.PausedSince != nil {
 		p.Flow = append(p.Flow, core.PauseWrite{At: in.At, Resumed: true, Control: id})
-		p.Actions = append(p.Actions, projectTrainAction(s, core.ActionResumeProjectOnTrain))
+		p.Actions = append(p.Actions, projectTrainAction(s, core.ActionResumeProjectOnTrain, id))
 	}
 	p.Flow = append(p.Flow, applied(in)...)
 	return p

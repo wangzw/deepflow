@@ -13,6 +13,10 @@ import (
 
 var by = port.By{Registrant: port.Registrant{Kind: port.RegistrantKindEngine}, Reason: "test"}
 
+// inputIdentity is the identity of the input that the tests of the helpers
+// place holds and halts for.
+const inputIdentity = "input-1"
+
 // holdResults returns the results of n ledger writes that each placed a hold.
 func holdResults(n int) []port.WriteResult {
 	r := make([]port.WriteResult, n)
@@ -52,7 +56,7 @@ func implementingWithRun(edits ...coretest.UnitEdit) *core.Snapshot {
 // hold the reason asks for.
 func TestPlaceHold(t *testing.T) {
 	t.Run("user pause on an implementing unit", func(t *testing.T) {
-		f := stop.PlaceHold(implementingWithRun(), unit, flow.HoldUserPause, core.HoldMark{}, by, "why")
+		f := stop.PlaceHold(implementingWithRun(), unit, flow.HoldUserPause, core.HoldMark{}, inputIdentity, by, "why")
 		want := []port.LedgerWrite{port.PlaceHold{Item: unit, Reason: string(flow.HoldUserPause), Detail: "why", By: by}}
 		if !reflect.DeepEqual(f.Ledger, want) {
 			t.Errorf("Ledger = %+v, want %+v", f.Ledger, want)
@@ -68,7 +72,7 @@ func TestPlaceHold(t *testing.T) {
 		}
 	})
 	t.Run("a reason that does not stop the run", func(t *testing.T) {
-		f := stop.PlaceHold(implementingWithRun(), unit, flow.HoldAwaitingReReview, core.HoldMark{}, by, "")
+		f := stop.PlaceHold(implementingWithRun(), unit, flow.HoldAwaitingReReview, core.HoldMark{}, inputIdentity, by, "")
 		if len(f.Ledger) != 1 || len(f.Actions) != 0 {
 			t.Errorf("fragment = %+v, want the ledger write alone", f)
 		}
@@ -76,7 +80,7 @@ func TestPlaceHold(t *testing.T) {
 	t.Run("mark bound to the result", func(t *testing.T) {
 		mark := core.HoldMark{ReReview: true}
 		s := implementingWithRun(coretest.HoldOf(flow.HoldAwaitingArchitect, core.HoldMark{Report: 3}))
-		f := stop.PlaceHold(s, unit, flow.HoldAwaitingReReview, mark, by, "")
+		f := stop.PlaceHold(s, unit, flow.HoldAwaitingReReview, mark, inputIdentity, by, "")
 		ws := boundFlow(t, f, holdResults(1))
 		if len(ws) != 1 {
 			t.Fatalf("bound writes = %d, want 1", len(ws))
@@ -95,7 +99,7 @@ func TestPlaceHold(t *testing.T) {
 	})
 	t.Run("on train the unit is held on train", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, unitIn(flow.UnitOnTrain)...)
-		f := stop.PlaceHold(s, unit, flow.HoldUserPause, core.HoldMark{}, by, "")
+		f := stop.PlaceHold(s, unit, flow.HoldUserPause, core.HoldMark{}, inputIdentity, by, "")
 		if len(f.Actions) != 1 || f.Actions[0].Kind != core.ActionHoldOnTrain {
 			t.Fatalf("Actions = %+v, want hold-on-train", f.Actions)
 		}
@@ -105,7 +109,7 @@ func TestPlaceHold(t *testing.T) {
 	})
 	t.Run("a hold for a train report does not hold train", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, unitIn(flow.UnitHandlingTrainReport)...)
-		f := stop.PlaceHold(s, unit, flow.HoldAwaitingArchitect, core.HoldMark{Report: 1}, by, "")
+		f := stop.PlaceHold(s, unit, flow.HoldAwaitingArchitect, core.HoldMark{Report: 1}, inputIdentity, by, "")
 		if len(f.Actions) != 0 || len(f.Flow) != 0 || len(f.Bound) != 1 {
 			t.Errorf("fragment = %+v, want the ledger write and the mark only", f)
 		}
@@ -113,13 +117,13 @@ func TestPlaceHold(t *testing.T) {
 	t.Run("a task's hold is the ledger write alone", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, opts(unitIn(flow.UnitImplementing),
 			running("s-arch", port.SessionKindArchitect, taskRef))...)
-		f := stop.PlaceHold(s, task, flow.HoldUserPause, core.HoldMark{}, by, "")
+		f := stop.PlaceHold(s, task, flow.HoldUserPause, core.HoldMark{}, inputIdentity, by, "")
 		if len(f.Ledger) != 1 || len(f.Actions)+len(f.Bound)+len(f.Flow) != 0 {
 			t.Errorf("fragment = %+v, want the ledger write alone", f)
 		}
 	})
 	t.Run("an item the snapshot lacks", func(t *testing.T) {
-		f := stop.PlaceHold(coretest.NewSnapshot(project, now), unit, flow.HoldUserPause, core.HoldMark{}, by, "")
+		f := stop.PlaceHold(coretest.NewSnapshot(project, now), unit, flow.HoldUserPause, core.HoldMark{}, inputIdentity, by, "")
 		if len(f.Ledger) != 0 {
 			t.Errorf("fragment = %+v, want empty", f)
 		}
@@ -131,7 +135,7 @@ func TestPlaceHold(t *testing.T) {
 func TestPlaceHolds(t *testing.T) {
 	m1, m2 := core.HoldMark{ReReview: true}, core.HoldMark{Report: 2}
 	s := implementingWithRun()
-	f := stop.PlaceHolds(s, unit, by,
+	f := stop.PlaceHolds(s, unit, inputIdentity, by,
 		stop.HoldSpec{Reason: flow.HoldAwaitingReReview, Mark: m1},
 		stop.HoldSpec{Reason: flow.HoldAwaitingArchitect, Mark: m2},
 		stop.HoldSpec{Reason: flow.HoldUserPause})
@@ -155,7 +159,7 @@ func TestPlaceHolds(t *testing.T) {
 func TestEffectsAppend(t *testing.T) {
 	mark := core.HoldMark{ReReview: true}
 	s := implementingWithRun()
-	f := stop.PlaceHold(s, unit, flow.HoldAwaitingReReview, mark, by, "")
+	f := stop.PlaceHold(s, unit, flow.HoldAwaitingReReview, mark, inputIdentity, by, "")
 	p := core.Plan{Ledger: []port.LedgerWrite{port.RecordEvent{}, port.RecordEvent{}}}
 	f.AppendTo(&p)
 	if len(p.Ledger) != 3 || len(p.Bound) != 1 || p.Bound[0].After != 2 {

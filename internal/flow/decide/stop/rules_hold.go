@@ -42,11 +42,11 @@ func holdTask(open bool, refusal string) core.RegisterRule {
 		}
 		task := ids.ItemID(object.ID)
 		if !Holds(s, task).Has(flow.HoldUserPause) {
-			PlaceHold(s, task, flow.HoldUserPause, core.HoldMark{}, byOf(in, "pause the task"), "").AppendTo(&p)
+			PlaceHold(s, task, flow.HoldUserPause, core.HoldMark{}, in.Identity, byOf(in, "pause the task"), "").AppendTo(&p)
 			p.Actions = append(p.Actions, StopRuns(s, object)...)
 			for _, unit := range openUnits(s, task) {
 				p.Actions = append(p.Actions, StopRuns(s, core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)})...)
-				TrainHoldEffects(s, unit, true).AppendTo(&p)
+				TrainHoldEffects(s, unit, true, in.Identity).AppendTo(&p)
 			}
 		}
 		p.Flow = append(p.Flow, applied(in)...)
@@ -96,11 +96,11 @@ func releaseUnit(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Pl
 
 // taskHoldReleased is the input 一条搁置解除 about a task: train is asked to
 // release each unit of the task on train that no hold holds any more.
-func taskHoldReleased(s *core.Snapshot, _ core.Input, object core.ObjectRef) core.Plan {
+func taskHoldReleased(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 	p := core.Plan{Row: rowTaskHold, Verdict: core.VerdictApply}
 	for _, unit := range openUnits(s, ids.ItemID(object.ID)) {
 		if !TrainHoldWanted(s, unit) {
-			TrainHoldEffects(s, unit, false).AppendTo(&p)
+			TrainHoldEffects(s, unit, false, in.Identity).AppendTo(&p)
 		}
 	}
 	return p

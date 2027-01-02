@@ -17,7 +17,7 @@ import (
 func TestHalt(t *testing.T) {
 	t.Run("place", func(t *testing.T) {
 		s := implementingWithRun()
-		f := stop.Halt(s, unit, 2, by)
+		f := stop.Halt(s, unit, 2, inputIdentity, by)
 		want := []port.LedgerWrite{port.PlaceHold{
 			Item: unit, Reason: string(flow.HoldHalted),
 			Awaiting: port.HoldAwaiting{Change: core.HaltAwaiting{AfterPlan: 2}.Change()}, By: by,
@@ -31,7 +31,7 @@ func TestHalt(t *testing.T) {
 	})
 	t.Run("on train", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, unitIn(flow.UnitOnTrain)...)
-		f := stop.Halt(s, unit, 1, by)
+		f := stop.Halt(s, unit, 1, inputIdentity, by)
 		if len(f.Actions) != 1 || f.Actions[0].Kind != core.ActionHoldOnTrain || len(f.Flow) != 1 {
 			t.Errorf("fragment = %+v, want hold-on-train with the train record", f)
 		}
@@ -39,7 +39,7 @@ func TestHalt(t *testing.T) {
 	t.Run("handling a train report records no answer", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, opts(unitIn(flow.UnitHandlingTrainReport),
 			running("s-eng", port.SessionKindEngineer, unitRef))...)
-		f := stop.Halt(s, unit, 1, by)
+		f := stop.Halt(s, unit, 1, inputIdentity, by)
 		kinds := []core.ActionKind{}
 		for _, a := range f.Actions {
 			kinds = append(kinds, a.Kind)
@@ -50,7 +50,7 @@ func TestHalt(t *testing.T) {
 	})
 	t.Run("again re-targets", func(t *testing.T) {
 		s := implementingWithRun(hold(flow.HoldHalted))
-		f := stop.Halt(s, unit, 5, by)
+		f := stop.Halt(s, unit, 5, inputIdentity, by)
 		want := []port.LedgerWrite{port.UpdateHold{
 			Hold:     "hold-halted-0",
 			Awaiting: port.HoldAwaiting{Change: core.HaltAwaiting{AfterPlan: 5}.Change()}, By: by,
@@ -63,7 +63,7 @@ func TestHalt(t *testing.T) {
 		s := implementingWithRun(func(u *core.UnitView) {
 			u.Ledger.Holds = append(u.Ledger.Holds, port.Hold{ID: "old", Item: unit, Reason: string(flow.HoldHalted), ReleasedAt: &now})
 		})
-		f := stop.Halt(s, unit, 1, by)
+		f := stop.Halt(s, unit, 1, inputIdentity, by)
 		if len(f.Ledger) != 1 {
 			t.Fatalf("Ledger = %+v", f.Ledger)
 		}
@@ -73,10 +73,10 @@ func TestHalt(t *testing.T) {
 	})
 	t.Run("ended and unknown units", func(t *testing.T) {
 		ended := coretest.NewSnapshot(project, now, unitIn(flow.UnitEnded)...)
-		if f := stop.Halt(ended, unit, 1, by); len(f.Ledger)+len(f.Actions) != 0 {
+		if f := stop.Halt(ended, unit, 1, inputIdentity, by); len(f.Ledger)+len(f.Actions) != 0 {
 			t.Errorf("Halt of an ended unit = %+v, want nothing", f)
 		}
-		if f := stop.Halt(coretest.NewSnapshot(project, now), unit, 1, by); len(f.Ledger)+len(f.Actions) != 0 {
+		if f := stop.Halt(coretest.NewSnapshot(project, now), unit, 1, inputIdentity, by); len(f.Ledger)+len(f.Actions) != 0 {
 			t.Errorf("Halt of an unknown unit = %+v, want nothing", f)
 		}
 	})
@@ -86,7 +86,7 @@ func TestHalt(t *testing.T) {
 // one core reads back, for the version it was given.
 func TestHaltAwaiting(t *testing.T) {
 	for _, after := range []int{0, 1, 17} {
-		f := stop.Halt(implementingWithRun(), unit, after, by)
+		f := stop.Halt(implementingWithRun(), unit, after, inputIdentity, by)
 		h := f.Ledger[0].(port.PlaceHold)
 		got, ok := core.ParseHaltAwaiting(h.Awaiting.Change)
 		if !ok || got != (core.HaltAwaiting{AfterPlan: after}) {

@@ -26,14 +26,9 @@ func newRules(t *testing.T) *core.Rules {
 	return r
 }
 
-// checkPlan validates p as the line does. A plan with a train operation is
-// not validated: its key is empty until the sequence of advancing actions
-// counts train operations, which Action.Validate refuses.
+// checkPlan validates p as the line does.
 func checkPlan(t *testing.T, p core.Plan) {
 	t.Helper()
-	if slices.ContainsFunc(p.Actions, func(a core.Action) bool { return a.Key == "" }) {
-		return
-	}
 	if err := p.Validate(); err != nil {
 		t.Errorf("plan of %s is invalid: %v", p.Row, err)
 	}

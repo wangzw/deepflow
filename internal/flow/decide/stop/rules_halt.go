@@ -27,7 +27,7 @@ func haltUnit(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan 
 	p := core.Plan{Row: rowHalt, Verdict: core.VerdictApply}
 	unit := ids.ItemID(object.ID)
 	if u := s.Units[unit]; u != nil {
-		Halt(s, unit, planBefore(u, in.At), byOf(in, "halt the unit until a new plan")).AppendTo(&p)
+		Halt(s, unit, planBefore(u, in.At), in.Identity, byOf(in, "halt the unit until a new plan")).AppendTo(&p)
 		if len(u.Ledger.Versions) > 0 && !planReturned(in, unit) && !planLimited(u) &&
 			!newPlanQueued(s.Tasks[u.Ledger.Task], unit) {
 			entry := core.QueueEntry{Origin: flow.OriginNewPlanAfterHalt, Units: []ids.ItemID{unit}, Since: s.Now}
@@ -82,7 +82,7 @@ func holdUnit(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan 
 	p := core.Plan{Row: rowHold, Verdict: core.VerdictApply}
 	unit := ids.ItemID(object.ID)
 	if !Holds(s, unit).Has(flow.HoldUserPause) {
-		PlaceHold(s, unit, flow.HoldUserPause, core.HoldMark{}, byOf(in, "pause the unit"), "").AppendTo(&p)
+		PlaceHold(s, unit, flow.HoldUserPause, core.HoldMark{}, in.Identity, byOf(in, "pause the unit"), "").AppendTo(&p)
 	}
 	p.Flow = append(p.Flow, applied(in)...)
 	return p
@@ -90,11 +90,11 @@ func holdUnit(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan 
 
 // holdReleased is the row 一条搁置解除 of the general table. It registers
 // nothing; once no hold that holds train remains it asks train to release.
-func holdReleased(s *core.Snapshot, _ core.Input, object core.ObjectRef) core.Plan {
+func holdReleased(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 	p := core.Plan{Row: rowHoldReleased, Verdict: core.VerdictApply}
 	unit := ids.ItemID(object.ID)
 	if !TrainHoldWanted(s, unit) {
-		TrainHoldEffects(s, unit, false).AppendTo(&p)
+		TrainHoldEffects(s, unit, false, in.Identity).AppendTo(&p)
 	}
 	return p
 }
