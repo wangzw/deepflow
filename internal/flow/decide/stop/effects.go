@@ -27,14 +27,14 @@ type HoldSpec struct {
 // is the ledger write alone, its runs stop and its units are held by the rule
 // that holds the task. It is empty for an item the snapshot lacks. Input is
 // InputKey of the input that places the hold, for TrainHoldEffects.
-func PlaceHold(s *core.Snapshot, item ids.ItemID, reason flow.HoldReason, mark core.HoldMark, input string, by port.By, detail string) core.Fragment {
+func PlaceHold(s *core.Snapshot, item ids.ItemID, reason flow.HoldReason, mark core.HoldMark, input Key, by port.By, detail string) core.Fragment {
 	return PlaceHolds(s, item, input, by, HoldSpec{Reason: reason, Mark: mark, Detail: detail})
 }
 
 // PlaceHolds returns PlaceHold's writes for several holds placed on item at
 // once. Each mark is written whole with the marks of the holds placed before
 // it in the call, so a second hold does not drop the first's.
-func PlaceHolds(s *core.Snapshot, item ids.ItemID, input string, by port.By, specs ...HoldSpec) core.Fragment {
+func PlaceHolds(s *core.Snapshot, item ids.ItemID, input Key, by port.By, specs ...HoldSpec) core.Fragment {
 	u, t := s.Units[item], s.Tasks[item]
 	if u == nil && t == nil {
 		return core.Fragment{}

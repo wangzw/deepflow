@@ -13,9 +13,9 @@ import (
 
 var by = port.By{Registrant: port.Registrant{Kind: port.RegistrantKindEngine}, Reason: "test"}
 
-// inputIdentity is the identity of the input that the tests of the helpers
-// place holds and halts for.
-const inputIdentity = "input-1"
+// inputIdentity is the key of the input that the tests of the helpers place
+// holds and halts for.
+var inputIdentity = stop.InputKey(core.Input{Identity: "input-1"})
 
 // holdResults returns the results of n ledger writes that each placed a hold.
 func holdResults(n int) []port.WriteResult {

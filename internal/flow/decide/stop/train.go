@@ -39,10 +39,14 @@ func TrainHoldWanted(s *core.Snapshot, unit ids.ItemID) bool {
 // maxKeyLen is the longest key core accepts (ids.ParseKey).
 const maxKeyLen = 255
 
-// InputKey returns the part of an action's key that names the input that
-// asks: its kind and identity, which together recognise a repeated input.
-func InputKey(in core.Input) string {
-	return string(in.Kind) + "/" + in.Identity
+// Key is the part of an action's key that names the input that asks. Only
+// InputKey makes one, so a plain string does not compile where a Key is taken.
+type Key struct{ part string }
+
+// InputKey returns the Key of in: its kind and identity, which together
+// recognise a repeated input.
+func InputKey(in core.Input) Key {
+	return Key{string(in.Kind) + "/" + in.Identity}
 }
 
 // boundedKey returns prefix and part joined by a slash, or, when that passes
@@ -63,9 +67,9 @@ func boundedKey(prefix, part string) ids.IdempotencyKey {
 // its worktree is handed over by the unboarding instead. While a release is
 // asked, or once unboarding is asked, it asks for nothing. The record is
 // written whole with the new Hold. The kinds do not advance the unit, so the
-// action's key comes from input, InputKey of the input that asks, and
+// action's key comes from input, the InputKey of the input that asks, and
 // the unit: a replayed input keeps the key and another input gets another.
-func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool, input string) core.Fragment {
+func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool, input Key) core.Fragment {
 	rec := trainRecordOf(s, unit)
 	if rec == nil {
 		return core.Fragment{}
@@ -89,7 +93,7 @@ func TrainHoldEffects(s *core.Snapshot, unit ids.ItemID, wanted bool, input stri
 			Kind:    kind,
 			Project: s.Project,
 			Object:  object,
-			Key:     boundedKey(string(kind)+"/"+string(unit), input),
+			Key:     boundedKey(string(kind)+"/"+string(unit), input.part),
 		}},
 	}
 }

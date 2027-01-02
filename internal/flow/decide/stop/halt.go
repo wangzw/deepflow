@@ -16,7 +16,7 @@ import (
 // a second one placed. It is empty for a unit that has ended or that the
 // snapshot lacks. Input is InputKey of the input that halts the unit, for
 // TrainHoldEffects.
-func Halt(s *core.Snapshot, unit ids.ItemID, after int, input string, by port.By) core.Fragment {
+func Halt(s *core.Snapshot, unit ids.ItemID, after int, input Key, by port.By) core.Fragment {
 	if state, err := s.UnitState(unit); err != nil || state == flow.UnitEnded {
 		return core.Fragment{}
 	}
