@@ -40,6 +40,19 @@ var (
 		train.WaitingAnswer:        dashboard.WaitPending,
 		train.WaitingBaseLanding:   dashboard.WaitItem,
 	}
+	trainWaitOns = map[train.WaitOn]dashboard.WaitKind{
+		train.WaitOnUnitAhead:     dashboard.WaitItem,
+		train.WaitOnDependency:    dashboard.WaitItem,
+		train.WaitOnHeldInBase:    dashboard.WaitItem,
+		train.WaitOnOwnUnit:       dashboard.WaitItem,
+		train.WaitOnSegment:       dashboard.WaitSegment,
+		train.WaitOnAction:        dashboard.WaitAction,
+		train.WaitOnBuild:         dashboard.WaitTrainEntry,
+		train.WaitOnCheck:         dashboard.WaitSegment,
+		train.WaitOnCheckCapacity: dashboard.WaitCheckCapacity,
+		train.WaitOnTargetBroken:  dashboard.WaitTargetBroken,
+		train.WaitOnPaused:        dashboard.WaitUserPause,
+	}
 )
 
 func trainFailure(op string, err error) error { return failure("train", op, err) }
@@ -110,19 +123,27 @@ func trainBranch(project ids.ProjectID, b train.BranchView) (dashboard.TrainBran
 	if b.LastLanded != nil {
 		out.LastLanded = &dashboard.TrainLandingFact{Unit: b.LastLanded.Unit, At: b.LastLanded.At}
 	}
+	units := make(map[train.SegmentID]ids.ItemID, len(b.Train))
+	for _, s := range b.Train {
+		units[s.ID] = s.Unit
+	}
 	for _, s := range b.Train {
 		state, ok := trainSegmentStates[s.State]
 		if !ok {
 			return dashboard.TrainBranchFact{}, trainUnmapped("segment state")
 		}
-		item := dashboard.TrainItemFact{Unit: s.Unit, State: state, Since: segmentSince(s), Urgent: s.Urgent}
+		item := dashboard.TrainItemFact{Unit: s.Unit, State: state, Since: segmentSince(s), Urgent: s.Urgent, Waiting: segmentWait(project, s, units)}
 		if s.CheckRequest != nil {
 			item.CheckRequest = &dashboard.Ref{Text: s.CheckRequest.Ref, URL: s.CheckRequest.Link}
 		}
 		out.Segments = append(out.Segments, item)
 	}
 	for _, e := range b.Entries {
-		if e.State == train.EntryOnTrain {
+		// An entry on the train shows as its segment; train lists a landed or
+		// alighted entry while a script step of it still runs, but it has
+		// ended.
+		switch e.State {
+		case train.EntryOnTrain, train.EntryLanded, train.EntryAlighted:
 			continue
 		}
 		state, ok := trainEntryStates[e.State]
@@ -132,7 +153,7 @@ func trainBranch(project ids.ProjectID, b train.BranchView) (dashboard.TrainBran
 		item := dashboard.TrainItemFact{Unit: e.Unit, State: state, Since: e.StateSince, Urgent: e.Urgent}
 		if e.Waiting != nil {
 			item.Behind = e.Waiting.Behind
-			w := entryWait(project, e)
+			w := entryWait(project, e, units)
 			item.Waiting = &w
 		}
 		out.Queue = append(out.Queue, item)
@@ -156,18 +177,30 @@ func segmentSince(s train.SegmentView) (since time.Time) {
 	return since
 }
 
+// trainItemRef is item id of project, nil for an empty id.
+func trainItemRef(project ids.ProjectID, id ids.ItemID) *dashboard.WorkObjectRef {
+	if id == "" {
+		return nil
+	}
+	return &dashboard.WorkObjectRef{ObjectRef: dashboard.ObjectRef{Kind: dashboard.ObjectItem, ID: string(id), Project: project}}
+}
+
+// trainSegmentRef is segment id of project with the unit units gives it, nil
+// for an empty id.
+func trainSegmentRef(project ids.ProjectID, id train.SegmentID, units map[train.SegmentID]ids.ItemID) *dashboard.WorkObjectRef {
+	if id == "" {
+		return nil
+	}
+	return &dashboard.WorkObjectRef{ObjectRef: dashboard.ObjectRef{Kind: dashboard.ObjectSegment, ID: string(id), Project: project}, Item: units[id]}
+}
+
 // entryWait converts what a queued entry waits for. A kind train adds later
 // becomes WaitOther, and so does the sandbox of the project, whose details
-// are operations information.
-func entryWait(project ids.ProjectID, e train.EntryView) dashboard.WorkWaitFact {
+// are operations information. An entry awaiting an answer points to its own
+// unit, and one behind a failed segment to the segment it waits for.
+func entryWait(project ids.ProjectID, e train.EntryView, units map[train.SegmentID]ids.ItemID) dashboard.WorkWaitFact {
 	w := e.Waiting
 	out := dashboard.WorkWaitFact{Since: timePtr(w.Since)}
-	item := func(id ids.ItemID, step string) {
-		if id != "" {
-			out.Object = &dashboard.WorkObjectRef{ObjectRef: dashboard.ObjectRef{Kind: dashboard.ObjectItem, ID: string(id), Project: project}}
-			out.Step = step
-		}
-	}
 	switch w.Kind {
 	case train.WaitingTargetMissing:
 		out.Kind, out.Detail = dashboard.WaitOther, "target branch missing"
@@ -184,14 +217,70 @@ func entryWait(project ids.ProjectID, e train.EntryView) dashboard.WorkWaitFact 
 	out.Kind = kind
 	switch w.Kind {
 	case train.WaitingHead:
-		item(w.Behind, "")
+		out.Object = trainItemRef(project, w.Behind)
 	case train.WaitingDependency:
 		if len(e.UnmetDependencies) > 0 {
-			item(e.UnmetDependencies[0].Unit, string(e.UnmetDependencies[0].Until))
+			d := e.UnmetDependencies[0]
+			if out.Object = trainItemRef(project, d.Unit); out.Object != nil {
+				out.Step = string(d.Until)
+			}
 		}
 	case train.WaitingBaseLanding:
 		if e.BaseWait != nil && len(e.BaseWait.HeldUnits) > 0 {
-			item(e.BaseWait.HeldUnits[0], "")
+			out.Object = trainItemRef(project, e.BaseWait.HeldUnits[0])
+		}
+	case train.WaitingAnswer:
+		out.Object = trainItemRef(project, e.Unit)
+	case train.WaitingFailedSegment:
+		if i := slices.IndexFunc(e.Waits, func(x train.Wait) bool { return x.On == train.WaitOnSegment }); i >= 0 {
+			out.Object = trainSegmentRef(project, e.Waits[i].Segment, units)
+		}
+	}
+	return out
+}
+
+// segmentWait converts the first thing segment s directly waits for, which
+// train lists first as it does for the entry's summary, nil when s waits for
+// nothing. A kind train adds later becomes WaitOther, and so do the missing
+// target branch and the sandbox of the project.
+func segmentWait(project ids.ProjectID, s train.SegmentView, units map[train.SegmentID]ids.ItemID) *dashboard.WorkWaitFact {
+	if len(s.Waits) == 0 {
+		return nil
+	}
+	w := s.Waits[0]
+	out := &dashboard.WorkWaitFact{Since: timePtr(w.Since)}
+	switch w.On {
+	case train.WaitOnTargetMissing:
+		out.Kind, out.Detail = dashboard.WaitOther, "target branch missing"
+		return out
+	case train.WaitOnProjectSandbox:
+		out.Kind, out.Detail = dashboard.WaitOther, "project unavailable"
+		return out
+	}
+	kind, ok := trainWaitOns[w.On]
+	if !ok {
+		out.Kind, out.Detail = dashboard.WaitOther, "wait kind unknown"
+		return out
+	}
+	out.Kind = kind
+	switch w.On {
+	case train.WaitOnUnitAhead, train.WaitOnHeldInBase, train.WaitOnOwnUnit:
+		out.Object = trainItemRef(project, w.Unit)
+	case train.WaitOnDependency:
+		if out.Object = trainItemRef(project, w.Unit); out.Object != nil {
+			out.Step = string(w.Until)
+		}
+	case train.WaitOnSegment:
+		out.Object = trainSegmentRef(project, w.Segment, units)
+	case train.WaitOnCheck:
+		out.Object = trainSegmentRef(project, s.ID, units)
+	case train.WaitOnAction:
+		if w.Action != "" {
+			out.Object = &dashboard.WorkObjectRef{ObjectRef: dashboard.ObjectRef{Kind: dashboard.ObjectAction, ID: w.Action, Project: project}}
+		}
+	case train.WaitOnBuild:
+		if s.Entry != "" {
+			out.Object = &dashboard.WorkObjectRef{ObjectRef: dashboard.ObjectRef{Kind: dashboard.ObjectTrainEntry, ID: string(s.Entry), Project: project}, Item: s.Unit}
 		}
 	}
 	return out
