@@ -87,6 +87,11 @@ func TestStandInPrecondition(t *testing.T) {
 		}
 	}
 	start, check := core.ActionStartEngineer, core.ActionCheckSubmission
+	advancing := &core.ActionRef{Kind: start, Key: "advancing-1", Object: unitRef}
+	unitAdvancing := coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), coretest.Advancing(start))
+	taskAdvancing := coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) { v.Advancing = advancing })
+	reportAdvancing := coretest.WithReport(report, flow.ReportTriaging, func(v *core.ReportView) { v.Advancing = advancing })
+	projectAdvancing := coretest.WithProjectView(func(p *core.ProjectView) { p.Advancing = advancing })
 	cases := []struct {
 		name   string
 		opts   []coretest.Option
@@ -106,6 +111,11 @@ func TestStandInPrecondition(t *testing.T) {
 		{"the engineer at its limit, a start", atLimit(port.SessionKindEngineer), unitRef, start, false},
 		{"the engineer at its limit, another kind", atLimit(port.SessionKindEngineer), unitRef, check, true},
 		{"the reviewer at its limit, an engineer start", atLimit(port.SessionKindReviewer), unitRef, start, true},
+		{"an unfinished advancing action on the unit", []coretest.Option{unitAdvancing}, unitRef, check, false},
+		{"an unfinished advancing action on the task", []coretest.Option{taskAdvancing}, taskRef, core.ActionStartArchitect, false},
+		{"an unfinished advancing action on the report", []coretest.Option{reportAdvancing}, reportRef, core.ActionStartTriage, false},
+		{"an unfinished advancing action of the project", []coretest.Option{projectAdvancing}, projectRef, core.ActionStartDispatcher, false},
+		{"an unfinished advancing action on another object", []coretest.Option{taskAdvancing}, unitRef, check, true},
 	}
 	for _, c := range cases {
 		opts := append([]coretest.Option{coretest.WithTask(task, flow.TaskAwaitingUnits), coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task))}, c.opts...)

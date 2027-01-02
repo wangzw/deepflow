@@ -25,6 +25,12 @@ func Stages(r *core.Rules, recheck func(*core.Snapshot, core.Action) (bool, erro
 		allowed = StandInPrecondition
 		_ = r.SetPrecondition(allowed) // it refuses only nil and a second precondition
 	}
+	// The action being re-checked is the report's unfinished advancing
+	// action, so the stand-in's own check of it is left out.
+	reportAllowed := allowed
+	if !ok {
+		reportAllowed = standInIgnoringAdvancing
+	}
 	st := modelcheck.Stages{
 		Routes: func(s *core.Snapshot, actions []modelcheck.ActionRecord, in core.Input) ([]core.Route, error) {
 			return core.RouteInput(in, Resolver(s, actions))
@@ -39,7 +45,7 @@ func Stages(r *core.Rules, recheck func(*core.Snapshot, core.Action) (bool, erro
 				return recheck(s, a)
 			}
 			rep := s.Reports[ids.ReportID(a.Object.ID)]
-			return rep != nil && !finished(rep.Progress) && allowed(s, a.Object, a.Kind), nil
+			return rep != nil && !finished(rep.Progress) && reportAllowed(s, a.Object, a.Kind), nil
 		}
 	}
 	return st
@@ -52,10 +58,35 @@ func finished(p flow.ReportProgress) bool {
 
 // StandInPrecondition is the precondition the model uses while the rules
 // register none: an action of kind k about object goes ahead unless object
-// has an unreleased hold, a unit's task included; the project is paused;
-// core.UserPaused holds; core.DispatchAllows refuses it; or, for a kind that
-// starts a session, core.SessionAtLimit holds for the kind's role.
+// has an unfinished advancing action; object has an unreleased hold, a
+// unit's task included; the project is paused; core.UserPaused holds;
+// core.DispatchAllows refuses it; or, for a kind that starts a session,
+// core.SessionAtLimit holds for the kind's role.
 func StandInPrecondition(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
+	return !advancing(s, object) && standInIgnoringAdvancing(s, object, k)
+}
+
+// advancing reports whether o has an unfinished advancing action.
+func advancing(s *core.Snapshot, o core.ObjectRef) bool {
+	switch o.Kind {
+	case core.ObjectUnit:
+		u := s.Units[ids.ItemID(o.ID)]
+		return u != nil && u.Flow.Advancing != nil
+	case core.ObjectTask:
+		t := s.Tasks[ids.ItemID(o.ID)]
+		return t != nil && t.Advancing != nil
+	case core.ObjectReport:
+		rep := s.Reports[ids.ReportID(o.ID)]
+		return rep != nil && rep.Advancing != nil
+	case core.ObjectProject:
+		return s.ProjectView.Advancing != nil
+	}
+	return false
+}
+
+// standInIgnoringAdvancing is StandInPrecondition without its check of an
+// unfinished advancing action.
+func standInIgnoringAdvancing(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
 	if s.ProjectView.PausedSince != nil || held(s, object) || core.UserPaused(s, object) || !core.DispatchAllows(s, object, k) {
 		return false
 	}
