@@ -108,8 +108,8 @@ func newUnitsPorts() *unitsPorts {
 	}
 }
 
-func (p *unitsPorts) options(db *gorm.DB, loc *time.Location) UnitsOptions {
-	return UnitsOptions{
+func (p *unitsPorts) options(db *gorm.DB, loc *time.Location) unitsOptions {
+	return unitsOptions{
 		DB: db, Location: loc, Markdown: p.markdown, Flow: p.flow, Ledger: p.ledger, Reconcile: p.reconcile,
 		Agent: p.agent, Items: p.items, Sessions: p.sessions,
 	}
@@ -117,9 +117,9 @@ func (p *unitsPorts) options(db *gorm.DB, loc *time.Location) UnitsOptions {
 
 func (p *unitsPorts) reader(t *testing.T, loc *time.Location) BlockReader {
 	t.Helper()
-	r, err := NewUnitsReader(p.options(dbtest.Open(t).DB(), loc))
+	r, err := newUnitsReader(p.options(dbtest.Open(t).DB(), loc))
 	if err != nil {
-		t.Fatalf("NewUnitsReader: %v", err)
+		t.Fatalf("newUnitsReader: %v", err)
 	}
 	return r
 }

@@ -47,11 +47,11 @@ type DemandsFlow interface {
 	Demands(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]DemandFact, error)
 }
 
-// DemandsOptions holds what NewDemandsReader needs; every member but Location
+// demandsOptions holds what newDemandsReader needs; every member but Location
 // is required. DB is the handle a read opens its transaction on when it gets
 // none. Location is the zone of the days in the block, time.Local when nil.
 // Items labels the tasks.
-type DemandsOptions struct {
+type demandsOptions struct {
 	DB       *gorm.DB
 	Location *time.Location
 	Flow     DemandsFlow
@@ -59,12 +59,12 @@ type DemandsOptions struct {
 }
 
 type demandsReader struct {
-	opts DemandsOptions
+	opts demandsOptions
 }
 
-// NewDemandsReader returns the reader of the demands block, or an error naming
+// newDemandsReader returns the reader of the demands block, or an error naming
 // every missing member of opts.
-func NewDemandsReader(opts DemandsOptions) (BlockReader, error) {
+func newDemandsReader(opts demandsOptions) (BlockReader, error) {
 	var problems []string
 	for _, m := range []struct {
 		name    string

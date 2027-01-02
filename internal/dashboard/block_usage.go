@@ -73,11 +73,11 @@ type UsageFlow interface {
 	Statuses(ctx context.Context, tx *gorm.DB, items []ids.ItemID) (map[ids.ItemID]string, error)
 }
 
-// UsageOptions holds what NewUsageReader needs; every member but Location is
+// usageOptions holds what newUsageReader needs; every member but Location is
 // required. DB is the handle a read opens its transaction on when it gets
 // none. Location is the zone of the days in the block, time.Local when nil.
 // Items labels the tasks and units.
-type UsageOptions struct {
+type usageOptions struct {
 	DB       *gorm.DB
 	Location *time.Location
 	Stats    UsageStats
@@ -86,12 +86,12 @@ type UsageOptions struct {
 }
 
 type usageReader struct {
-	opts UsageOptions
+	opts usageOptions
 }
 
-// NewUsageReader returns the reader of the usage block, or an error naming
+// newUsageReader returns the reader of the usage block, or an error naming
 // every missing member of opts.
-func NewUsageReader(opts UsageOptions) (BlockReader, error) {
+func newUsageReader(opts usageOptions) (BlockReader, error) {
 	var problems []string
 	for _, m := range []struct {
 		name    string

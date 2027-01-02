@@ -86,10 +86,10 @@ type TrainFlow interface {
 	Blockers(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]TrainHoldsFact, error)
 }
 
-// TrainOptions holds what NewTrainReader needs; every member is required. DB
+// trainOptions holds what newTrainReader needs; every member is required. DB
 // is the handle a read opens its transaction on when it gets none. Items and
 // Sessions label the units and the objects of waits.
-type TrainOptions struct {
+type trainOptions struct {
 	DB       *gorm.DB
 	Markdown Markdown
 	Train    TrainTrain
@@ -99,12 +99,12 @@ type TrainOptions struct {
 }
 
 type trainReader struct {
-	opts TrainOptions
+	opts trainOptions
 }
 
-// NewTrainReader returns the reader of the train block, or an error naming
+// newTrainReader returns the reader of the train block, or an error naming
 // every missing member of opts.
-func NewTrainReader(opts TrainOptions) (BlockReader, error) {
+func newTrainReader(opts trainOptions) (BlockReader, error) {
 	var problems []string
 	for _, m := range []struct {
 		name    string

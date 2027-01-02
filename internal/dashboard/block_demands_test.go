@@ -40,9 +40,9 @@ func (f *demandsFlowFake) Demands(ctx context.Context, tx *gorm.DB, project ids.
 
 func demandsReaderOf(t *testing.T, flow *demandsFlowFake, items *fakeLabelItems, loc *time.Location) BlockReader {
 	t.Helper()
-	r, err := NewDemandsReader(DemandsOptions{DB: dbtest.Open(t).DB(), Location: loc, Flow: flow, Items: items})
+	r, err := newDemandsReader(demandsOptions{DB: dbtest.Open(t).DB(), Location: loc, Flow: flow, Items: items})
 	if err != nil {
-		t.Fatalf("NewDemandsReader: %v", err)
+		t.Fatalf("newDemandsReader: %v", err)
 	}
 	return r
 }
@@ -262,7 +262,7 @@ func TestDemandsReaderJoinsSources(t *testing.T) {
 		flow := &demandsFlowFake{demands: demandsJoinFacts()}
 		items := &fakeLabelItems{}
 		handle := dbtest.Open(t).DB()
-		r, err := NewDemandsReader(DemandsOptions{DB: handle, Flow: flow, Items: items})
+		r, err := newDemandsReader(demandsOptions{DB: handle, Flow: flow, Items: items})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,19 +339,19 @@ func TestDemandsReaderJoinsSources(t *testing.T) {
 
 	t.Run("constructor", func(t *testing.T) {
 		handle := dbtest.Open(t).DB()
-		for name, change := range map[string]func(*DemandsOptions){
-			"DB":    func(o *DemandsOptions) { o.DB = nil },
-			"Flow":  func(o *DemandsOptions) { o.Flow = nil },
-			"Items": func(o *DemandsOptions) { o.Items = nil },
+		for name, change := range map[string]func(*demandsOptions){
+			"DB":    func(o *demandsOptions) { o.DB = nil },
+			"Flow":  func(o *demandsOptions) { o.Flow = nil },
+			"Items": func(o *demandsOptions) { o.Items = nil },
 		} {
-			o := DemandsOptions{DB: handle, Flow: &demandsFlowFake{}, Items: &fakeLabelItems{}}
+			o := demandsOptions{DB: handle, Flow: &demandsFlowFake{}, Items: &fakeLabelItems{}}
 			change(&o)
-			if r, err := NewDemandsReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
+			if r, err := newDemandsReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
 				t.Errorf("without %s: reader %v, error %v; want an error naming it", name, r, err)
 			}
 		}
-		o := DemandsOptions{DB: handle, Flow: &demandsFlowFake{}, Items: &fakeLabelItems{}}
-		if r, err := NewDemandsReader(o); err != nil || r.Name() != BlockDemands {
+		o := demandsOptions{DB: handle, Flow: &demandsFlowFake{}, Items: &fakeLabelItems{}}
+		if r, err := newDemandsReader(o); err != nil || r.Name() != BlockDemands {
 			t.Errorf("a nil Location: reader %v, error %v; want a reader of the demands block", r, err)
 		}
 	})

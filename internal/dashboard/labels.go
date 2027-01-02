@@ -35,7 +35,7 @@ type ItemLabel struct {
 	ID      ids.ItemID    `json:"id"`
 	Kind    ItemKind      `json:"kind"`
 	Project ids.ProjectID `json:"project"`
-	Issue   *Ref          `json:"issue"`
+	Issue   *Ref          `json:"issue" nullable:"true"`
 	Title   string        `json:"title"`
 }
 
@@ -57,7 +57,7 @@ const (
 type SessionLabel struct {
 	ID   ids.SessionID `json:"id"`
 	Kind SessionKind   `json:"kind"`
-	Item *ItemLabel    `json:"item"`
+	Item *ItemLabel    `json:"item" nullable:"true"`
 }
 
 // DemandKind is the kind of a demand: a requirement or an accepted

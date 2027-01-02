@@ -115,11 +115,11 @@ type ConversationEntry struct {
 	Settled bool                `json:"settled"`
 	Text    string              `json:"text"`
 	HTML    HTML                `json:"html"`
-	User    *UserWords          `json:"user"`
-	Reply   *ReplyRun           `json:"reply"`
-	Control *Control            `json:"control"`
-	Tell    *ConversationTell   `json:"tell"`
-	Answer  *ConversationAnswer `json:"answer"`
+	User    *UserWords          `json:"user" nullable:"true"`
+	Reply   *ReplyRun           `json:"reply" nullable:"true"`
+	Control *Control            `json:"control" nullable:"true"`
+	Tell    *ConversationTell   `json:"tell" nullable:"true"`
+	Answer  *ConversationAnswer `json:"answer" nullable:"true"`
 }
 
 // ConversationTell is a tell entry as the page receives it: the fields of
@@ -129,7 +129,7 @@ type ConversationEntry struct {
 type ConversationTell struct {
 	Key          string        `json:"key"`
 	Session      ids.SessionID `json:"session"`
-	SessionLabel *SessionLabel `json:"session_label"`
+	SessionLabel *SessionLabel `json:"session_label" nullable:"true"`
 	Outcome      TellOutcome   `json:"outcome"`
 	Reason       string        `json:"reason"`
 }
@@ -140,7 +140,7 @@ type ConversationTell struct {
 // session cannot be resolved.
 type ConversationAnswer struct {
 	Session      ids.SessionID `json:"session"`
-	SessionLabel *SessionLabel `json:"session_label"`
+	SessionLabel *SessionLabel `json:"session_label" nullable:"true"`
 	Item         ids.ItemID    `json:"item"`
 	Answers      EntryNo       `json:"answers"`
 	Question     string        `json:"question"`

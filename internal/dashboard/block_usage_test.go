@@ -73,15 +73,15 @@ func newUsagePorts(fn func(q UsageQuery) UsageFact) *usagePorts {
 	return &usagePorts{stats: &usageStatsFake{fn: fn}, flow: &usageFlowFake{}, items: &fakeLabelItems{}}
 }
 
-func (p *usagePorts) options(handle *gorm.DB, loc *time.Location) UsageOptions {
-	return UsageOptions{DB: handle, Location: loc, Stats: p.stats, Flow: p.flow, Items: p.items}
+func (p *usagePorts) options(handle *gorm.DB, loc *time.Location) usageOptions {
+	return usageOptions{DB: handle, Location: loc, Stats: p.stats, Flow: p.flow, Items: p.items}
 }
 
 func (p *usagePorts) reader(t *testing.T, loc *time.Location) BlockReader {
 	t.Helper()
-	r, err := NewUsageReader(p.options(dbtest.Open(t).DB(), loc))
+	r, err := newUsageReader(p.options(dbtest.Open(t).DB(), loc))
 	if err != nil {
-		t.Fatalf("NewUsageReader: %v", err)
+		t.Fatalf("newUsageReader: %v", err)
 	}
 	return r
 }
@@ -425,7 +425,7 @@ func TestUsageReaderJoinsSources(t *testing.T) {
 		p := newUsagePorts(usageFacts)
 		p.flow.statuses = usageStatuses()
 		handle := dbtest.Open(t).DB()
-		r, err := NewUsageReader(p.options(handle, nil))
+		r, err := newUsageReader(p.options(handle, nil))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -513,19 +513,19 @@ func TestUsageReaderJoinsSources(t *testing.T) {
 
 	t.Run("constructor", func(t *testing.T) {
 		handle := dbtest.Open(t).DB()
-		for name, change := range map[string]func(*UsageOptions){
-			"DB":    func(o *UsageOptions) { o.DB = nil },
-			"Stats": func(o *UsageOptions) { o.Stats = nil },
-			"Flow":  func(o *UsageOptions) { o.Flow = nil },
-			"Items": func(o *UsageOptions) { o.Items = nil },
+		for name, change := range map[string]func(*usageOptions){
+			"DB":    func(o *usageOptions) { o.DB = nil },
+			"Stats": func(o *usageOptions) { o.Stats = nil },
+			"Flow":  func(o *usageOptions) { o.Flow = nil },
+			"Items": func(o *usageOptions) { o.Items = nil },
 		} {
 			o := newUsagePorts(usageFacts).options(handle, nil)
 			change(&o)
-			if r, err := NewUsageReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
+			if r, err := newUsageReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
 				t.Errorf("without %s: reader %v, error %v; want an error naming it", name, r, err)
 			}
 		}
-		if r, err := NewUsageReader(newUsagePorts(usageFacts).options(handle, nil)); err != nil || r.Name() != BlockUsage {
+		if r, err := newUsageReader(newUsagePorts(usageFacts).options(handle, nil)); err != nil || r.Name() != BlockUsage {
 			t.Errorf("a nil Location: reader %v, error %v; want a reader of the usage block", r, err)
 		}
 	})

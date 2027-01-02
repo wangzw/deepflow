@@ -464,7 +464,7 @@ func TestUnitsReaderNarrowing(t *testing.T) {
 		p := setup()
 		unitsLabelItems(p)
 		handle := dbtest.Open(t).DB()
-		r, err := NewUnitsReader(p.options(handle, unitsZone))
+		r, err := newUnitsReader(p.options(handle, unitsZone))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -569,23 +569,23 @@ func TestUnitsReaderFailures(t *testing.T) {
 	t.Run("constructor", func(t *testing.T) {
 		p := ready()
 		handle := dbtest.Open(t).DB()
-		for name, change := range map[string]func(*UnitsOptions){
-			"DB":        func(o *UnitsOptions) { o.DB = nil },
-			"Markdown":  func(o *UnitsOptions) { o.Markdown = nil },
-			"Flow":      func(o *UnitsOptions) { o.Flow = nil },
-			"Ledger":    func(o *UnitsOptions) { o.Ledger = nil },
-			"Reconcile": func(o *UnitsOptions) { o.Reconcile = nil },
-			"Agent":     func(o *UnitsOptions) { o.Agent = nil },
-			"Items":     func(o *UnitsOptions) { o.Items = nil },
-			"Sessions":  func(o *UnitsOptions) { o.Sessions = nil },
+		for name, change := range map[string]func(*unitsOptions){
+			"DB":        func(o *unitsOptions) { o.DB = nil },
+			"Markdown":  func(o *unitsOptions) { o.Markdown = nil },
+			"Flow":      func(o *unitsOptions) { o.Flow = nil },
+			"Ledger":    func(o *unitsOptions) { o.Ledger = nil },
+			"Reconcile": func(o *unitsOptions) { o.Reconcile = nil },
+			"Agent":     func(o *unitsOptions) { o.Agent = nil },
+			"Items":     func(o *unitsOptions) { o.Items = nil },
+			"Sessions":  func(o *unitsOptions) { o.Sessions = nil },
 		} {
 			o := p.options(handle, nil)
 			change(&o)
-			if r, err := NewUnitsReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
+			if r, err := newUnitsReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
 				t.Errorf("without %s: reader %v, error %v; want an error naming it", name, r, err)
 			}
 		}
-		if r, err := NewUnitsReader(p.options(handle, nil)); err != nil || r.Name() != BlockUnits {
+		if r, err := newUnitsReader(p.options(handle, nil)); err != nil || r.Name() != BlockUnits {
 			t.Errorf("a nil Location: reader %v, error %v; want a reader of the units block", r, err)
 		}
 	})

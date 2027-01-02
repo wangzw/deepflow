@@ -127,11 +127,11 @@ type UnitsAgent interface {
 	Activity(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]UnitActivity, error)
 }
 
-// UnitsOptions holds what NewUnitsReader needs; every member but Location is
+// unitsOptions holds what newUnitsReader needs; every member but Location is
 // required. DB is the handle a read opens its transaction on when it gets none.
 // Location is the zone of the days in the block, time.Local when nil. Items and
 // Sessions label items and sessions.
-type UnitsOptions struct {
+type unitsOptions struct {
 	DB        *gorm.DB
 	Location  *time.Location
 	Markdown  Markdown
@@ -144,12 +144,12 @@ type UnitsOptions struct {
 }
 
 type unitsReader struct {
-	opts UnitsOptions
+	opts unitsOptions
 }
 
-// NewUnitsReader returns the reader of the units block, or an error naming
+// newUnitsReader returns the reader of the units block, or an error naming
 // every missing member of opts.
-func NewUnitsReader(opts UnitsOptions) (BlockReader, error) {
+func newUnitsReader(opts unitsOptions) (BlockReader, error) {
 	var problems []string
 	for _, m := range []struct {
 		name    string

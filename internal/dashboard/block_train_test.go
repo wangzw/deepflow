@@ -72,15 +72,15 @@ func newTrainPorts() *trainPorts {
 	return p
 }
 
-func (p *trainPorts) options(db *gorm.DB) TrainOptions {
-	return TrainOptions{DB: db, Markdown: p.markdown, Train: p.train, Flow: p.flow, Items: p.items, Sessions: p.sessions}
+func (p *trainPorts) options(db *gorm.DB) trainOptions {
+	return trainOptions{DB: db, Markdown: p.markdown, Train: p.train, Flow: p.flow, Items: p.items, Sessions: p.sessions}
 }
 
 func (p *trainPorts) reader(t *testing.T) BlockReader {
 	t.Helper()
-	r, err := NewTrainReader(p.options(dbtest.Open(t).DB()))
+	r, err := newTrainReader(p.options(dbtest.Open(t).DB()))
 	if err != nil {
-		t.Fatalf("NewTrainReader: %v", err)
+		t.Fatalf("newTrainReader: %v", err)
 	}
 	return r
 }
@@ -370,7 +370,7 @@ func TestTrainReaderJoinsSources(t *testing.T) {
 		p := newTrainPorts()
 		trainScenario(p)
 		handle := dbtest.Open(t).DB()
-		r, err := NewTrainReader(p.options(handle))
+		r, err := newTrainReader(p.options(handle))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,21 +452,21 @@ func TestTrainReaderJoinsSources(t *testing.T) {
 		}
 
 		handle := dbtest.Open(t).DB()
-		for name, change := range map[string]func(*TrainOptions){
-			"DB":       func(o *TrainOptions) { o.DB = nil },
-			"Markdown": func(o *TrainOptions) { o.Markdown = nil },
-			"Train":    func(o *TrainOptions) { o.Train = nil },
-			"Flow":     func(o *TrainOptions) { o.Flow = nil },
-			"Items":    func(o *TrainOptions) { o.Items = nil },
-			"Sessions": func(o *TrainOptions) { o.Sessions = nil },
+		for name, change := range map[string]func(*trainOptions){
+			"DB":       func(o *trainOptions) { o.DB = nil },
+			"Markdown": func(o *trainOptions) { o.Markdown = nil },
+			"Train":    func(o *trainOptions) { o.Train = nil },
+			"Flow":     func(o *trainOptions) { o.Flow = nil },
+			"Items":    func(o *trainOptions) { o.Items = nil },
+			"Sessions": func(o *trainOptions) { o.Sessions = nil },
 		} {
 			o := ready().options(handle)
 			change(&o)
-			if r, err := NewTrainReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
+			if r, err := newTrainReader(o); err == nil || r != nil || !strings.Contains(err.Error(), "nil "+name) {
 				t.Errorf("without %s: reader %v, error %v; want an error naming it", name, r, err)
 			}
 		}
-		if r, err := NewTrainReader(ready().options(handle)); err != nil || r.Name() != BlockTrain {
+		if r, err := newTrainReader(ready().options(handle)); err != nil || r.Name() != BlockTrain {
 			t.Errorf("reader %v, error %v; want a reader of the train block", r, err)
 		}
 	})
