@@ -40,7 +40,7 @@ func TestTargetBreakage(t *testing.T) {
 		for n := 1; n <= 2; n++ {
 			d := h.apply(concluded(h, false, infraFailure))
 			r := find[RetryTipCheck](t, d)
-			if r.Key() != ActionKey(fmt.Sprintf("retry-tip/T0/%d", n)) || r.Target != "main" || r.Tip != "T0" ||
+			if r.Key() != ActionKey(fmt.Sprintf("retry-tip/main/T0/%d", n)) || r.Target != "main" || r.Tip != "T0" ||
 				len(d.Events) != 0 || h.state.Branch.Broken || h.state.Branch.TipRetries != n {
 				t.Fatalf("retry %d: decision %+v, branch %+v", n, d, h.state.Branch)
 			}

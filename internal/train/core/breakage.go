@@ -27,7 +27,7 @@ func (d *decider) watchBreakage(checked CommitRef, passed bool, failures []Check
 	if !slices.ContainsFunc(failures, notInfrastructure) && b.TipRetries < d.state.Params.MaxCheckRetries {
 		b.TipRetries++
 		d.actions = append(d.actions, RetryTipCheck{
-			keyed: keyed{ActionKey(fmt.Sprintf("retry-tip/%s/%d", checked, b.TipRetries))}, Target: b.Name, Tip: checked,
+			keyed: keyed{ActionKey(fmt.Sprintf("retry-tip/%s/%s/%d", b.Name, checked, b.TipRetries))}, Target: b.Name, Tip: checked,
 		})
 		return
 	}

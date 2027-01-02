@@ -127,7 +127,7 @@ func TestWalkthroughBasic(t *testing.T) {
 	if c, ok := d.Actions[0].(Cleanup); !ok || c.CheckRequest != "cr1" || c.Branch != push.Branch {
 		t.Fatalf("cleanup %+v", d.Actions[0])
 	}
-	if r, ok := d.Actions[1].(ReadTip); !ok || r.Key() != observeKey("U1") || h.state.Branch.TipRead != r.Key() {
+	if r, ok := d.Actions[1].(ReadTip); !ok || r.Key() != observeKey("main", "U1") || h.state.Branch.TipRead != r.Key() {
 		t.Fatalf("observation %+v, in flight %q", d.Actions[1], h.state.Branch.TipRead)
 	}
 	if d := h.round(); len(d.Actions) != 0 || len(d.Events) != 0 {
@@ -174,7 +174,7 @@ func TestWalkthroughUnknownLanding(t *testing.T) {
 		ff := only[FastForward](t, h.round())
 		d := h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardUnknown})
 		if g := h.segment(1); len(d.Actions) != 0 || g.Landing != ff.Key() || !g.LandingUnknown ||
-			h.state.Branch.TipRead != observeKey("T0") {
+			h.state.Branch.TipRead != observeKey("main", "T0") {
 			t.Fatalf("decision %+v, segment %+v, observation in flight %q", d, g, h.state.Branch.TipRead)
 		}
 		return h, ff
@@ -183,7 +183,7 @@ func TestWalkthroughUnknownLanding(t *testing.T) {
 		h, _ := setup(t)
 		d := h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: "U1", Exists: true})
 		wantEntry(t, h.entry(1), EntryLanded, 1)
-		if len(d.Events) != 1 || h.state.Branch.RecordedTip != "U1" || h.state.Branch.TipRead != observeKey("U1") {
+		if len(d.Events) != 1 || h.state.Branch.RecordedTip != "U1" || h.state.Branch.TipRead != observeKey("main", "U1") {
 			t.Fatalf("decision %+v", d)
 		}
 	})

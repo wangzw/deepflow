@@ -119,7 +119,7 @@ func TestRollbackReportOrder(t *testing.T) {
 	})
 	t.Run("a base an entry ended as landed on does not stop the walk", func(t *testing.T) {
 		h := walking(t)
-		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{
+		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{
 			{GoneUnit: GoneUnit{Entry: 5, Unit: "E", Approval: "ap-E", LandedTip: "B5", AsLanded: true}, Update: 5, On: true},
 		}})
 		if p := only[CheckLandedPage](t, d); p.Below != 5 || len(d.Events) != 0 {
@@ -165,12 +165,12 @@ func check(seq SequenceNumber, u UnitRef, at TipUpdate, fromTrain, on bool) Land
 func TestRollbackReadPlan(t *testing.T) {
 	t.Run("pages go by update newest first and the next starts below the last update read", func(t *testing.T) {
 		h := walking(t)
-		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{
+		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{
 			check(4, "D", 4, false, false), check(6, "F", 6, true, true), check(5, "E", 5, false, false),
 			check(3, "C", 5, true, false),
 		}})
 		p := only[CheckLandedPage](t, d)
-		if p.Below != 4 || p.Tip != "R" || p.Target != "main" || p.Key() != "page/6/4" {
+		if p.Below != 4 || p.Tip != "R" || p.Target != "main" || p.Key() != "page/main/6/4" {
 			t.Fatalf("next page %+v", p)
 		}
 		want := []GoneUnit{gone(5, "E", "E1"), gone(3, "C", "C1"), gone(4, "D", "D1")}
@@ -180,7 +180,7 @@ func TestRollbackReadPlan(t *testing.T) {
 	})
 	t.Run("the walk stops after an update with a landed segment from the train on the tip", func(t *testing.T) {
 		h := walking(t)
-		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{
+		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{
 			check(5, "E", 5, false, false), check(4, "D", 4, true, true), check(3, "C", 4, false, false),
 			check(2, "B", 3, false, false),
 		}})
@@ -194,26 +194,26 @@ func TestRollbackReadPlan(t *testing.T) {
 		h := walking(t)
 		reported := check(5, "E", 5, false, false)
 		reported.Reported = true
-		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{reported, check(4, "D", 5, false, true)}})
+		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{reported, check(4, "D", 5, false, true)}})
 		if only[CheckLandedPage](t, d); len(h.state.Branch.Walk.Gone) != 0 {
 			t.Fatalf("walk %+v", h.state.Branch.Walk)
 		}
 	})
 	t.Run("an empty page ends the walk, with no event when nothing was collected", func(t *testing.T) {
 		h := walking(t)
-		if d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key()}); len(d.Events)+len(d.Actions) != 0 || h.state.Branch.Walk != nil {
+		if d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main")}); len(d.Events)+len(d.Actions) != 0 || h.state.Branch.Walk != nil {
 			t.Fatalf("decision %+v", d)
 		}
 	})
 	t.Run("a second external change restarts the walk from the newest update and keeps From and First", func(t *testing.T) {
 		h := walking(t)
 		old := only[CheckLandedPage](t, h.apply(LandedPageChecked{
-			Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{check(5, "E", 5, false, false)},
+			Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{check(5, "E", 5, false, false)},
 		}))
 		d := h.apply(readResult(h, "R+X", []CommitRef{"R"}))
 		p := find[CheckLandedPage](t, d)
 		want := RollbackWalk{From: "F", Tip: "R+X", First: 6, Start: 7, Below: 7}
-		if w := h.state.Branch.Walk; !reflect.DeepEqual(*w, want) || p.Key() != w.key() || p.Tip != "R+X" || p.Below != 7 {
+		if w := h.state.Branch.Walk; !reflect.DeepEqual(*w, want) || p.Key() != w.key("main") || p.Tip != "R+X" || p.Below != 7 {
 			t.Fatalf("walk %+v, page %+v", w, p)
 		}
 		before := h.state.Clone()
@@ -225,19 +225,19 @@ func TestRollbackReadPlan(t *testing.T) {
 	t.Run("after a restart no update from the first walk's start on stops it", func(t *testing.T) {
 		h := walking(t)
 		h.apply(readResult(h, "R+X", []CommitRef{"R"}))
-		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{
+		d := h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{
 			check(6, "G", 6, true, true), check(5, "E", 5, false, false),
 		}})
 		if p := only[CheckLandedPage](t, d); p.Below != 5 {
 			t.Fatalf("next page %+v", p)
 		}
-		d = h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key(), Entries: []LandedCheck{check(4, "D", 4, true, true)}})
+		d = h.apply(LandedPageChecked{Key: h.state.Branch.Walk.key("main"), Entries: []LandedCheck{check(4, "D", 4, true, true)}})
 		wantEvents(t, d, LandedContentGone{OldTip: "F", NewTip: "R+X", Units: []GoneUnit{gone(5, "E", "E1")}})
 	})
 	t.Run("a page of no walk changes nothing", func(t *testing.T) {
 		h := newHarness(t, baseState())
 		before := h.state.Clone()
-		if d := h.apply(LandedPageChecked{Key: "page/1/1", Entries: []LandedCheck{check(1, "A", 0, false, false)}}); len(d.Events)+len(d.Actions) != 0 ||
+		if d := h.apply(LandedPageChecked{Key: "page/main/1/1", Entries: []LandedCheck{check(1, "A", 0, false, false)}}); len(d.Events)+len(d.Actions) != 0 ||
 			!reflect.DeepEqual(h.state, before) {
 			t.Fatalf("decision %+v", d)
 		}

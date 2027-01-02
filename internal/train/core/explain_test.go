@@ -162,7 +162,7 @@ func TestExplainEntryRows(t *testing.T) {
 			s.Branch.FetchedTip, s.Branch.FetchedAgainst = "X1", "T0"
 			s.Entries = []BoardingEntry{queuedEntry(1, "a", 1)}
 			return s
-		}, 1, EntryExplanation{Waits: []Wait{{On: WaitOnAction, Action: observeKey("T0")}}}},
+		}, 1, EntryExplanation{Waits: []Wait{{On: WaitOnAction, Action: observeKey("main", "T0")}}}},
 		{"head while a yield is prepared", func() State {
 			s := explainState()
 			s.Sandbox.RefusedMount = "/work"
@@ -362,7 +362,7 @@ func TestExplainSegmentRows(t *testing.T) {
 			g := trainSegment(1, 1, 1, SegmentPassed, 1)
 			g.Landing, g.LandingUnknown = forwardKey(&g), true
 			return onTrain(g)
-		}, 1, []Wait{{On: WaitOnAction, Action: observeKey("T0")}}},
+		}, 1, []Wait{{On: WaitOnAction, Action: observeKey("main", "T0")}}},
 		{"failed and waiting for the segments ahead", func() State {
 			g := trainSegment(2, 2, 2, SegmentFailed, 2)
 			g.WaitingForAhead = true

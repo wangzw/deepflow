@@ -1245,7 +1245,9 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	})
 	landing := []Event{Landed{Unit: "a", Approval: "ap-a", Segment: 1, Base: "T0", Tip: "T0+a"}}
 	ffDone := FastForwardDone{Key: "ff/1", Outcome: FastForwardSucceeded}
-	read := func(tip CommitRef) TipReadDone { return TipReadDone{Key: observeKey("T0"), Tip: tip, Exists: true} }
+	read := func(tip CommitRef) TipReadDone {
+		return TipReadDone{Key: observeKey("main", "T0"), Tip: tip, Exists: true}
+	}
 	recordedX := changed(pushedOn, func(w *world) {
 		w.State.Branch.RecordedTip = "T0+a+X"
 		w.State.Segments[0].Status, w.State.Entries[0].Status = SegmentLanded, EntryLanded
@@ -1267,7 +1269,7 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	holdPending := changed(valid, func(w *world) {
 		w.State.Entries[1].Held, w.State.Entries[1].HoldYieldPending = true, true
 	})
-	page := LandedPageChecked{Key: "page/2/2"}
+	page := LandedPageChecked{Key: "page/main/2/2"}
 	goneUnitA := GoneUnit{Entry: 1, Unit: "a", Approval: "ap-a", LandedTip: "T0+a"}
 	goneA := func(tip CommitRef) []Event {
 		return []Event{LandedContentGone{OldTip: "T0+a", NewTip: tip, Units: []GoneUnit{goneUnitA}}}

@@ -18,7 +18,9 @@ func (d *decider) recordTip(tip CommitRef) {
 	b.RecordedTip, b.TipRead, b.TipFailedChecks, b.TipRetries = tip, "", nil, 0
 }
 
-func (w *RollbackWalk) key() ActionKey { return ActionKey(fmt.Sprintf("page/%d/%d", w.Start, w.Below)) }
+func (w *RollbackWalk) key(target BranchRef) ActionKey {
+	return ActionKey(fmt.Sprintf("page/%s/%d/%d", target, w.Start, w.Below))
+}
 
 // startWalk starts the rollback walk against the recorded tip, from recorded tip from. A walk in progress starts
 // again from the newest update and keeps its From and First. The entries recorded landed in this decision are
@@ -35,7 +37,7 @@ func (d *decider) startWalk(from CommitRef) {
 
 func (d *decider) checkPage() {
 	b := &d.state.Branch
-	d.actions = append(d.actions, CheckLandedPage{keyed: keyed{b.Walk.key()}, Target: b.Name, Tip: b.Walk.Tip, Below: b.Walk.Below})
+	d.actions = append(d.actions, CheckLandedPage{keyed: keyed{b.Walk.key(b.Name)}, Target: b.Name, Tip: b.Walk.Tip, Below: b.Walk.Below})
 }
 
 // landedPageChecked handles a page of the rollback walk, per "目标分支被外部改动": every entry of each update is
@@ -45,7 +47,7 @@ func (d *decider) checkPage() {
 // changes nothing.
 func (d *decider) landedPageChecked(in LandedPageChecked) {
 	w := d.state.Branch.Walk
-	if w == nil || in.Key != w.key() {
+	if w == nil || in.Key != w.key(d.state.Branch.Name) {
 		return
 	}
 	page := slices.DeleteFunc(slices.Clone(in.Entries), func(c LandedCheck) bool { return c.Update >= w.Below })

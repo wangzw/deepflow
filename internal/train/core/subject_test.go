@@ -106,18 +106,18 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 		// The observation of the target branch in flight since the start learns the outcome, so the unknown outcome
 		// issues no read and only marks the landing intent unknown.
 		if d := w.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardUnknown}); len(d.Actions) != 0 ||
-			w.state.Branch.TipRead != observeKey("T0") || w.segment(7).Landing != ff.Key() || !w.segment(7).LandingUnknown {
+			w.state.Branch.TipRead != observeKey("main", "T0") || w.segment(7).Landing != ff.Key() || !w.segment(7).LandingUnknown {
 			t.Fatalf("decision %+v, observation in flight %q, segment %+v", d, w.state.Branch.TipRead, w.segment(7))
 		}
 		// The observation finds the target branch at the segment's tip, which settles the landing as a success: the
 		// segment lands, its check request and branch are cleaned up, and the answered observation is replaced by one
 		// issued against the new recorded tip.
-		d := w.apply(TipReadDone{Key: observeKey("T0"), Tip: "7", Exists: true})
+		d := w.apply(TipReadDone{Key: observeKey("main", "T0"), Tip: "7", Exists: true})
 		wantEvents(t, d, Landed{Unit: "U", Approval: "ap-U", Segment: 7, Base: "T0", Tip: "7", CheckRequest: "cr1"})
 		if c := find[Cleanup](t, d); len(d.Actions) != 2 || c.CheckRequest != "cr1" || c.Branch != w.segment(7).Branch {
 			t.Fatalf("actions %+v, want the cleanup of the segment and a tip read", d.Actions)
 		}
-		if r := find[ReadTip](t, d); r.Key() != observeKey("7") || w.state.Branch.TipRead != r.Key() ||
+		if r := find[ReadTip](t, d); r.Key() != observeKey("main", "7") || w.state.Branch.TipRead != r.Key() ||
 			w.state.Branch.RecordedTip != "7" || w.entry(4).Status != EntryLanded {
 			t.Fatalf("tip read %+v, state %+v", r, w.state)
 		}
@@ -153,13 +153,13 @@ func TestActionSubjectCoversKeyForms(t *testing.T) {
 	t.Run("retry of the tip's checks after an infrastructure failure", func(t *testing.T) {
 		w := start(t)
 		find[RetryTipCheck](t, w.apply(TipReadDone{
-			Key: observeKey("T0"), Tip: "T0", Exists: true, TipFailures: []CheckFailure{{Check: "unit", Class: FailureTimeout}},
+			Key: observeKey("main", "T0"), Tip: "T0", Exists: true, TipFailures: []CheckFailure{{Check: "unit", Class: FailureTimeout}},
 		}))
 	})
 	t.Run("page of the rollback walk", func(t *testing.T) {
 		w := start(t)
 		// The target branch moved to X1, which does not contain the recorded tip T0.
-		find[CheckLandedPage](t, w.apply(TipReadDone{Key: observeKey("T0"), Tip: "X1", Exists: true, Commits: []CommitOnBranch{{Commit: "T0"}}}))
+		find[CheckLandedPage](t, w.apply(TipReadDone{Key: observeKey("main", "T0"), Tip: "X1", Exists: true, Commits: []CommitOnBranch{{Commit: "T0"}}}))
 	})
 	t.Run("check on the base after a restore", func(t *testing.T) {
 		w := start(t)

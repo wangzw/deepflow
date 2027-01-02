@@ -143,7 +143,7 @@ func TestRecordInsertsRenewsAndSettles(t *testing.T) {
 	if !reflect.DeepEqual(fetch, want) {
 		t.Errorf("recorded fetch %+v, want %+v", fetch, want)
 	}
-	if got := keysOf(env.records(t)); !slices.Equal(got, []string{"tip/c0", "fetch/4/7", "sweep/build/7"}) {
+	if got := keysOf(env.records(t)); !slices.Equal(got, []string{"tip/main/c0", "fetch/4/7", "sweep/build/7"}) {
 		t.Errorf("records after the submit %q, want the tip read, the fetch and the sweep of its build", got)
 	}
 	if env.wakes != 1 {
@@ -257,6 +257,33 @@ func TestRecordFirstDecisionOfTarget(t *testing.T) {
 	}
 }
 
+// TestRecordTargetsAtOneTip checks that the observations of two target branches of the project at the same tip
+// are both recorded, neither logged as differing from the other.
+func TestRecordTargetsAtOneTip(t *testing.T) {
+	env := newTestEnv(t)
+	line := env.line(t)
+	release := line.state["main"]
+	release.Branch.Name = "release"
+	line.state["release"] = release
+	for _, target := range []string{"main", "release"} {
+		if err := line.Deliver(env.ctx, testProject, target, nil, nil); err != nil {
+			t.Fatalf("deliver to %s: %v", target, err)
+		}
+	}
+	var observed []string
+	for _, r := range env.records(t) {
+		if r.Kind == train.ActionReadTip {
+			observed = append(observed, r.Target)
+		}
+	}
+	if slices.Sort(observed); !slices.Equal(observed, []string{"main", "release"}) {
+		t.Errorf("targets of the recorded observations %v; want main and release", observed)
+	}
+	if logs := env.logs.String(); strings.Contains(logs, `"level":"ERROR"`) {
+		t.Errorf("log after observing both targets: %s; want no error", logs)
+	}
+}
+
 // TestObservationPaced checks that an observation emitted again under the key of a finished record is due the poll
 // interval after that record finished, or when the back-off kept from its failures ends if that is later, and that
 // an observation under a new key is due at once.
@@ -270,14 +297,14 @@ func TestObservationPaced(t *testing.T) {
 	}
 	interval(time.Minute)
 	deliver(t, env, line, submit(), nil)
-	first := env.record(t, "tip/c0")
+	first := env.record(t, "tip/main/c0")
 	if !first.NextTryAt.IsZero() {
 		t.Errorf("first observation due at %v, want at once", first.NextTryAt)
 	}
 
-	read := core.TipReadDone{Key: "tip/c0", Tip: "c0", Exists: true}
+	read := core.TipReadDone{Key: "tip/main/c0", Tip: "c0", Exists: true}
 	deliver(t, env, line, read, env.exec.finish(first, outcome{}, line.now))
-	paced := env.record(t, "tip/c0")
+	paced := env.record(t, "tip/main/c0")
 	if paced.Seq <= first.Seq || !paced.FinishedAt.IsZero() || !paced.NextTryAt.Equal(line.now.Add(time.Minute)) {
 		t.Errorf("observation emitted again after a success: %+v; want it renewed, due a minute after the finish", paced)
 	}
@@ -286,7 +313,7 @@ func TestObservationPaced(t *testing.T) {
 	unreachable := classify(port.ErrUnreachable)
 	line.now = line.now.Add(time.Hour)
 	deliver(t, env, line, read, env.exec.finish(paced, outcome{failure: &unreachable}, line.now))
-	failed := env.record(t, "tip/c0")
+	failed := env.record(t, "tip/main/c0")
 	if failed.Seq <= paced.Seq || failed.Attempts != 1 || !failed.NextTryAt.Equal(line.now.Add(time.Minute)) {
 		t.Errorf("observation emitted again after a failure: %+v; want it due a minute after the finish", failed)
 	}
@@ -295,14 +322,14 @@ func TestObservationPaced(t *testing.T) {
 	interval(time.Second)
 	line.now = line.now.Add(time.Hour)
 	deliver(t, env, line, read, env.exec.finish(failed, outcome{failure: &unreachable}, line.now))
-	backedOff := env.record(t, "tip/c0")
+	backedOff := env.record(t, "tip/main/c0")
 	if backedOff.Seq <= failed.Seq || backedOff.Attempts != 2 || !backedOff.NextTryAt.Equal(line.now.Add(10*time.Second)) {
 		t.Errorf("observation emitted again after a second failure: %+v; want it due when the kept back-off ends", backedOff)
 	}
 
-	moved := core.TipReadDone{Key: "tip/c0", Tip: "c9", Exists: true, Commits: []core.CommitOnBranch{{Commit: "c0", On: true}}}
+	moved := core.TipReadDone{Key: "tip/main/c0", Tip: "c9", Exists: true, Commits: []core.CommitOnBranch{{Commit: "c0", On: true}}}
 	deliver(t, env, line, moved, env.exec.finish(backedOff, outcome{}, line.now))
-	if next := env.record(t, "tip/c9"); !next.NextTryAt.IsZero() {
+	if next := env.record(t, "tip/main/c9"); !next.NextTryAt.IsZero() {
 		t.Errorf("observation against the moved tip due at %v, want at once", next.NextTryAt)
 	}
 }
@@ -411,35 +438,35 @@ func TestRecordCoversKeyForms(t *testing.T) {
 		// The observation of the target branch in flight since the first delivery learns the outcome, so the unknown
 		// outcome issues no read.
 		w.deliver(core.FastForwardDone{Key: "ff/7", Outcome: core.FastForwardUnknown})
-		if main := w.line.state["main"]; len(w.line.emitted) != 0 || main.Branch.TipRead != "tip/c0" {
+		if main := w.line.state["main"]; len(w.line.emitted) != 0 || main.Branch.TipRead != "tip/main/c0" {
 			t.Fatalf("emitted %+v, observation in flight %q", w.line.emitted, main.Branch.TipRead)
 		}
 		// The observation finds the target branch at the segment's tip, which settles the landing as a success: the
 		// segment lands, its check request and branch are cleaned up, and the answered observation is replaced by one
 		// issued against the new recorded tip.
-		w.deliver(core.TipReadDone{Key: "tip/c0", Tip: "t1", Exists: true})
+		w.deliver(core.TipReadDone{Key: "tip/main/c0", Tip: "t1", Exists: true})
 		main := w.line.state["main"]
 		if !slices.ContainsFunc(main.Segments, func(g core.Segment) bool { return g.ID == 7 && g.Status == core.SegmentLanded }) ||
-			main.Branch.RecordedTip != "t1" || main.Branch.TipRead != "tip/t1" {
+			main.Branch.RecordedTip != "t1" || main.Branch.TipRead != "tip/main/t1" {
 			t.Fatalf("state %+v, want segment 7 landed at t1 and a tip read issued against t1", main)
 		}
-		if len(w.line.emitted) != 2 || w.line.action("cleanup/train/7/req-1") == nil || w.line.action("tip/t1") == nil {
+		if len(w.line.emitted) != 2 || w.line.action("cleanup/train/7/req-1") == nil || w.line.action("tip/main/t1") == nil {
 			t.Fatalf("emitted %+v, want the cleanup of segment 7 and the tip read", w.line.emitted)
 		}
 	})
 	t.Run("retry of the tip's checks after an infrastructure failure", func(t *testing.T) {
 		w := start(t)
 		w.deliver(core.TipReadDone{
-			Key: "tip/c0", Tip: "c0", Exists: true, TipFailures: []core.CheckFailure{{Check: "unit", Class: core.FailureTimeout}},
+			Key: "tip/main/c0", Tip: "c0", Exists: true, TipFailures: []core.CheckFailure{{Check: "unit", Class: core.FailureTimeout}},
 		})
-		if w.line.action("retry-tip/c0/1") == nil {
+		if w.line.action("retry-tip/main/c0/1") == nil {
 			t.Fatalf("emitted %+v, want a retry of the checks of c0", w.line.emitted)
 		}
 	})
 	t.Run("page of the rollback walk", func(t *testing.T) {
 		w := start(t)
 		// The target branch moved to x1, which does not contain the recorded tip c0.
-		w.deliver(core.TipReadDone{Key: "tip/c0", Tip: "x1", Exists: true, Commits: []core.CommitOnBranch{{Commit: "c0"}}})
+		w.deliver(core.TipReadDone{Key: "tip/main/c0", Tip: "x1", Exists: true, Commits: []core.CommitOnBranch{{Commit: "c0"}}})
 		if !slices.ContainsFunc(w.line.emitted, func(a core.Action) bool { _, ok := a.(core.CheckLandedPage); return ok }) {
 			t.Fatalf("emitted %+v, want a page of the rollback walk", w.line.emitted)
 		}

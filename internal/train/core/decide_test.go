@@ -13,7 +13,7 @@ var epoch = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 // none until a test answers it.
 func baseState() State {
 	return State{
-		Branch:       TargetBranch{Name: "main", RecordedTip: "T0", TipRead: observeKey("T0")},
+		Branch:       TargetBranch{Name: "main", RecordedTip: "T0", TipRead: observeKey("main", "T0")},
 		Params:       TrainParams{MaxSegments: 3, BasicCheckCommand: "make check"},
 		NextSequence: 1,
 		NextSegment:  1,
@@ -232,8 +232,8 @@ func TestStaleResultsDiscarded(t *testing.T) {
 		{"replay with an empty key", ReplayDone{Tip: "X"}},
 		{"conclusion for a segment not checking", CheckConcluded{Key: "conclude/1", Conclusion: ConclusionPassed}},
 		{"fast-forward without intent", FastForwardDone{Key: "ff/1", Outcome: FastForwardSucceeded}},
-		{"observation nobody waits for", TipReadDone{Key: "tip/U1", Tip: "U1", Exists: true}},
-		{"observation issued before the recorded tip moved", TipReadDone{Key: observeKey("T-1"), Tip: "X", Exists: true}},
+		{"observation nobody waits for", TipReadDone{Key: "tip/main/U1", Tip: "U1", Exists: true}},
+		{"observation issued before the recorded tip moved", TipReadDone{Key: observeKey("main", "T-1"), Tip: "X", Exists: true}},
 		{"check start nobody waits for", CheckStartDone{Key: "check/1", Request: "cr"}},
 	}
 	for _, c := range cases {

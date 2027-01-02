@@ -840,7 +840,7 @@ func (sc *scenario) absorb(w world, in Input, d Decision, done int, effect func(
 		case ReadTip:
 			return a.Key() != n.State.Branch.TipRead
 		case CheckLandedPage:
-			return n.State.Branch.Walk == nil || a.Key() != n.State.Branch.Walk.key()
+			return n.State.Branch.Walk == nil || a.Key() != n.State.Branch.Walk.key(n.State.Branch.Name)
 		}
 		return false
 	}
@@ -1117,9 +1117,13 @@ func (k *keyWriter) rankUpdates(s *State, flights []Action) {
 	k.updates = slices.Compact(u)
 }
 
-// pageKey returns the numbers a page's action key embeds.
+// pageKey returns the numbers a page's action key embeds, its last two fields.
 func pageKey(a ActionKey) (start, below TipUpdate) {
-	if _, err := fmt.Sscanf(string(a), "page/%d/%d", &start, &below); err != nil {
+	f := strings.Split(string(a), "/")
+	if len(f) < 4 || f[0] != "page" {
+		panic(fmt.Sprintf("canonical key: %q is not a page key", a))
+	}
+	if _, err := fmt.Sscanf(f[len(f)-2]+" "+f[len(f)-1], "%d %d", &start, &below); err != nil {
 		panic(fmt.Sprintf("canonical key: %q is not a page key: %v", a, err))
 	}
 	return start, below
@@ -1652,7 +1656,7 @@ func keyFixture(t *testing.T) world {
 		ReadConclusion{keyed: keyed{"conclude/7"}, Request: "req/train/7"},
 		FastForward{keyed: keyed{"ff/7"}, Target: "main", From: "T0", To: "T0+a"},
 		ReadTip{
-			keyed: keyed{"tip/T0"}, Target: "main", Candidates: []CommitRef{"T0+a", "T0"},
+			keyed: keyed{"tip/main/T0"}, Target: "main", Candidates: []CommitRef{"T0+a", "T0"},
 			Branches: []BranchTip{{Branch: "train/7", Tip: "T0+a"}}, Recorded: "T0", ChecksOf: "T0",
 		},
 		Restore{keyed: keyed{"restore/1/7"}, Location: "loc"},
@@ -1660,7 +1664,7 @@ func keyFixture(t *testing.T) world {
 		ResumeSandbox{keyed: keyed{"yield_resume/1/7"}},
 		CheckCredentials{keyed: keyed{"credentials/1/7"}, Names: []string{"k"}},
 		RetryCheck{keyed: keyed{"retry/1/7"}, CheckRequest: "req/train/7"},
-		CheckLandedPage{keyed: keyed{"page/1/1"}, Target: "main", Tip: "T0", Below: 1},
+		CheckLandedPage{keyed: keyed{"page/main/1/1"}, Target: "main", Tip: "T0", Below: 1},
 	}
 	return w
 }

@@ -47,6 +47,7 @@ func (d *decider) basicCheckEnded(key ActionKey, passed bool, output string, not
 	b := e.Build
 	switch {
 	case b.Step == StepBaseCheck:
+		// Keyed by the base alone, not the target branch: the project's target branches on that base share it.
 		d.state.BaseChecks = append(d.state.BaseChecks, BaseCheck{Base: b.Base, Passed: passed})
 	case b.Step != StepBasicCheck:
 		return

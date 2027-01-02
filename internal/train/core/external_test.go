@@ -51,7 +51,7 @@ func TestTipObservation(t *testing.T) {
 		s.Branch.TipRead = ""
 		h := newHarness(t, s)
 		r := only[ReadTip](t, h.round())
-		if r.Key() != observeKey("T0") || h.state.Branch.TipRead != r.Key() || r.Target != "main" ||
+		if r.Key() != observeKey("main", "T0") || h.state.Branch.TipRead != r.Key() || r.Target != "main" ||
 			!reflect.DeepEqual(r.Candidates, []CommitRef{"T0"}) || len(r.Branches) != 0 {
 			t.Fatalf("observation %+v, in flight %q", r, h.state.Branch.TipRead)
 		}
@@ -61,11 +61,11 @@ func TestTipObservation(t *testing.T) {
 	})
 	t.Run("it names the recorded tip it was issued against, the tip its key names", func(t *testing.T) {
 		h, ff := passedHead(t)
-		if r := h.state.observation(); r.Recorded != "T0" || r.Key() != observeKey(r.Recorded) {
+		if r := h.state.observation(); r.Recorded != "T0" || r.Key() != observeKey("main", r.Recorded) {
 			t.Fatalf("observation %+v", r)
 		}
 		d := h.apply(FastForwardDone{Key: ff.Key(), Outcome: FastForwardSucceeded})
-		if r := find[ReadTip](t, d); r.Recorded != "U1" || r.Key() != observeKey(r.Recorded) {
+		if r := find[ReadTip](t, d); r.Recorded != "U1" || r.Key() != observeKey("main", r.Recorded) {
 			t.Fatalf("observation after the landing %+v", r)
 		}
 	})
@@ -248,7 +248,7 @@ func TestExternalAdvance(t *testing.T) {
 		wantEntry(t, h.entry(1), EntryLanded, 1)
 		wantEntry(t, h.entry(2), EntryQueued, 2)
 		if h.state.Branch.RecordedTip != "W" || find[CancelCheck](t, d).CheckRequest != "cr2" ||
-			find[ReadTip](t, d).Key() != observeKey("W") {
+			find[ReadTip](t, d).Key() != observeKey("main", "W") {
 			t.Fatalf("decision %+v", d)
 		}
 	})
@@ -367,4 +367,26 @@ func TestSegmentBranchChanged(t *testing.T) {
 			t.Fatalf("entry %+v", e)
 		}
 	})
+}
+
+// TestTargetBranchActionKeys checks that two target branches of one project at the same tip, whose actions share
+// the project's keys, get distinct keys for the actions of each branch: the observation, the retry of the tip's
+// checks and the page of the rollback walk.
+func TestTargetBranchActionKeys(t *testing.T) {
+	keys := func(name BranchRef) []ActionKey {
+		s := baseState()
+		s.Branch.Name, s.Branch.TipRead, s.Params.MaxCheckRetries = name, "", 1
+		h := newHarness(t, s)
+		read := only[ReadTip](t, h.round())
+		retry := find[RetryTipCheck](t, h.apply(concluded(h, false, infraFailure)))
+		h.round()
+		page := find[CheckLandedPage](t, h.apply(readResult(h, "X1", nil)))
+		return []ActionKey{read.Key(), retry.Key(), page.Key()}
+	}
+	main, release := keys("main"), keys("release/1")
+	for i, k := range main {
+		if k == release[i] || k == "" {
+			t.Errorf("key %q on main and %q on release/1; want distinct keys", k, release[i])
+		}
+	}
 }

@@ -1017,8 +1017,8 @@ func TestFirstSegmentOnNewTarget(t *testing.T) {
 	b := newBench(t)
 	b.mustSubmit("main", "x")
 	observe, fetch := b.take(is[core.ReadTip]), b.take(is[core.Fetch])
-	if observe.action.Key() != "tip/" {
-		t.Fatalf("observation of the new target = %+v, want key tip/", observe.action)
+	if observe.action.Key() != "tip/main/" {
+		t.Fatalf("observation of the new target = %+v, want key tip/main/", observe.action)
 	}
 	b.mustDeliver("main", core.FetchDone{Key: fetch.action.Key(), Tip: "tip-1"})
 	mark := b.rec.mark()

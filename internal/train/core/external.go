@@ -2,9 +2,12 @@ package core
 
 import "slices"
 
-// observeKey is the key of an observation of the target branch issued while tip is the recorded tip. A result read
-// before the recorded tip moved carries an older key, so it no longer counts.
-func observeKey(tip CommitRef) ActionKey { return ActionKey("tip/" + string(tip)) }
+// observeKey is the key of an observation of target issued while tip is the recorded tip. A result read before the
+// recorded tip moved carries an older key, so it no longer counts. The target branches of a project share one set of
+// action keys and may stand at one tip, so the key names the branch.
+func observeKey(target BranchRef, tip CommitRef) ActionKey {
+	return ActionKey("tip/" + string(target) + "/" + string(tip))
+}
 
 // observe issues one observation of the target branch; it serves steps 1, 2 and 4 of a round.
 func (d *decider) observe() {
@@ -16,7 +19,7 @@ func (d *decider) observe() {
 // observation is the observation of the target branch that s asks for.
 func (s *State) observation() ReadTip {
 	r := ReadTip{
-		keyed: keyed{observeKey(s.Branch.RecordedTip)}, Target: s.Branch.Name,
+		keyed: keyed{observeKey(s.Branch.Name, s.Branch.RecordedTip)}, Target: s.Branch.Name,
 		Recorded: s.Branch.RecordedTip, ChecksOf: s.Branch.RecordedTip,
 	}
 	for _, i := range s.trainOrder() {
