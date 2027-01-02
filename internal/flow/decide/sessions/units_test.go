@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
@@ -243,6 +245,47 @@ func TestUnitRowsStoppedReviewSessionEnded(t *testing.T) {
 	s := unitIn(flow.UnitInReview, 0, coretest.WithSession(reviewSession, port.SessionKindReviewer, unitObj, ended))
 	got := registerUnit(t, r, s, runOutcome(reviewSession, port.Outcome{Kind: port.OutcomeStopped}), inStopped)
 	samePlan(t, got, core.Plan{Row: rowStopped, Verdict: core.VerdictApply, Flow: core.RunStallsCleared(unitObj, endedRun)})
+}
+
+// stoppedWith returns the input of a run of session that stopped carrying
+// the valid result res.
+func stoppedWith(t *testing.T, session ids.SessionID, res kinds.Result) core.Input {
+	t.Helper()
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("result of kind %s: %v", res.ResultKind(), err)
+	}
+	in := runOutcome(session, port.Outcome{Kind: port.OutcomeStopped, Result: &port.Result{Kind: string(res.ResultKind()), Raw: raw}})
+	p := in.Payload.(core.RunInput)
+	p.Result = res
+	in.Payload = p
+	if err := in.Validate(); err != nil {
+		t.Fatalf("input: %v", err)
+	}
+	return in
+}
+
+// TestUnitRowsStoppedWithResult checks that for an engineer or review run
+// that stopped carrying a valid result, whose items their own rows handle,
+// the row only clears the run's stalls: it leaves no work and ends no
+// session, in every state of the row.
+func TestUnitRowsStoppedWithResult(t *testing.T) {
+	r := registered(t)
+	for _, c := range []struct {
+		session ids.SessionID
+		result  kinds.Result
+	}{
+		{engineerSession, &kinds.EngineerSubmit{}},
+		{reviewSession, &kinds.ReviewerApprove{}},
+	} {
+		in := stoppedWith(t, c.session, c.result)
+		for _, state := range running {
+			t.Run(string(c.result.ResultKind())+"/"+string(state), func(t *testing.T) {
+				got := registerUnit(t, r, unitIn(state, 0), in, inStopped)
+				samePlan(t, got, core.Plan{Row: rowStopped, Verdict: core.VerdictApply, Flow: core.RunStallsCleared(unitObj, endedRun)})
+			})
+		}
+	}
 }
 
 // TestUnitRowsInvalid checks row 没有合法的结果 for each outcome, role and count against

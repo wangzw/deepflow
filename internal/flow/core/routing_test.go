@@ -580,6 +580,15 @@ func resultCases() []routeCase {
 		Reports: []kinds.Report{{Project: testOtherProject, Content: "needs"}}, TrainAnswer: &kinds.TrainAnswer{Report: 7, Answer: kinds.TrainAnswerKindRetry},
 		Verification: &kinds.Verification{Result: kinds.VerificationResultPassed, Text: "ok"}, NoMoreUnits: true,
 	}
+	architectRoutes := []core.Route{
+		otherRoute("新的决策", task), taskRoute("新增、修改或撤销单元，交回计划", rTask), unitRoute("修改单元", rUnit),
+		unitRoute("交回新计划", rUnit), unitRoute("收回计划", rClosing), taskRoute("登记任务", rTask),
+		otherRoute("改本任务的范围和完成标准", task), taskRoute("待定事项", rTask), unitRoute("叫停单元", rUnit),
+		unitRoute("撤销单元", rRepair4), unitRoute("让单元下车", rUnit),
+		dispatcher("对照期间批里的单元撤销、计划收回，或写明按原计划继续"), taskRoute("architect 写出跨项目的报告", rTask),
+		taskRoute(tellTask, rTask), unitRoute("对报告的答复", rUnit), unitRoute(matter, rUnit), unitRoute(matter, rClosing),
+		taskRoute("验收通过", rTask), taskRoute("“没有后续”的声明", rTask),
+	}
 	fix := func(o kinds.Outcome) *kinds.ArchitectResult {
 		return &kinds.ArchitectResult{Conclusion: kinds.Conclusion{Matter: "8", Outcome: o, Reason: "outside"}}
 	}
@@ -633,18 +642,7 @@ func resultCases() []routeCase {
 			"cause in a unit, to the fault looked into and the unit's task", runIn(rDispatcher, cause),
 			append(withTell(dispatcher("目标分支故障的起因")), faultRoute("调度会话指出起因", "dev"), taskRoute("目标分支故障指向它的单元", rTaskB)),
 		},
-		{
-			"architect result in the order of the input list, a duplicate route once", runIn(rArchitect, architect),
-			[]core.Route{
-				otherRoute("新的决策", task), taskRoute("新增、修改或撤销单元，交回计划", rTask), unitRoute("修改单元", rUnit),
-				unitRoute("交回新计划", rUnit), unitRoute("收回计划", rClosing), taskRoute("登记任务", rTask),
-				otherRoute("改本任务的范围和完成标准", task), taskRoute("待定事项", rTask), unitRoute("叫停单元", rUnit),
-				unitRoute("撤销单元", rRepair4), unitRoute("让单元下车", rUnit),
-				dispatcher("对照期间批里的单元撤销、计划收回，或写明按原计划继续"), taskRoute("architect 写出跨项目的报告", rTask),
-				taskRoute(tellTask, rTask), unitRoute("对报告的答复", rUnit), unitRoute(matter, rUnit), unitRoute(matter, rClosing),
-				taskRoute("验收通过", rTask), taskRoute("“没有后续”的声明", rTask),
-			},
-		},
+		{"architect result in the order of the input list, a duplicate route once", runIn(rArchitect, architect), architectRoutes},
 		{
 			"architect repairing a fault concludes it", runIn(rArchitect, fix(kinds.OutcomeNotCausedHere)),
 			[]core.Route{taskRoute(tellTask, rTask), faultRoute("architect 认为不是本任务引起", "main")},
@@ -667,8 +665,18 @@ func resultCases() []routeCase {
 		{"architect stopped", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{taskRoute("architect 已经停下", rTask)}},
 		{"triage stopped", endedIn(rTriager, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{reportRoute("受理会话已经停下", rTriaging)}},
 		{"dispatcher stopped", endedIn(rDispatcher, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{dispatcher("已经停下")}},
-		{"engineer stopped with a result", stoppedWith(rEngineer, &kinds.EngineerBlocked{}), []core.Route{unitRoute("已经停下", rUnit)}},
-		{"architect stopped with a result", stoppedWith(rArchitect, architect), []core.Route{taskRoute("architect 已经停下", rTask)}},
+		{
+			"engineer stopped with a result", stoppedWith(rEngineer, &kinds.EngineerBlocked{}),
+			append(withTell(unitRoute("做不下去", rUnit)), unitRoute("已经停下", rUnit)),
+		},
+		{
+			"review stopped with a conclusion", stoppedWith(rReviewer, &kinds.ReviewerApprove{}),
+			append(withTell(unitRoute("评审的结论", rUnit)), unitRoute("已经停下", rUnit)),
+		},
+		{
+			"architect stopped with a result", stoppedWith(rArchitect, architect),
+			append(slices.Clone(architectRoutes), taskRoute("architect 已经停下", rTask)),
+		},
 		{"engineer run lost", endedIn(rEngineer, port.Outcome{Kind: port.OutcomeLost}), []core.Route{unitRoute("没有合法的结果", rUnit)}},
 		{
 			"architect result invalid", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeInvalidResult, Problems: []string{"x"}}),
@@ -786,8 +794,9 @@ func actionCases() []routeCase {
 // the tables by its name in "输入的清单"; that a ledger registration
 // triggers its item and reaches the reports and faults an ending or
 // reopening concerns; that the items of one result route in the order of
-// "输入的清单", each route once; and that a stopped run routes to its stopped
-// row alone, with a result or without.
+// "输入的清单", each route once; and that a stopped run carrying a valid
+// result routes as that result and then to its stopped row, and without one
+// to its stopped row alone.
 func TestRouteInputs(t *testing.T) {
 	for _, c := range slices.Concat(controlCases(), eventCases(), laterCases(), resultCases(), actionCases()) {
 		t.Run(c.name, func(t *testing.T) {

@@ -74,6 +74,9 @@ func registerUnits(r *core.Rules) error {
 	return nil
 }
 
+// stopped registers a stop. A run that stopped carrying a valid result, which
+// the rows of its items handle, leaves no work and has concluded, so only its
+// stalls are cleared.
 func stopped(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	run, v, problem := unitRun(s, in)
 	if problem != "" {
@@ -81,6 +84,7 @@ func stopped(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	}
 	p := core.Plan{Row: rowStopped, Verdict: core.VerdictApply}
 	switch {
+	case run.Result != nil:
 	case v.Role == port.SessionKindEngineer:
 		p.Flow = workLeft(s, o)
 	case !v.Ended:

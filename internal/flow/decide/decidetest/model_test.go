@@ -88,8 +88,8 @@ const (
 )
 
 // gateCeiling is 1.2 times the worlds the gate scenario reaches, measured
-// at 64.
-const gateCeiling = 76
+// at 74.
+const gateCeiling = 88
 
 // gateRules are the fixture rules of the gate scenario, registered on the
 // real cells its inputs reach: the next step starts the unit's engineer while
@@ -299,4 +299,47 @@ func TestModelRoutesDroppedRuns(t *testing.T) {
 			equal(t, "plans", step.Plans, plans)
 		})
 	}
+}
+
+// TestModelStoppedResultRoutes checks that the model processes a run that
+// was asked to stop and stopped carrying a valid result as the engine does:
+// the result's rows first, then the stopped row, each reaching its rule.
+func TestModelStoppedResultRoutes(t *testing.T) {
+	m := &modelcheck.Model{Stages: decidetest.Stages(gateRules(t), nil), Actions: decidetest.SessionStarts(), Sources: []modelcheck.Source{
+		decidetest.SessionRuns(func(*modelcheck.World, modelcheck.Session) []kinds.Result { return []kinds.Result{blocked} }),
+	}}
+	move := func(w *modelcheck.World, label string) modelcheck.Move {
+		t.Helper()
+		var found *modelcheck.Move
+		var labels []string
+		must(t, m.Moves(w, func(mv modelcheck.Move) {
+			labels = append(labels, mv.Label)
+			if mv.Label == label {
+				found = &mv
+			}
+		}))
+		if found == nil {
+			t.Fatalf("no move %q among %q", label, labels)
+		}
+		return *found
+	}
+	w := newWorld(t, coretest.WithUnit(unit, flow.UnitImplementing),
+		coretest.WithSession(engineer, port.SessionKindEngineer, unitRef), coretest.WithSessionRun(engineer, engineerRun))
+	must(t, w.StopAsked(engineerRun))
+	ended := move(w, fmt.Sprintf("session runs: run %s %s %s", engineerRun, port.OutcomeStopped, kinds.KindEngineerBlocked)).To
+	in := ended.Pending[0]
+	step := move(ended, string(in.Kind)+" "+in.Identity).Step
+	var routes []core.TableInput
+	for _, r := range step.Routes {
+		routes = append(routes, r.Input)
+	}
+	rows := make([]string, len(step.Plans))
+	for i, p := range step.Plans {
+		rows[i] = p.Row
+	}
+	equal(t, "routes, rows, cells without a rule", []any{routes, rows, len(step.Unregistered)}, []any{
+		[]core.TableInput{rowReply, rowBlocked, rowStopped},
+		[]string{fixtureRow(string(rowReply)), fixtureRow(string(rowBlocked)), fixtureRow(string(rowStopped))},
+		0,
+	})
 }

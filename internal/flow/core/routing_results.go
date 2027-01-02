@@ -96,7 +96,8 @@ var (
 )
 
 // outcome routes how a run ended to the row of its session's owner; a start
-// without credentials has a row only for an engineer.
+// without credentials has a row only for an engineer. A stopped run carrying
+// a valid result routes as that result and then to its stopped row.
 func (rt router) outcome(p RunInput) ([]Route, error) {
 	kind, o, err := rt.r.Session(p.Session)
 	if err != nil {
@@ -108,6 +109,9 @@ func (rt router) outcome(p RunInput) ([]Route, error) {
 	switch out := p.Outcome; {
 	case out.Kind == port.OutcomeValidResult:
 		return rt.result(p, kind, o)
+	case out.Kind == port.OutcomeStopped && p.Result != nil:
+		routes, err := rt.result(p, kind, o)
+		return append(routes, ownedRoute(p.Session, kind, o, "已经停下", stoppedRows)), err
 	case out.Kind == port.OutcomeStopped:
 		return route("已经停下", stoppedRows)
 	case out.Kind == port.OutcomeLoginExpired, out.Kind == port.OutcomeRateLimited:
