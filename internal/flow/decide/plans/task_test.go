@@ -2,6 +2,7 @@ package plans
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
@@ -79,7 +80,7 @@ func TestTaskRowGateFailure(t *testing.T) {
 	if len(p.Ledger)+len(p.Bound) != 0 || len(p.Flow) != 1 {
 		t.Fatalf("plan %+v, want only the batch with the reason", p)
 	}
-	if b := p.Flow[0].(core.BatchWrite).Batch; len(b.Reasons) != 1 || !containsText(b.Reasons[0], "cycle") {
+	if b := p.Flow[0].(core.BatchWrite).Batch; len(b.Reasons) != 1 || !strings.Contains(b.Reasons[0], "cycle") {
 		t.Errorf("reasons %q, want one about the cycle", b.Reasons)
 	}
 }
@@ -131,7 +132,7 @@ func TestNewUnitPlansBound(t *testing.T) {
 	b := w.(core.BatchWrite).Batch
 	if !reflect.DeepEqual(b.Members, []flow.BatchUnit{member(newUnit, 1), member(unitE, 2)}) ||
 		!reflect.DeepEqual(b.Notes, []core.MemberNote{{Unit: newUnit, Depth: 1}, {Unit: unitE, Depth: 3}}) ||
-		len(b.Reasons) != 1 || !containsText(b.Reasons[0], "plans/u3.md") {
+		len(b.Reasons) != 1 || !strings.Contains(b.Reasons[0], "plans/u3.md") {
 		t.Errorf("batch %+v, want both units with depths and the missing file as reason", b)
 	}
 }
@@ -162,7 +163,7 @@ func TestInterfaceListWrites(t *testing.T) {
 				t.Fatalf("batch: %v", err)
 			}
 			b := w.(core.BatchWrite).Batch
-			if b.Interfaces != 4 || len(b.Members) != 0 || (c.want == "") != (len(b.Reasons) == 0) || (c.want != "" && !containsText(b.Reasons[0], c.want)) {
+			if b.Interfaces != 4 || len(b.Members) != 0 || (c.want == "") != (len(b.Reasons) == 0) || (c.want != "" && !strings.Contains(b.Reasons[0], c.want)) {
 				t.Errorf("batch %+v, want the interface list's version 4 and reasons about %q", b, c.want)
 			}
 		})
