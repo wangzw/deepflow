@@ -10,6 +10,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -535,4 +536,89 @@ func TestOtherRowsRunRecord(t *testing.T) {
 	}))
 	in := result(core.ActionStartEngineer, unitObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerImplement}))
 	samePlan(t, registerStart(t, r, processed, in, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+}
+
+// stopsTried returns the option of the dispatch stops for the sandbox
+// backend and for an expired login whose latest retry dispatched trial.
+func stopsTried(trial core.ObjectRef) coretest.Option {
+	retry := now.Add(time.Minute)
+	return coretest.WithProjectView(func(p *core.ProjectView) {
+		p.DispatchStops = []core.DispatchStop{
+			{Reason: flow.DispatchStopSandboxBackend, Since: earlier, RetryAt: &retry, Trial: &trial, TrialAt: &earlier},
+			{Reason: flow.DispatchStopLoginExpired, Since: earlier, RetryAt: &retry, Trial: &trial, TrialAt: &earlier},
+		}
+	})
+}
+
+// lifted returns the reasons of the dispatch stops ws ends.
+func lifted(ws []core.FlowWrite) []flow.DispatchStopReason {
+	var out []flow.DispatchStopReason
+	for _, w := range ws {
+		if d, ok := w.(core.DispatchStopWrite); ok && d.End != nil {
+			out = append(out, d.Stop.Reason)
+		}
+	}
+	return out
+}
+
+// TestOtherRowsStartTrial checks that a done start of the object a retry
+// dispatched lifts the stop for the sandbox backend, which a start that
+// happened shows reachable, and leaves the stop for an expired login to the
+// run's end (dispatch.Succeeded with started true); a done start of another
+// object lifts nothing.
+func TestOtherRowsStartTrial(t *testing.T) {
+	r := registered(t)
+	in := result(core.ActionStartEngineer, unitObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerImplement}))
+	s := unitIn(flow.UnitImplementing, 0, stopsTried(unitObj))
+	got := registerStart(t, r, s, in, unitObj)
+	if reasons := lifted(got.Flow); !reflect.DeepEqual(reasons, []flow.DispatchStopReason{flow.DispatchStopSandboxBackend}) {
+		t.Errorf("stops lifted %v, want only the sandbox backend's", reasons)
+	}
+	samePlan(t, got, engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: dispatch.Succeeded(s, unitObj, true)}))
+
+	other := unitIn(flow.UnitImplementing, 0, stopsTried(taskObj))
+	samePlan(t, registerStart(t, r, other, in, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply}))
+}
+
+// TestOtherRowsWithheldCredentials checks that the credentials a done start
+// of an engineer withheld are marked in the unit's engine record for the
+// current plan version, in one write with the plan version a start of
+// implementation handed, and that names not yet marked for that version put
+// an entry into the architect's mailbox while names marked already do not.
+func TestOtherRowsWithheldCredentials(t *testing.T) {
+	r := registered(t)
+	entry := core.MailboxWrite{Task: task, Entry: core.MailboxEntry{
+		Kind: flow.MailboxWithheldCredential, Units: []ids.ItemID{unit}, Since: now,
+	}}
+	marked := func(version int, names ...string) core.WithheldCredentials {
+		return core.WithheldCredentials{Version: version, Names: names}
+	}
+	for _, c := range []struct {
+		name    string
+		purpose core.RunPurpose
+		before  core.WithheldCredentials
+		want    []core.FlowWrite
+	}{
+		{"names new with implementation", core.PurposeEngineerImplement, core.WithheldCredentials{}, []core.FlowWrite{
+			core.EngineRecordWrite{Unit: unit, Record: core.EngineRecord{HandedPlanVersion: 2, Withheld: marked(2, "A", "B")}}, entry,
+		}},
+		{"names marked already", core.PurposeEngineerCollate, marked(2, "A", "B"), nil},
+		{"one name more", core.PurposeEngineerCollate, marked(2, "A"), []core.FlowWrite{
+			core.EngineRecordWrite{Unit: unit, Record: core.EngineRecord{HandedPlanVersion: 1, Withheld: marked(2, "A", "B")}}, entry,
+		}},
+		{"names of an earlier version", core.PurposeEngineerReplyOnly, marked(1, "A", "B"), []core.FlowWrite{
+			core.EngineRecordWrite{Unit: unit, Record: core.EngineRecord{HandedPlanVersion: 1, Withheld: marked(2, "A", "B")}}, entry,
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), func(u *core.UnitView) {
+				u.Ledger.Current = 2
+				u.Ledger.Versions = []port.PlanVersion{{Version: 2, State: port.PlanVersionStateCurrent}}
+				u.Flow.Engine = core.EngineRecord{HandedPlanVersion: 1, Withheld: c.before}
+			}))
+			out := doneWith(t, core.SessionStarted{Purpose: c.purpose, PlanVersion: 2, Withheld: []string{"A", "B"}})
+			got := registerStart(t, r, s, result(core.ActionStartEngineer, unitObj, out), unitObj)
+			samePlan(t, got, engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: c.want}))
+		})
+	}
 }

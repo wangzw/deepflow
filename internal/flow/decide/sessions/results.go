@@ -6,6 +6,8 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/decide/credentials"
+	"github.com/wangzw/deepflow/internal/flow/decide/dispatch"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -73,11 +75,12 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 		}
 		plan.Flow = append(plan.Flow, carriedGone(s, o, st, c)...)
 	}
-	plan.Flow = append(plan.Flow, planVersion(s, o, st)...)
+	plan.Flow = append(plan.Flow, engineRecord(s, o, st)...)
 	plan.Flow = append(plan.Flow, retakenStart(s, o, st)...)
 	if openStall(s, flow.StallPlanCopyMismatch, o) {
 		plan.Flow = append(plan.Flow, core.StallWrite{Kind: flow.StallPlanCopyMismatch, Object: o, Cleared: true})
 	}
+	plan.Flow = append(plan.Flow, dispatch.Succeeded(s, o, true)...)
 	if core.RunShouldStop(s, o) {
 		plan.Actions = []core.Action{core.StopRunAction(s.Project, st.Session, st.Run)}
 	}
@@ -136,15 +139,31 @@ func carriedGone(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted, c c
 	return nil
 }
 
-func planVersion(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) []core.FlowWrite {
+// engineRecord writes the unit's engine record once with the plan version a
+// start of implementation handed and the credentials the run was not given,
+// marked for the current plan version, and puts an entry into the
+// architect's mailbox when a name was not marked for that version yet.
+func engineRecord(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) []core.FlowWrite {
 	u := unitView(s, o)
-	if u == nil || st.Purpose != core.PurposeEngineerImplement || st.PlanVersion == 0 ||
-		u.Flow.Engine.HandedPlanVersion == st.PlanVersion {
+	if u == nil {
 		return nil
 	}
 	rec := u.Flow.Engine
-	rec.HandedPlanVersion = st.PlanVersion
-	return []core.FlowWrite{core.EngineRecordWrite{Unit: idOf(o), Record: rec}}
+	handed := st.Purpose == core.PurposeEngineerImplement && st.PlanVersion != 0 && rec.HandedPlanVersion != st.PlanVersion
+	if handed {
+		rec.HandedPlanVersion = st.PlanVersion
+	}
+	rec, fresh := credentials.Withhold(rec, u.Ledger.Current, st.Withheld)
+	var out []core.FlowWrite
+	if handed || len(fresh) > 0 {
+		out = append(out, core.EngineRecordWrite{Unit: idOf(o), Record: rec})
+	}
+	if len(fresh) > 0 {
+		out = append(out, core.MailboxWrite{Task: u.Ledger.Task, Entry: core.MailboxEntry{
+			Kind: flow.MailboxWithheldCredential, Units: []ids.ItemID{idOf(o)}, Since: s.Now,
+		}})
+	}
+	return out
 }
 
 func retakenStart(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) []core.FlowWrite {
