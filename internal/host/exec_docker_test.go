@@ -223,9 +223,9 @@ type execDockerRun struct {
 }
 
 // start drives host's assembly of d's configuration to Start, with speed's
-// Docker backend, the production wiring list and an entry that provides
-// external's projects and materials from d's stand-in, and keeps it there
-// until stop is called or the test ends.
+// Docker backend, the production wiring list with external's entry replaced
+// by one that provides its projects and materials from d's stand-in, and
+// keeps it there until stop is called or the test ends.
 func (d *execDocker) start(t *testing.T) *execDockerRun {
 	t.Helper()
 	backend, err := dockerBackend()
@@ -233,11 +233,21 @@ func (d *execDocker) start(t *testing.T) *execDockerRun {
 		t.Fatal(err)
 	}
 	ext := asmEntry(external.ModuleName, core.Module{
-		Name:     "asmtest.exec-docker-external",
-		Provides: []core.Provision{{Token: (*external.Projects)(nil)}, {Token: (*external.Materials)(nil)}},
-		New:      func(context.Context, *core.Registry) (any, error) { return d.external, nil },
+		Name: "asmtest.exec-docker-external",
+		Provides: []core.Provision{
+			{Token: (*external.Projects)(nil)},
+			{Token: (*external.Materials)(nil)},
+			{Token: (*external.Observations)(nil)},
+			{Token: (*external.Issues)(nil)},
+			{Token: (*external.Checks)(nil)},
+			{Token: (*external.Branches)(nil)},
+		},
+		New: func(context.Context, *core.Registry) (any, error) { return d.external, nil },
 	})
-	a, err := newAssembly(t.Context(), d.cfg, backend, serveEntries(newAsmVerifier(), ext), io.Discard)
+	entries := asmStubs(append(append(
+		slices.DeleteFunc(asmProduction(), func(e wiringEntry) bool { return e.module == external.ModuleName }),
+		asmVerifierWiring(newAsmVerifier()), asmToolWiring()), ext))
+	a, err := newAssembly(t.Context(), d.cfg, backend, entries, io.Discard)
 	if err != nil {
 		t.Fatalf("building the assembly: %v", err)
 	}
