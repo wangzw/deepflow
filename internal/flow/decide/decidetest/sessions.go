@@ -51,9 +51,10 @@ const (
 // resend begins nothing, as agent returns the run it began. The start ends
 // done, its data a core.SessionStarted with the session, the run and the
 // brief's purpose, plan version and carried items; with no sandbox place,
-// while its run has not ended, which ends the run as never started; or with
-// its result unknown. Until it ends done or without a place, the session and run it
-// began are kept in World.Env under "decidetest.start <key>".
+// while its run has not ended, which ends the run as never started unless
+// the execution is a resend, whose run goes on; or with its result unknown.
+// Until it ends done or without a place other than on a resend, the session
+// and run it began are kept in World.Env under "decidetest.start <key>".
 //
 // stop-run ends done and marks the run as asked to stop, a run the world no
 // longer holds left as it is. end-session ends done and ends the session, or
@@ -126,14 +127,17 @@ func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.
 	}}
 	out := []modelcheck.Outcome{done}
 	if a, known := w.Agent.Runs[run]; ok && known && a.Outcome == nil {
-		out = append(out, modelcheck.Outcome{
+		unplaced := modelcheck.Outcome{
 			Outcome: core.ActionOutcome{Status: core.StatusNoSandboxPlace, Detail: "no sandbox place"},
 			Class:   ClassNoSandboxPlace,
-			Effect: func(w *modelcheck.World) error {
+		}
+		if !r.Resend {
+			unplaced.Effect = func(w *modelcheck.World) error {
 				delete(w.Env, startEnv(key))
 				return notStarted(w, session, run, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity})
-			},
-		})
+			}
+		}
+		out = append(out, unplaced)
 	}
 	unknown := core.ActionOutcome{Status: core.StatusStartUnknown, Detail: "start result unknown"}
 	return append(out, modelcheck.Outcome{Outcome: unknown, Class: ClassStartUnknown})

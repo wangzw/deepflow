@@ -203,8 +203,9 @@ type stopCase struct {
 // release over the assembled rules, the user giving each control on a
 // settled world. Implementing, the unit's engineer runs and the user may
 // halt the unit; in review, its reviewer runs and the user may hold the unit
-// and release it, after which the stand-in next step resumes the reviewer;
-// in the other states the user may do both. An ended unit meets the halt,
+// and release it: the stopped run ends the reviewer's session and, after the
+// release, the stand-in next step starts a new review; in the other states
+// the user may do both. An ended unit meets the halt,
 // the hold and the request to leave the train, the late row.
 func TestModelStopUnit(t *testing.T) {
 	for _, c := range []stopCase{
@@ -212,7 +213,7 @@ func TestModelStopUnit(t *testing.T) {
 		{flow.UnitPlanPending, 1, 1, 28},
 		{flow.UnitAwaitingStart, 1, 1, 28},
 		{flow.UnitImplementing, 1, 0, 21},
-		{flow.UnitInReview, 0, 1, 39},
+		{flow.UnitInReview, 0, 1, 86},
 		{flow.UnitApproved, 1, 1, 28},
 		{flow.UnitEnded, 1, 1, 24},
 	} {

@@ -3,6 +3,9 @@ package records_test
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,10 +36,34 @@ func (l fixedLedger) Clone() modelcheck.LedgerModel { return l }
 
 func (fixedLedger) AppendKey(buf []byte) []byte { return buf }
 
+// storeStall writes x to the store in tx at at as the processing line does,
+// under the key it gives a write that names no dispatch-stop reason and no
+// deferred input.
+func (r rig) storeStall(ctx context.Context, tx *gorm.DB, x core.StallWrite, at time.Time) error {
+	parts := []string{string(x.Kind), string(x.Object.Kind), x.Object.ID}
+	if x.Run != "" {
+		parts = append(parts, string(x.Run))
+	}
+	key := strings.Join(parts, "/")
+	if x.Cleared {
+		_, err := r.s.ClearStall(ctx, tx, project, key, at)
+		return err
+	}
+	_, _, err := r.s.AddStall(ctx, tx, store.Stall{
+		Project: project, Key: key, Kind: string(x.Kind), Object: store.Object{Kind: string(x.Object.Kind), ID: x.Object.ID},
+		Run: x.Run, Detail: x.Detail, RecordedAt: at,
+	})
+	return err
+}
+
 // TestModelApplyMatchesStore checks that a registration plan that adds,
 // changes and removes each record a snapshot carries gives the same units,
-// tasks, reports and project view applied by the model as written to flow's
-// store and loaded again, so the model checks the engine the store holds.
+// tasks, reports, project view with its open stall records, and sessions
+// applied by the model as written to flow's store and loaded again, and the
+// same runs where the model still keeps them, so the model checks the engine
+// the store holds. Clearing a no-valid-result stall record starts its
+// session's count again, a recorded stop-run action shows its run as asked
+// to stop, and a session shows the plan version its done start recorded.
 func TestModelApplyMatchesStore(t *testing.T) {
 	r := open(t)
 	spec := &flow.SubmitRequirement{Project: project, Statement: "a page", TargetBranch: "main"}
@@ -60,6 +87,26 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.DispatcherRunWrite{Run: "run-d"}, core.FaultWrite{Branch: "release", Record: fault},
 		core.GrantWrite{Grant: "grant-a", Terms: &flow.GrantTerms{Scope: "push", Until: ptr(at(90)), Credentials: []string{"deploy"}}, Words: "may push", Control: "conv-a:grant"},
 		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units", Control: "conv-a:add"})
+	a1 := ended(run("run-a1", "session-a", port.SessionKindEngineer, project, "unit-a", 2), port.OutcomeInvalidResult, 3)
+	a2 := ended(run("run-a2", "session-a", port.SessionKindEngineer, project, "unit-a", 4), port.OutcomeNoResult, 5)
+	a3 := run("run-a3", "session-a", port.SessionKindEngineer, project, "unit-a", 6)
+	b1 := ended(run("run-b1", "session-b", port.SessionKindReviewer, project, "unit-a", 7), port.OutcomeNoResult, 8)
+	r.doneStart("start-engineer:unit-a:3", core.ActionStartEngineer, obj(flow.ObjectUnit, "unit-a"), 6, "session-a", "run-a3", 2)
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		for i, x := range []core.StallWrite{
+			{Kind: flow.StallNoValidResult, Object: unitRef("unit-a"), Run: "run-a2", Detail: "2 runs in a row without a valid result"},
+			{Kind: flow.StallRunSilent, Object: unitRef("unit-a"), Run: "run-a3", Detail: "no output"},
+			{Kind: flow.StallPlanCopyMismatch, Object: unitRef("unit-a"), Detail: "plan copy differs"},
+		} {
+			if err := r.storeStall(ctx, tx, x, at(5+i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("stalls: %v", err)
+	}
 	tv := taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))
 	tv.Origin = port.Origin{Requirement: "req-a"}
 	l := ledgerItems{
@@ -68,13 +115,13 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		open:  []port.ItemInfo{info("unit-a", "task-a", port.StatusStarted), taskInfo("task-a", port.StatusStarted)},
 	}
 	load := func() *core.Snapshot {
-		return r.loadIn(project, l.port(), agentRuns(), branches(), core.Scope{Whole: true})
+		agent := sessionAgent(map[ids.SessionID]port.SessionState{"session-b": port.SessionStateEnded}, a1, a2, a3, b1)
+		return r.loadIn(project, l.port(), agent, branches(), core.Scope{Whole: true})
 	}
 	w, err := modelcheck.NewWorld(load(), fixedLedger{})
 	if err != nil {
 		t.Fatalf("NewWorld: %v", err)
 	}
-	w.Sessions = map[ids.SessionID]modelcheck.Session{"session-a": {Role: modelcheck.RoleEngineer, Object: unitRef("unit-a")}}
 	// The mailbox entry and the thing for the engineer written first took
 	// numbers of the queue's scope that the snapshot does not show.
 	stored, err := r.s.QueueItems(r.ctx, nil, store.QueueFilter{Projects: []ids.ProjectID{project}})
@@ -133,13 +180,31 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.GrantWrite{Grant: "grant-b", Terms: &flow.GrantTerms{Scope: "comment", UntilRevoked: true}, Words: "may comment", Control: "conv-a:grant-b"},
 		core.InstructionWrite{Instruction: "instruction-a", Deleted: true, Control: "conv-a:delete"},
 		core.InstructionWrite{Instruction: "instruction-b", Words: "prefer review", Control: "conv-a:add-b"},
+		core.StallWrite{Kind: flow.StallNoValidResult, Object: unitRef("unit-a"), Run: "run-a2", Cleared: true},
+		core.StallWrite{Kind: flow.StallRunSilent, Object: unitRef("unit-a"), Run: "run-a3", Cleared: true},
+		core.StallWrite{Kind: flow.StallRunNotStopping, Object: unitRef("unit-a"), Run: "run-a3", Detail: "no exit"},
+		core.StallWrite{Kind: flow.StallRetryLimit, Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Detail: "start-architect"},
+		core.StallWrite{Kind: flow.StallNoValidResult, Object: unitRef("unit-a"), Run: "run-b1", Detail: "1 run without a valid result"},
 	}}
 	if err = w.ApplyPlan(plan, unitRef("unit-a"), &modelcheck.Applied{}); err != nil {
 		t.Fatalf("ApplyPlan: %v", err)
 	}
+	// The stop-run action is recorded beside the plan, as the project here is
+	// not an identifier core.Action.Validate accepts.
+	stop := core.StopRunAction(project, "session-a", "run-a3")
+	w.Actions = append(w.Actions, modelcheck.ActionRecord{Action: stop, Phase: modelcheck.PhaseRecorded})
+	if err = w.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
 	err = r.tx(func(ctx context.Context, tx *gorm.DB) error {
 		for _, fw := range plan.Flow {
-			if werr := r.w.Write(ctx, tx, project, fw, w.Snapshot.Now); werr != nil {
+			var werr error
+			if x, ok := fw.(core.StallWrite); ok {
+				werr = r.storeStall(ctx, tx, x, w.Snapshot.Now)
+			} else {
+				werr = r.w.Write(ctx, tx, project, fw, w.Snapshot.Now)
+			}
+			if werr != nil {
 				return werr
 			}
 		}
@@ -148,9 +213,17 @@ func TestModelApplyMatchesStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
+	r.action(string(stop.Key), stop.Kind, obj(flow.ObjectSession, "session-a"), 50, false)
 	got, want := load(), w.Snapshot
 	sameJSON(t, "units", got.Units, want.Units)
 	sameJSON(t, "tasks", got.Tasks, want.Tasks)
 	sameJSON(t, "reports", got.Reports, want.Reports)
 	sameJSON(t, "project view", got.ProjectView, want.ProjectView)
+	sameJSON(t, "sessions", got.Sessions, want.Sessions)
+	// The model keeps only the runs a decision or the count still reads: not
+	// run-a1 once its session's count starts again.
+	sameJSON(t, "runs the model keeps", slices.Sorted(maps.Keys(want.Runs)), []ids.RunID{"run-a2", "run-a3", "run-b1"})
+	for id, v := range want.Runs {
+		sameJSON(t, "run "+string(id), got.Runs[id], v)
+	}
 }

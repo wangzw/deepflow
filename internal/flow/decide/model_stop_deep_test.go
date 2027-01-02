@@ -41,7 +41,7 @@ func TestModelStopDeep(t *testing.T) {
 		opts = append(opts, running(stopReviewer, stopReviewerRun, port.SessionKindReviewer, stopOtherUnitRef)...)
 		sc := stopScenario("stop two units", stopRules(t), stopWorld(t, opts...),
 			decidetest.StopControls{Halt: []ids.ItemID{stopUnit, stopOtherUnit}, Hold: []ids.ItemID{stopUnit, stopOtherUnit, stopTask}, When: quiet},
-			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 2}, 6446, all, engineerOf(stopUnit), reviewerOf(stopOtherUnit))
+			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 2}, 7872, all, engineerOf(stopUnit), reviewerOf(stopOtherUnit))
 		sc.Order = &modelcheck.Order{}
 		modelcheck.Run(t, sc)
 	})
@@ -58,7 +58,7 @@ func TestModelStopDeep(t *testing.T) {
 	t.Run("start with a halt and a restart", func(t *testing.T) {
 		sc := stopScenario("halt and hold during a start, with a restart", stopRules(t), startRecorded(t),
 			decidetest.StopControls{Halt: []ids.ItemID{stopUnit}, Hold: []ids.ItemID{stopUnit}, When: releaseSettled},
-			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 1, modelcheck.ClassRestart: 1}, 1803,
+			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 1, modelcheck.ClassRestart: 1}, 1861,
 			[]string{rowHalt, rowHold, rowHoldReleased, rowReleaseUnit}, engineerOf(stopUnit))
 		modelcheck.Run(t, sc)
 	})

@@ -24,8 +24,9 @@ import (
 // action, finished ones included, or else from an unfinished advancing
 // action s shows; an issue no item of the project has is not the service's;
 // the units whose close-out is unfinished are those with a worktree, engine
-// or train record. Any other lookup s and the actions cannot answer is an
-// error naming what it looked for.
+// or train record, the tasks those whose core.TaskView.Recorded holds. Any
+// other lookup s and the actions cannot answer is an error naming what it
+// looked for.
 func Resolver(s *core.Snapshot, actions []modelcheck.ActionRecord) core.Resolver {
 	return resolver{s: s, actions: actions}
 }
@@ -199,7 +200,7 @@ func (v resolver) Objects() (units, tasks []ids.ItemID, err error) {
 			if !u.Ledger.Status.Ended() || f.Worktree != nil || f.Train != nil || !reflect.ValueOf(f.Engine).IsZero() {
 				units = append(units, id)
 			}
-		} else if !v.s.Tasks[id].Ledger.Status.Ended() {
+		} else if t := v.s.Tasks[id]; !t.Ledger.Status.Ended() || t.Recorded {
 			tasks = append(tasks, id)
 		}
 	}

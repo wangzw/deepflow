@@ -166,6 +166,30 @@ func TestSessionStartsBegin(t *testing.T) {
 	}
 }
 
+// TestSessionStartsResendWithoutPlace checks that a resend ending without a
+// sandbox place leaves the run the start began as it is, since the resend
+// never reached agent: after a start whose result is unknown, a resend
+// ending with no sandbox place keeps the run in progress, and another resend
+// ending done returns that run.
+func TestSessionStartsResendWithoutPlace(t *testing.T) {
+	payload, err := core.EncodeSessionBrief(core.SessionBrief{Purpose: core.PurposeEngineerImplement, PlanVersion: 1})
+	must(t, err)
+	a := core.Action{Kind: core.ActionStartEngineer, Project: project, Object: unitRef, Key: "start-engineer/1", Payload: payload}
+	w, begin, end := recorded(t, newWorld(t, coretest.WithUnit(unit, flow.UnitImplementing)), a)
+	begun := take(t, w, begin)
+	session, run := runOf(t, begun, port.SessionKindEngineer, unitRef)
+	begun.Budgets = map[string]int{decidetest.ClassNoSandboxPlace: 1, decidetest.ClassStartUnknown: 1}
+
+	unplaced := take(t, take(t, take(t, begun, end+"start-unknown"), begin), end+"no-sandbox-place")
+	shown := unplaced.Snapshot.Runs[run]
+	equal(t, "no place on a resend: run ended, in progress, latest", []any{
+		shown == nil || shown.Ended, len(unplaced.Runs), unplaced.Snapshot.Sessions[session].Latest,
+	}, []any{false, 1, run})
+	got, err := core.DecodeSessionStarted(result(t, take(t, take(t, unplaced, begin), end+"done")))
+	must(t, err)
+	equal(t, "done after the resends: session, run", []any{got.Session, got.Run}, []any{session, run})
+}
+
 // TestSessionStartsStopAndEnd checks that stop-run marks its run as asked to
 // stop, a run the world no longer holds left as it is, and that end-session
 // fails with cause session-running while the session's run has not ended and

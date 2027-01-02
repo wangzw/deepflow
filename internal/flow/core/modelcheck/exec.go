@@ -81,13 +81,15 @@ func (w *World) endRun(in core.Input) {
 }
 
 // showRunsBegun shows each run in progress that before does not hold as
-// running on its session's object.
+// running on its session's object, or stop-requested while another run in
+// progress on it is asked to stop.
 func (w *World) showRunsBegun(before map[Session]ids.RunID) {
 	for s, run := range w.Runs {
 		if state := w.runState(s.Object); state != nil && before[s] != run {
 			*state = flow.RunRunning
 		}
 	}
+	w.showRunStates()
 }
 
 // runState returns the snapshot field holding the state of the run on o
@@ -222,7 +224,8 @@ func (w *World) end(i int, o Outcome) error {
 }
 
 // complete records the outcome o of the record at i as the executor does
-// (design-flow "错误与失败语义") and queues its result. A failure adds to
+// (design-flow "错误与失败语义") and queues its result; a done session start
+// gives its session the plan version it handed. A failure adds to
 // Failures and, unless uncounted, to Counted; a counted failure past the
 // project's retry limit is recorded as retry-limit. A resend that o ended
 // before the downstream call keeps Begun, so the next execution is a resend
@@ -245,6 +248,9 @@ func (w *World) complete(i int, o core.ActionOutcome) {
 	r.Phase, r.Status, r.Begun, r.Resend, r.NextTryAt = PhaseRecorded, o.Status, begun, false, time.Time{}
 	if !endsExecution(o.Status) && o.RetryAt.After(w.Snapshot.Now) {
 		r.NextTryAt = o.RetryAt
+	}
+	if o.Status == core.StatusDone && r.Action.Kind.Props().StartsSession {
+		w.startedWith(o)
 	}
 	p := core.ActionResultInput{Action: r.Action.Ref(), Outcome: o, Try: r.Tries}
 	w.Pending = append(w.Pending, core.Input{

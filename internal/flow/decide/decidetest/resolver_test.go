@@ -155,6 +155,24 @@ func TestResolverReads(t *testing.T) {
 	}
 }
 
+// TestResolverObjectsRecordedTasks checks that Objects gives the ended tasks
+// whose engine record remains, as the router gives the tasks with a task
+// record, and leaves out the ended ones without.
+func TestResolverObjectsRecordedTasks(t *testing.T) {
+	const (
+		closing ids.ItemID = "0190a0b2-0000-7000-8000-0000000000c8"
+		closed  ids.ItemID = "0190a0b2-0000-7000-8000-0000000000c9"
+	)
+	s := coretest.NewSnapshot(project, t0,
+		coretest.WithTask(task, flow.TaskDecomposing),
+		coretest.WithTask(closing, flow.TaskEnded, func(v *core.TaskView) { v.Recorded = true }),
+		coretest.WithTask(closed, flow.TaskEnded),
+	)
+	units, tasks, err := decidetest.Resolver(s, nil).Objects()
+	must(t, err)
+	equal(t, "units and tasks", []any{units, tasks}, []any{[]ids.ItemID(nil), []ids.ItemID{task, closing}})
+}
+
 // TestResolverRecordedAction checks that routing the user's retry of an
 // action reads the object of any action the world recorded, as the router
 // reads it from flow's store: here one that finished at the retry limit,

@@ -168,7 +168,9 @@ var standInStates = []flow.UnitState{
 //     in review and approved: implementing, the unit's engineer, and in
 //     review, its reviewer, starts or resumes while the unit has no
 //     unfinished advancing action and shows no run, running or asked to
-//     stop; otherwise the unit waits;
+//     stop; otherwise the unit waits. A reviewer whose latest run stopped
+//     is not resumed: its session is ending (已经停下), so a new review
+//     starts;
 //   - an open task's next step, which waits;
 //   - architect 已经停下 of an open task, which changes nothing;
 //   - the results of the messages to stop, which change nothing.
@@ -219,9 +221,14 @@ func unitNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 		return wait, true
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.Sessions)) {
-		if v := s.Sessions[id]; v.Role == role && v.Object == o && !v.Ended {
-			brief.Session = id
+		v := s.Sessions[id]
+		if v.Role != role || v.Object != o || v.Ended {
+			continue
 		}
+		if r := s.Runs[v.Latest]; role == port.SessionKindReviewer && r != nil && r.Outcome != nil && r.Outcome.Kind == port.OutcomeStopped {
+			continue
+		}
+		brief.Session = id
 	}
 	payload, err := core.EncodeSessionBrief(brief)
 	if err != nil {

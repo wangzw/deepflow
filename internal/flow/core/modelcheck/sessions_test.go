@@ -366,3 +366,57 @@ func TestRunSessionsOutlastDroppedRuns(t *testing.T) {
 	}()
 	_ = w.BeginRun(other, engineer, first, "")
 }
+
+// TestWorldShowsStopOnRecord checks that a run shows as asked to stop, and the
+// run on its object as stop-requested, once a stop-run action of the run is
+// recorded, before the message is sent, as the loader reads both from the
+// action records; a run of another session on the object is not asked.
+func TestWorldShowsStopOnRecord(t *testing.T) {
+	const reviewSession = ids.SessionID("0190a0b2-0000-7000-8000-0000000000b8")
+	w := newWorld(t)
+	begin(t, w, session, engineer, runID(1))
+	begin(t, w, reviewSession, modelcheck.Session{Role: modelcheck.RoleReview, Object: unitRef}, runID(2))
+	w.Snapshot.Units[unit].Flow.Run = flow.RunRunning
+	if err := w.ApplyPlan(plan(nil, core.StopRunAction(project, session, runID(1))), unitRef, &modelcheck.Applied{}); err != nil {
+		t.Fatalf("recording the stop: %v", err)
+	}
+	s := w.Snapshot
+	equal(t, "asked, other asked, run on the unit", []any{s.Runs[runID(1)].StopAsked, s.Runs[runID(2)].StopAsked, s.Units[unit].Flow.Run},
+		[]any{true, false, flow.RunStopRequested})
+}
+
+// TestWorldSessionPlanVersion checks that a session shows the plan version
+// the latest done start of it handed it, as the loader reads it from the
+// start's result: seeded from the snapshot, then from a done start's data.
+func TestWorldSessionPlanVersion(t *testing.T) {
+	s := coretest.NewSnapshot(project, t0,
+		coretest.WithUnit(unit, flow.UnitImplementing),
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef, func(v *core.SessionView) { v.PlanVersion = 2 }),
+	)
+	w, err := modelcheck.NewWorld(s, &fixtureLedger{})
+	if err != nil {
+		t.Fatalf("new world: %v", err)
+	}
+	equal(t, "seeded", w.Snapshot.Sessions[session].PlanVersion, 2)
+	data, err := core.EncodeSessionStarted(core.SessionStarted{Session: session, Run: run, Purpose: core.PurposeEngineerImplement, PlanVersion: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := quiet()
+	m.Stages.Recheck = func(*core.Snapshot, core.Action) (bool, error) { return true, nil }
+	m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionStartEngineer: {
+		Begin: func(w *modelcheck.World, _ modelcheck.ActionRecord) error {
+			return w.BeginRun(session, engineer, run, "")
+		},
+		Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+			return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone, Data: data}}}
+		},
+	}}
+	if err := w.ApplyPlan(plan(nil, start), unitRef, &modelcheck.Applied{}); err != nil {
+		t.Fatalf("recording the start: %v", err)
+	}
+	begun := take(t, moves(t, m, w), "begin start-engineer start-1").To
+	equal(t, "begun", begun.Snapshot.Sessions[session].PlanVersion, 2)
+	done := take(t, moves(t, m, begun), "end start-engineer start-1 done").To
+	equal(t, "started", done.Snapshot.Sessions[session].PlanVersion, 3)
+}

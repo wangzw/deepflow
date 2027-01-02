@@ -10,6 +10,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -97,6 +98,9 @@ type AgentSession struct {
 	// Counted are the runs of Runs its count of runs without a valid result
 	// adds up, in the order they ended.
 	Counted []ids.RunID
+	// PlanVersion is the plan version the latest done start of the session
+	// handed it, 0 when none did.
+	PlanVersion int
 }
 
 // AgentRun is one run as agent records it.
@@ -250,7 +254,7 @@ func (w *World) seedAgent() error {
 			return fmt.Errorf("session %s of kind %q, which the engine does not manage", id, v.Role)
 		}
 		of := Session{Role: role, Object: v.Object}
-		put(&w.Agent.Sessions, id, AgentSession{Of: of, Ended: v.Ended})
+		put(&w.Agent.Sessions, id, AgentSession{Of: of, Ended: v.Ended, PlanVersion: v.PlanVersion})
 		put(&w.Sessions, id, of)
 	}
 	latest := func(r *core.RunView) int {
@@ -310,9 +314,12 @@ func (w *World) sameSessions(s *core.Snapshot) error {
 // start that began it may still name, while it is the session's latest run
 // or the newest ended one that confirmed its start, and while its session's
 // count adds it up. Sessions show their latest run, the newest that
-// confirmed its start, a run in progress included, and their count. A world
-// without agent's records leaves the snapshot's sessions and runs as they
-// are.
+// confirmed its start, a run in progress included, their count and their plan
+// version. A run shows as asked to stop once a stop-run action of it is
+// recorded, and the run on the object of a run in progress as stop-requested
+// while one of the object's runs in progress is asked (showRunStates). A
+// world without agent's records leaves the snapshot's sessions and runs as
+// they are.
 func (w *World) showSessions() {
 	if len(w.Agent.Sessions) == 0 {
 		return
@@ -326,6 +333,15 @@ func (w *World) showSessions() {
 	}
 	clear(s.Sessions)
 	clear(s.Runs)
+	asked := map[ids.RunID]bool{}
+	for _, r := range w.Actions {
+		if r.Action.Kind != core.ActionStopRun {
+			continue
+		}
+		if p, err := core.DecodeStopRun(r.Action); err == nil {
+			asked[p.Run] = true
+		}
+	}
 	for id, rec := range w.Agent.Sessions {
 		latest, ended := w.latest(rec)
 		var kept []ids.RunID
@@ -338,15 +354,52 @@ func (w *World) showSessions() {
 			}
 			kept = append(kept, run)
 			s.Runs[run] = &core.RunView{
-				ID: run, Session: id, StartedAt: r.StartedAt, Ended: r.Outcome != nil, StopAsked: r.StopAsked, Outcome: cloneOf(r.Outcome),
+				ID: run, Session: id, StartedAt: r.StartedAt, Ended: r.Outcome != nil, StopAsked: r.StopAsked || asked[run], Outcome: cloneOf(r.Outcome),
 			}
 		}
 		rec.Runs = kept
 		w.Agent.Sessions[id] = rec
 		s.Sessions[id] = &core.SessionView{
 			Role: rec.Of.Role.SessionKind(), Object: rec.Of.Object, Ended: rec.Ended, Latest: latest, InvalidRuns: w.countOf(rec.Counted),
+			PlanVersion: rec.PlanVersion,
 		}
 	}
+	w.showRunStates()
+}
+
+// showRunStates shows the run on the object of each run in progress as the
+// loader does: stop-requested while one of the object's runs in progress is
+// asked to stop, otherwise running. An object that shows no run is left as
+// it is.
+func (w *World) showRunStates() {
+	asked := map[core.ObjectRef]bool{}
+	for of, run := range w.Runs {
+		r := w.Snapshot.Runs[run]
+		asked[of.Object] = asked[of.Object] || r != nil && r.StopAsked
+	}
+	for o, stop := range asked {
+		switch state := w.runState(o); {
+		case state == nil || *state == flow.RunNone:
+		case stop:
+			*state = flow.RunStopRequested
+		default:
+			*state = flow.RunRunning
+		}
+	}
+}
+
+// startedWith takes the plan version a done start's data o gives to its
+// session; data that does not decode, or names a session the world does not
+// hold, changes nothing.
+func (w *World) startedWith(o core.ActionOutcome) {
+	st, err := core.DecodeSessionStarted(o)
+	rec, ok := w.Agent.Sessions[st.Session]
+	if err != nil || !ok {
+		return
+	}
+	rec.PlanVersion = st.PlanVersion
+	w.Agent.Sessions[st.Session] = rec
+	w.showSessions()
 }
 
 // latest returns the newest run of rec that confirmed its start, a run in

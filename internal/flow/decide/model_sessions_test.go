@@ -1,0 +1,532 @@
+package decide_test
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
+	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/flow"
+	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/decide"
+	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
+	"github.com/wangzw/deepflow/internal/flow/decide/sessions"
+	"github.com/wangzw/deepflow/internal/flow/port"
+)
+
+const (
+	project ids.ProjectID = "0190a0b2-0000-7000-8000-000000000001"
+	unit    ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000c1"
+)
+
+var (
+	t0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	unitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
+	blocked = &kinds.EngineerBlocked{Envelope: kinds.Envelope{Kind: kinds.KindEngineerBlocked}, Reason: "the fixture cannot go on"}
+	approve = &kinds.ReviewerApprove{Envelope: kinds.Envelope{Kind: kinds.KindReviewerApprove}, Submission: coretest.Submission}
+)
+
+// The rows of this package's rules the scenarios name.
+const (
+	rowStopped = "design-flow#各状态通用的规定|已经停下"
+	rowInvalid = "design-flow#各状态通用的规定|没有合法的结果"
+	rowStart   = "design-flow#输入的清单|启动、恢复和结束会话"
+)
+
+// The rows of the stop rules that pause and resume the project, which the
+// pause scenarios name.
+var pauseRows = []string{
+	"design-flow#各状态通用的规定|暂停和恢复项目",
+	"design-flow#停下来的办法|暂停项目",
+	"design-flow#停下来的办法|恢复项目",
+	"design-flow#与合并列车交界的判定表|暂停、恢复一个项目",
+}
+
+// The rows and names other decision units register that the scenarios'
+// inputs reach, which fixture rules stand in for.
+const (
+	inputReply     core.TableInput = "用户的话和对它的答复"
+	inputBlocked   core.TableInput = "做不下去"
+	inputConcluded core.TableInput = "评审的结论"
+	nameSend       core.TableInput = "停下的消息，中断和终止，投递"
+)
+
+func fixtureRow(name string) string { return "design-flow#model sessions fixture|" + name }
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// quietLedger is a ledger that takes no write: the ledger values stay those
+// of the snapshot the world starts from.
+type quietLedger struct{}
+
+func (quietLedger) Seed(*core.Snapshot) error { return nil }
+
+func (quietLedger) Apply(w port.LedgerWrite, _ time.Time) (port.WriteResult, []port.LedgerChange, error) {
+	return port.WriteResult{}, nil, fmt.Errorf("the quiet ledger takes no write %s", w.Op())
+}
+
+func (quietLedger) Fill(*core.Snapshot) error { return nil }
+
+func (l quietLedger) Clone() modelcheck.LedgerModel { return l }
+
+func (quietLedger) AppendKey(buf []byte) []byte { return buf }
+
+// sessionRules returns decide.Rules() with fixture rules on the rows of other
+// decision units the scenarios reach: the next step of a unit implementing
+// starts its engineer when the unit never had one and resumes it with what
+// there is to hand it, or when no run of it confirmed its start; the next
+// step of a unit in review starts a review of the valid submission when no
+// review concluded and no open review session is to be resumed, and resumes
+// the open one whose latest run ended without a result, with an invalid one
+// or lost, or none of whose runs confirmed its start; a valid result of
+// either session ends the session; replies and the results of stop-run
+// change nothing.
+func sessionRules(t *testing.T) *core.Rules {
+	t.Helper()
+	r, err := decide.Rules()
+	must(t, err)
+	end := func(row string) core.RegisterRule {
+		return func(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
+			p, _ := in.Payload.(core.RunInput)
+			return core.Plan{Row: row, Verdict: core.VerdictApply, Actions: []core.Action{core.EndSessionAction(s.Project, p.Session)}}
+		}
+	}
+	discard := func(row string) core.RegisterRule {
+		return func(*core.Snapshot, core.Input, core.ObjectRef) core.Plan {
+			return core.Plan{Row: row, Verdict: core.VerdictDiscard}
+		}
+	}
+	for _, c := range []struct {
+		input core.TableInput
+		state flow.UnitState
+		row   string
+		rule  func(row string) core.RegisterRule
+	}{
+		{inputReply, flow.UnitImplementing, "reply", discard},
+		{inputReply, flow.UnitInReview, "reply", discard},
+		{inputBlocked, flow.UnitImplementing, "blocked", end},
+		{inputConcluded, flow.UnitInReview, "concluded", end},
+	} {
+		row := fixtureRow(c.row)
+		must(t, r.Units.Add(c.input, c.state, core.WhereOwn, row, c.rule(row)))
+	}
+	must(t, r.Other.Add(nameSend, fixtureRow("stop results"), discard(fixtureRow("stop results"))))
+	must(t, r.UnitNext.Add(flow.UnitImplementing, 1, fixtureRow("engineer"), engineerNext))
+	must(t, r.UnitNext.Add(flow.UnitInReview, 1, fixtureRow("review"), reviewNext))
+	return r
+}
+
+// start returns the next step that records a start of kind about o with b.
+func start(s *core.Snapshot, o core.ObjectRef, kind core.ActionKind, b core.SessionBrief, row string) core.Next {
+	payload, err := core.EncodeSessionBrief(b)
+	if err != nil {
+		panic(err)
+	}
+	a := core.Action{Kind: kind, Project: s.Project, Object: o, Key: s.NextAdvanceKey(kind, o), Payload: payload}
+	return core.Next{Object: o, Action: &a, Row: row}
+}
+
+// engineerNext is the fixture next step of a unit implementing.
+func engineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+	row := fixtureRow("engineer")
+	u := s.Units[ids.ItemID(o.ID)]
+	wait := core.Next{Object: o, Wait: "engineer", Row: row}
+	if u.Flow.Advancing != nil || unitRunning(u) {
+		return wait, true
+	}
+	b := core.SessionBrief{Purpose: core.PurposeEngineerImplement}
+	id, v, open := s.SessionOf(o, port.SessionKindEngineer)
+	switch {
+	case open && (len(u.Flow.ForEngineer) > 0 || v.Latest == ""):
+		b.Session = id
+		for _, e := range u.Flow.ForEngineer {
+			b.Carried = append(b.Carried, core.CarriedItem{Kind: core.CarriedEngineerItem, Engineer: e.Kind, Since: e.Since})
+		}
+	case open || had(s, o, port.SessionKindEngineer):
+		return wait, true
+	}
+	return start(s, o, core.ActionStartEngineer, b, row), true
+}
+
+// reviewNext is the fixture next step of a unit in review. A review session
+// whose latest run stopped is ending (已经停下), so a new review starts
+// without waiting for its end.
+func reviewNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+	row := fixtureRow("review")
+	u := s.Units[ids.ItemID(o.ID)]
+	wait := core.Next{Object: o, Wait: "review", Row: row}
+	if u.Flow.Advancing != nil || unitRunning(u) || concluded(s, o) {
+		return wait, true
+	}
+	b := core.SessionBrief{Purpose: core.PurposeReview, Submission: u.Ledger.ValidSubmission}
+	for _, id := range slices.Sorted(maps.Keys(s.Sessions)) {
+		v := s.Sessions[id]
+		if v.Role != port.SessionKindReviewer || v.Object != o || v.Ended {
+			continue
+		}
+		switch r := s.Runs[v.Latest]; {
+		case r != nil && r.Outcome == nil:
+			return wait, true
+		case r == nil || r.Outcome.Kind != port.OutcomeStopped:
+			b.Session = id
+		}
+	}
+	return start(s, o, core.ActionStartReview, b, row), true
+}
+
+// unitRunning reports whether u shows a run.
+func unitRunning(u *core.UnitView) bool {
+	return u.Flow.Run == flow.RunRunning || u.Flow.Run == flow.RunStopRequested
+}
+
+// had reports whether o ever had a session of role.
+func had(s *core.Snapshot, o core.ObjectRef, role port.SessionKind) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(s.Sessions)), func(v *core.SessionView) bool {
+		return v.Role == role && v.Object == o
+	})
+}
+
+// concluded reports whether a review session of o returned a conclusion.
+func concluded(s *core.Snapshot, o core.ObjectRef) bool {
+	for _, v := range s.Sessions {
+		if r := s.Runs[v.Latest]; v.Role == port.SessionKindReviewer && v.Object == o && r != nil && r.Outcome != nil && r.Outcome.Result != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// results are the valid results of the scenarios' sessions: an engineer
+// cannot go on, a review approves.
+func results(_ *modelcheck.World, s modelcheck.Session) []kinds.Result {
+	switch s.Role {
+	case modelcheck.RoleEngineer:
+		return []kinds.Result{blocked}
+	case modelcheck.RoleReview:
+		return []kinds.Result{approve}
+	}
+	return nil
+}
+
+// settled is the end of the scenarios: every input processed, every action
+// finished, and the unit's sessions of role ended or at their limit.
+func settled(role port.SessionKind) func(*modelcheck.World) bool {
+	return func(w *modelcheck.World) bool {
+		if len(w.Pending) > 0 || slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Phase != modelcheck.PhaseFinished }) {
+			return false
+		}
+		_, _, open := w.Snapshot.SessionOf(unitRef, role)
+		return !open || core.SessionAtLimit(w.Snapshot, unitRef, role)
+	}
+}
+
+// userPause is the user pausing the project once, under the budget class
+// "pause", on a world where pause holds, and resuming it, as a normal event,
+// on a paused world where resume holds; a nil condition holds on any world.
+func userPause(pause, resume func(*modelcheck.World) bool) func(*modelcheck.World) []modelcheck.Event {
+	return func(w *modelcheck.World) []modelcheck.Event {
+		c, id, class, may := flow.Control(flow.PauseProject{Project: project}), ids.IdempotencyKey("pause"), "pause", pause
+		if w.Snapshot.ProjectView.PausedSince != nil {
+			c, id, class, may = flow.ResumeProject{Project: project}, "resume", "", resume
+		}
+		if may != nil && !may(w) {
+			return nil
+		}
+		in := coretest.Control(project, w.Snapshot.Now, id, c)
+		if slices.ContainsFunc(w.Pending, func(p core.Input) bool { return p.Identity == in.Identity }) {
+			return nil
+		}
+		return []modelcheck.Event{{Label: string(c.Kind()), Class: class, Apply: func(*modelcheck.World) ([]core.Input, error) {
+			return []core.Input{in}, nil
+		}}}
+	}
+}
+
+// startExecuting reports whether a session start is executing, begun with
+// no outcome yet, and the run it began is in progress, while no input is
+// pending and no other action is unfinished: one point of the start.
+func startExecuting(w *modelcheck.World) bool {
+	unfinished := slices.DeleteFunc(slices.Clone(w.Actions), func(r modelcheck.ActionRecord) bool { return r.Phase == modelcheck.PhaseFinished })
+	return len(w.Pending) == 0 && len(w.Runs) > 0 && len(unfinished) > 0 && !slices.ContainsFunc(unfinished, func(r modelcheck.ActionRecord) bool {
+		return r.Phase != modelcheck.PhaseBegun || !r.Action.Kind.Props().StartsSession
+	})
+}
+
+// stillWorld reports whether w has nothing left to process, no unfinished
+// action and no run in progress.
+func stillWorld(w *modelcheck.World) bool { return decidetest.Settled(w) && len(w.Runs) == 0 }
+
+// unlessPausing is results while the user's pause is neither pending nor in
+// force, and none otherwise: a run then ends only once asked to stop,
+// stopped without a result.
+func unlessPausing(w *modelcheck.World, s modelcheck.Session) []kinds.Result {
+	pausing := slices.ContainsFunc(w.Pending, func(in core.Input) bool {
+		c, ok := in.Payload.(core.ControlInput)
+		return ok && c.Request.Control != nil && c.Request.Control.Kind() == flow.ControlPauseProject
+	})
+	if pausing || w.Snapshot.ProjectView.PausedSince != nil {
+		return nil
+	}
+	return results(w, s)
+}
+
+// checks are the properties the scenarios check besides the built-in ones,
+// with counts of the cases each looked at, so a test can tell its scenario
+// reached them.
+type checks struct {
+	allowed                          core.Precondition
+	atLimit, stops, resends, refused int
+}
+
+// starts calls each with every session start of mv.To and its record in
+// from, known false for one mv recorded, and returns the first error each
+// returns.
+func starts(from *modelcheck.World, mv modelcheck.Move, each func(r, was modelcheck.ActionRecord, known bool, of modelcheck.Session) error) error {
+	before := map[ids.IdempotencyKey]modelcheck.ActionRecord{}
+	for _, r := range from.Actions {
+		before[r.Action.Key] = r
+	}
+	for _, r := range mv.To.Actions {
+		if of, ok := modelcheck.SessionOf(r.Action); ok {
+			was, known := before[r.Action.Key]
+			if err := each(r, was, known, of); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// noStartAtLimit is the property of design-flow "启动、恢复和结束会话" that a
+// session at its limit of runs without a valid result is not started or
+// resumed again: no move records a start of the session's role about its
+// object, or begins one other than a resend, while core.SessionAtLimit holds.
+func (c *checks) noStartAtLimit(from *modelcheck.World, mv modelcheck.Move) error {
+	return starts(from, mv, func(r, was modelcheck.ActionRecord, known bool, of modelcheck.Session) error {
+		role := of.Role.SessionKind()
+		if core.SessionAtLimit(from.Snapshot, of.Object, role) {
+			c.atLimit++
+		}
+		switch {
+		case !known && core.SessionAtLimit(mv.To.Snapshot, of.Object, role):
+			return fmt.Errorf("%s recorded %s about a %s session at its limit", mv.Label, r.Action.Key, role)
+		case known && begins(was, r) && core.SessionAtLimit(from.Snapshot, of.Object, role):
+			return fmt.Errorf("%s began %s about a %s session at its limit", mv.Label, r.Action.Key, role)
+		}
+		return nil
+	})
+}
+
+// begins reports whether r, recorded as was before a move, began executing
+// in it other than as a resend.
+func begins(was, r modelcheck.ActionRecord) bool {
+	return !was.Begun && r.Begun && was.Status != core.StatusStartUnknown
+}
+
+// begunAllowed is the re-check of design-flow "处理一条输入": a session start
+// begins only where the precondition allows it on the state it begins from,
+// the start's own unfinished record left out, and one it no longer allows
+// ends not executed; a resend is not re-checked.
+func (c *checks) begunAllowed(from *modelcheck.World, mv modelcheck.Move) error {
+	return starts(from, mv, func(r, was modelcheck.ActionRecord, known bool, of modelcheck.Session) error {
+		switch {
+		case !known || was.Phase != modelcheck.PhaseRecorded:
+		case begins(was, r) && !c.allowed(withoutOwn(from.Snapshot, r.Action), of.Object, r.Action.Kind):
+			return fmt.Errorf("%s began %s, which the precondition refuses", mv.Label, r.Action.Key)
+		case r.Phase == modelcheck.PhaseBegun && !begins(was, r):
+			c.resends++
+		case was.Status != core.StatusNotExecuted && r.Status == core.StatusNotExecuted:
+			c.refused++
+		}
+		return nil
+	})
+}
+
+// withoutOwn returns s with a's own unfinished advancing record taken out of
+// the unit a is about, as sessions.Recheck reads the state; the scenarios
+// start only the unit's sessions.
+func withoutOwn(s *core.Snapshot, a core.Action) *core.Snapshot {
+	id := ids.ItemID(a.Object.ID)
+	u := s.Units[id]
+	if a.Object.Kind != core.ObjectUnit || u == nil || u.Flow.Advancing == nil || u.Flow.Advancing.Key != a.Key {
+		return s
+	}
+	c, v := *s, *u
+	v.Flow.Advancing = nil
+	c.Units = maps.Clone(s.Units)
+	c.Units[id] = &v
+	return &c
+}
+
+// stopAfterStart is the rule of design-flow "处理一条输入" that a session start
+// whose done result is processed while the run should stop by "搁置和暂停的
+// 判定表" (core.RunShouldStop) gets a stop-run for its run.
+func (c *checks) stopAfterStart(_ *modelcheck.World, mv modelcheck.Move) error {
+	if mv.Step == nil || mv.Step.Before == nil {
+		return nil
+	}
+	p, ok := mv.Step.Input.Payload.(core.ActionResultInput)
+	if !ok || p.Outcome.Status != core.StatusDone || !p.Action.Kind.Props().StartsSession || !core.RunShouldStop(mv.Step.Before, p.Action.Object) {
+		return nil
+	}
+	c.stops++
+	st, err := core.DecodeSessionStarted(p.Outcome)
+	if err != nil {
+		return err
+	}
+	stop := core.StopRunAction(project, st.Session, st.Run)
+	if !slices.ContainsFunc(mv.To.Actions, func(r modelcheck.ActionRecord) bool { return r.Action.Key == stop.Key }) {
+		return fmt.Errorf("%s processed the start of run %s, which should stop, and recorded no stop-run", mv.Label, st.Run)
+	}
+	return nil
+}
+
+// scenario is one exploration of the session rules: the unit's state and its
+// session's role, the policy's limit of runs without a valid result, the
+// budgets of the adverse events, the user's events, the valid results of the
+// runs, results when nil, the ceiling and the rows it must name.
+type scenario struct {
+	name    string
+	state   flow.UnitState
+	role    port.SessionKind
+	limit   int
+	budgets map[string]int
+	user    func(*modelcheck.World) []modelcheck.Event
+	valid   func(*modelcheck.World, modelcheck.Session) []kinds.Result
+	ceiling int
+	rows    []string
+}
+
+// done ends an execution done: how the model executes asking train to pause
+// or resume the project.
+func done(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+	return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone}}}
+}
+
+// run explores sc over sessionRules from a world of the unit in sc.state
+// with its first next step applied, under the built-in properties, the
+// agreement check and checks, and returns the counts of checks' cases.
+func (sc scenario) run(t *testing.T) checks {
+	t.Helper()
+	r := sessionRules(t)
+	st := decidetest.Stages(r, func(s *core.Snapshot, a core.Action) (bool, error) { return sessions.Recheck(r, s, a) })
+	allowed, _ := r.Precondition()
+	w, err := modelcheck.NewWorld(coretest.NewSnapshot(project, t0, coretest.WithUnit(unit, sc.state)), quietLedger{})
+	must(t, err)
+	w.Snapshot.ProjectView.Policy.Loops.InvalidResults = sc.limit
+	n, _, err := st.Next(w.Snapshot, unitRef)
+	must(t, err)
+	must(t, w.ApplyNext(n, &modelcheck.Applied{}))
+	valid := results
+	if sc.valid != nil {
+		valid = sc.valid
+	}
+	sources := []modelcheck.Source{decidetest.SessionRuns(valid)}
+	if sc.user != nil {
+		sources = append(sources, modelcheck.Source{Name: "user", Events: sc.user})
+	}
+	actions := decidetest.SessionStarts()
+	for _, k := range []core.ActionKind{core.ActionPauseProjectOnTrain, core.ActionResumeProjectOnTrain} {
+		actions[k] = modelcheck.ActionModel{Outcomes: done}
+	}
+	c := checks{allowed: allowed}
+	modelcheck.Run(t, modelcheck.Scenario{
+		Name: sc.name, World: w, Rules: r, Stages: st, Actions: actions, Sources: sources,
+		Budgets: sc.budgets, Ceiling: sc.ceiling, Goal: settled(sc.role), Rows: sc.rows,
+		Properties: []modelcheck.Property{
+			{Name: "no start at the limit", Step: c.noStartAtLimit},
+			{Name: "the re-check", Step: c.begunAllowed},
+			{Name: "stop after a start", Step: c.stopAfterStart},
+		},
+	})
+	return c
+}
+
+// The gate scenarios, 125, 136, 195 and 58 worlds measured; each ceiling is
+// 1.2 times that.
+var (
+	// engineerRuns: a unit implementing whose engineer runs end stopped and
+	// without a result, once each, or with a valid result, the limit being
+	// two: 已经停下 and 没有合法的结果 hand the engineer the work left and it is
+	// resumed, whether a resume's result is processed before or after the
+	// end of the run it began.
+	engineerRuns = scenario{
+		name: "engineer runs", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
+		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunNoResult: 1},
+		ceiling: 150,
+		rows:    []string{rowStopped, rowInvalid, rowStart, fixtureRow("engineer"), fixtureRow("blocked")},
+	}
+	// reviewRuns: a unit in review whose review runs end stopped and with an
+	// invalid result, once each, or with a conclusion, the limit being one:
+	// 已经停下 ends the session and a new review of the same submission
+	// starts; 没有合法的结果 at the limit stops the review being resumed.
+	reviewRuns = scenario{
+		name: "review runs", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 1,
+		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunInvalidResult: 1},
+		ceiling: 163,
+		rows:    []string{rowStopped, rowInvalid, rowStart, fixtureRow("review"), fixtureRow("concluded")},
+	}
+	// pauseDuringStart: the user pauses the project once, at one point of
+	// the engineer's start, while it executes, the run it began in progress
+	// and nothing else pending: the start gets a stop-run for its run once
+	// its result is processed, and the run stops. No run returns a valid
+	// result while the pause is pending or in force. The user resumes once
+	// nothing is left to process and no run is in progress, and the
+	// engineer is resumed. These bounds keep the gate small; the deep
+	// tier's pauseAroundStart lets the pause and the resume come at any
+	// point.
+	pauseDuringStart = scenario{
+		name: "pause during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
+		budgets: map[string]int{"pause": 1}, user: userPause(startExecuting, stillWorld), valid: unlessPausing,
+		ceiling: 234,
+		rows:    append([]string{rowStopped, rowStart, fixtureRow("engineer"), fixtureRow("blocked")}, pauseRows...),
+	}
+	// restartDuringStart: the service restarts once, at any point: a start
+	// begun before it is sent again without the re-check, the run it began
+	// going on.
+	restartDuringStart = scenario{
+		name: "restart during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
+		budgets: map[string]int{modelcheck.ClassRestart: 1},
+		ceiling: 69,
+		rows:    []string{rowStart, fixtureRow("engineer"), fixtureRow("blocked")},
+	}
+)
+
+// TestModelSessionsEngineerRuns runs engineerRuns.
+func TestModelSessionsEngineerRuns(t *testing.T) {
+	engineerRuns.run(t)
+}
+
+// TestModelSessionsReviewRuns runs reviewRuns and checks it reached the
+// limit.
+func TestModelSessionsReviewRuns(t *testing.T) {
+	if c := reviewRuns.run(t); c.atLimit == 0 {
+		t.Error("no session reached its limit")
+	}
+}
+
+// TestModelSessionsPauseDuringStart runs pauseDuringStart and checks that a
+// start's result was processed while its run should stop.
+func TestModelSessionsPauseDuringStart(t *testing.T) {
+	if c := pauseDuringStart.run(t); c.stops == 0 {
+		t.Error("no start's result was processed while its run should stop")
+	}
+}
+
+// TestModelSessionsRestartDuringStart runs restartDuringStart and checks that
+// a start was sent again.
+func TestModelSessionsRestartDuringStart(t *testing.T) {
+	if c := restartDuringStart.run(t); c.resends == 0 {
+		t.Error("no start was sent again")
+	}
+}
