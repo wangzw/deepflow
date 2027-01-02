@@ -52,6 +52,15 @@ var (
 		port.ReportReasonCheckRequestClosed:   train.ReasonCheckRequestClosed,
 		port.ReportReasonTargetMissing:        train.ReasonTargetMissing,
 	})
+	trainReportKinds = newTrainEnum("report kind", map[port.ReportKind]train.ReportKind{
+		port.ReportKindNeedsAuthor:    train.ReportNeedsAuthor,
+		port.ReportKindNeedsJudgement: train.ReportNeedsJudgement,
+	})
+	// trainReportEvents gives the kind of the report each report event carries.
+	trainReportEvents = map[train.EventKind]train.ReportKind{
+		train.EventNeedsAuthor:    train.ReportNeedsAuthor,
+		train.EventNeedsJudgement: train.ReportNeedsJudgement,
+	}
 	trainFailureClasses = newTrainEnum("failure class", map[port.FailureClass]train.FailureClass{
 		port.FailureClassTestOrCode: train.FailureTestOrCode,
 		port.FailureClassCancelled:  train.FailureCancelled,
@@ -130,7 +139,7 @@ func (t *trainAdapter) Entry(ctx context.Context, tx *gorm.DB, project ids.Proje
 
 func portTrainEvent(c *trainConv, e train.Event) port.TrainEvent {
 	kind := toPortTrainValue(c, trainEventKinds, e.Kind)
-	out := port.TrainEvent{Project: e.Project, Seq: e.Seq, Kind: kind, At: e.At, Payload: portTrainPayload(c, kind, e.Payload)}
+	out := port.TrainEvent{Project: e.Project, Seq: e.Seq, Kind: kind, At: e.At, Payload: portTrainPayload(c, e.Kind, e.Payload)}
 	if e.Entry != nil {
 		out.Entry = &port.EntryRef{Unit: e.Entry.Unit, Approval: e.Entry.Approval, Target: e.Entry.Target}
 	}
@@ -143,7 +152,7 @@ func portTrainEvent(c *trainConv, e train.Event) port.TrainEvent {
 	return out
 }
 
-func portTrainPayload(c *trainConv, kind port.TrainEventKind, p train.Payload) port.TrainPayload {
+func portTrainPayload(c *trainConv, kind train.EventKind, p train.Payload) port.TrainPayload {
 	switch p := p.(type) {
 	case train.BoardedPayload:
 		return port.BoardedPayload{Branch: p.Branch, BranchLink: p.BranchLink, BasicCheckFailure: p.BasicCheckFailure}
@@ -171,8 +180,9 @@ func portTrainPayload(c *trainConv, kind port.TrainEventKind, p train.Payload) p
 		return out
 	case train.ReportPayload:
 		return port.ReportPayload{
-			Report: int64(p.Report), ReportKind: port.ReportKind(kind), Reason: toPortTrainValue(c, trainReportReasons, p.Reason),
-			Evidence: portTrainEvidence(c, p.Evidence), CanRetry: p.CanRetry, CanWaive: p.CanWaive,
+			Report: int64(p.Report), ReportKind: toPortTrainValue(c, trainReportKinds, trainReportEvents[kind]),
+			Reason: toPortTrainValue(c, trainReportReasons, p.Reason), Evidence: portTrainEvidence(c, p.Evidence),
+			CanRetry: p.CanRetry, CanWaive: p.CanWaive,
 		}
 	case train.YieldedPayload:
 		return port.YieldedPayload{Cause: toPortTrainValue(c, trainYieldCauses, p.Cause), NotRestored: p.NotRestored}

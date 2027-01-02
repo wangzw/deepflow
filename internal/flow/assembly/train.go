@@ -48,6 +48,14 @@ var (
 		port.NotApplicableReasonWaiveIncomplete:      train.WaiveIncomplete,
 		port.NotApplicableReasonWaiveRefused:         train.WaiveRefused,
 	})
+	trainAnswerKinds = newTrainEnum("answer kind", map[port.AnswerKind]train.AnswerKind{
+		port.AnswerKindFix:          train.AnswerFix,
+		port.AnswerKindRetry:        train.AnswerRetry,
+		port.AnswerKindWaive:        train.AnswerWaive,
+		port.AnswerKindWaitAhead:    train.AnswerWaitAhead,
+		port.AnswerKindRebuild:      train.AnswerRebuild,
+		port.AnswerKindLandAsLanded: train.AnswerLandAsLanded,
+	})
 )
 
 func toTrainValue[P, T ~string](e trainEnum[P, T], p P) (T, error) {
@@ -248,9 +256,11 @@ func trainDependencies(deps []port.TrainDependency) ([]train.Dependency, error) 
 	return out, nil
 }
 
-// trainAnswer converts one of the port's six answer types; any other value,
-// nil included, is port.ErrInvalidRequest.
+// trainAnswer converts one of the port's six answer types to train's answer of
+// the kind trainAnswerKinds gives; any other value, nil included, is
+// port.ErrInvalidRequest.
 func trainAnswer(a port.TrainAnswer) (train.Answer, error) {
+	var out train.Answer
 	switch a := a.(type) {
 	case port.FixAnswer:
 		var fixes []train.Commit
@@ -260,17 +270,20 @@ func trainAnswer(a port.TrainAnswer) (train.Answer, error) {
 		for _, c := range a.Fixes {
 			fixes = append(fixes, train.Commit(c))
 		}
-		return train.FixAnswer{Base: train.Commit(a.Base), Tip: train.Commit(a.Tip), Fixes: fixes}, nil
+		out = train.FixAnswer{Base: train.Commit(a.Base), Tip: train.Commit(a.Tip), Fixes: fixes}
 	case port.RetryAnswer:
-		return train.RetryAnswer{}, nil
+		out = train.RetryAnswer{}
 	case port.WaiveAnswer:
-		return train.WaiveAnswer{Reason: a.Reason, By: a.By}, nil
+		out = train.WaiveAnswer{Reason: a.Reason, By: a.By}
 	case port.WaitAheadAnswer:
-		return train.WaitAheadAnswer{}, nil
+		out = train.WaitAheadAnswer{}
 	case port.RebuildAnswer:
-		return train.RebuildAnswer{}, nil
+		out = train.RebuildAnswer{}
 	case port.LandAsLandedAnswer:
-		return train.LandAsLandedAnswer{}, nil
+		out = train.LandAsLandedAnswer{}
 	}
-	return nil, fmt.Errorf("%w: answer", port.ErrInvalidRequest)
+	if out == nil || trainAnswerKinds.toTrain[a.Kind()] != out.Kind() {
+		return nil, fmt.Errorf("%w: answer", port.ErrInvalidRequest)
+	}
+	return out, nil
 }

@@ -45,6 +45,16 @@ func TestTrainReadEnumsTotal(t *testing.T) {
 			train.ReasonCheckRequestClosed, train.ReasonTargetMissing,
 		})
 	})
+	t.Run("report kind", func(t *testing.T) {
+		checkTrainEnum(t, trainReportKinds, port.ReportKind("").Values(),
+			[]train.ReportKind{train.ReportNeedsAuthor, train.ReportNeedsJudgement})
+		want := map[train.EventKind]train.ReportKind{
+			train.EventNeedsAuthor: train.ReportNeedsAuthor, train.EventNeedsJudgement: train.ReportNeedsJudgement,
+		}
+		if !reflect.DeepEqual(trainReportEvents, want) {
+			t.Errorf("report kinds of the events %v, want %v", trainReportEvents, want)
+		}
+	})
 	t.Run("failure class", func(t *testing.T) {
 		checkTrainEnum(t, trainFailureClasses, port.FailureClass("").Values(), []train.FailureClass{
 			train.FailureTestOrCode, train.FailureCancelled, train.FailureTimeout, train.FailureNotStarted,

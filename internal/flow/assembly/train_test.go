@@ -89,6 +89,12 @@ func TestTrainEnumsTotal(t *testing.T) {
 			train.NotAcceptedForReason, train.NotRetryable, train.WaiveIncomplete, train.WaiveRefused,
 		})
 	})
+	t.Run("answer kind", func(t *testing.T) {
+		checkTrainEnum(t, trainAnswerKinds, port.AnswerKind("").Values(), []train.AnswerKind{
+			train.AnswerFix, train.AnswerRetry, train.AnswerWaive, train.AnswerWaitAhead, train.AnswerRebuild,
+			train.AnswerLandAsLanded,
+		})
+	})
 }
 
 // TestTrainSetParams checks that SetParams hands train every parameter, the
@@ -242,7 +248,7 @@ func TestTrainAnswer(t *testing.T) {
 		if err != nil || string(got) != string(outcomes[i]) {
 			t.Errorf("Answer %s = %q, %v; want %q", a.Kind(), got, err, outcomes[i])
 		}
-		if string(wantAnswers[i].Kind()) != string(a.Kind()) {
+		if trainAnswerKinds.toTrain[a.Kind()] != wantAnswers[i].Kind() {
 			t.Errorf("answer %d: port kind %q, train kind %q", i, a.Kind(), wantAnswers[i].Kind())
 		}
 		want = append(want, traintest.Call{Method: "Answer", Args: []any{train.AnswerRequest{
