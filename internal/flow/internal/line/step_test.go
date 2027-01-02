@@ -3,6 +3,7 @@ package line_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/decide"
 	"github.com/wangzw/deepflow/internal/flow/internal/line"
 	"github.com/wangzw/deepflow/internal/flow/internal/line/linetest"
 	"github.com/wangzw/deepflow/internal/flow/internal/records"
@@ -1024,6 +1026,110 @@ func TestSettleDecidesDispatcherQueue(t *testing.T) {
 	}
 	queue := linetest.Write{Project: project, Write: queued, At: stepAt}
 	s.check(t, state{Records: []linetest.Write{stepOf(unitRef), stepOf(unit2Ref), stepOf(taskRef), queue}, Positions: map[flow.InputSource]int64{}})
+}
+
+// TestSettleAnswersForEndedTasks checks, with the records loader and the
+// rules of decide.Rules, that the start-up pass holds the ended tasks that
+// have a question or the user's words neither delivered to their architect
+// nor answered and resumes each one's architect only to answer (design-flow
+// "任务的判定表", row 已结束), and does not hold an ended task whose
+// question its architect has got.
+func TestSettleAnswersForEndedTasks(t *testing.T) {
+	const (
+		asked  = ids.ItemID("0190a0b2-0000-7000-8000-0000000000a1")
+		told   = ids.ItemID("0190a0b2-0000-7000-8000-0000000000a2")
+		handed = ids.ItemID("0190a0b2-0000-7000-8000-0000000000a3")
+	)
+	s := newStepRig(t)
+	sessionOf := func(id ids.ItemID) ids.SessionID { return ids.SessionID("session-" + id) }
+	deliveredAt := at(3)
+	deliveries := []store.Delivery{
+		{Project: project, Kind: string(core.DeliveryQuestion), Ref: "question-a", Session: sessionOf(asked), Item: asked, CreatedAt: at(1)},
+		{Project: project, Kind: string(core.DeliveryWords), Ref: "words-b", Session: sessionOf(told), Item: told, CreatedAt: at(2)},
+		{
+			Project: project, Kind: string(core.DeliveryQuestion), Ref: "question-c", Session: sessionOf(handed), Item: handed,
+			DeliveredRun: "run-c", DeliveredAt: &deliveredAt, CreatedAt: at(3),
+		},
+	}
+	err := s.store.Transact(s.ctx, func(ctx context.Context, tx *gorm.DB) error {
+		for _, d := range deliveries {
+			if _, err := s.store.PutDelivery(ctx, tx, d); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("PutDelivery: %v", err)
+	}
+	rules, err := decide.Rules()
+	if err != nil {
+		t.Fatalf("decide.Rules: %v", err)
+	}
+	ended := []ids.ItemID{asked, told, handed}
+	s.ledger.OpenItemsFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.ItemInfo, error) { return nil, nil }
+	s.ledger.ItemsFunc = func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.ItemInfo, error) {
+		var out []port.ItemInfo
+		for _, id := range list {
+			if slices.Contains(ended, id) {
+				out = append(out, port.ItemInfo{ID: id, Kind: port.ItemKindTask, Project: project, Task: id, Status: port.StatusCompleted})
+			}
+		}
+		return out, nil
+	}
+	s.ledger.TasksFunc = func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.TaskValues, error) {
+		var out []port.TaskValues
+		for _, id := range list {
+			if !slices.Contains(ended, id) {
+				return nil, &port.NotFoundError{Kind: port.RecordKindItem, ID: string(id)}
+			}
+			out = append(out, port.TaskValues{ID: id, Project: project, Title: "task", Status: port.StatusCompleted})
+		}
+		return out, nil
+	}
+	s.ledger.ProjectPendingsFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.PendingValue, error) { return nil, nil }
+	s.agent.RunsFunc = func(_ context.Context, _ *gorm.DB, q port.RunQuery) ([]port.RunInfo, error) {
+		var out []port.RunInfo
+		for _, id := range q.Items {
+			if slices.Contains(ended, id) && q.Ended && (len(q.Kinds) == 0 || slices.Contains(q.Kinds, port.SessionKindArchitect)) {
+				out = append(out, port.RunInfo{
+					ID: ids.RunID("run-" + id), Session: sessionOf(id), Kind: port.SessionKindArchitect, Owner: port.Owner{Project: project, Item: id},
+					StartedAt: at(10), EndedAt: at(20), Outcome: &port.Outcome{Kind: port.OutcomeValidResult},
+				})
+			}
+		}
+		return out, nil
+	}
+	s.agent.SessionFunc = func(_ context.Context, _ *gorm.DB, id ids.SessionID) (port.SessionInfo, error) {
+		return port.SessionInfo{ID: id, State: port.SessionStateEnded}, nil
+	}
+	s.train.TargetBranchesFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.TargetBranchState, error) { return nil, nil }
+	s.loader.Func = records.NewLoader(s.store, s.ledger, s.agent, s.train, clocktest.New(stepAt)).Load
+	parts := s.parts()
+	parts.Rules = rules
+	if err := line.NewLine(parts, project).Settle(s.ctx); err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+
+	loads := s.loader.Loads()
+	if len(loads) == 0 {
+		t.Fatal("no load")
+	}
+	if held := slices.Sorted(maps.Keys(loads[0].Snapshot.Tasks)); !slices.Equal(held, []ids.ItemID{asked, told}) {
+		t.Errorf("the whole-project load holds tasks %v, want %v: the ended tasks with something to answer", held, []ids.ItemID{asked, told})
+	}
+	var resumed []ids.ItemID
+	for _, a := range s.actions.Actions() {
+		b, err := core.DecodeSessionBrief(a)
+		if a.Kind != core.ActionStartArchitect || err != nil || b.Purpose != core.PurposeArchitectReplyOnly {
+			t.Errorf("action %s about %+v for %q, want only reply-only starts of architects", a.Kind, a.Object, b.Purpose)
+			continue
+		}
+		resumed = append(resumed, ids.ItemID(a.Object.ID))
+	}
+	if !slices.Equal(resumed, []ids.ItemID{asked, told}) {
+		t.Errorf("architects resumed to answer for %v, want %v", resumed, []ids.ItemID{asked, told})
+	}
 }
 
 // TestServiceLineStep checks that the service line registers its input on a

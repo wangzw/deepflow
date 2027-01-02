@@ -1780,7 +1780,7 @@ architect 对报告的答复与引擎的操作对应如下：
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 处理循环和动作的执行 | 部分实现 | `internal/flow/internal/line`：每个项目一条处理线和服务一级的一条，按来源读输入，一条输入在一个写事务里登记、记下动作并前移处理位置，处理运行的结局时记下它已经处理，下一步写了别的对象要读到的内容的，这些对象再判断一次，连续失败的输入暂缓，启动时排一次目标分支的抓取，引擎自己的脚本步骤结束之后重排专用沙箱空闲的时刻；`internal/flow/internal/inputs`：引擎自己的输入的存取；`internal/flow/internal/executor`：执行记下的动作，每次执行用的键、重试和上限，沙箱名额的排队，定时表到点成为输入；`internal/flow/internal/records`：记录的写入和现状的读取；`internal/flow/internal/router`：输入与判定表各行的对应；`internal/flow/assembly`：对 `agent`、`train`、`exec`、`external`、`ledger` 和 `telemetry` 的适配器。整个项目重新判断时带上已结束而有还没有交给 architect 的提问或用户的话的任务，以及模块的装配待实现 |
+| 处理循环和动作的执行 | 部分实现 | `internal/flow/internal/line`：每个项目一条处理线和服务一级的一条，按来源读输入，一条输入在一个写事务里登记、记下动作并前移处理位置，处理运行的结局时记下它已经处理，下一步写了别的对象要读到的内容的，这些对象再判断一次，整个项目重新判断时带上已结束而有还没有交给 architect 的提问或用户的话的任务，连续失败的输入暂缓，启动时排一次目标分支的抓取，引擎自己的脚本步骤结束之后重排专用沙箱空闲的时刻；`internal/flow/internal/inputs`：引擎自己的输入的存取；`internal/flow/internal/executor`：执行记下的动作，每次执行用的键、重试和上限，沙箱名额的排队，定时表到点成为输入；`internal/flow/internal/records`：记录的写入和现状的读取；`internal/flow/internal/router`：输入与判定表各行的对应；`internal/flow/assembly`：对 `agent`、`train`、`exec`、`external`、`ledger` 和 `telemetry` 的适配器。模块的装配待实现 |
 | 启动、恢复和结束会话 | 已实现 | `internal/flow/decide/sessions`：登记运行的结局和会话的动作的结果，启动成功时记下条目上当前的运行和调度会话的这次运行，启动和恢复会话的动作执行之前按现状复核；`internal/flow/core`：交给会话的内容、允许的结果种类、连续没有合法结果的次数和推进动作的键；`internal/flow/internal/sessions`：执行时取材料，经 `agent` 启动、恢复、停下和结束会话；`internal/flow/decide/projects`：专用沙箱空闲时挂起，不能用时另建，定时抓取目标分支 |
 | 登记项目 | 未实现 | — |
 | 任务的推进 | 部分实现 | `internal/flow/decide/task`：任务的下一步，任务的判定表里属于任务本身的各行，写计划的排入和撤掉，交给 architect 的事的分派，以及写计划、拆解、验收和重开任务的缘由这几件事的结论，architect 改本任务的范围和完成标准，由引擎答复提问的结果。需求的提交和核对，待定事项、跨项目的报告、搁置、撤回、重开、目标分支故障、issue 和运行停滞的各行待实现 |

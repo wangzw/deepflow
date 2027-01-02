@@ -40,8 +40,9 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 // transaction of the store's Transact. It holds the units, tasks and reports
 // of scope, each with the ledger's values and flow's records; a whole scope
 // stands for every open unit and task of project, its ended units whose
-// close-out is unfinished, that is whose records remain, and every report it
-// received. With them it holds:
+// close-out is unfinished, that is whose records remain, its ended tasks
+// with a question or the user's words neither delivered to their architect
+// nor answered, and every report it received. With them it holds:
 //
 //   - every open unit of project when scope includes the dispatcher, whose
 //     queue reads them;

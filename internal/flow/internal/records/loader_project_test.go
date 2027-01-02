@@ -220,6 +220,59 @@ func TestLoadWholeProject(t *testing.T) {
 	sameJSON(t, "reports", slices.Sorted(maps.Keys(s.Reports)), []ids.ReportID{"report-a", "report-b"})
 }
 
+// TestLoadWholeEndedTasksToAnswer checks that a whole-project load also holds
+// each ended task of the project that has a question or the user's words
+// neither delivered to its architect nor answered, with its deliveries
+// (design-flow "处理一条输入"), and no other ended task: not one whose
+// question was delivered, whose words were answered or that has only an
+// answer not delivered, nor the task of another project's question; words
+// for a unit add no task.
+func TestLoadWholeEndedTasksToAnswer(t *testing.T) {
+	r := open(t)
+	d := func(kind core.DeliveryKind, ref string) core.Delivery {
+		return core.Delivery{Kind: kind, Ref: ref, Session: ids.SessionID("session-" + ref)}
+	}
+	delivered := d(core.DeliveryQuestion, "question-d")
+	delivered.Delivered, delivered.DeliveredRun = true, "run-d"
+	answered := d(core.DeliveryWords, "words-e")
+	answered.Answered = true
+	r.apply(at(1),
+		core.DeliveryWrite{State: d(core.DeliveryQuestion, "question-q"), Item: "task-q"},
+		core.DeliveryWrite{State: d(core.DeliveryWords, "words-w"), Item: "task-w"},
+		core.DeliveryWrite{State: delivered, Item: "task-d"},
+		core.DeliveryWrite{State: answered, Item: "task-e", ByEngine: true, Answer: "The session has ended."},
+		core.DeliveryWrite{State: d(core.DeliveryAnswer, "question-n"), Item: "task-n"},
+		core.DeliveryWrite{State: d(core.DeliveryWords, "words-u"), Item: "unit-u"})
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		return r.w.Write(ctx, tx, otherProject, core.DeliveryWrite{State: d(core.DeliveryQuestion, "question-o"), Item: "task-o"}, at(1))
+	})
+	if err != nil {
+		t.Fatalf("Write of another project's question: %v", err)
+	}
+	l := ledgerItems{
+		units: map[ids.ItemID]port.UnitValues{"unit-u": unitValues("unit-u", "task-u", project, port.StatusLanded)},
+		tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project)},
+		open:  []port.ItemInfo{taskInfo("task-a", port.StatusStarted)},
+	}
+	for _, id := range []ids.ItemID{"task-q", "task-w", "task-d", "task-e", "task-n", "task-o", "task-u"} {
+		v := taskValues(id, project)
+		if id == "task-o" {
+			v.Project = otherProject
+		}
+		v.Status = port.StatusCompleted
+		l.tasks[id] = v
+	}
+
+	s := r.load(l, agentRuns(), core.Scope{Whole: true})
+	sameJSON(t, "tasks", slices.Sorted(maps.Keys(s.Tasks)), []ids.ItemID{"task-a", "task-q", "task-w"})
+	if len(s.Units) != 0 {
+		t.Errorf("units %v, want none", slices.Sorted(maps.Keys(s.Units)))
+	}
+	if v := s.Tasks["task-q"]; v != nil {
+		sameJSON(t, "deliveries of task-q", v.Deliveries, []core.Delivery{d(core.DeliveryQuestion, "question-q")})
+	}
+}
+
 // TestLoadUrgentChain checks that a load follows the dependencies, waits and
 // unreleased holds of each unfinished urgent unit of the project in its
 // scope from one counterpart to the next, in any project, a work item

@@ -26,9 +26,10 @@ func (r *reading) policy() error {
 	return nil
 }
 
-// whole sets scope to every open unit and task of the project and its ended
-// units that still have a worktree, engine or train record; its reports stay
-// nil, which stands for every report of the project.
+// whole sets scope to every open unit and task of the project, its ended
+// units that still have a worktree, engine or train record and the tasks
+// toAnswer gives; its reports stay nil, which stands for every report of the
+// project.
 func (r *reading) whole(scope *core.Scope) error {
 	open, err := r.ledger.OpenItems(r.ctx, r.tx, r.s.Project)
 	if err != nil {
@@ -65,9 +66,46 @@ func (r *reading) whole(scope *core.Scope) error {
 	for _, t := range trains {
 		w.Units = append(w.Units, t.Unit)
 	}
-	w.Units = unique(w.Units)
+	tasks, err := r.toAnswer()
+	if err != nil {
+		return err
+	}
+	w.Units, w.Tasks = unique(w.Units), unique(append(w.Tasks, tasks...))
 	*scope = w
 	return nil
+}
+
+// toAnswer returns the tasks, ended ones included, under which the project's
+// questions and user's words neither delivered nor answered are stored, each
+// item's kind read by id from the ledger: the architect of an ended one is
+// resumed only to answer (design-flow "任务的判定表", row 已结束).
+func (r *reading) toAnswer() ([]ids.ItemID, error) {
+	stored, err := r.repo.Deliveries(r.ctx, r.tx, store.DeliveryFilter{
+		Projects: []ids.ProjectID{r.s.Project}, Kinds: []string{string(core.DeliveryQuestion), string(core.DeliveryWords)}, UndeliveredOnly: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var items []ids.ItemID
+	for _, d := range stored {
+		if d.Reply == nil {
+			items = append(items, d.Item)
+		}
+	}
+	if items = missing(items, map[ids.ItemID]bool{}); len(items) == 0 {
+		return nil, nil
+	}
+	infos, err := r.ledger.Items(r.ctx, r.tx, items)
+	if err != nil {
+		return nil, err
+	}
+	var tasks []ids.ItemID
+	for _, in := range infos {
+		if in.Kind == port.ItemKindTask {
+			tasks = append(tasks, in.ID)
+		}
+	}
+	return tasks, nil
 }
 
 // reports holds the reports of scope, every report the project received for
