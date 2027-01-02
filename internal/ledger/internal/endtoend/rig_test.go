@@ -22,6 +22,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/changeseq"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/ledger"
+	"github.com/wangzw/deepflow/internal/ledger/internal/adapters"
 	"github.com/wangzw/deepflow/internal/ledger/internal/ledgerdbtest"
 	"github.com/wangzw/deepflow/internal/ledger/internal/pipeline"
 	"github.com/wangzw/deepflow/internal/ledger/internal/store"
@@ -83,7 +84,7 @@ func newRig(t *testing.T) *rig {
 	}
 	clk := clocktest.New(rigStart)
 	cfg := pipeline.Config{
-		DB: f.DB, Store: st, Derivation: derivation{}, IDs: store.IDs{}, Projects: projects{},
+		DB: f.DB, Store: st, Derivation: adapters.Derivation{}, IDs: store.IDs{}, Projects: projects{},
 		Clock: clk, Log: f.Log, Keys: f.Keys, Seq: changeseq.New(),
 	}
 	runner, err := pipeline.New(cfg)
@@ -96,11 +97,11 @@ func newRig(t *testing.T) *rig {
 	}
 	reg := &registry{}
 	tp := &tap{runner: runner, store: st, clock: clk, reg: reg}
-	iw, err := items.New(items.Config{Runner: tp, Derivation: rules{}, Cycles: rules{}})
+	iw, err := items.New(items.Config{Runner: tp, Derivation: adapters.Rules{}, Cycles: adapters.Rules{}})
 	if err != nil {
 		t.Fatalf("items.New: %v", err)
 	}
-	rw, err := records.New(records.Config{Runner: tp, Derivation: rules{}, Cycles: rules{}})
+	rw, err := records.New(records.Config{Runner: tp, Derivation: adapters.Rules{}, Cycles: adapters.Rules{}})
 	if err != nil {
 		t.Fatalf("records.New: %v", err)
 	}
