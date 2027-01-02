@@ -15,7 +15,7 @@ export const zh = {
   "The words were not accepted.": "这句话没有被接受。",
 };
 
-const storeKey = (id) => `chat.outbox:${id}`;
+export const storeKey = (id) => `chat.outbox:${id}`;
 const phaseKey = (id) => `chat.outbox-phase:${id}`;
 
 /** The stored key of the draft of a conversation. */

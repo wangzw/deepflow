@@ -2,6 +2,7 @@
 // composition of the areas under views/chat/.
 
 import { composerPanel, zh as composerZh } from "./chat/composer.js";
+import { discardMenu, zh as discardZh } from "./chat/discard.js";
 import { zh as entryZh } from "./chat/entry.js";
 import { headPanel, zh as headZh } from "./chat/head.js";
 import { zh as labelsZh } from "./chat/labels.js";
@@ -20,14 +21,13 @@ export default {
   name: "chat",
   slot: "side",
   label: "Conversations",
-  messages: { zh: { ...labelsZh, ...entryZh, ...timelineZh, ...composerZh, ...outboxZh, ...liveZh, ...headZh, ...listZh } },
-  styles: ["views/chat/base.css", "views/chat/timeline.css", "views/chat/composer.css", "views/chat/live.css", "views/chat/list.css"],
+  messages: { zh: { ...labelsZh, ...entryZh, ...timelineZh, ...composerZh, ...outboxZh, ...liveZh, ...headZh, ...listZh, ...discardZh } },
+  styles: ["views/chat/base.css", "views/chat/timeline.css", "views/chat/composer.css", "views/chat/live.css", "views/chat/list.css", "views/chat/discard.css"],
   badge: (state, ctx) => (unseen(state, ctx) ? { count: null, tone: null, dot: true } : null),
   panels(state, ctx) {
-    const head = headPanel(state, ctx);
     if (state.params.conversation === null) {
-      return [head, listPanel(state, ctx)];
+      return [headPanel(state, ctx), listPanel(state, ctx)];
     }
-    return [head, timelinePanel(state, ctx, tail), composerPanel(state, ctx)].filter((panel) => panel !== null);
+    return [headPanel(state, ctx, discardMenu(state, ctx)), timelinePanel(state, ctx, tail), composerPanel(state, ctx)].filter((panel) => panel !== null);
   },
 };
