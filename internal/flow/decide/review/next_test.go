@@ -120,8 +120,7 @@ func TestNextStartReview(t *testing.T) {
 	if n.Action.For != string(coretest.Submission) || b.Submission != coretest.Submission || b.Session != "" {
 		t.Errorf("action %+v brief %+v, want a new session for the valid submission", n.Action, b)
 	}
-	s = inReview(3, newPlan(planVersion))
-	coretest.WithSession(reviewer, port.SessionKindReviewer, unitRef)(s)
+	s = withReviewer(inReview(3, newPlan(planVersion)), reviewer, "0190a0b2-0000-7000-8000-000000000e10", -time.Hour, port.OutcomeNoResult)
 	coretest.WithSession("0190a0b2-0000-7000-8000-000000000e09", port.SessionKindReviewer, unitRef, func(v *core.SessionView) { v.Ended = true })(s)
 	n, _ = nextStep(t, s)
 	if b := checkStart(t, s, n, core.ActionStartReview, rowNextReview, core.PurposeReview, staleVersion); b.Session != reviewer {
@@ -232,7 +231,8 @@ func TestNextReviewAfterConclusion(t *testing.T) {
 
 // TestNextReviewResumesUnconcluded checks that a review resumes the reviewer
 // session while no conclusion of it was processed: its run ended without a
-// valid result, and the conclusion processed was another session's.
+// valid result, and the conclusion processed was another session's; and
+// that a re-review resumes the session whose run after the hold was lost.
 func TestNextReviewResumesUnconcluded(t *testing.T) {
 	const (
 		earlier    ids.SessionID = "0190a0b2-0000-7000-8000-000000000e0a"
@@ -257,6 +257,91 @@ func TestNextReviewResumesUnconcluded(t *testing.T) {
 		applyRecord(t, s, decideIn(t, s, "评审的结论", in, rowOwn))
 		check(t, withReviewer(s, session, runID, -time.Hour, port.OutcomeNoResult))
 	})
+	t.Run("re-review lost after the hold", func(t *testing.T) {
+		s := onApproval(flow.UnitApproved, 3, func(u *core.UnitView) { u.Ledger.Holds[0].PlacedAt = now.Add(-2 * time.Hour) })
+		withReviewer(s, session, runID, -time.Hour, port.OutcomeLost)
+		n, _ := nextStep(t, s)
+		if b := checkStart(t, s, n, core.ActionStartReview, rowNextReReview, core.PurposeReReview, planVersion); b.Session != session {
+			t.Errorf("session %q, want the reviewer session %s started for the re-review", b.Session, session)
+		}
+	})
+}
+
+// TestNextReviewOnlyForThisReview checks that a review does not resume a
+// reviewer session that was not opened for it, though the session has not
+// ended and its conclusion is not the one processed last: (a) the session
+// of an earlier review, concluded before another session's conclusion was
+// processed; (b) a session whose run judged a submission no longer valid;
+// (c) a session whose run stopped without a conclusion.
+func TestNextReviewOnlyForThisReview(t *testing.T) {
+	const (
+		s1    ids.SessionID = "0190a0b2-0000-7000-8000-000000000e0c"
+		s1Run ids.RunID     = "0190a0b2-0000-7000-8000-000000000e0d"
+		s2    ids.SessionID = "0190a0b2-0000-7000-8000-000000000e0e"
+		s2Run ids.RunID     = "0190a0b2-0000-7000-8000-000000000e0f"
+	)
+	// reReviewAgain is an approval of two hours ago whose plan changed
+	// again ten minutes ago; s2, ended, was the last re-review concluded.
+	reReviewAgain := func(s1Ago time.Duration) *core.Snapshot {
+		s := onApproval(flow.UnitApproved, 3, func(u *core.UnitView) {
+			u.Ledger.ValidApproval.At = now.Add(-2 * time.Hour)
+			u.Ledger.Holds[0].PlacedAt = now.Add(-10 * time.Minute)
+			u.Flow.Engine.Concluded = s2
+		})
+		withReviewer(s, s1, s1Run, s1Ago, port.OutcomeValidResult)
+		withReviewer(s, s2, s2Run, -30*time.Minute, port.OutcomeValidResult)
+		s.Sessions[s2].Ended = true
+		return s
+	}
+	resubmitted := func(u *core.UnitView) {
+		u.Ledger.Submissions[0].RegisteredAt = now.Add(-3 * time.Hour)
+		u.Ledger.Submissions = append(u.Ledger.Submissions, port.Submission{
+			ID: other, PlanVersion: planVersion, Commits: &port.CommitRange{Base: "a", Tip: "c"}, RegisteredAt: now.Add(-30 * time.Minute),
+		})
+		u.Ledger.ValidSubmission = other
+	}
+	stoppedHold := func(u *core.UnitView) { u.Ledger.Holds[0].PlacedAt = now.Add(-2 * time.Hour) }
+	for _, tc := range []struct {
+		name    string
+		s       *core.Snapshot
+		row     string
+		purpose core.RunPurpose
+		version int
+	}{
+		{
+			name: "(a) the approving review's session",
+			s:    reReviewAgain(-3 * time.Hour), row: rowNextReReview, purpose: core.PurposeReReview, version: planVersion,
+		},
+		{
+			name: "(a) an earlier re-review's session",
+			s:    reReviewAgain(-time.Hour), row: rowNextReReview, purpose: core.PurposeReReview, version: planVersion,
+		},
+		{
+			name: "(b) the session of a submission no longer valid",
+			s:    withReviewer(inReview(3, newPlan(planVersion), resubmitted), s1, s1Run, -2*time.Hour, port.OutcomeNoResult),
+			row:  rowNextReview, purpose: core.PurposeReview, version: planVersion,
+		},
+		{
+			name: "(c) review stopped without a conclusion",
+			s:    withReviewer(inReview(3, newPlan(planVersion)), s1, s1Run, -time.Hour, port.OutcomeStopped),
+			row:  rowNextReview, purpose: core.PurposeReview, version: staleVersion,
+		},
+		{
+			name: "(c) re-review stopped without a conclusion",
+			s:    withReviewer(onApproval(flow.UnitApproved, 3, stoppedHold), s1, s1Run, -time.Hour, port.OutcomeStopped),
+			row:  rowNextReReview, purpose: core.PurposeReReview, version: planVersion,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, ok := nextStep(t, tc.s)
+			if !ok {
+				t.Fatal("no step")
+			}
+			if b := checkStart(t, tc.s, n, core.ActionStartReview, tc.row, tc.purpose, tc.version); b.Session != "" {
+				t.Errorf("the review resumes session %q, which was not opened for it; want a new session", b.Session)
+			}
+		})
+	}
 }
 
 // TestNextNoReviewWithoutHandedPlan checks that no review starts before the

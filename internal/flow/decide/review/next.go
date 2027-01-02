@@ -2,6 +2,7 @@ package review
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -46,7 +47,8 @@ func nextReReview(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	if u == nil {
 		return core.Next{}, false
 	}
-	if _, held := openHold(u, flow.HoldAwaitingReReview); !held {
+	hold, held := openHold(u, flow.HoldAwaitingReReview)
+	if !held {
 		return core.Next{}, false
 	}
 	switch {
@@ -55,7 +57,7 @@ func nextReReview(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	case u.Flow.Train != nil && u.Flow.Train.Worktree == core.WorktreeWithTrain:
 		return waitAt(o, rowNextReReview, WaitTrainWorktree), true
 	}
-	return startReview(s, o, u, core.PurposeReReview, u.Ledger.Current, rowNextReReview), true
+	return startReview(s, o, u, core.PurposeReReview, u.Ledger.Current, hold.PlacedAt, rowNextReReview), true
 }
 
 // nextReview is row 21: a unit in review whose current plan was handed starts
@@ -72,7 +74,7 @@ func nextReview(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 	if hasRun(u) {
 		return waitAt(o, rowNextReview, WaitRun), true
 	}
-	return startReview(s, o, u, core.PurposeReview, sub.PlanVersion, rowNextReview), true
+	return startReview(s, o, u, core.PurposeReview, sub.PlanVersion, sub.RegisteredAt, rowNextReview), true
 }
 
 func waitAt(o core.ObjectRef, row string, why core.WaitReason) core.Next {
@@ -80,15 +82,48 @@ func waitAt(o core.ObjectRef, row string, why core.WaitReason) core.Next {
 }
 
 // startReview returns the step that starts the review session of purpose for
-// the unit's valid submission, resuming the reviewer session that has not
-// ended unless the engine processed its conclusion: that session is to end,
-// and the review starts a new one.
-func startReview(s *core.Snapshot, o core.ObjectRef, u *core.UnitView, purpose core.RunPurpose, version int, row string) core.Next {
+// the unit's valid submission. It resumes the reviewer session that has not
+// ended only when that session was opened for this review, which began at
+// since: the registration of the valid submission for a review, the placing
+// of the hold for a re-review. Otherwise the review starts a new session
+// (design-flow "启动、恢复和结束会话": 每次评审各另起一个).
+func startReview(s *core.Snapshot, o core.ObjectRef, u *core.UnitView, purpose core.RunPurpose, version int, since time.Time, row string) core.Next {
 	brief := core.SessionBrief{Purpose: purpose, Submission: u.Ledger.ValidSubmission, PlanVersion: version}
-	if id, _, ok := s.SessionOf(o, port.SessionKindReviewer); ok && id != u.Flow.Engine.Concluded {
+	if id, _, ok := s.SessionOf(o, port.SessionKindReviewer); ok && openedFor(s, u, id, since) {
 		brief.Session = id
 	}
 	return startSession(s, o, u, core.ActionStartReview, row, u.Ledger.ValidSubmission, brief)
+}
+
+// openedFor reports whether the reviewer session id serves the review that
+// began at since: its newest run started no earlier, the engine has not
+// processed a conclusion of it, and that run did not stop without a result.
+// A session whose conclusion was processed is to end, and one that stopped
+// without a conclusion is ended, not resumed.
+func openedFor(s *core.Snapshot, u *core.UnitView, id ids.SessionID, since time.Time) bool {
+	r := newestRun(s, id)
+	switch {
+	case r == nil || r.StartedAt.Before(since) || id == u.Flow.Engine.Concluded:
+		return false
+	case r.Outcome != nil && r.Outcome.Kind == port.OutcomeStopped && r.Outcome.Result == nil:
+		return false
+	}
+	return true
+}
+
+// newestRun returns the run of session id that started last, equal starts
+// going to the greater identifier, nil when the snapshot holds none.
+func newestRun(s *core.Snapshot, id ids.SessionID) *core.RunView {
+	var newest *core.RunView
+	for _, r := range s.Runs {
+		if r == nil || r.Session != id {
+			continue
+		}
+		if newest == nil || r.StartedAt.After(newest.StartedAt) || r.StartedAt.Equal(newest.StartedAt) && r.ID > newest.ID {
+			newest = r
+		}
+	}
+	return newest
 }
 
 // startSession returns the step whose action is the start of a session for
