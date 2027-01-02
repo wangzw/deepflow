@@ -23,14 +23,15 @@ type HoldEffect struct {
 // HoldEffectOf returns the effect of a hold of reason with mark. Calling and
 // user pause stop the run, and iteration-limit does only for the loop
 // engineer-questions. Every reason holds train, except iteration-limit,
-// awaiting-architect and awaiting-pending placed for a train report. A hold
-// placed because of a re-review return does not hold back the rework
-// unboarding that return causes. A reason that is not valid has no effect.
+// awaiting-architect and awaiting-pending placed for a train report.
+// Awaiting-re-review never holds back the rework unboarding, and a hold
+// placed because of a re-review return does not hold back the one that
+// return causes. A reason that is not valid has no effect.
 func HoldEffectOf(reason flow.HoldReason, mark HoldMark) HoldEffect {
 	if !reason.Valid() {
 		return HoldEffect{}
 	}
-	e := HoldEffect{HoldsTrain: true, HoldsReworkUnboard: !mark.ReReview}
+	e := HoldEffect{HoldsTrain: true, HoldsReworkUnboard: reason != flow.HoldAwaitingReReview && !mark.ReReview}
 	switch reason {
 	case flow.HoldHalted, flow.HoldUserPause:
 		e.StopsRun = true
