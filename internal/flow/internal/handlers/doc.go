@@ -4,4 +4,11 @@
 // carries no rule about what happens next. Each handler reports a failure in
 // the outcome's Status, classifies an error with errclass and never puts an
 // error's text, a path or a credential value into an outcome.
+//
+// The handlers, one per action kind:
+//
+//   - NewCheckHandler: check-credentials, the credential names exec cannot use.
+//   - NewCheckRequirement: check-requirement, whether the design document is on
+//     the target branch.
+//   - NewAnswerQuestion: answer-question, the engine's answer recorded with agent.
 package handlers
