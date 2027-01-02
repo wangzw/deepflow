@@ -237,11 +237,13 @@ func (w *World) sameSessions(s *core.Snapshot) error {
 // showSessions drops the runs that can no longer change what the snapshot
 // shows and fills the snapshot's Sessions and Runs from agent's records, as
 // the loader fills them (IF-0351-3). A run is kept while it runs, until its
-// result is processed, while it is its session's latest run or the newest
-// ended one that confirmed its start, and while its session's count adds it
-// up. Sessions show their latest run, the newest that confirmed its start,
-// a run in progress included, and their count. A world without agent's
-// records leaves the snapshot's sessions and runs as they are.
+// result is processed, while it is its session's newest run, which the
+// start that began it may still name, while it is the session's latest run
+// or the newest ended one that confirmed its start, and while its session's
+// count adds it up. Sessions show their latest run, the newest that
+// confirmed its start, a run in progress included, and their count. A world
+// without agent's records leaves the snapshot's sessions and runs as they
+// are.
 func (w *World) showSessions() {
 	if len(w.Agent.Sessions) == 0 {
 		return
@@ -258,9 +260,10 @@ func (w *World) showSessions() {
 	for id, rec := range w.Agent.Sessions {
 		latest, ended := w.latest(rec)
 		var kept []ids.RunID
-		for _, run := range rec.Runs {
+		for i, run := range rec.Runs {
 			r := w.Agent.Runs[run]
-			if r.Outcome != nil && w.Runs[rec.Of] != run && run != latest && run != ended && !slices.Contains(rec.Counted, run) {
+			newest := i == len(rec.Runs)-1
+			if r.Outcome != nil && !newest && w.Runs[rec.Of] != run && run != latest && run != ended && !slices.Contains(rec.Counted, run) {
 				delete(w.Agent.Runs, run)
 				continue
 			}

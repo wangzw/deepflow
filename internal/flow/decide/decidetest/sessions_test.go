@@ -145,11 +145,11 @@ func TestSessionStartsBegin(t *testing.T) {
 
 		begun.Budgets = map[string]int{decidetest.ClassNoSandboxPlace: 1, decidetest.ClassStartUnknown: 1, modelcheck.ClassRestart: 1}
 		unplaced := take(t, begun, end+"no-sandbox-place")
-		_, shown := unplaced.Snapshot.Runs[run]
-		equal(t, string(c.kind)+": no place: run shown, in progress, latest, state", []any{
-			shown, len(unplaced.Runs),
+		shown := unplaced.Snapshot.Runs[run]
+		equal(t, string(c.kind)+": no place: run not started, in progress, latest, state", []any{
+			shown != nil && shown.Ended && shown.Outcome.Kind == port.OutcomeNotStarted, len(unplaced.Runs),
 			unplaced.Snapshot.Sessions[session].Latest, runState(unplaced, c.object),
-		}, []any{false, 0, ids.RunID(""), flow.RunNone})
+		}, []any{true, 0, ids.RunID(""), flow.RunNone})
 		if s3, r3 := runOf(t, take(t, unplaced, begin), c.role, c.object); s3 != session || r3 == run {
 			t.Errorf("%s: the retry began run %s of %s, want a new run of %s", c.kind, r3, s3, session)
 		}

@@ -175,6 +175,22 @@ func TestWorldRunEndsBeforeInput(t *testing.T) {
 		[]any{0, flow.RunNone, run, 1, true})
 }
 
+// TestWorldKeepsNewestRun checks that a session's newest run stays in the
+// snapshot after its input is processed though nothing else keeps it: a run
+// lost before confirming its start is neither the session's latest run nor
+// counted, yet the start that began it may still end done naming it.
+func TestWorldKeepsNewestRun(t *testing.T) {
+	w := newWorld(t)
+	begin(t, w, session, engineer, run)
+	in := end(t, w, run, port.Outcome{Kind: port.OutcomeLost, NeverConfirmedStarted: true})
+	w.Pending = append(w.Pending, in)
+	after := take(t, moves(t, quiet(), w), delivery(in)).To
+	v := after.Snapshot.Sessions[session]
+	equal(t, "after the input: in progress, latest, count, shown",
+		[]any{len(after.Runs), v.Latest, v.InvalidRuns, after.Snapshot.Runs[run] != nil},
+		[]any{0, ids.RunID(""), 0, true})
+}
+
 // TestWorldStallViews checks that the project view lists the open stall
 // records in the order written, each with its run's session: a record
 // written again while open stays as it was, a clearing takes out the record
