@@ -117,18 +117,21 @@ func TestSubmitPlanRegistersVersionInBatch(t *testing.T) {
 	}
 }
 
-// TestSubmitPlanMissingFile checks that a plan file without a copy registers no version and puts its path in the batch's reasons.
+// TestSubmitPlanMissingFile checks that a plan file without a copy registers no version, puts its path in the batch's reasons and queues a plan-check-failed entry naming the unit, which the batch cannot name.
 func TestSubmitPlanMissingFile(t *testing.T) {
 	a := &kinds.ArchitectResult{Plans: []kinds.PlanFile{planFile(unitA, "plans/a.md")}}
 	in := returned(a, &core.Prepared{Copies: []core.PlanCopy{{Path: "plans/a.md"}}})
 	s := architectWorld(coretest.WithUnit(unitA, flow.UnitAwaitingPlan, coretest.OfTask(task)))
 	p := submitUnit(t, s, in, unitA, flow.UnitAwaitingPlan)
-	if len(p.Ledger) != 0 || len(p.Bound) != 0 || len(p.Flow) != 1 {
-		t.Fatalf("plan %+v, want only one flow write", p)
+	if len(p.Ledger) != 0 || len(p.Bound) != 0 || len(p.Flow) != 2 {
+		t.Fatalf("plan %+v, want only the batch and the entry naming the unit", p)
 	}
 	b := p.Flow[0].(core.BatchWrite).Batch
 	if b.No != 0 || b.Stage != flow.BatchValidating || len(b.Members) != 0 || len(b.Reasons) != 1 || !strings.Contains(b.Reasons[0], "plans/a.md") {
 		t.Errorf("batch %+v, want a new validating batch with the missing path as its reason", b)
+	}
+	if !reflect.DeepEqual(p.Flow[1], planCheckFailed(task, unitA)) {
+		t.Errorf("flow write %+v, want the plan-check-failed entry naming %s", p.Flow[1], unitA)
 	}
 }
 

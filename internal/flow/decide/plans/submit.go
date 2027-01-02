@@ -43,7 +43,9 @@ func fromCopy(in core.Input, f kinds.PlanFile, subject string) (planSource, stri
 }
 
 // submitted is the rule of the cells of 交回新计划. A started unit is halted
-// whether or not its plan file has a copy.
+// whether or not its plan file has a copy. A unit whose plan file has none
+// is not a member of the batch holding the reason, so a plan-check-failed
+// entry of its own names it.
 func submitted(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	unit := ids.ItemID(o.ID)
 	row := rowGeneral + string(inputSubmitted)
@@ -77,7 +79,9 @@ func submitted(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	var bound []core.BoundWrite
 	if missing != "" {
 		base.Reasons = addReasons(reasons, missing)
-		w.flow = append(w.flow, core.BatchWrite{Batch: base})
+		w.flow = append(w.flow, core.BatchWrite{Batch: base}, core.QueueWrite{Task: task, Entry: core.QueueEntry{
+			Origin: flow.OriginPlanCheckFailed, Units: []ids.ItemID{unit}, Since: s.Now,
+		}})
 	} else {
 		depth := depthOf(in, string(unit))
 		w.ledger = append(w.ledger, src.register(unit))

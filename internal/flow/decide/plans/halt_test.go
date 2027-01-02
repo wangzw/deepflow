@@ -2,6 +2,7 @@ package plans
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
@@ -79,6 +80,31 @@ func TestHaltOnSubmittedPlan(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestHaltForMissingPlanConcluded checks that a started unit halted on a plan file without a copy is named in a plan-check-failed entry, and that the architect's conclusion on that entry keeping the unit's plan releases the halt.
+func TestHaltForMissingPlanConcluded(t *testing.T) {
+	a := &kinds.ArchitectResult{Plans: []kinds.PlanFile{planFile(unitA, "plans/a.md")}}
+	in := returned(a, &core.Prepared{Copies: []core.PlanCopy{{Path: "plans/a.md"}}})
+	current := versions(version(1, port.PlanVersionStateCurrent, hour(1)))
+	s := architectWorld(
+		coretest.WithSession(engineer, port.SessionKindEngineer, unitRef(unitA)), coretest.WithSessionRun(engineer, engineerRun),
+		coretest.WithUnit(unitA, flow.UnitImplementing, coretest.OfTask(task), current),
+	)
+	p := submitUnit(t, s, in, unitA, flow.UnitImplementing)
+	i := slices.IndexFunc(p.Flow, func(f core.FlowWrite) bool { _, ok := f.(core.QueueWrite); return ok })
+	if i < 0 || !reflect.DeepEqual(p.Flow[i], planCheckFailed(task, unitA)) {
+		t.Fatalf("flow writes %+v, want the plan-check-failed entry naming %s", p.Flow, unitA)
+	}
+	entry := p.Flow[i].(core.QueueWrite).Entry
+	entry.No = 9
+	halted := architectWorld(coretest.WithUnit(unitA, flow.UnitImplementing, coretest.OfTask(task), current,
+		held("h-halt", flow.HoldHalted, core.HaltAwaiting{AfterPlan: 1}.Change(), hour(2), "")))
+	keep := returned(&kinds.ArchitectResult{KeepPlans: []ids.ItemID{unitA}}, nil)
+	ledger, _, ok := ConcludeMatter(halted, keep, entry)
+	if want := []port.LedgerWrite{release("h-halt", reasonContinue)}; !ok || !reflect.DeepEqual(ledger, want) {
+		t.Errorf("ConcludeMatter: %v %+v, want %+v", ok, ledger, want)
 	}
 }
 
