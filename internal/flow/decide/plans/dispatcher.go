@@ -146,12 +146,13 @@ func alone(s *core.Snapshot, b core.Batch) bool {
 // for is handled or moot: every member in Failed has a handled note or an
 // ended unit. A failed member that took a newer version or was withdrawn
 // or kept on its plan has left b and Failed, so when none is left the
-// members that passed are formed again.
+// members that passed are formed again. A member s does not hold counts as
+// ended, as in reform: the snapshot of the queue holds the open units.
 func reformable(s *core.Snapshot, b core.Batch) bool {
 	for _, unit := range b.Failed {
 		u := s.Units[unit]
 		if u == nil {
-			return false
+			continue
 		}
 		i := slices.IndexFunc(b.Notes, func(n core.MemberNote) bool { return n.Unit == unit })
 		if !u.Ledger.Status.Ended() && (i < 0 || !b.Notes[i].Handled) {

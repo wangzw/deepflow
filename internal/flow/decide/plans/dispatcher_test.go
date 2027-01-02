@@ -352,6 +352,23 @@ func TestDispatcherQueueRebatches(t *testing.T) {
 			}
 		})
 	}
+	// A failing member that was cancelled is no open unit, so a dispatcher
+	// scope does not load it; it counts as ended.
+	t.Run("failing member not loaded", func(t *testing.T) {
+		b := core.Batch{
+			No: 1, Task: task, Stage: flow.BatchFailed, Since: hour(1), Run: run,
+			Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)}, Failed: []ids.ItemID{unitA},
+			Notes: []core.MemberNote{
+				{Unit: unitA, Conclusion: kinds.PlanConclusionMissingDependency},
+				{Unit: unitB, Depth: 1, Conclusion: kinds.PlanConclusionStart},
+			},
+		}
+		s := coretest.NewSnapshot(project, now,
+			coretest.WithUnit(unitB, flow.UnitPlanPending), coretest.WithUnit(unitC, flow.UnitImplementing), coretest.WithBatch(b))
+		if bs := batchWrites(queueNext(t, s).Flow); !containsWrite(bs, reformed) {
+			t.Errorf("batch writes\n got  %+v\n want among them %+v", bs, reformed)
+		}
+	})
 }
 
 // TestDispatcherQueueSettles checks that the queue's next step settles the
