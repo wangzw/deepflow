@@ -1,8 +1,10 @@
 package decide_test
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -393,4 +395,40 @@ func engineCheckFailing(t *testing.T) modelcheck.Scenario {
 // deep tier runs on them.
 func TestModelUnitWork(t *testing.T) {
 	runUnitwork(t, unitworkGate(t), false)
+}
+
+// TestModelUnitWorkCatchesPlantedDefect runs the check failing to the limit
+// with a defect planted in its registration: the row 实施中|可以送审或报告
+// judges a return on the spot by the plan version its session shows, also
+// while the start that began the run is unfinished. It requires property 7
+// to fail with a shortest trace of plantedSteps steps: a valid return is
+// dropped, the engineer is not resumed and the unit stays implementing.
+func TestModelUnitWorkCatchesPlantedDefect(t *testing.T) {
+	const plantedSteps = 10
+	c := unitworkGate(t)[0]
+	sc := c.build(t)
+	register := sc.Stages.Register
+	sc.Stages.Register = func(s *core.Snapshot, in core.Input, r core.Route) (core.Plan, error) {
+		p, err := register(s, in, r)
+		run, isRun := in.Payload.(core.RunInput)
+		u := s.Units[ids.ItemID(r.Object.ID)]
+		if err != nil || p.Row != uwRowReturned || !isRun || u == nil {
+			return p, err
+		}
+		if v := s.Sessions[run.Session]; v == nil || v.PlanVersion != u.Ledger.Current {
+			p.Flow = slices.DeleteFunc(slices.Clone(p.Flow), func(f core.FlowWrite) bool {
+				_, ok := f.(core.EngineRecordWrite)
+				return ok
+			})
+		}
+		return p, nil
+	}
+	sc.Ceiling, sc.NoAgreement, sc.Rows = c.states*6/5, true, nil
+	f := &failures{TB: t}
+	modelcheck.Run(f, sc)
+	trace := fmt.Sprintf("shortest trace, %d steps:", plantedSteps)
+	if len(f.errs) != 1 || !strings.Contains(f.errs[0], "property 7") || !strings.Contains(f.errs[0], trace) {
+		t.Fatalf("reported %q, want one failure of property 7 with %q", f.errs, trace)
+	}
+	t.Log(f.errs[0])
 }
