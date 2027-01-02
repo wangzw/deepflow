@@ -149,29 +149,11 @@ func rank(s *core.Snapshot, e core.QueueEntry) ranked {
 // held by the user, the unit itself or its task (design-flow "停下来的办法").
 func allUserPaused(s *core.Snapshot, units []ids.ItemID) bool {
 	for _, id := range units {
-		if !userPaused(s, id) {
+		if !core.UserPaused(s, core.ObjectRef{Kind: core.ObjectUnit, ID: string(id)}) {
 			return false
 		}
 	}
 	return len(units) > 0
-}
-
-func userPaused(s *core.Snapshot, unit ids.ItemID) bool {
-	u := s.Units[unit]
-	if u == nil {
-		return false
-	}
-	if holdsUserPause(u.Ledger.Holds) {
-		return true
-	}
-	t := s.Tasks[u.Ledger.Task]
-	return t != nil && holdsUserPause(t.Ledger.Holds)
-}
-
-func holdsUserPause(holds []port.Hold) bool {
-	return slices.ContainsFunc(holds, func(h port.Hold) bool {
-		return h.ReleasedAt == nil && h.Reason == flow.HoldUserPause.String()
-	})
 }
 
 // Enqueue returns the write that queues e for the architect of task, and
