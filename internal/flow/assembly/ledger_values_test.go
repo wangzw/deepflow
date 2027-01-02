@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/port"
 	"github.com/wangzw/deepflow/internal/ledger"
@@ -444,7 +444,7 @@ func TestValuesOrderAndUnknown(t *testing.T) {
 }
 
 func TestValuesOneReadOnlyTransaction(t *testing.T) {
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	reads := map[string]func(l port.Ledger) error{
 		"Units": func(l port.Ledger) error {
 			_, err := l.Units(tenantCtx(t), nil, []ids.ItemID{"unit-1", "unit-2"})
