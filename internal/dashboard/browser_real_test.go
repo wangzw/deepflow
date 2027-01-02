@@ -19,8 +19,7 @@ import (
 // realStatus selects the connection status in the page's header.
 const realStatus = "body > header > [role=navigation] + *"
 
-// realGuard bounds in real time the wait for the page to notice that its
-// connection ended.
+// realGuard bounds in real time a wait for the page's timeouts.
 const realGuard = 20 * time.Second
 
 var _ webtest.RigSource = (*realPage)(nil)
@@ -70,7 +69,9 @@ func (p *realPage) Send(fixture string) {
 	if !p.srv.Held() {
 		n := len(p.srv.Attempts())
 		p.srv.Drop()
-		p.awaitRetry()
+		// The page sets its first retry when it notices that its
+		// connection ended.
+		p.awaitTimeout("the first retry", time.Second)
 		p.Clock.Tick(time.Second)
 		p.srv.WaitAttempts(n + 1)
 	}
@@ -84,19 +85,19 @@ func (p *realPage) Attempts() []url.Values { return p.srv.Attempts() }
 // and returns their queries.
 func (p *realPage) WaitAttempts(n int) []url.Values { return p.srv.WaitAttempts(n) }
 
-// awaitRetry waits until the page's only pending timeout is its first retry,
-// due in one second, which it sets when it notices that its connection
-// ended. Each reading of the timers is a round trip to the browser.
-func (p *realPage) awaitRetry() {
+// awaitTimeout waits until the page's only pending timeout is due in due;
+// what names it in the test's failure. Each reading of the timers is a round
+// trip to the browser.
+func (p *realPage) awaitTimeout(what string, due time.Duration) {
 	p.t.Helper()
 	deadline := time.Now().Add(realGuard)
 	for {
 		timeouts := slices.DeleteFunc(p.Clock.Pending(), func(tm webtest.Timer) bool { return tm.Interval })
-		if len(timeouts) == 1 && timeouts[0].Due == time.Second {
+		if len(timeouts) == 1 && timeouts[0].Due == due {
 			return
 		}
 		if time.Now().After(deadline) {
-			p.t.Fatalf("the page's timeouts are %+v, want only the first retry, due in 1s", timeouts)
+			p.t.Fatalf("the page's timeouts are %+v, want only %s, due in %v", timeouts, what, due)
 		}
 	}
 }

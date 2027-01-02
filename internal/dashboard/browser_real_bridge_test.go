@@ -37,6 +37,10 @@ var realIDs = map[string]string{
 	"conv-11":   "c0000000-0000-4000-8000-000000000011",
 }
 
+// RealPingInterval is how long a connection of the stream stays quiet before
+// it sends ping.
+const RealPingInterval = pingInterval
+
 // RealStream is the dashboard's event stream, newStream over the doubles of a
 // streamRig whose snapshots carry PageVersion(), served in the tenant
 // "t_acme" to the browser tests of package dashboard_test. Every request is
@@ -285,13 +289,7 @@ func (s *RealStream) Admit() {
 // server's side and waits until its handler has returned.
 func (s *RealStream) Drop() {
 	s.t.Helper()
-	s.mu.Lock()
-	r := s.newest()
-	served := r != nil && r.admitted
-	s.mu.Unlock()
-	if !served {
-		s.t.Fatal("Drop: the newest stream request was not admitted")
-	}
+	r := s.served("Drop")
 	r.cancel()
 	s.await("the end of the dropped stream request", func() bool { return r.done })
 }
@@ -342,29 +340,62 @@ func (s *RealStream) Push(fixture string) {
 		s.t.Fatalf("Push: %s is neither an update, a message nor a reply", fixture)
 	}
 	name := values[0].(Event).EventName()
-
-	s.mu.Lock()
-	r := s.newest()
-	served := r != nil && r.admitted
-	var before int
-	if served {
-		before = r.flushed(name)
-	}
-	s.mu.Unlock()
-	if !served {
-		s.t.Fatal("Push: the newest stream request was not admitted")
-	}
+	r := s.served("Push")
+	before := s.flushedTo(r, name)
 	for _, src := range bump {
 		s.rig.seqs[src].Bump()
 	}
-	s.stepWindows(windows)
+	s.awaitArmed(coalesceWindow, windows, "coalescing windows")
+	s.rig.clock.Advance(coalesceWindow)
+	s.awaitFlushed(r, name, before, fmt.Sprintf("the %s event of %s", name, fixture))
+}
+
+// Ping makes the newest request, which must have been admitted, send a ping:
+// once its ping timer is due RealPingInterval from the manual clock's
+// reading, the clock advances by that interval, and Ping waits until the
+// ping has been flushed.
+func (s *RealStream) Ping() {
+	s.t.Helper()
+	r := s.served("Ping")
+	s.awaitArmed(pingInterval, 1, "ping timers")
+	before := s.flushedTo(r, "ping")
+	s.rig.clock.Advance(pingInterval)
+	s.awaitFlushed(r, "ping", before, "a ping")
+}
+
+// served returns the newest request and fails the test for method unless it
+// has been admitted.
+func (s *RealStream) served(method string) *realRequest {
+	s.t.Helper()
+	s.mu.Lock()
+	r := s.newest()
+	admitted := r != nil && r.admitted
+	s.mu.Unlock()
+	if !admitted {
+		s.t.Fatalf("%s: the newest stream request was not admitted", method)
+	}
+	return r
+}
+
+// flushedTo returns how many events named name have been flushed to r.
+func (s *RealStream) flushedTo(r *realRequest, name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return r.flushed(name)
+}
+
+// awaitFlushed waits until more than before events named name have been
+// flushed to r and fails the test when r ends first; what names the awaited
+// event in the test's failure.
+func (s *RealStream) awaitFlushed(r *realRequest, name string, before int, what string) {
+	s.t.Helper()
 	var after int
-	s.await(fmt.Sprintf("the %s event of %s", name, fixture), func() bool {
+	s.await(what, func() bool {
 		after = r.flushed(name)
 		return after > before || r.done
 	})
 	if after == before {
-		s.t.Fatalf("the stream request ended before the %s event of %s was flushed", name, fixture)
+		s.t.Fatalf("the stream request ended before %s was flushed", what)
 	}
 }
 
@@ -381,10 +412,10 @@ func (s *RealStream) queue(fixture string, conv ids.ConversationID, e Event) {
 	feed.queue(e)
 }
 
-// stepWindows waits until n timers of the manual clock are due one
-// coalescing window from its reading, then advances it by that window. The
-// clock offers no notification, so the wait checks it every millisecond.
-func (s *RealStream) stepWindows(n int) {
+// awaitArmed waits until n timers of the manual clock are due d from its
+// reading; what names them in the test's failure. The clock offers no
+// notification, so the wait checks it every millisecond.
+func (s *RealStream) awaitArmed(d time.Duration, n int, what string) {
 	s.t.Helper()
 	clk := s.rig.clock
 	guard := time.NewTimer(testGuard)
@@ -392,23 +423,22 @@ func (s *RealStream) stepWindows(n int) {
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
 	for {
-		due := clk.Now().Add(coalesceWindow)
+		due := clk.Now().Add(d)
 		armed := 0
-		for _, d := range clk.Deadlines() {
-			if d.Equal(due) {
+		for _, deadline := range clk.Deadlines() {
+			if deadline.Equal(due) {
 				armed++
 			}
 		}
 		if armed == n {
-			break
+			return
 		}
 		select {
 		case <-tick.C:
 		case <-guard.C:
-			s.t.Fatalf("timed out waiting for %d coalescing windows; %d are armed", n, armed)
+			s.t.Fatalf("timed out waiting for %d %s; %d are armed", n, what, armed)
 		}
 	}
-	clk.Advance(coalesceWindow)
 }
 
 // flushWatch is the response writer of an admitted request. It notes the
