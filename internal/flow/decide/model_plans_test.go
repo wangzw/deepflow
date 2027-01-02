@@ -127,7 +127,7 @@ func planStages(t *testing.T) (*core.Rules, modelcheck.Stages) {
 	if err := decidetest.StandIns(r); err != nil {
 		t.Fatal(err)
 	}
-	st := decidetest.Stages(r, decidetest.StandInRecheck(r))
+	st := decidetest.Stages(r, decidetest.NextRecheck(r))
 	st.Prepare = decidetest.Prepare(r)
 	return r, st
 }
@@ -161,7 +161,10 @@ func architectResult(edit func(*kinds.ArchitectResult)) *kinds.ArchitectResult {
 	return a
 }
 
-// planScenario is one plan scenario with its tier's ceiling.
+// planScenario is one plan scenario with its tier's ceiling and what its
+// search measures, as design-flow "算法保持的性质和验证" states it: the
+// states of a complete search, or the depth at which a search truncated at
+// its ceiling stops.
 type planScenario struct {
 	name     string
 	fixture  planFixture
@@ -170,6 +173,8 @@ type planScenario struct {
 	budgets  map[string]int
 	rows     []string
 	ceiling  int
+	states   int
+	depth    int
 }
 
 // newPlanA is the architect's result returning a new plan for unitA.
@@ -181,7 +186,7 @@ var newPlanA = architectResult(func(a *kinds.ArchitectResult) {
 // and back, with the architect returning a new plan meanwhile, which the
 // deep tier runs and the planted defects start from; and two units that
 // wait on each other, which the gate runs. The ceilings are 1.2 times the
-// states measured, 1,986 and 64.
+// states measured.
 var (
 	roundTrip = planScenario{
 		name:     "a batch and the dispatcher session",
@@ -190,6 +195,7 @@ var (
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionConflict}},
 		rows:     []string{rowSubmitted, rowTaskPlans, rowCollated, rowQueue, rowQueued, rowFailed},
 		ceiling:  2_383,
+		states:   1_986,
 	}
 	mutualWaits = planScenario{
 		name:     "two units that wait on each other",
@@ -197,6 +203,7 @@ var (
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionWait}},
 		rows:     []string{rowCollated, rowQueue, rowFailed},
 		ceiling:  76,
+		states:   64,
 	}
 )
 
@@ -218,8 +225,9 @@ func (p planScenario) scenario(t *testing.T) modelcheck.Scenario {
 	}
 }
 
-// runPlans runs each plan scenario through the rules of decide.Rules and
-// logs its states and wall time.
+// runPlans runs each plan scenario through the rules of decide.Rules,
+// requires its search to reach the states the scenario measured, and logs
+// its states and wall time.
 func runPlans(t *testing.T, scenarios ...planScenario) {
 	t.Helper()
 	for _, p := range scenarios {
@@ -227,6 +235,9 @@ func runPlans(t *testing.T, scenarios ...planScenario) {
 			start := time.Now()
 			st := modelcheck.Run(t, p.scenario(t))
 			t.Logf("%s: %d states in %s", p.name, st.States, time.Since(start))
+			if st.States != p.states {
+				t.Errorf("%s: %d states, want the %d measured", p.name, st.States, p.states)
+			}
 		})
 	}
 }
@@ -249,11 +260,12 @@ func (f *failures) Errorf(format string, args ...any) {
 }
 
 // TestModelPlansCatchPlantedDefects runs the round trip with a defect planted
-// in its stages for property 25 and requires the run to report it: the next
-// step starts a waiting collation while another runs; and the conclusion of
-// a collation leaves its entry running, so the session is resumed after its
-// end was recorded.
+// in its stages for property 25 and requires the run to report it within
+// plantedStates states: the next step starts a waiting collation while
+// another runs; and the conclusion of a collation leaves its entry running,
+// so the session is resumed after its end was recorded.
 func TestModelPlansCatchPlantedDefects(t *testing.T) {
+	const plantedStates = 30
 	for _, tc := range []struct {
 		name  string
 		plant func(*modelcheck.Stages)
@@ -292,9 +304,12 @@ func TestModelPlansCatchPlantedDefects(t *testing.T) {
 			tc.plant(&sc.Stages)
 			sc.Rows = nil
 			f := &failures{TB: t}
-			modelcheck.Run(f, sc)
+			st := modelcheck.Run(f, sc)
 			if len(f.errs) != 1 || !strings.Contains(f.errs[0], tc.want) {
 				t.Fatalf("reported %q, want one failure with %q", f.errs, tc.want)
+			}
+			if st.States >= plantedStates {
+				t.Errorf("found after %d states, want fewer than %d", st.States, plantedStates)
 			}
 			t.Log(f.errs[0])
 		})

@@ -3,6 +3,7 @@ package plans
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
@@ -126,22 +127,9 @@ func TestSubmitPlanMissingFile(t *testing.T) {
 		t.Fatalf("plan %+v, want only one flow write", p)
 	}
 	b := p.Flow[0].(core.BatchWrite).Batch
-	if b.No != 0 || b.Stage != flow.BatchValidating || len(b.Members) != 0 || len(b.Reasons) != 1 || !containsText(b.Reasons[0], "plans/a.md") {
+	if b.No != 0 || b.Stage != flow.BatchValidating || len(b.Members) != 0 || len(b.Reasons) != 1 || !strings.Contains(b.Reasons[0], "plans/a.md") {
 		t.Errorf("batch %+v, want a new validating batch with the missing path as its reason", b)
 	}
-}
-
-func containsText(s, sub string) bool {
-	return len(sub) > 0 && len(s) >= len(sub) && indexOf(s, sub) >= 0
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }
 
 // TestSubmitPlanGateFailure checks that a cycle or a missing counterpart found by the result's check goes into the batch's reasons once.
@@ -153,7 +141,7 @@ func TestSubmitPlanGateFailure(t *testing.T) {
 	})
 	s := architectWorld(coretest.WithUnit(unitA, flow.UnitAwaitingPlan, coretest.OfTask(task)), coretest.WithUnit(unitB, flow.UnitAwaitingPlan, coretest.OfTask(task)))
 	first := boundBatch(t, submitUnit(t, s, in, unitA, flow.UnitAwaitingPlan), port.WriteResult{Version: 1}).Batch
-	if len(first.Reasons) != 1 || !containsText(first.Reasons[0], "cycle") {
+	if len(first.Reasons) != 1 || !strings.Contains(first.Reasons[0], "cycle") {
 		t.Fatalf("reasons %q, want one about the cycle", first.Reasons)
 	}
 	s = architectWorld(coretest.WithUnit(unitB, flow.UnitAwaitingPlan, coretest.OfTask(task)), coretest.WithBatch(withNo(first, 2)))
@@ -166,7 +154,7 @@ func TestSubmitPlanGateFailure(t *testing.T) {
 		Checks: []core.ConstraintCheck{{Key: core.CheckResult, Missing: []ids.ItemID{unitD}}},
 	})
 	s = architectWorld(coretest.WithUnit(unitA, flow.UnitAwaitingPlan, coretest.OfTask(task)))
-	if b := boundBatch(t, submitUnit(t, s, in, unitA, flow.UnitAwaitingPlan), port.WriteResult{Version: 1}).Batch; len(b.Reasons) != 1 || !containsText(b.Reasons[0], string(unitD)) {
+	if b := boundBatch(t, submitUnit(t, s, in, unitA, flow.UnitAwaitingPlan), port.WriteResult{Version: 1}).Batch; len(b.Reasons) != 1 || !strings.Contains(b.Reasons[0], string(unitD)) {
 		t.Errorf("reasons %q, want one naming the missing counterpart", b.Reasons)
 	}
 }

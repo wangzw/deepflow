@@ -16,11 +16,11 @@ import (
 
 // The deep tier's scenarios besides the round trip: the round trip with the
 // architect also withdrawing a plan; two batches that wait for collation,
-// merged into one collation; and the round trip with the run stopped once
-// and a missing conclusion resuming the session. The first two have
-// ceilings of 1.2 times the states measured, 2,360 and 3,947. The last
-// does not complete within the tier's time: its search stops at its
-// ceiling, 12,000 states.
+// merged into one collation, with the run stopped once and a missing
+// conclusion resuming the session; and the round trip with the same stop
+// and missing conclusion. The first two have ceilings of 1.2 times the
+// states measured. The last does not complete within the tier's time: its
+// search stops at its ceiling, 12,000 states, at the depth measured.
 var (
 	withdrawnRoundTrip = planScenario{
 		name:    "a batch and the dispatcher session, with a withdrawn plan",
@@ -32,6 +32,7 @@ var (
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionConflict}},
 		rows:     []string{rowSubmitted, rowWithdrawn, rowTaskPlans, rowCollated, rowDuring, rowQueue, rowQueued, rowFailed},
 		ceiling:  2_832,
+		states:   2_360,
 	}
 	mergedBatches = planScenario{
 		name:     "two batches in one collation",
@@ -40,6 +41,7 @@ var (
 		budgets:  map[string]int{decidetest.ClassRunStopped: 1},
 		rows:     []string{rowCollated, rowStopped, rowQueue, rowFailed},
 		ceiling:  4_736,
+		states:   3_947,
 	}
 	stoppedRoundTrip = planScenario{
 		name:     "a batch and the dispatcher session, with a stopped run and a missing conclusion",
@@ -49,6 +51,7 @@ var (
 		budgets:  map[string]int{decidetest.ClassRunStopped: 1},
 		rows:     []string{rowSubmitted, rowTaskPlans, rowCollated, rowStopped, rowQueue, rowQueued, rowFailed},
 		ceiling:  12_000,
+		depth:    18,
 	}
 )
 
@@ -65,6 +68,9 @@ func TestModelPlansDeep(t *testing.T) {
 // ceiling is expected, and the checks that need the complete search,
 // property 7 and the rows named, are not made; every other failure is
 // reported, as is a search that completes, since p is then not truncated.
+// The search is breadth first, so stopping while it adds a state p.depth
+// steps from the start, with states that deep already added, means it
+// reached every state within p.depth-1 steps and some at p.depth.
 func runTruncated(t *testing.T, p planScenario) {
 	t.Helper()
 	t.Run(p.name, func(t *testing.T) {
@@ -75,21 +81,25 @@ func runTruncated(t *testing.T, p planScenario) {
 			t.Errorf("%s: the search completed within %d states, so it is not truncated", p.name, p.ceiling)
 		}
 		t.Logf("%s: truncated at %d states in %s", p.name, st.States, time.Since(start))
+		if st.Depth != p.depth || !strings.Contains(c.msg, fmt.Sprintf("at depth %d", p.depth)) {
+			t.Errorf("%s: truncated at depth %d (%q), want within depth %d as measured", p.name, st.Depth, c.msg, p.depth)
+		}
 	})
 }
 
 // ceilingPassed is a testing.TB that logs the failure of a search that
-// passed its state ceiling instead of reporting it, and reports every other
-// failure.
+// passed its state ceiling instead of reporting it, keeping its message, and
+// reports every other failure.
 type ceilingPassed struct {
 	testing.TB
 	passed bool
+	msg    string
 }
 
 func (c *ceilingPassed) Errorf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if !c.passed && strings.Contains(msg, modelcheck.ErrCeiling.Error()) {
-		c.passed = true
+		c.passed, c.msg = true, msg
 		c.Logf("%s", msg)
 		return
 	}

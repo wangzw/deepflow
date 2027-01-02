@@ -1,11 +1,9 @@
 package decidetest
 
 import (
-	"maps"
 	"strconv"
 	"strings"
 
-	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 )
@@ -141,34 +139,4 @@ func carries(c core.CarriedItem, e core.DispatcherEntry) bool {
 		nos[i] = strconv.FormatInt(no, 10)
 	}
 	return c.Ref == "batches/"+strings.Join(nos, ",")
-}
-
-// StandInRecheck is the re-check before a session starts while the rules
-// have none of their own: the start is due while the next step of its
-// object, read with the object's unfinished advancing action left out,
-// records an action of the start's kind.
-func StandInRecheck(r *core.Rules) func(*core.Snapshot, core.Action) (bool, error) {
-	return func(s *core.Snapshot, a core.Action) (bool, error) {
-		c := *s
-		switch id := ids.ItemID(a.Object.ID); a.Object.Kind {
-		case core.ObjectProject:
-			c.ProjectView.Advancing = nil
-		case core.ObjectUnit:
-			if u := s.Units[id]; u != nil {
-				v := *u
-				v.Flow.Advancing = nil
-				c.Units = maps.Clone(s.Units)
-				c.Units[id] = &v
-			}
-		case core.ObjectTask:
-			if t := s.Tasks[id]; t != nil {
-				v := *t
-				v.Advancing = nil
-				c.Tasks = maps.Clone(s.Tasks)
-				c.Tasks[id] = &v
-			}
-		}
-		n, ok, err := r.NextStep(&c, a.Object)
-		return ok && n.Action != nil && n.Action.Kind == a.Kind, err
-	}
 }
