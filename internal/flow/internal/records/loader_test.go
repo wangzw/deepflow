@@ -307,8 +307,9 @@ func TestLoadRevisit(t *testing.T) {
 }
 
 // TestLoadTaskRecords checks that a task's view holds its ledger values,
-// whether its requirement is withdrawn, whether the architect returned,
-// whether flow holds its engine record, the architect's queue and mailbox
+// whether its requirement is withdrawn, whether the architect returned, its
+// unconcluded runs and what the last one lacked, whether flow holds its
+// engine record, the architect's queue and mailbox
 // entries not settled, its run records and the run state they give, its
 // unfinished advancing action and its deliveries; a task without an engine
 // record shows none.
@@ -323,7 +324,7 @@ func TestLoadTaskRecords(t *testing.T) {
 	question := core.Delivery{Kind: core.DeliveryQuestion, Ref: "question-t", Session: "session-t"}
 	r.apply(at(1),
 		core.RequirementWrite{Requirement: "req-a", Spec: spec, Words: "a page", Control: "conv-a:submit", Conversation: "conv-a"},
-		core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true, Unconcluded: []ids.RunID{"run-u"}},
+		core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true, Unconcluded: []ids.RunID{"run-u"}, Missing: "the verification is missing"},
 		core.QueueWrite{Task: "task-a", Entry: asked}, core.QueueWrite{Task: "task-a", Entry: never},
 		core.QueueWrite{Task: "task-a", Entry: gone}, core.MailboxWrite{Task: "task-a", Entry: mail},
 		core.MailboxWrite{Task: "task-a", Entry: read}, core.DeliveryWrite{State: question, Item: "task-a"})
@@ -346,7 +347,8 @@ func TestLoadTaskRecords(t *testing.T) {
 	agent := agentRuns(run("run-t", "session-t", port.SessionKindArchitect, project, "task-a", 2))
 	s := r.load(l, agent, core.Scope{Tasks: []ids.ItemID{"task-a", "task-b"}})
 	sameJSON(t, "task view", s.Tasks["task-a"], &core.TaskView{
-		Ledger: tv, RequirementWithdrawn: true, ArchitectReturned: true, Recorded: true, Unconcluded: []ids.RunID{"run-u"}, Queue: []core.QueueEntry{asked, never},
+		Ledger: tv, RequirementWithdrawn: true, ArchitectReturned: true, Recorded: true, Unconcluded: []ids.RunID{"run-u"},
+		Missing: "the verification is missing", Queue: []core.QueueEntry{asked, never},
 		Mailbox: []core.MailboxEntry{mail}, Run: flow.RunRunning,
 		RunRecords: map[port.SessionKind]core.RunRecord{port.SessionKindArchitect: {Current: "run-t"}},
 		Advancing:  &core.ActionRef{Kind: core.ActionStartArchitect, Key: "start-architect:task-a", Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}},

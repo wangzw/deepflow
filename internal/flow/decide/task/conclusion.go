@@ -32,26 +32,28 @@ func MatterID(e core.QueueEntry) string {
 
 // Rehand returns the writes that give e back to the architect of task after
 // run returned a valid result that did not conclude it (design-flow "交给
-// architect 的事和它的结论"): the entry stays in the queue, handed to the run
-// so that the next resume says what was missing, the run is marked as one
-// without a conclusion, which counts as a run without a valid result, and
-// the architect counts as having returned. An entry that is not in the queue,
-// such as the matter of 拆解 or 验收, is queued by this write. The caller
-// passes the run that returned the result; a run marked twice is marked once.
-// The stall at the limit of runs without a valid result is recorded by the
-// task's next step, which reads the session's count with this mark.
-func Rehand(s *core.Snapshot, task ids.ItemID, e core.QueueEntry, run ids.RunID) core.Fragment {
+// architect 的事和它的结论"): the entry stays in the queue, handed to the run;
+// the run is marked as one without a conclusion, which counts as a run
+// without a valid result, with missing, the text of what the conclusion
+// lacked, beside the mark for the next resume to hand; and the architect
+// counts as having returned. An entry that is not in the queue, such as the
+// matter of 拆解 or 验收, is queued by this write. The caller passes the run
+// that returned the result; a run marked twice is marked once. The stall at
+// the limit of runs without a valid result is recorded by the task's next
+// step, which reads the session's count with this mark.
+func Rehand(s *core.Snapshot, task ids.ItemID, e core.QueueEntry, run ids.RunID, missing string) core.Fragment {
 	e.Taken, e.HeldBack = run, nil
-	return core.Fragment{Flow: append([]core.FlowWrite{core.QueueWrite{Task: task, Entry: e}}, returned(s, task, run)...)}
+	return core.Fragment{Flow: append([]core.FlowWrite{core.QueueWrite{Task: task, Entry: e}}, returned(s, task, run, missing)...)}
 }
 
 // returned returns the writes of a result that returned from the architect:
 // the task record with run, when it is not zero, marked as not concluding,
-// and without any mark when it is zero, the marks of the runs before it
-// cleared. The runs marked, which are those since the last run that
-// concluded, count as runs without a valid result (design-flow "核心数据结构",
-// row 任务的引擎记录) in the session's count, which takes the marks.
-func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) []core.FlowWrite {
+// with missing as what its conclusion lacked, and without any mark when it
+// is zero, the marks of the runs before it cleared. The runs marked, which
+// are those since the last run that concluded, count as runs without a valid
+// result (design-flow "核心数据结构", row 任务的引擎记录) in the session's
+// count, which takes the marks.
+func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID, missing string) []core.FlowWrite {
 	w := core.TaskRecordWrite{Task: task, ArchitectReturned: true}
 	if run == "" {
 		return []core.FlowWrite{w}
@@ -62,8 +64,15 @@ func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) []core.FlowWrite
 	if !slices.Contains(w.Unconcluded, run) {
 		w.Unconcluded = append(w.Unconcluded, run)
 	}
+	w.Missing = missing
 	return []core.FlowWrite{w}
 }
+
+// notConcluded is what a result that concludes none of the matters its run
+// was given lacks. The texts of what is missing name no entry: the resume
+// names the entry it hands, and a text stays in the task record after its
+// entry has left the queue.
+const notConcluded = "the result does not conclude the matter the run was given"
 
 type dispatcher struct{ matters *core.MatterRules }
 
@@ -136,9 +145,9 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 	}
 	if !found {
 		if handed != nil {
-			Rehand(s, task, *handed, run).AppendTo(&p)
+			Rehand(s, task, *handed, run, notConcluded).AppendTo(&p)
 		} else {
-			p.Flow = append(p.Flow, returned(s, task, run)...)
+			p.Flow = append(p.Flow, returned(s, task, run, notConcluded)...)
 		}
 		return p
 	}
@@ -147,7 +156,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 			e.Taken = run
 			p.Flow = append(p.Flow, Withdraw(task, e))
 		}
-		p.Flow = append(p.Flow, returned(s, task, "")...)
+		p.Flow = append(p.Flow, returned(s, task, "", "")...)
 		return p
 	}
 	m, ok := d.matters.Lookup(e.Origin)
@@ -162,16 +171,18 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		if ok {
 			e.HeldBack = &flow.HeldBack{Kind: flow.HeldBackPending, Ref: string(pending)}
 		}
-		p.Flow = append(append(p.Flow, core.QueueWrite{Task: task, Entry: e}), returned(s, task, "")...)
+		p.Flow = append(append(p.Flow, core.QueueWrite{Task: task, Entry: e}), returned(s, task, "", "")...)
 		return p
 	}
-	accepted := slices.Contains(m.Outcomes, c.Outcome)
 	changed, missing := planUnits(a), ""
-	if accepted && m.Check != nil {
+	switch {
+	case !slices.Contains(m.Outcomes, c.Outcome):
+		missing = fmt.Sprintf("the outcome %s is not a conclusion of this matter", c.Outcome)
+	case m.Check != nil:
 		changed, missing = m.Check(s, in, task, e, c)
 	}
-	if !accepted || missing != "" {
-		Rehand(s, task, e, run).AppendTo(&p)
+	if missing != "" {
+		Rehand(s, task, e, run, missing).AppendTo(&p)
 		return p
 	}
 	if e.No != 0 {
@@ -185,7 +196,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		return rp
 	}
 	core.Fragment{Ledger: rp.Ledger, Bound: rp.Bound, Flow: rp.Flow, Actions: rp.Actions}.AppendTo(&p)
-	p.Flow = append(p.Flow, returned(s, task, "")...)
+	p.Flow = append(p.Flow, returned(s, task, "", "")...)
 	return p
 }
 

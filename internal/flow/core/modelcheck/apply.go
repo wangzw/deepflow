@@ -250,9 +250,9 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 			if !x.Ended {
 				marked = slices.DeleteFunc(slices.Clone(x.Unconcluded), func(r ids.RunID) bool { return slices.Contains(t.Unconcluded, r) })
 			}
-			t.Unconcluded = slices.Clone(x.Unconcluded)
+			t.Unconcluded, t.Missing = slices.Clone(x.Unconcluded), x.Missing
 			if x.Ended {
-				t.Unconcluded = nil
+				t.Unconcluded, t.Missing = nil, ""
 			}
 		})
 		if err == nil {

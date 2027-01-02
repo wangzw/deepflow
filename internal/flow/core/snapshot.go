@@ -446,6 +446,9 @@ type TaskView struct {
 	// count as runs without a valid result until a run concludes
 	// (任务的引擎记录).
 	Unconcluded []ids.RunID
+	// Missing says what the conclusion of the last run of Unconcluded
+	// lacked, empty when no text was written (任务的引擎记录).
+	Missing string
 	// Queue is the architect's queue in the order the entries were queued
 	// (会话的队列和信箱).
 	Queue []QueueEntry

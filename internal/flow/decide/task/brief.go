@@ -20,6 +20,10 @@ const (
 	ReasonUnconcluded = "conclusion-missing"
 )
 
+// missingMaterial names the material that tells the architect what the
+// conclusion of the run that was handling the matter lacked.
+const missingMaterial = "conclusion-missing.md"
+
 func taskObject(task ids.ItemID) core.ObjectRef {
 	return core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}
 }
@@ -61,7 +65,10 @@ func lastArchitectSession(s *core.Snapshot, task ids.ItemID) (ids.SessionID, boo
 // origin: the session to resume, when the task has one, and what the start
 // carries, the mailbox and the undelivered answers of the task among it
 // (design-flow "提问、答复、队列和信箱", "启动、恢复和结束会话"). Matter is
-// the origin's text; the entry, when there is one, goes into Carried.
+// the origin's text; the entry, when there is one, goes into Carried, and
+// what the conclusion of the run that took it lacked, when that run is the
+// last one marked as not concluding, into Materials (design-flow "交给
+// architect 的事和它的结论").
 func brief(s *core.Snapshot, task ids.ItemID, origin flow.QueueOrigin, e *core.QueueEntry) core.SessionBrief {
 	b := core.SessionBrief{
 		Purpose:  core.PurposeArchitectWork,
@@ -79,6 +86,9 @@ func brief(s *core.Snapshot, task ids.ItemID, origin flow.QueueOrigin, e *core.Q
 		b.Carried = append(b.Carried, core.CarriedItem{Kind: core.CarriedQueueEntry, No: e.No})
 	}
 	if t := s.Tasks[task]; t != nil {
+		if n := len(t.Unconcluded); e != nil && n > 0 && t.Unconcluded[n-1] == e.Taken && t.Missing != "" {
+			b.Materials = append(b.Materials, core.Material{Name: missingMaterial, Text: t.Missing})
+		}
 		for _, m := range t.Mailbox {
 			b.Carried = append(b.Carried, core.CarriedItem{Kind: core.CarriedMailboxEntry, Mailbox: m.Kind, Since: m.Since})
 		}

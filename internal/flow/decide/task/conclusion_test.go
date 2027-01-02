@@ -225,7 +225,8 @@ func TestTaskConclusionReleasesHolds(t *testing.T) {
 }
 
 // TestTaskConclusionRefused checks that an outcome the matter does not
-// accept leaves the entry, taken by the run, and marks the run.
+// accept leaves the entry, taken by the run, and marks the run with what
+// was missing.
 func TestTaskConclusionRefused(t *testing.T) {
 	r := rules(t, true)
 	q := []core.QueueEntry{taken(3, flow.OriginWritePlan, archRun, unitA)}
@@ -238,19 +239,24 @@ func TestTaskConclusionRefused(t *testing.T) {
 	if !ok || !rec.ArchitectReturned || !slices.Equal(rec.Unconcluded, []ids.RunID{otherRun, archRun}) {
 		t.Errorf("task record %+v, want both unconcluded runs", rec)
 	}
+	if want := "the outcome verify is not a conclusion of this matter"; rec.Missing != want {
+		t.Errorf("missing %q, want %q", rec.Missing, want)
+	}
 	if w := queueWrites(p.Flow); len(w) != 1 || w[0].Entry.No != 3 || w[0].Entry.Taken != archRun {
 		t.Errorf("queue writes %+v, want entry 3 kept for the run", w)
 	}
 }
 
 // TestTaskConclusionMissing checks a conclusion on a matter not handed and a
-// conclusion that lacks what its outcome needs.
+// conclusion that lacks what its outcome needs: the run is marked with what
+// is missing.
 func TestTaskConclusionMissing(t *testing.T) {
 	r := rules(t, true)
 	q := []core.QueueEntry{taken(3, flow.OriginWritePlan, archRun, unitA)}
 	p := conclude(t, r, conclusionSnap(q), conclusionIn("99", kinds.OutcomeChangePlan, nil), unitA, flow.UnitAwaitingPlan)
-	if rec, ok := recordOf(p); !ok || !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) || len(removed(p)) != 0 {
-		t.Errorf("plan %+v, want the run marked and the entry kept", p)
+	if rec, ok := recordOf(p); !ok || !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) || len(removed(p)) != 0 ||
+		rec.Missing != "the result does not conclude the matter the run was given" {
+		t.Errorf("plan %+v, want the run marked with the conclusion missing and the entry kept", p)
 	}
 
 	failed := func(a *kinds.ArchitectResult) {
@@ -262,8 +268,9 @@ func TestTaskConclusionMissing(t *testing.T) {
 	if len(w) != 1 || w[0].Entry.Origin != flow.OriginVerify || w[0].Entry.Taken != archRun || w[0].Removed || w[0].Entry.No != 0 {
 		t.Errorf("queue writes %+v, want a new verify entry handed to the run", w)
 	}
-	if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) {
-		t.Errorf("unconcluded %v, want the run", rec.Unconcluded)
+	if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) ||
+		rec.Missing != "the verification conclusion is missing, or it failed without new units" {
+		t.Errorf("task record %+v, want the run marked with what the check found missing", rec)
 	}
 
 	withUnits := func(a *kinds.ArchitectResult) { failed(a); a.AddUnits = []kinds.NewUnit{{Ref: "u", Title: "u"}} }
@@ -274,7 +281,8 @@ func TestTaskConclusionMissing(t *testing.T) {
 
 	// A state matter the state no longer hands is not handed.
 	p = conclude(t, r, taskSnap(flow.TaskAwaitingUnits, nil), conclusionIn("decompose", kinds.OutcomeBreakdown, nil), "", "")
-	if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) || len(queueWrites(p.Flow)) != 0 {
+	if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) ||
+		rec.Missing != "the result does not conclude the matter the run was given" || len(queueWrites(p.Flow)) != 0 {
 		t.Errorf("plan %+v, want only the mark", p)
 	}
 }
@@ -324,13 +332,15 @@ func TestTaskConclusionEndedUnit(t *testing.T) {
 	}
 	q := []core.QueueEntry{taken(7, flow.OriginNeverMet, archRun, unitA)}
 	s := conclusionSnap(q, coretest.WithUnit(unitA, flow.UnitEnded, coretest.OfTask(theTask)),
-		coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(q...), func(tv *core.TaskView) { tv.Unconcluded = []ids.RunID{otherRun} }))
+		coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(q...), func(tv *core.TaskView) {
+			tv.Unconcluded, tv.Missing = []ids.RunID{otherRun}, "the matter 7 is not concluded"
+		}))
 	p := conclude(t, r, s, conclusionIn("7", kinds.OutcomeCancel, nil), unitA, flow.UnitEnded)
 	if len(removed(p)) != 1 || len(p.Ledger) != 0 {
 		t.Errorf("plan %+v, want the entry taken out and no rule run", p)
 	}
-	if rec, ok := recordOf(p); !ok || !rec.ArchitectReturned || len(rec.Unconcluded) != 0 {
-		t.Errorf("task record %+v, %v, want returned with the marks cleared", rec, ok)
+	if rec, ok := recordOf(p); !ok || !rec.ArchitectReturned || len(rec.Unconcluded) != 0 || rec.Missing != "" {
+		t.Errorf("task record %+v, %v, want returned with the marks and what was missing cleared", rec, ok)
 	}
 }
 
@@ -355,8 +365,8 @@ func TestTaskConclusionOtherMatter(t *testing.T) {
 		if w := queueWrites(p.Flow); len(w) != 1 || w[0].Entry.No != 3 || w[0].Entry.Taken != archRun {
 			t.Errorf("route %q: queue writes %+v, want entry 3 handed back to the run", unit, w)
 		}
-		if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) {
-			t.Errorf("route %q: unconcluded %v, want the run", unit, rec.Unconcluded)
+		if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) || rec.Missing != "the result does not conclude the matter the run was given" {
+			t.Errorf("route %q: task record %+v, want the run marked with the conclusion missing", unit, rec)
 		}
 	}
 }
@@ -364,7 +374,8 @@ func TestTaskConclusionOtherMatter(t *testing.T) {
 // TestTaskConclusionCheck checks that the dispatcher takes from the matter's
 // check, not from the plans the result carries, which units the conclusion
 // changes the plan of, and that a conclusion the check finds lacking is
-// handed back with the entry and the hold left.
+// handed back with the entry and the hold left, the run marked with what the
+// check found missing.
 func TestTaskConclusionCheck(t *testing.T) {
 	const row = "design-flow#交给 architect 的事和它的结论|依赖或等待不会满足"
 	marker := port.RecordEvent{Item: unitB, Payload: port.Reopened{}}
@@ -418,6 +429,9 @@ func TestTaskConclusionCheck(t *testing.T) {
 				if len(removed(p)) != 0 || len(w) != 1 || w[0].Entry.No != 7 || w[0].Entry.Taken != archRun || !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) {
 					t.Errorf("plan %+v, want entry 7 handed back to the run and the run marked", p)
 				}
+				if rec.Missing != tc.missing {
+					t.Errorf("missing %q, want the check's %q", rec.Missing, tc.missing)
+				}
 				if len(p.Ledger) != 0 {
 					t.Errorf("ledger writes %+v, want none: the hold stays and the rule does not run", p.Ledger)
 				}
@@ -448,19 +462,22 @@ func TestTaskConclusionNoRule(t *testing.T) {
 }
 
 // TestTaskRehand checks the exported re-hand: the entry stays with the run
-// and the run is marked once.
+// and the run is marked once, with what was missing.
 func TestTaskRehand(t *testing.T) {
 	q := []core.QueueEntry{entry(3, flow.OriginWritePlan, 1, unitA)}
 	s := conclusionSnap(q)
-	f := task.Rehand(s, theTask, q[0], archRun)
+	f := task.Rehand(s, theTask, q[0], archRun, "the plan is missing")
 	if len(f.Flow) != 2 {
 		t.Fatalf("flow writes %+v", f.Flow)
 	}
 	if w := queueWrites(f.Flow); len(w) != 1 || w[0].Entry.Taken != archRun || w[0].Entry.No != 3 {
 		t.Errorf("queue writes %+v", w)
 	}
+	if rec, ok := recordOf(core.Plan{Flow: f.Flow}); !ok || rec.Missing != "the plan is missing" {
+		t.Errorf("task record %+v, want what was missing beside the mark", rec)
+	}
 	s.Tasks[theTask].Unconcluded = []ids.RunID{archRun}
-	f = task.Rehand(s, theTask, q[0], archRun)
+	f = task.Rehand(s, theTask, q[0], archRun, "")
 	for _, w := range f.Flow {
 		if rec, ok := w.(core.TaskRecordWrite); ok && !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) {
 			t.Errorf("unconcluded %v, want the run once", rec.Unconcluded)
@@ -481,7 +498,7 @@ func TestTaskRehandAtLimit(t *testing.T) {
 		coretest.WithSession(architect, port.SessionKindArchitect, taskObj, func(v *core.SessionView) { v.InvalidRuns = 2 }),
 		coretest.WithSessionRun(architect, archRun),
 	}
-	f := task.Rehand(conclusionSnap(q, atLimit...), theTask, q[0], archRun)
+	f := task.Rehand(conclusionSnap(q, atLimit...), theTask, q[0], archRun, "")
 	if got := stallWrites(f.Flow); len(got) != 0 {
 		t.Errorf("stalls %+v at the limit, want none", got)
 	}

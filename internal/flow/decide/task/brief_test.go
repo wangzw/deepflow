@@ -1,11 +1,14 @@
 package task_test
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/decide/task"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -58,6 +61,34 @@ func TestTaskBriefRoundTrip(t *testing.T) {
 	}
 	if got := reason(port.OutcomeValidResult); got != "conclusion-missing" {
 		t.Errorf("after a result: %q", got)
+	}
+}
+
+// TestTaskBriefCarriesMissing checks that the resume handing back an entry
+// whose run returned without concluding it carries what the conclusion
+// lacked as a material, and that a resume after a run the text is not about,
+// or with no text written, carries none.
+func TestTaskBriefCarriesMissing(t *testing.T) {
+	const lacked = "the conclusion adds units and the result has none"
+	brief := func(marked []ids.RunID, missing string, kind port.OutcomeKind) core.SessionBrief {
+		e := taken(9, flow.OriginEngineerStuck, archRun, unitA)
+		s := taskSnap(flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(e), func(tv *core.TaskView) { tv.Unconcluded, tv.Missing = marked, missing }},
+			withSession(), coretest.WithSessionRun(architect, archRun, func(r *core.RunView) { r.Ended = true; r.Outcome = &port.Outcome{Kind: kind} }))
+		n, _, err := rules(t, true).NextStep(s, taskObj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decoded(t, n)
+	}
+	b := brief([]ids.RunID{otherRun, archRun}, lacked, port.OutcomeValidResult)
+	if want := []core.Material{{Name: "conclusion-missing.md", Text: lacked}}; !slices.Equal(b.Materials, want) || b.Reason != task.ReasonUnconcluded {
+		t.Errorf("brief %+v, want reason %s and materials %+v", b, task.ReasonUnconcluded, want)
+	}
+	if b := brief([]ids.RunID{otherRun}, lacked, port.OutcomeStopped); len(b.Materials) != 0 {
+		t.Errorf("after a stop, with the text about an earlier run: materials %+v, want none", b.Materials)
+	}
+	if b := brief([]ids.RunID{archRun}, "", port.OutcomeValidResult); len(b.Materials) != 0 {
+		t.Errorf("with no text written: materials %+v, want none", b.Materials)
 	}
 }
 

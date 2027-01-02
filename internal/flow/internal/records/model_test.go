@@ -168,7 +168,7 @@ func TestModelApplyMatchesStore(t *testing.T) {
 			Revisit:   &core.Revisit{Key: "revisit/unit-a", At: at(60), Run: "run-a", Submission: "submission-a", Resumes: 1, First: at(55)},
 			Concluded: "session-a",
 		}},
-		core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true, Unconcluded: []ids.RunID{"run-u", "run-v"}},
+		core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true, Unconcluded: []ids.RunID{"run-u", "run-v"}, Missing: "the plan is missing"},
 		core.TrainRecordWrite{Unit: "unit-a", Record: core.TrainRecord{
 			Approval: "approval-a", Hold: core.TrainHoldNone, Unboard: core.UnboardNone, Worktree: core.WorktreeWithTrain,
 		}},

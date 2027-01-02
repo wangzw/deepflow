@@ -524,7 +524,10 @@ type TaskRecord struct {
 	// UnconcludedRuns are the runs of the architect that returned a valid
 	// result without concluding the matter they were given, oldest first.
 	UnconcludedRuns []ids.RunID `gorm:"serializer:flowjson"`
-	UpdatedAt       time.Time   `gorm:"autoUpdateTime:false"`
+	// UnconcludedMissing is what the conclusion of the last of
+	// UnconcludedRuns lacked, empty when no text was written.
+	UnconcludedMissing string
+	UpdatedAt          time.Time `gorm:"autoUpdateTime:false"`
 }
 
 // PendingReturn is a return waiting for its check.

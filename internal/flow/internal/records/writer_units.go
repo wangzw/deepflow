@@ -239,7 +239,7 @@ func (a *applier) taskRecord(w core.TaskRecordWrite) error {
 	}
 	return a.repo.PutTaskRecord(a.ctx, a.tx, store.TaskRecord{
 		Project: a.project, Task: w.Task, ArchitectReturned: w.ArchitectReturned,
-		UnconcludedRuns: slices.Clone(w.Unconcluded), UpdatedAt: a.at,
+		UnconcludedRuns: slices.Clone(w.Unconcluded), UnconcludedMissing: w.Missing, UpdatedAt: a.at,
 	})
 }
 
