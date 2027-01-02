@@ -32,9 +32,11 @@ type Blockers struct {
 	Advancing bool
 	// DispatchStopped says a stop of dispatch is in force.
 	DispatchStopped bool
-	// Running says a run of the object's sessions has not ended: the unit's
-	// engineer or review, the task's architect, the report's triage session,
-	// the project's dispatcher.
+	// Running says a run of the object's sessions has not ended, or the
+	// object's run state says the engine has not processed the run's outcome:
+	// the unit's engineer or review, the task's architect, the report's
+	// triage session, the project's dispatcher. The snapshot holds no run
+	// state for the dispatcher.
 	Running bool
 }
 
@@ -58,7 +60,7 @@ func Conditions(s *core.Snapshot, object core.ObjectRef) Blockers {
 		b.CancelUnboard = u.Flow.Train != nil && u.Flow.Train.Unboard != core.UnboardNone &&
 			u.Flow.Train.UnboardFor == port.UnboardReasonCancel
 		b.Advancing = u.Flow.Advancing != nil
-		b.Running = running(s, object, port.SessionKindEngineer, port.SessionKindReviewer)
+		b.Running = running(s, object, u.Flow.Run, port.SessionKindEngineer, port.SessionKindReviewer)
 	case core.ObjectTask:
 		id := ids.ItemID(object.ID)
 		t := s.Tasks[id]
@@ -71,21 +73,27 @@ func Conditions(s *core.Snapshot, object core.ObjectRef) Blockers {
 		b.Held = len(Holds(s, id).Except(flow.HoldUserPause)) > 0
 		b.TaskPaused = core.UserPaused(s, object)
 		b.Advancing = t.Advancing != nil
-		b.Running = running(s, object, port.SessionKindArchitect)
+		b.Running = running(s, object, t.Run, port.SessionKindArchitect)
 	case core.ObjectReport:
 		r := s.Reports[ids.ReportID(object.ID)]
-		b.Advancing = r != nil && r.Advancing != nil
-		b.Running = running(s, object, port.SessionKindTriager)
+		var state flow.RunState
+		if r != nil {
+			b.Advancing, state = r.Advancing != nil, r.Run
+		}
+		b.Running = running(s, object, state, port.SessionKindTriager)
 	case core.ObjectProject:
 		b.Advancing = s.ProjectView.Advancing != nil
-		b.Running = running(s, object, port.SessionKindDispatcher)
+		b.Running = running(s, object, flow.RunNone, port.SessionKindDispatcher)
 	}
 	return b
 }
 
-// running reports whether a run of a session of one of roles on o has not
-// ended.
-func running(s *core.Snapshot, o core.ObjectRef, roles ...port.SessionKind) bool {
+// running reports whether state, the run state of o, is running or
+// stop-requested, or a run of a session of one of roles on o has not ended.
+func running(s *core.Snapshot, o core.ObjectRef, state flow.RunState, roles ...port.SessionKind) bool {
+	if state == flow.RunRunning || state == flow.RunStopRequested {
+		return true
+	}
 	for _, r := range s.RunsOf(o) {
 		if v := s.Sessions[r.Session]; v != nil && slices.Contains(roles, v.Role) {
 			return true

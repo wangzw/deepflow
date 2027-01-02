@@ -60,6 +60,17 @@ func running(session ids.SessionID, role port.SessionKind, o core.ObjectRef, edi
 	}
 }
 
+// endedRun returns the options of a session of role on o whose run ended.
+func endedRun(session ids.SessionID, role port.SessionKind, o core.ObjectRef) []coretest.Option {
+	return running(session, role, o, func(r *core.RunView) { r.Ended = true })
+}
+
+func taskRun(state flow.RunState) coretest.TaskEdit { return func(t *core.TaskView) { t.Run = state } }
+
+func reportRun(state flow.RunState) func(*core.ReportView) {
+	return func(r *core.ReportView) { r.Run = state }
+}
+
 // atLimit returns the options of a session of role on o that reached the
 // limit of runs without a valid result.
 func atLimit(session ids.SessionID, role port.SessionKind, o core.ObjectRef) []coretest.Option {
@@ -247,6 +258,24 @@ var otherCases = []preCase{
 			running("s-a", port.SessionKindArchitect, taskRef, func(r *core.RunView) { r.StopAsked = true })),
 		taskRef, core.ActionStartArchitect, false,
 	},
+	{
+		"architect's run ended, outcome not processed",
+		opts([]coretest.Option{coretest.WithTask(task, flow.TaskDecomposing, taskRun(flow.RunRunning))},
+			endedRun("s-a", port.SessionKindArchitect, taskRef)),
+		taskRef, core.ActionStartArchitect, false,
+	},
+	{
+		"architect's run ended, stop not processed",
+		opts([]coretest.Option{coretest.WithTask(task, flow.TaskVerifying, taskRun(flow.RunStopRequested))},
+			endedRun("s-a", port.SessionKindArchitect, taskRef)),
+		taskRef, core.ActionStartArchitect, false,
+	},
+	{
+		"architect's run ended, outcome processed",
+		opts([]coretest.Option{coretest.WithTask(task, flow.TaskDecomposing, taskRun(flow.RunNone))},
+			endedRun("s-a", port.SessionKindArchitect, taskRef)),
+		taskRef, core.ActionStartArchitect, true,
+	},
 	{"task paused", []coretest.Option{pausedTask}, taskRef, core.ActionStartArchitect, false},
 	{
 		"task's project paused",
@@ -287,6 +316,18 @@ var otherCases = []preCase{
 		running("s-t", port.SessionKindTriager, reportRef)), reportRef, core.ActionStartTriage, false},
 	{"triage running, check", opts([]coretest.Option{coretest.WithReport(report, flow.ReportTriaging)},
 		running("s-t", port.SessionKindTriager, reportRef)), reportRef, core.ActionCheckTriageConclusion, false},
+	{
+		"triage's run ended, outcome not processed",
+		opts([]coretest.Option{coretest.WithReport(report, flow.ReportTriaging, reportRun(flow.RunRunning))},
+			endedRun("s-t", port.SessionKindTriager, reportRef)),
+		reportRef, core.ActionStartTriage, false,
+	},
+	{
+		"triage's run ended, outcome processed",
+		opts([]coretest.Option{coretest.WithReport(report, flow.ReportTriaging, reportRun(flow.RunNone))},
+			endedRun("s-t", port.SessionKindTriager, reportRef)),
+		reportRef, core.ActionStartTriage, true,
+	},
 	{
 		"report's project paused, check",
 		[]coretest.Option{coretest.WithReport(report, flow.ReportTriaging), pausedProject},
@@ -355,6 +396,9 @@ func TestMayAdvance(t *testing.T) {
 	}{
 		{"task's end", []coretest.Option{decomposing}, taskRef, true},
 		{"task's end, architect running", opts([]coretest.Option{decomposing}, running("s-a", port.SessionKindArchitect, taskRef)), taskRef, false},
+		{"task's end, architect's outcome not processed", opts([]coretest.Option{
+			coretest.WithTask(task, flow.TaskDecomposing, taskRun(flow.RunRunning)),
+		}, endedRun("s-a", port.SessionKindArchitect, taskRef)), taskRef, false},
 		{"task's end, task paused", []coretest.Option{pausedTask}, taskRef, false},
 		{"task's end, project paused", []coretest.Option{decomposing, pausedProject}, taskRef, false},
 		{"task's end, dispatch stopped", []coretest.Option{decomposing, dispatchStop}, taskRef, true},
@@ -422,6 +466,12 @@ func TestConditions(t *testing.T) {
 			unitRef,
 			stop.Blockers{Running: true},
 		},
+		{
+			"unit, engineer's outcome not processed", opts(unitIn(flow.UnitImplementing, coretest.WithRun(flow.RunRunning)),
+				endedRun("s-e", port.SessionKindEngineer, unitRef)),
+			unitRef,
+			stop.Blockers{Running: true},
+		},
 		{"unit ended", unitIn(flow.UnitEnded), unitRef, stop.Blockers{Ended: true}},
 		{"unit the snapshot lacks", nil, unitRef, stop.Blockers{Ended: true}},
 		{
@@ -432,6 +482,14 @@ func TestConditions(t *testing.T) {
 			stop.Blockers{Held: true, TaskPaused: true, Advancing: true, Running: true},
 		},
 		{"task paused only", []coretest.Option{pausedTask}, taskRef, stop.Blockers{TaskPaused: true}},
+		{
+			"task, architect's stop not processed", opts([]coretest.Option{coretest.WithTask(task, flow.TaskVerifying,
+				taskRun(flow.RunStopRequested))}, endedRun("s-a", port.SessionKindArchitect, taskRef)),
+			taskRef,
+			stop.Blockers{Running: true},
+		},
+		{"report, triage's outcome not processed", opts([]coretest.Option{coretest.WithReport(report, flow.ReportTriaging,
+			reportRun(flow.RunRunning))}, endedRun("s-t", port.SessionKindTriager, reportRef)), reportRef, stop.Blockers{Running: true}},
 		{"task ended", []coretest.Option{coretest.WithTask(task, flow.TaskEnded)}, taskRef, stop.Blockers{Ended: true}},
 		{"report", opts([]coretest.Option{coretest.WithReport(report, flow.ReportTriaging, reportAdvancing)},
 			running("s-t", port.SessionKindTriager, reportRef)), reportRef, stop.Blockers{Advancing: true, Running: true}},
