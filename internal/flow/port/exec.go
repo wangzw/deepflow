@@ -458,7 +458,8 @@ type Exec interface {
 	// DestroySandbox destroys a sandbox.
 	DestroySandbox(ctx context.Context, id ids.SandboxID) error
 	// DestroyProjectSandbox destroys the project's dedicated sandbox that is
-	// not yet destroyed; it returns nil when there is none.
+	// not yet destroyed and that the sandbox backend still has; one the
+	// backend has lost is not destroyed. It returns nil when there is none.
 	DestroyProjectSandbox(ctx context.Context, project ids.ProjectID) error
 
 	// StartStep starts a script step; the same key returns the same StepStart.
