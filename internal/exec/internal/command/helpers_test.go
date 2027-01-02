@@ -22,14 +22,15 @@ import (
 // recordingSandboxes is the sandbox double with every Run spec kept, Env included, Run held back
 // while a gate is set, a Run interrupted after the command is recorded while cut is set, every
 // Commands call counted and failing with lookupErr while it is set (those failures counted too), else
-// as unreachable while lookupDown is set, every Output call kept with its outcome, and the answers of
-// Command changed per command.
+// as unreachable while lookupDown is set, every Output call kept with its outcome and held back while
+// outputGate is set, and the answers of Command changed per command.
 type recordingSandboxes struct {
 	*sandboxfake.Fake
 
 	mu             sync.Mutex
 	specs          []sandbox.CommandSpec
 	gate           chan struct{}
+	outputGate     chan struct{}
 	cut            error
 	lookups        int
 	lookupFailures int
@@ -68,11 +69,29 @@ type outputCall struct {
 }
 
 func (r *recordingSandboxes) Output(ctx context.Context, id string, q sandbox.OutputQuery) (sandbox.OutputReader, error) {
+	r.mu.Lock()
+	gate := r.outputGate
+	r.mu.Unlock()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	rd, err := r.Fake.Output(ctx, id, q)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.outputs = append(r.outputs, outputCall{command: id, query: q, opened: err == nil})
 	return rd, err
+}
+
+// holdOutput makes Output wait until the returned channel is closed.
+func (r *recordingSandboxes) holdOutput() chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.outputGate = make(chan struct{})
+	return r.outputGate
 }
 
 // outputCalls returns the Output calls made for the backend command.

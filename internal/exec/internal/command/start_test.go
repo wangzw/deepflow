@@ -422,10 +422,13 @@ func TestRelaunchLooksUpByKey(t *testing.T) {
 		if n := r.fake.ExpireStartGrace(); n != 1 {
 			t.Fatalf("%d commands judged lost, want 1", n)
 		}
+		// Held output keeps the end of the lost command from being recorded before Relaunch answers.
+		release := r.sb.holdOutput()
 		res, err := r.svc.Relaunch(r.ctx, rec.ID)
 		if err != nil || !res.Unknown || res.State != exec.CommandStarting || res.Cause == nil {
 			t.Fatalf("Relaunch: %+v, %v; want unknown, starting", res, err)
 		}
+		close(release)
 		tracked(t, r, rec.ID, cmd.ID)
 	})
 
@@ -451,10 +454,14 @@ func TestRelaunchLooksUpByKey(t *testing.T) {
 			r, rec := setup(t)
 			cmd := sentBefore(t, r, rec)
 			a.refuse(r)
+			// Held output keeps the end of a command the refusal ended from being recorded before Relaunch
+			// answers.
+			release := r.sb.holdOutput()
 			res, err := r.svc.Relaunch(r.ctx, rec.ID)
 			if err != nil || res.ID != rec.ID || !res.Unknown || res.State != exec.CommandStarting || res.Cause == nil {
 				t.Fatalf("Relaunch: %+v, %v; want %s unknown, starting", res, err, rec.ID)
 			}
+			close(release)
 			tracked(t, r, rec.ID, cmd.ID)
 		})
 
