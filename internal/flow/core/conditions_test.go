@@ -188,7 +188,8 @@ func TestDispatchAllows(t *testing.T) {
 
 // TestDispatchAllowsTrial checks that the object a retry dispatched passes
 // for the kinds that start a session while the stop that named it is in
-// force, and that no other object does.
+// force, that no other object does, and that while the platform token is
+// invalid not even the trial does.
 func TestDispatchAllowsTrial(t *testing.T) {
 	trialAt := cdNow
 	withTrial := func(trial *core.ObjectRef) coretest.Option {
@@ -204,6 +205,9 @@ func TestDispatchAllowsTrial(t *testing.T) {
 		return coretest.NewSnapshot(cdProject, cdNow, withTrial(trial),
 			coretest.WithUnit(cdUnit, flow.UnitImplementing), coretest.WithTask(cdTask, flow.TaskAwaitingUnits))
 	}
+	token := coretest.NewSnapshot(cdProject, cdNow, withTrial(&cdUnitRef), coretest.WithProjectView(func(p *core.ProjectView) {
+		p.DispatchStops = append(p.DispatchStops, core.DispatchStop{Reason: flow.DispatchStopPlatformToken, Since: cdNow})
+	}), coretest.WithUnit(cdUnit, flow.UnitImplementing), coretest.WithTask(cdTask, flow.TaskAwaitingUnits))
 	otherUnit := core.ObjectRef{Kind: core.ObjectUnit, ID: "0190a0b2-0000-7000-8000-000000000c09"}
 	for _, k := range core.ActionKind("").Values() {
 		if !k.Props().StartsSession {
@@ -211,6 +215,9 @@ func TestDispatchAllowsTrial(t *testing.T) {
 		}
 		if got := core.DispatchAllows(snap(&cdUnitRef), cdUnitRef, k); !got {
 			t.Errorf("trial unit: DispatchAllows(%s) = false", k)
+		}
+		if got := core.DispatchAllows(token, cdUnitRef, k); got {
+			t.Errorf("trial unit while the platform token is invalid: DispatchAllows(%s) = true", k)
 		}
 		if got := core.DispatchAllows(snap(&cdUnitRef), otherUnit, k); got {
 			t.Errorf("another unit: DispatchAllows(%s) = true", k)

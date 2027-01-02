@@ -12,7 +12,8 @@ var project = core.ObjectRef{Kind: core.ObjectProject}
 
 // Allows reports whether dispatch stops hold back an action of kind k about
 // object: false when a stop is in force, k starts or resumes a session and
-// object is not the one a retry dispatched.
+// object is not the one a retry dispatched, or the platform token is
+// invalid.
 func Allows(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
 	return core.DispatchAllows(s, object, k)
 }

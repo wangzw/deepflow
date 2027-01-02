@@ -74,14 +74,18 @@ func userPauseOpen(holds []port.Hold) bool {
 // DispatchAllows reports whether no stop of dispatch holds back an action of
 // kind k about object: while any stop is in force it is false for a kind that
 // starts or resumes a session, export-and-check-fix included, except about
-// the object a retry dispatched (the trial of a stop), and for
-// prepare-worktree about a unit awaiting its start.
+// the object a retry dispatched (the trial of a stop) while the platform
+// token is not invalid, and for prepare-worktree about a unit awaiting its
+// start.
 func DispatchAllows(s *Snapshot, object ObjectRef, k ActionKind) bool {
 	stops := s.ProjectView.DispatchStops
 	if len(stops) == 0 {
 		return true
 	}
 	if k.Props().StartsSession {
+		if slices.ContainsFunc(stops, func(d DispatchStop) bool { return d.Reason == flow.DispatchStopPlatformToken }) {
+			return false
+		}
 		return slices.ContainsFunc(stops, func(d DispatchStop) bool { return d.Trial != nil && *d.Trial == object })
 	}
 	if k == ActionPrepareWorktree && object.Kind == ObjectUnit {
