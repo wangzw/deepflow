@@ -326,7 +326,9 @@ func (q *queue) front() int {
 // entry, merging the waiting collations into a collation, or resumes the
 // session working on it, with the queue as the start leaves it; or, with no
 // action, why the queue waits. The front entry may be one this step formed,
-// which the start names by its batches, as it has no number yet.
+// which the start names by its batches, as it has no number yet. A
+// dispatcher run is in flight while agent shows it running or its outcome is
+// still to be processed.
 func (q *queue) start(s *core.Snapshot) (*core.Action, *queue, core.WaitReason) {
 	i := q.front()
 	switch {
@@ -334,7 +336,7 @@ func (q *queue) start(s *core.Snapshot) (*core.Action, *queue, core.WaitReason) 
 		return nil, nil, ""
 	case s.ProjectView.Advancing != nil:
 		return nil, nil, "dispatcher-starting"
-	case slices.ContainsFunc(s.RunsOf(projectRef), func(r core.RunView) bool {
+	case s.ProjectView.DispatcherRun != "" || slices.ContainsFunc(s.RunsOf(projectRef), func(r core.RunView) bool {
 		v := s.Sessions[r.Session]
 		return v != nil && v.Role == port.SessionKindDispatcher
 	}):

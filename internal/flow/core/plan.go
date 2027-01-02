@@ -72,11 +72,11 @@ type StallNote struct {
 // stall plan carries a write, a bound write or an action; when a write is
 // nil; when a TimerWrite's Payload is set and is not one JSON value; when a
 // StallWrite fails StallWrite.Validate; when a RequirementWrite registers a
-// requirement without Control; when a bound write sets both or neither of
-// its functions, names a ledger write the plan does not have or is listed
-// after a bound write with a larger After; when an action fails
-// Action.Validate; or when two advancing actions are about one object of one
-// project.
+// requirement without Control; when a DispatcherRunWrite names no run; when
+// a bound write sets both or neither of its functions, names a ledger write
+// the plan does not have or is listed after a bound write with a larger
+// After; when an action fails Action.Validate; or when two advancing actions
+// are about one object of one project.
 func (p Plan) Validate() error {
 	if err := validRow(p.Row); err != nil {
 		return err
@@ -147,6 +147,10 @@ func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
 		case RequirementWrite:
 			if w.Spec != nil && w.Control == "" {
 				return invalid("requirement write %d registers %s without its control", i, w.Requirement)
+			}
+		case DispatcherRunWrite:
+			if w.Run == "" {
+				return invalid("dispatcher run write %d names no run", i)
 			}
 		}
 	}
@@ -391,6 +395,16 @@ type DispatcherWrite struct {
 	Settled bool
 }
 
+// DispatcherRunWrite records Run as the project's dispatcher run, whose
+// start's result has been processed and whose outcome has not, or with
+// Processed records Run as the last dispatcher run whose outcome has been
+// processed and removes it as the dispatcher run when it is that (row
+// 调度的队列).
+type DispatcherRunWrite struct {
+	Run       ids.RunID
+	Processed bool
+}
+
 // FaultWrite puts the current fault of Branch, or with Ended removes it once
 // the branch has recovered (row 目标分支故障).
 type FaultWrite struct {
@@ -420,6 +434,7 @@ func (TimerWrite) flowWrite()         {}
 func (StallWrite) flowWrite()         {}
 func (BatchWrite) flowWrite()         {}
 func (DispatcherWrite) flowWrite()    {}
+func (DispatcherRunWrite) flowWrite() {}
 func (FaultWrite) flowWrite()         {}
 
 // WaitReason is why an object waits instead of advancing, a stable text

@@ -511,6 +511,13 @@ type ProjectView struct {
 	// Advanced is the number of advancing actions ever recorded about the
 	// project (动作记录).
 	Advanced int
+	// DispatcherRun is the run of a dispatcher session whose start's result
+	// has been processed and whose outcome has not, empty when there is none
+	// (调度的队列).
+	DispatcherRun ids.RunID
+	// ProcessedDispatcherRun is the last dispatcher run whose outcome has
+	// been processed, empty before the first (调度的队列).
+	ProcessedDispatcherRun ids.RunID
 	// DispatcherQueue are the entries of the dispatcher queue not settled,
 	// in the order they were queued (调度的队列).
 	DispatcherQueue []DispatcherEntry

@@ -246,7 +246,7 @@ func touched(w FlowWrite) ([]ObjectRef, bool) {
 		return objs, !slices.ContainsFunc(objs, func(o ObjectRef) bool { return o.Kind == ObjectUnit || o.Kind == ObjectTask })
 	case ReportWrite:
 		return []ObjectRef{{Kind: ObjectReport, ID: string(w.Record.ID)}}, false
-	case DispatcherWrite:
+	case DispatcherWrite, DispatcherRunWrite:
 		return []ObjectRef{{Kind: ObjectProject}}, false
 	case BatchWrite:
 		objs := []ObjectRef{{Kind: ObjectProject}}

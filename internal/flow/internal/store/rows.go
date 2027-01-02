@@ -190,6 +190,13 @@ type dispatchEntryRow struct {
 
 func (dispatchEntryRow) TableName() string { return "flow_dispatch_queue" }
 
+type dispatcherRunRow struct {
+	tenant.Model
+	DispatcherRun
+}
+
+func (dispatcherRunRow) TableName() string { return "flow_dispatcher_runs" }
+
 type branchFaultRow struct {
 	tenant.Model
 	BranchFault

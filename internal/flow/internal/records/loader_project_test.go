@@ -279,7 +279,9 @@ func TestLoadServiceLevel(t *testing.T) {
 
 // TestLoadProjectPlanFields checks that a batch is read back with its run,
 // reasons, notes and interface list version, the task's member row kept out of the
-// members, and that an entry running is read as running.
+// members, that an entry running is read as running, and that the project's
+// dispatcher run and the last run processed are read in every scope, another
+// project's left out.
 func TestLoadProjectPlanFields(t *testing.T) {
 	r := open(t)
 	batch := core.Batch{
@@ -291,12 +293,22 @@ func TestLoadProjectPlanFields(t *testing.T) {
 		},
 	}
 	entry := core.DispatcherEntry{Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: at(4), Running: true}
-	r.apply(at(5), core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: entry})
+	r.apply(at(5), core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: entry},
+		core.DispatcherRunWrite{Run: "run-p", Processed: true}, core.DispatcherRunWrite{Run: "run-e"})
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		return r.w.Write(ctx, tx, otherProject, core.DispatcherRunWrite{Run: "run-o"}, at(5))
+	})
+	if err != nil {
+		t.Fatalf("Write of another project's dispatcher run: %v", err)
+	}
 	batch.No, entry.No = 1, 1
 
 	s := r.loadIn(project, ledgerItems{}.port(), agentRuns(), branches(), core.Scope{})
 	sameJSON(t, "batches", s.ProjectView.Batches, []core.Batch{batch})
 	sameJSON(t, "dispatcher queue", s.ProjectView.DispatcherQueue, []core.DispatcherEntry{entry})
+	if p := s.ProjectView; p.DispatcherRun != "run-e" || p.ProcessedDispatcherRun != "run-p" {
+		t.Errorf("dispatcher run %q, last processed %q; want run-e and run-p", p.DispatcherRun, p.ProcessedDispatcherRun)
+	}
 }
 
 // TestLoadHeldDeliveries checks that the project's held deliveries are read

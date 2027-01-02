@@ -120,6 +120,7 @@ func TestDecidedObjectAndChanged(t *testing.T) {
 		{write: core.StallWrite{Object: unitRef(decA), Affected: []core.ObjectRef{taskRef(decTask)}}, items: []ids.ItemID{decA, decTask}},
 		{write: core.ReportWrite{Record: core.ReportView{ID: decR1}}, reports: []ids.ReportID{decR1}},
 		{write: core.DispatcherWrite{}, dispatcher: true},
+		{write: core.DispatcherRunWrite{Run: testRun}, dispatcher: true},
 		{
 			write:      core.BatchWrite{Batch: core.Batch{Task: decTask, Members: []flow.BatchUnit{{Unit: decA}, {Unit: decB}}, Failed: []ids.ItemID{decA}}},
 			items:      []ids.ItemID{decA, decB, decTask},

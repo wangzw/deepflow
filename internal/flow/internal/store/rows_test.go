@@ -243,6 +243,9 @@ func TestRowsRoundTrip(t *testing.T) {
 			Project: project, No: 3, Kind: "compare", TargetBranch: "main", Batches: []int64{3, 1},
 			Session: ids.New[ids.SessionID](), CreatedAt: tm(1), StartedAt: tp(2), SettledAt: tp(3), Outcome: "done",
 		})
+	checkEmbedded[DispatcherRun, dispatcherRunRow](t, h,
+		DispatcherRun{Project: ids.New[ids.ProjectID](), Run: ids.New[ids.RunID]()},
+		DispatcherRun{Project: project, Run: ids.New[ids.RunID](), Processed: ids.New[ids.RunID](), RecordedAt: tm(1)})
 	checkEmbedded[BranchFault, branchFaultRow](t, h,
 		BranchFault{Project: project, TargetBranch: "b"},
 		BranchFault{Project: project, TargetBranch: "a", Evidence: raw(""), Cause: raw(""), RepairUnits: []ids.ItemID{}},

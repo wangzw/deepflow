@@ -399,6 +399,30 @@ func (a *applier) dispatcher(w core.DispatcherWrite) error {
 	return a.repo.PutDispatchEntry(a.ctx, a.tx, d)
 }
 
+// dispatcherRun records the project's dispatcher run, or the last run whose
+// outcome was processed and that run no longer as the dispatcher run, the
+// record's other run kept, at the decision's instant.
+func (a *applier) dispatcherRun(w core.DispatcherRunWrite) error {
+	stored, err := a.repo.DispatcherRuns(a.ctx, a.tx, []ids.ProjectID{a.project})
+	if err != nil {
+		return err
+	}
+	r := store.DispatcherRun{Project: a.project}
+	for _, s := range stored {
+		r = s
+	}
+	switch {
+	case !w.Processed:
+		r.Run = w.Run
+	case r.Run == w.Run:
+		r.Run, r.Processed = "", w.Run
+	default:
+		r.Processed = w.Run
+	}
+	r.RecordedAt = a.at
+	return a.repo.PutDispatcherRun(a.ctx, a.tx, r)
+}
+
 func (a *applier) fault(w core.FaultWrite) error {
 	if w.Ended {
 		return a.repo.DeleteBranchFault(a.ctx, a.tx, a.project, w.Branch)

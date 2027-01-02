@@ -100,6 +100,13 @@ func (s *Store) DispatchEntries(ctx context.Context, tx *gorm.DB, f DispatchFilt
 		})
 }
 
+// DispatcherRuns returns the dispatcher runs of projects, a list that works as
+// UnitFilter.Projects does, by project.
+func (s *Store) DispatcherRuns(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) ([]DispatcherRun, error) {
+	return list(ctx, s, tx, "dispatcher runs", func(r dispatcherRunRow) DispatcherRun { return r.DispatcherRun },
+		func(q *gorm.DB) *gorm.DB { return in(q, "project_id", projects).Order("project_id") })
+}
+
 // BranchFaults returns the target branch faults of projects, a list that works
 // as UnitFilter.Projects does, by project and then target branch.
 func (s *Store) BranchFaults(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) ([]BranchFault, error) {

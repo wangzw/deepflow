@@ -23,7 +23,7 @@ func collated(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	if !ok || res == nil {
 		return core.Plan{Row: row, Verdict: core.VerdictDiscard}
 	}
-	var w writes
+	w := writes{flow: runProcessed(r)}
 	end := []core.Action{core.EndSessionAction(s.Project, r.Session)}
 	i := entryOfRun(s, r)
 	if i < 0 || s.ProjectView.DispatcherQueue[i].Kind != flow.DispatcherCollation {
@@ -43,6 +43,7 @@ func collated(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 		for _, b := range batches {
 			w.flow = append(w.flow, core.BatchWrite{Batch: b})
 		}
+		w.flow = append(w.flow, sessionMarked(s, r, i)...)
 		return w.plan(row)
 	}
 	for _, b := range batches {
@@ -145,7 +146,7 @@ func stopped(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	if !ok {
 		return core.Plan{Row: row, Verdict: core.VerdictDiscard}
 	}
-	w := writes{flow: core.RunStallsCleared(projectRef, r.Run)}
+	w := writes{flow: append(core.RunStallsCleared(projectRef, r.Run), runProcessed(r)...)}
 	if i := entryOfRun(s, r); i >= 0 {
 		e := s.ProjectView.DispatcherQueue[i]
 		e.Running, e.Session = false, ""
@@ -156,10 +157,34 @@ func stopped(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	return p
 }
 
+// runProcessed returns the write that records r's run, whose outcome is
+// being processed, as processed: no longer the dispatcher run, and not
+// recorded as it again by the start's result when that is processed later.
+func runProcessed(r core.RunInput) []core.FlowWrite {
+	return []core.FlowWrite{core.DispatcherRunWrite{Run: r.Run, Processed: true}}
+}
+
+// sessionMarked returns the write that records the session of run r on the
+// running entry i when the entry names none, the start's result not processed
+// yet, and nothing otherwise: that result then finds the entry marked and
+// does not record the session on it again.
+func sessionMarked(s *core.Snapshot, r core.RunInput, i int) []core.FlowWrite {
+	if i < 0 || s.ProjectView.DispatcherQueue[i].Session != "" {
+		return nil
+	}
+	e := s.ProjectView.DispatcherQueue[i]
+	e.Session = r.Session
+	if v := s.Runs[r.Run]; v != nil {
+		e.Session = v.Session
+	}
+	return []core.FlowWrite{core.DispatcherWrite{Entry: e}}
+}
+
 // entryOfRun returns the index of the running entry run r worked on, or -1:
 // the entry of the run's session, else the only running entry while it names
-// no session, the start's result not processed yet, when the run's session is
-// the project's dispatcher session and no other dispatcher run is in flight.
+// no session, the start's result not processed yet, when no other dispatcher
+// run is in flight. The run's session need not be the newest dispatcher
+// session: an earlier one whose end is not executed yet may tie with it.
 func entryOfRun(s *core.Snapshot, r core.RunInput) int {
 	session, q := r.Session, s.ProjectView.DispatcherQueue
 	if v := s.Runs[r.Run]; v != nil {
@@ -168,13 +193,12 @@ func entryOfRun(s *core.Snapshot, r core.RunInput) int {
 	if i := slices.IndexFunc(q, func(e core.DispatcherEntry) bool { return e.Running && e.Session == session }); session != "" && i >= 0 {
 		return i
 	}
-	current, _, ok := s.SessionOf(projectRef, port.SessionKindDispatcher)
 	other := slices.ContainsFunc(s.RunsOf(projectRef), func(v core.RunView) bool {
 		o := s.Sessions[v.Session]
 		return v.ID != r.Run && o != nil && o.Role == port.SessionKindDispatcher
 	})
 	i := slices.IndexFunc(q, func(e core.DispatcherEntry) bool { return e.Running })
-	if !ok || current != session || other || i < 0 || q[i].Session != "" ||
+	if other || i < 0 || q[i].Session != "" ||
 		slices.ContainsFunc(q[i+1:], func(e core.DispatcherEntry) bool { return e.Running }) {
 		return -1
 	}
@@ -190,13 +214,14 @@ func invalid(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	if !ok {
 		return core.Plan{Row: row, Verdict: core.VerdictDiscard}
 	}
-	w := writes{flow: core.RunStallsCleared(projectRef, r.Run)}
+	w := writes{flow: append(core.RunStallsCleared(projectRef, r.Run), runProcessed(r)...)}
 	k := r.Outcome.Kind
 	counts := k == port.OutcomeNoResult || k == port.OutcomeInvalidResult || (k == port.OutcomeLost && !r.Outcome.NeverConfirmedStarted)
 	limit := s.ProjectView.Policy.Loops.InvalidResults
 	if v := s.Sessions[r.Session]; v != nil && counts && limit > 0 && v.InvalidRuns >= limit {
 		w.flow = append(w.flow, core.StallWrite{Kind: flow.StallNoValidResult, Object: projectRef, Run: r.Run})
 	}
+	w.flow = append(w.flow, sessionMarked(s, r, entryOfRun(s, r))...)
 	return w.plan(row)
 }
 

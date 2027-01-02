@@ -113,6 +113,12 @@ func TestPlanValidate(t *testing.T) {
 		{"withdrawing a requirement", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.RequirementWrite{Requirement: "requirement-a", Withdrawn: true}}
 		}), true},
+		{"recording the dispatcher run and its outcome processed", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.DispatcherRunWrite{Run: testRun, Processed: true}, core.DispatcherRunWrite{Run: testRun}}
+		}), true},
+		{"dispatcher run write without its run", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.DispatcherRunWrite{Processed: true}}
+		}), false},
 		{"nil ledger write", with(apply(), func(p *core.Plan) { p.Ledger = []port.LedgerWrite{nil} }), false},
 		{"stall write about an assistant session", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: core.ObjectRef{Kind: core.ObjectSession, ID: testSession}, Run: testRun}}
@@ -286,6 +292,7 @@ var flowRecords = []struct {
 	{"会话的队列和信箱", "要交给 engineer 和判断会话的事", core.EngineerItemWrite{}, ""},
 	{"计划的批", "计划的批", core.BatchWrite{}, ""},
 	{"调度的队列", "调度的队列", core.DispatcherWrite{}, ""},
+	{"调度的队列", "结局还没有处理的那次运行", core.DispatcherRunWrite{}, ""},
 	{"合并列车的报告", "合并列车的报告", core.TrainRecordWrite{}, ""},
 	{"单元的 worktree", "单元的 worktree", core.WorktreeWrite{}, ""},
 	{"单元的引擎记录", "单元的引擎记录", core.EngineRecordWrite{}, ""},

@@ -394,6 +394,33 @@ func TestWriteDispatcherEntryRunning(t *testing.T) {
 	started(nil)
 }
 
+// TestWriteDispatcherRun checks that the project's dispatcher run is stored
+// with the instant of the decision and replaced by the next one recorded;
+// that a run whose outcome is processed becomes the last run processed and
+// stops being the dispatcher run only when it is that run, also when its
+// start's result has not recorded it yet; and that recording a run keeps
+// the last run processed.
+func TestWriteDispatcherRun(t *testing.T) {
+	r := open(t)
+	stored := func(want ...store.DispatcherRun) {
+		t.Helper()
+		got, err := r.s.DispatcherRuns(r.ctx, nil, nil)
+		same(t, "dispatcher runs", got, err, want...)
+	}
+	r.apply(at(1), core.DispatcherRunWrite{Run: "run-d1"})
+	stored(store.DispatcherRun{Project: project, Run: "run-d1", RecordedAt: at(1)})
+	r.apply(at(2), core.DispatcherRunWrite{Run: "run-d2"})
+	stored(store.DispatcherRun{Project: project, Run: "run-d2", RecordedAt: at(2)})
+	r.apply(at(3), core.DispatcherRunWrite{Run: "run-d1", Processed: true})
+	stored(store.DispatcherRun{Project: project, Run: "run-d2", Processed: "run-d1", RecordedAt: at(3)})
+	r.apply(at(4), core.DispatcherRunWrite{Run: "run-d2", Processed: true})
+	stored(store.DispatcherRun{Project: project, Processed: "run-d2", RecordedAt: at(4)})
+	r.apply(at(5), core.DispatcherRunWrite{Run: "run-d3", Processed: true})
+	stored(store.DispatcherRun{Project: project, Processed: "run-d3", RecordedAt: at(5)})
+	r.apply(at(6), core.DispatcherRunWrite{Run: "run-d4"})
+	stored(store.DispatcherRun{Project: project, Run: "run-d4", Processed: "run-d3", RecordedAt: at(6)})
+}
+
 // TestWriteDeliveryHeldFor checks that a delivery stores the plan change it
 // is held for and drops it when it is no longer held.
 func TestWriteDeliveryHeldFor(t *testing.T) {

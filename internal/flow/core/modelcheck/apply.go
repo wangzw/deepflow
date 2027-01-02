@@ -267,6 +267,16 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 		numbered(&x.Entry.No, &w.Numbers.DispatcherEntries)
 		s.ProjectView.DispatcherQueue = upsert(s.ProjectView.DispatcherQueue, x.Entry, x.Settled,
 			func(e core.DispatcherEntry) bool { return e.No == x.Entry.No })
+	case core.DispatcherRunWrite:
+		p := &s.ProjectView
+		switch {
+		case !x.Processed:
+			p.DispatcherRun = x.Run
+		case p.DispatcherRun == x.Run:
+			p.DispatcherRun, p.ProcessedDispatcherRun = "", x.Run
+		default:
+			p.ProcessedDispatcherRun = x.Run
+		}
 	case core.FaultWrite:
 		if x.Ended {
 			delete(s.ProjectView.Faults, x.Branch)

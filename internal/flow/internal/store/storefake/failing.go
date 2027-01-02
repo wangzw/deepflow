@@ -511,6 +511,13 @@ func (w *Failing) DispatchEntries(ctx context.Context, tx *gorm.DB, f store.Disp
 	return w.next.DispatchEntries(ctx, tx, f)
 }
 
+func (w *Failing) DispatcherRuns(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) (r0 []store.DispatcherRun, err error) {
+	if err = w.hit("DispatcherRuns"); err != nil {
+		return
+	}
+	return w.next.DispatcherRuns(ctx, tx, projects)
+}
+
 func (w *Failing) BranchFaults(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) (r0 []store.BranchFault, err error) {
 	if err = w.hit("BranchFaults"); err != nil {
 		return
@@ -579,6 +586,13 @@ func (w *Failing) PutDispatchEntry(ctx context.Context, tx *gorm.DB, e store.Dis
 		return
 	}
 	return w.next.PutDispatchEntry(ctx, tx, e)
+}
+
+func (w *Failing) PutDispatcherRun(ctx context.Context, tx *gorm.DB, r store.DispatcherRun) (err error) {
+	if err = w.hit("PutDispatcherRun"); err != nil {
+		return
+	}
+	return w.next.PutDispatcherRun(ctx, tx, r)
 }
 
 func (w *Failing) PutBranchFault(ctx context.Context, tx *gorm.DB, f store.BranchFault) (err error) {

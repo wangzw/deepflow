@@ -165,9 +165,9 @@ func (r *reading) urgentChain(units []ids.ItemID) error {
 
 // projectView fills the project's own state: the pause in force, the stops
 // of dispatch in force, the pending items about the project itself, the
-// dispatcher queue and the plan batches not settled, the current faults and
-// the urgent units; a failed batch member is one whose conclusion is
-// MemberFailed.
+// dispatcher queue, the dispatcher run and the last one processed, the plan
+// batches not settled, the current faults and the urgent units; a failed
+// batch member is one whose conclusion is MemberFailed.
 func (r *reading) projectView() error {
 	p, projects := &r.s.ProjectView, []ids.ProjectID{r.s.Project}
 	pauses, err := r.repo.Pauses(r.ctx, r.tx, store.PeriodFilter{Projects: projects, OpenOnly: true})
@@ -203,6 +203,13 @@ func (r *reading) projectView() error {
 			No: e.No, Kind: flow.DispatcherKind(e.Kind), Branch: e.TargetBranch, Batches: e.Batches, Since: e.CreatedAt, Session: e.Session,
 			Running: e.StartedAt != nil,
 		})
+	}
+	runs, err := r.repo.DispatcherRuns(r.ctx, r.tx, projects)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		p.DispatcherRun, p.ProcessedDispatcherRun = run.Run, run.Processed
 	}
 	batches, err := r.repo.PlanBatches(r.ctx, r.tx, store.BatchFilter{Projects: projects, OpenOnly: true})
 	if err != nil {

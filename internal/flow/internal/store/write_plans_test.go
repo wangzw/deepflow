@@ -220,3 +220,53 @@ func TestPlanBatchRefusesRepeatedUnit(t *testing.T) {
 	}
 	checkSeq(t, "after the refused writes", s, 1)
 }
+
+// TestDispatcherRunPut checks that PutDispatcherRun keeps one record per
+// project, replacing the one recorded, the last run processed with it, and
+// that DispatcherRuns narrows by project and tenant.
+func TestDispatcherRunPut(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	first := DispatcherRun{Project: projectA, Run: "run-a1", RecordedAt: at(1)}
+	second := DispatcherRun{Project: projectA, Processed: "run-a1", RecordedAt: at(2)}
+	other := DispatcherRun{Project: projectB, Run: "run-b2", Processed: "run-b1", RecordedAt: at(1)}
+	for _, r := range []DispatcherRun{first, other, second} {
+		if err := putIn(tn.first, s, s.PutDispatcherRun, r); err != nil {
+			t.Fatalf("PutDispatcherRun %s: %v", r.Run, err)
+		}
+	}
+	read := func(projects []ids.ProjectID) []DispatcherRun {
+		t.Helper()
+		got, err := s.DispatcherRuns(tn.first, nil, projects)
+		if err != nil {
+			t.Fatalf("DispatcherRuns: %v", err)
+		}
+		return got
+	}
+	if got := read(nil); !sameRecord(got, []DispatcherRun{second, other}) {
+		t.Errorf("DispatcherRuns: %+v, want the replaced record of project a and the record of project b", got)
+	}
+	if got := read([]ids.ProjectID{projectB}); !sameRecord(got, []DispatcherRun{other}) {
+		t.Errorf("DispatcherRuns of project b: %+v, want %+v", got, other)
+	}
+	if got, err := s.DispatcherRuns(tn.second, nil, nil); err != nil || len(got) != 0 {
+		t.Errorf("DispatcherRuns of the other tenant: %+v, %v; want none", got, err)
+	}
+	checkSeq(t, "after three puts", s, 3)
+	if err := s.PutDispatcherRun(tn.first, nil, first); !errors.Is(err, ErrOutsideTransact) {
+		t.Errorf("PutDispatcherRun outside Transact: %v, want ErrOutsideTransact", err)
+	}
+}
+
+// TestDispatcherRunWritesValidate checks that PutDispatcherRun refuses a
+// record without Project, naming the field and writing nothing.
+func TestDispatcherRunWritesValidate(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	for _, c := range missing(s.PutDispatcherRun, DispatcherRun{Project: projectA, Run: "run-a1", RecordedAt: at(1)}, "Project") {
+		if err := s.Transact(tn.first, c.write); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.field) {
+			t.Errorf("%s: %v, want ErrInvalid naming it", c.field, err)
+		}
+	}
+	checkSeq(t, "after the refused writes", s, 0)
+}

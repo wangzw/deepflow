@@ -119,6 +119,12 @@ func runningEntry(e DispatchEntry) string {
 	return fmt.Sprintf("project %q has another running dispatch entry", e.Project)
 }
 
+// PutDispatcherRun inserts r or replaces the dispatcher run record of r's
+// project with r. It returns ErrInvalid when r has no Project.
+func (s *Store) PutDispatcherRun(ctx context.Context, tx *gorm.DB, r DispatcherRun) error {
+	return s.putValid(ctx, tx, "dispatcher run", need(r, "Project"), &dispatcherRunRow{DispatcherRun: r})
+}
+
 // PutBranchFault inserts f or replaces the fault of f's project and target
 // branch with f. It returns ErrInvalid when f has no Project or TargetBranch,
 // or Evidence or Cause is not JSON.

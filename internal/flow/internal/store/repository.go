@@ -103,11 +103,12 @@ type Queues interface {
 	PutDelivery(ctx context.Context, tx *gorm.DB, d Delivery) (Delivery, error)
 }
 
-// UnitSide covers plan batches, dispatcher entries, branch faults and the
-// records kept per unit (IF-0088-7).
+// UnitSide covers plan batches, dispatcher entries and runs, branch faults
+// and the records kept per unit (IF-0088-7).
 type UnitSide interface {
 	PlanBatches(ctx context.Context, tx *gorm.DB, f BatchFilter) ([]PlanBatch, error)
 	DispatchEntries(ctx context.Context, tx *gorm.DB, f DispatchFilter) ([]DispatchEntry, error)
+	DispatcherRuns(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) ([]DispatcherRun, error)
 	BranchFaults(ctx context.Context, tx *gorm.DB, projects []ids.ProjectID) ([]BranchFault, error)
 	TrainUnits(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]TrainUnit, error)
 	TrainReports(ctx context.Context, tx *gorm.DB, f UnitFilter) ([]TrainReport, error)
@@ -119,6 +120,7 @@ type UnitSide interface {
 	PutPlanBatch(ctx context.Context, tx *gorm.DB, b PlanBatch) error
 	AddDispatchEntry(ctx context.Context, tx *gorm.DB, e DispatchEntry) (DispatchEntry, error)
 	PutDispatchEntry(ctx context.Context, tx *gorm.DB, e DispatchEntry) error
+	PutDispatcherRun(ctx context.Context, tx *gorm.DB, r DispatcherRun) error
 	PutBranchFault(ctx context.Context, tx *gorm.DB, f BranchFault) error
 	PutTrainUnit(ctx context.Context, tx *gorm.DB, u TrainUnit) error
 	PutTrainReport(ctx context.Context, tx *gorm.DB, r TrainReport) error

@@ -295,6 +295,18 @@ func TestApplyFlowWrites(t *testing.T) {
 			equal(t, "dispatcher queue", pv(w).DispatcherQueue,
 				[]core.DispatcherEntry{{No: 1, Kind: flow.DispatcherCollation, Session: session}})
 		}},
+		{core.DispatcherRunWrite{}, []core.FlowWrite{core.DispatcherRunWrite{Run: "run-1"}}, func(t *testing.T, w *modelcheck.World) {
+			equal(t, "dispatcher run", pv(w).DispatcherRun, ids.RunID("run-1"))
+			apply(t, w, core.DispatcherRunWrite{Run: "run-0", Processed: true})
+			equal(t, "dispatcher run after processing another run", pv(w).DispatcherRun, ids.RunID("run-1"))
+			equal(t, "processed run after processing another run", pv(w).ProcessedDispatcherRun, ids.RunID("run-0"))
+			apply(t, w, core.DispatcherRunWrite{Run: "run-1", Processed: true})
+			equal(t, "dispatcher run after processing it", pv(w).DispatcherRun, ids.RunID(""))
+			equal(t, "processed run after processing it", pv(w).ProcessedDispatcherRun, ids.RunID("run-1"))
+			apply(t, w, core.DispatcherRunWrite{Run: "run-2", Processed: true})
+			equal(t, "dispatcher run after processing a run before its start", pv(w).DispatcherRun, ids.RunID(""))
+			equal(t, "processed run after processing a run before its start", pv(w).ProcessedDispatcherRun, ids.RunID("run-2"))
+		}},
 		{
 			core.FaultWrite{},
 			[]core.FlowWrite{core.FaultWrite{Branch: "main", Record: core.FaultRecord{Step: core.FaultInvestigating}}},

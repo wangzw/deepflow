@@ -222,6 +222,7 @@ func TestMigrationSchema(t *testing.T) {
 		{&dispatchEntryRow{}, "flow_dispatch_queue", key("project_id", "no"), []indexSpec{
 			unique("flow_dispatch_queue_running", "started_at IS NOT NULL AND settled_at IS NULL", "project_id"),
 		}, nil},
+		{&dispatcherRunRow{}, "flow_dispatcher_runs", key("project_id"), nil, nil},
 		{&branchFaultRow{}, "flow_branch_faults", key("project_id", "target_branch"), nil, nil},
 		{&trainUnitRow{}, "flow_train_units", key("unit_id"), []indexSpec{
 			plain("flow_train_units_project", "", "project_id"),
@@ -252,8 +253,8 @@ func TestMigrationSchema(t *testing.T) {
 		want = append(want, c.table)
 	}
 	slices.Sort(want)
-	if len(want) != 27 || !slices.Equal(tables, want) {
-		t.Fatalf("flow tables = %q, want the 27 tables %q", tables, want)
+	if len(want) != 28 || !slices.Equal(tables, want) {
+		t.Fatalf("flow tables = %q, want the 28 tables %q", tables, want)
 	}
 
 	for _, c := range cases {

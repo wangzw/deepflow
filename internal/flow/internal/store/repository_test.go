@@ -16,7 +16,7 @@ var (
 		"ControlRecordsAfter", "ControlRecordTail", "LastControlRecord",
 		"Action", "Actions", "ActionSequences", "Timers", "NextTimer",
 		"QueueItems", "Deliveries", "RepliesAfter", "ReplyPosition",
-		"PlanBatches", "DispatchEntries", "BranchFaults", "TrainUnits", "TrainReports", "Worktrees", "UnitRecords", "HoldMarks",
+		"PlanBatches", "DispatchEntries", "DispatcherRuns", "BranchFaults", "TrainUnits", "TrainReports", "Worktrees", "UnitRecords", "HoldMarks",
 		"TaskRecords", "UrgentUnits",
 	}
 	repositoryWrites = []string{
@@ -25,7 +25,7 @@ var (
 		"SetPosition", "AddInput", "AddStall", "ClearStall", "AddControlResult", "PutControlResult", "PruneControlResults", "AddControlRecord",
 		"AddAction", "PutAction", "PruneActions", "BumpActionSequence", "PutTimer", "DeleteTimer",
 		"AddQueueItem", "PutQueueItem", "PutDelivery",
-		"AddPlanBatch", "PutPlanBatch", "AddDispatchEntry", "PutDispatchEntry", "PutBranchFault",
+		"AddPlanBatch", "PutPlanBatch", "AddDispatchEntry", "PutDispatchEntry", "PutDispatcherRun", "PutBranchFault",
 		"PutTrainUnit", "PutTrainReport", "PutWorktree", "PutUnitRecord", "PutHoldMark", "DeleteUnitRecords",
 		"DeleteHoldMark", "DeleteBranchFault", "PutTaskRecord", "DeleteTaskRecord",
 	}

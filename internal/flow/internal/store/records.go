@@ -365,6 +365,17 @@ type DispatchEntry struct {
 	Outcome   string
 }
 
+// DispatcherRun is the record of a project's dispatcher runs (design-flow
+// "核心数据结构", row 调度的队列): Run, whose start's result the engine has
+// processed and whose outcome it has not, and Processed, the last run whose
+// outcome it has processed. A project has at most one.
+type DispatcherRun struct {
+	Project    ids.ProjectID `gorm:"column:project_id;primaryKey"`
+	Run        ids.RunID     `gorm:"column:run_id"`
+	Processed  ids.RunID     `gorm:"column:processed_run_id"`
+	RecordedAt time.Time
+}
+
 // BranchFault is the current fault of a target branch (design-flow
 // "目标分支故障").
 type BranchFault struct {

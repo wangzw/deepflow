@@ -93,8 +93,8 @@ func (w *World) showRunsBegun(before map[Session]ids.RunID) {
 // runState returns the snapshot field holding the state of the run on o
 // (design-flow "现状的构成"): a unit's for its engineer and review sessions, a
 // task's for its architect, a report's for its triage session; nil for the
-// project, whose dispatcher's run the snapshot does not show, and for an
-// object the snapshot lacks.
+// project, whose dispatcher run the rules record in ProjectView.DispatcherRun,
+// and for an object the snapshot lacks.
 func (w *World) runState(o core.ObjectRef) *flow.RunState {
 	switch s := w.Snapshot; o.Kind {
 	case core.ObjectUnit:

@@ -47,6 +47,9 @@ func runningEntry(batches ...int64) coretest.Option {
 
 func endSession() []core.Action { return []core.Action{core.EndSessionAction(project, dispatcher)} }
 
+// runDone is the write that records run's outcome as processed.
+func runDone(run ids.RunID) core.FlowWrite { return core.DispatcherRunWrite{Run: run, Processed: true} }
+
 func settledEntry(batches ...int64) core.FlowWrite {
 	return core.DispatcherWrite{Entry: core.DispatcherEntry{
 		No: 5, Kind: flow.DispatcherCollation, Batches: batches, Since: hour(1), Running: true, Session: dispatcher,
@@ -115,6 +118,7 @@ func TestCollationConclusions(t *testing.T) {
 		failedEvent(unitE, 1, port.PlanFailureComparison, "conflict: both define Foo"),
 		port.PlaceHold{Item: unitE, Reason: string(flow.HoldDefinitionConflict), Counterpart: unitA, By: engine(reasonConflict)},
 	}, []core.FlowWrite{
+		runDone(dispatcherRun),
 		core.BatchWrite{Batch: passed, Settled: true},
 		planCheckFailed(task, unitC, unitD, unitE),
 		core.QueueWrite{Task: task, Entry: core.QueueEntry{Origin: flow.OriginDefinitionConflict, Units: []ids.ItemID{unitE, unitA}, Since: now}},
@@ -134,7 +138,7 @@ func TestCollationConclusions(t *testing.T) {
 			conclude(unitD, 1, kinds.PlanConclusionConflict, "", unitA)))
 		b.Stage, b.Notes = flow.BatchPassed, []core.MemberNote{{Unit: unitA, Conclusion: kinds.PlanConclusionStart}}
 		wantWrites(t, got.Ledger, got.Flow, []port.LedgerWrite{activate(unitA, 1)},
-			[]core.FlowWrite{core.BatchWrite{Batch: b, Settled: true}, settledEntry(1)})
+			[]core.FlowWrite{runDone(dispatcherRun), core.BatchWrite{Batch: b, Settled: true}, settledEntry(1)})
 		wantActions(t, got.Actions, endSession())
 	})
 	t.Run("missing", func(t *testing.T) {
@@ -142,7 +146,7 @@ func TestCollationConclusions(t *testing.T) {
 		got := decideQueue(t, s, inputCollated, conclusions(nil, conclude(unitA, 1, kinds.PlanConclusionStart, "")))
 		noted := batch1
 		noted.Notes = []core.MemberNote{{Unit: unitA, Depth: 1, Conclusion: kinds.PlanConclusionStart}, depth(unitB, 2)}
-		wantWrites(t, got.Ledger, got.Flow, nil, []core.FlowWrite{core.BatchWrite{Batch: noted}})
+		wantWrites(t, got.Ledger, got.Flow, nil, []core.FlowWrite{runDone(dispatcherRun), core.BatchWrite{Batch: noted}})
 		wantActions(t, got.Actions, nil)
 		if len(got.Ledger) > 0 {
 			t.Errorf("ledger writes %v, want none", got.Ledger)
@@ -169,7 +173,7 @@ func TestCollationConclusions(t *testing.T) {
 	t.Run("no running entry", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, append(units, coretest.WithBatch(batch1))...)
 		got := decideQueue(t, s, inputCollated, conclusions(nil, conclude(unitA, 1, kinds.PlanConclusionStart, "")))
-		wantWrites(t, got.Ledger, got.Flow, nil, nil)
+		wantWrites(t, got.Ledger, got.Flow, nil, []core.FlowWrite{runDone(dispatcherRun)})
 		wantActions(t, got.Actions, endSession())
 	})
 }
@@ -228,18 +232,19 @@ func TestCollationStopped(t *testing.T) {
 		coretest.WithBatch(core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1)}}),
 		runningEntry(1))
 	got := decideQueue(t, s, inputStopped, coretest.Run(project, now, dispatcherRun, dispatcher, "", nil))
-	wantWrites(t, got.Ledger, got.Flow, nil, append(core.RunStallsCleared(projectObject, dispatcherRun),
+	wantWrites(t, got.Ledger, got.Flow, nil, append(core.RunStallsCleared(projectObject, dispatcherRun), runDone(dispatcherRun),
 		core.DispatcherWrite{Entry: core.DispatcherEntry{No: 5, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: hour(1)}}))
 	wantActions(t, got.Actions, endSession())
 }
 
 // TestDispatcherOutcomeBeforeStartResult checks a dispatcher run whose
 // outcome is processed before the result of the start that began it, so the
-// running entry names no session yet: the run's session, the project's
-// dispatcher session with no other dispatcher run in flight, matches the
-// only running entry, whose conclusions are executed or whose stop takes it
-// out of running; the outcome of an older dispatcher session while the
-// entry's run is in flight matches no entry.
+// running entry names no session yet: the run, with no other dispatcher run
+// in flight, matches the only running entry, whose conclusions are executed
+// or whose stop takes it out of running; a missing conclusion or no valid
+// result leaves the entry running with the run's session recorded, so the
+// start's result finds the entry marked; the outcome of an older dispatcher
+// session while the entry's run is in flight matches no entry.
 func TestDispatcherOutcomeBeforeStartResult(t *testing.T) {
 	const older, olderRun = ids.SessionID("0190a0b2-0000-7000-8000-0000000000e8"), ids.RunID("0190a0b2-0000-7000-8000-0000000000e9")
 	entry := core.DispatcherEntry{No: 5, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: hour(1), Running: true}
@@ -257,7 +262,7 @@ func TestDispatcherOutcomeBeforeStartResult(t *testing.T) {
 		passed := b
 		passed.Stage, passed.Notes = flow.BatchPassed, []core.MemberNote{{Unit: unitA, Conclusion: kinds.PlanConclusionStart}}
 		wantWrites(t, got.Ledger, got.Flow, []port.LedgerWrite{activate(unitA, 1)},
-			[]core.FlowWrite{core.BatchWrite{Batch: passed, Settled: true}, core.DispatcherWrite{Entry: entry, Settled: true}})
+			[]core.FlowWrite{runDone(dispatcherRun), core.BatchWrite{Batch: passed, Settled: true}, core.DispatcherWrite{Entry: entry, Settled: true}})
 		wantActions(t, got.Actions, endSession())
 	})
 	t.Run("stopped", func(t *testing.T) {
@@ -265,8 +270,35 @@ func TestDispatcherOutcomeBeforeStartResult(t *testing.T) {
 			coretest.Run(project, now, dispatcherRun, dispatcher, "", nil))
 		idle := entry
 		idle.Running = false
-		wantWrites(t, got.Ledger, got.Flow, nil, append(core.RunStallsCleared(projectObject, dispatcherRun), core.DispatcherWrite{Entry: idle}))
+		wantWrites(t, got.Ledger, got.Flow, nil, append(core.RunStallsCleared(projectObject, dispatcherRun), runDone(dispatcherRun), core.DispatcherWrite{Entry: idle}))
 		wantActions(t, got.Actions, endSession())
+	})
+	marked := entry
+	marked.Session = dispatcher
+	t.Run("no valid result", func(t *testing.T) {
+		s := coretest.NewSnapshot(project, now, append(slices.Clone(base), coretest.WithSessionRun(dispatcher, dispatcherRun, func(r *core.RunView) {
+			r.Ended, r.Outcome = true, &port.Outcome{Kind: port.OutcomeNoResult}
+		}))...)
+		in := coretest.Run(project, now, dispatcherRun, dispatcher, "", nil)
+		p := in.Payload.(core.RunInput)
+		p.Outcome = port.Outcome{Kind: port.OutcomeNoResult}
+		in.Payload = p
+		got := decideQueue(t, s, inputInvalid, in)
+		wantWrites(t, got.Ledger, got.Flow, nil, append(core.RunStallsCleared(projectObject, dispatcherRun), runDone(dispatcherRun), core.DispatcherWrite{Entry: marked}))
+		wantActions(t, got.Actions, nil)
+	})
+	t.Run("conclusions missing", func(t *testing.T) {
+		two := b
+		two.Members = []flow.BatchUnit{member(unitA, 1), member(unitB, 1)}
+		s := coretest.NewSnapshot(project, now,
+			coretest.WithUnit(unitA, flow.UnitPlanPending), coretest.WithUnit(unitB, flow.UnitPlanPending), coretest.WithBatch(two),
+			coretest.WithDispatcherEntry(entry), coretest.WithSession(dispatcher, port.SessionKindDispatcher, projectObject),
+			coretest.WithSessionRun(dispatcher, dispatcherRun, ended))
+		got := decideQueue(t, s, inputCollated, coretest.Run(project, now, dispatcherRun, dispatcher, "", start))
+		noted := two
+		noted.Notes = []core.MemberNote{{Unit: unitA, Conclusion: kinds.PlanConclusionStart}, {Unit: unitB}}
+		wantWrites(t, got.Ledger, got.Flow, nil, []core.FlowWrite{runDone(dispatcherRun), core.BatchWrite{Batch: noted}, core.DispatcherWrite{Entry: marked}})
+		wantActions(t, got.Actions, nil)
 	})
 	t.Run("older session", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now, append(slices.Clone(base), coretest.WithSessionRun(dispatcher, dispatcherRun),
@@ -283,6 +315,141 @@ func TestDispatcherOutcomeBeforeStartResult(t *testing.T) {
 			wantActions(t, got.Actions, []core.Action{core.EndSessionAction(project, older)})
 		}
 	})
+}
+
+// The state of a deep model trace in which the queue started a new
+// dispatcher session for entry 7 of batch 2 while the end of the previous
+// session was still to be executed.
+const (
+	previousSession = ids.SessionID("0190a0b2-0000-7000-8000-0000000000ec")
+	previousRun     = ids.RunID("0190a0b2-0000-7000-8000-0000000000ed")
+)
+
+var (
+	newEntry = core.DispatcherEntry{No: 7, Kind: flow.DispatcherCollation, Batches: []int64{2}, Since: hour(2), Running: true}
+	newBatch = core.Batch{No: 2, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1)}}
+)
+
+// previousSessionEnding returns that state with entry e: the previous
+// session's end is recorded and not yet executed and its run's outcome was
+// processed; the new session's run has ended with outcome; both runs started
+// at the same time, so SessionOf names the previous session, whose
+// identifier is the greater. edit changes the project's view.
+func previousSessionEnding(t *testing.T, e core.DispatcherEntry, outcome port.OutcomeKind, edit func(*core.ProjectView)) *core.Snapshot {
+	t.Helper()
+	ended := func(k port.OutcomeKind) func(*core.RunView) {
+		return func(r *core.RunView) { r.Ended, r.Outcome = true, &port.Outcome{Kind: k} }
+	}
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithUnit(unitA, flow.UnitPlanPending), coretest.WithBatch(newBatch), coretest.WithDispatcherEntry(e),
+		coretest.WithSession(previousSession, port.SessionKindDispatcher, projectObject),
+		coretest.WithSessionRun(previousSession, previousRun, ended(port.OutcomeValidResult)),
+		coretest.WithSession(dispatcher, port.SessionKindDispatcher, projectObject),
+		coretest.WithSessionRun(dispatcher, dispatcherRun, ended(outcome)),
+		coretest.WithProjectView(edit))
+	if id, _, _ := s.SessionOf(projectObject, port.SessionKindDispatcher); id != previousSession {
+		t.Fatalf("SessionOf names %s, want the previous session %s", id, previousSession)
+	}
+	return s
+}
+
+// startPending marks the start of the new session as not finished, its
+// result not processed yet.
+func startPending(p *core.ProjectView) {
+	p.ProcessedDispatcherRun = previousRun
+	p.Advancing = &core.ActionRef{Kind: core.ActionStartDispatcher, Key: "start-2", Object: projectObject}
+}
+
+// TestDispatcherOutcomeWhilePreviousSessionEnds replays step 11 of the deep
+// model trace: the new session's run ends and its outcome is processed
+// before the start's result, so the running entry names no session yet,
+// while SessionOf names the previous session. The run matches the only
+// running entry all the same: its conclusions are executed, its stop takes
+// the entry out of running, and without a valid result its session is
+// recorded on the entry.
+func TestDispatcherOutcomeWhilePreviousSessionEnds(t *testing.T) {
+	start := &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{conclude(unitA, 1, kinds.PlanConclusionStart, "")}}
+	idle, marked, passed := newEntry, newEntry, newBatch
+	idle.Running, marked.Session = false, dispatcher
+	passed.Stage, passed.Notes = flow.BatchPassed, []core.MemberNote{{Unit: unitA, Conclusion: kinds.PlanConclusionStart}}
+	for _, c := range []struct {
+		name    string
+		input   core.TableInput
+		outcome port.OutcomeKind
+		result  kinds.Result
+		ledger  []port.LedgerWrite
+		flow    []core.FlowWrite
+		actions []core.Action
+	}{
+		{
+			"stopped", inputStopped, port.OutcomeStopped, nil, nil,
+			append(core.RunStallsCleared(projectObject, dispatcherRun), runDone(dispatcherRun), core.DispatcherWrite{Entry: idle}), endSession(),
+		},
+		{
+			"collated", inputCollated, port.OutcomeValidResult, start,
+			[]port.LedgerWrite{activate(unitA, 1)},
+			[]core.FlowWrite{runDone(dispatcherRun), core.BatchWrite{Batch: passed, Settled: true}, core.DispatcherWrite{Entry: newEntry, Settled: true}},
+			endSession(),
+		},
+		{
+			"no valid result", inputInvalid, port.OutcomeNoResult, nil, nil,
+			append(core.RunStallsCleared(projectObject, dispatcherRun), runDone(dispatcherRun), core.DispatcherWrite{Entry: marked}), nil,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := coretest.Run(project, now, dispatcherRun, dispatcher, "", c.result)
+			p := in.Payload.(core.RunInput)
+			p.Outcome.Kind = c.outcome
+			in.Payload = p
+			got := decideQueue(t, previousSessionEnding(t, newEntry, c.outcome, startPending), c.input, in)
+			wantWrites(t, got.Ledger, got.Flow, c.ledger, c.flow)
+			wantActions(t, got.Actions, c.actions)
+		})
+	}
+}
+
+// TestDispatcherStoppedRunNotResumed replays the deep model trace on from
+// its step 11, the stop of the new session's run processed before the
+// start's result. The start's result is then processed as the start's rule
+// processes it: its session is recorded on the running entry that names
+// none, and its run as the dispatcher run unless that run's outcome was
+// processed. The stop took the entry out of running and recorded the run as
+// processed, so the stopped run's session is not recorded on the entry and
+// the run is not taken as in flight; the queue's next step starts a new
+// session for the entry instead of resuming the one whose end is recorded.
+func TestDispatcherStoppedRunNotResumed(t *testing.T) {
+	stop := decideQueue(t, previousSessionEnding(t, newEntry, port.OutcomeStopped, startPending), inputStopped,
+		coretest.Run(project, now, dispatcherRun, dispatcher, "", nil))
+	e := newEntry
+	for _, w := range entryWrites(stop.Flow) {
+		if w.Entry.No == e.No {
+			e = w.Entry
+		}
+	}
+	var processed, inFlight ids.RunID
+	for _, w := range stop.Flow {
+		if r, ok := w.(core.DispatcherRunWrite); ok && r.Processed {
+			processed = r.Run
+		}
+	}
+	if e.Running && e.Session == "" {
+		e.Session = dispatcher
+	}
+	if dispatcherRun != processed {
+		inFlight = dispatcherRun
+	}
+	n := queueNext(t, previousSessionEnding(t, e, port.OutcomeStopped, func(p *core.ProjectView) {
+		p.ProcessedDispatcherRun, p.DispatcherRun = processed, inFlight
+	}))
+	if n.Action == nil {
+		t.Fatalf("no action (wait %q), want a new dispatcher session started", n.Wait)
+	}
+	if b, err := core.DecodeSessionBrief(*n.Action); err != nil || b.Session != "" {
+		t.Errorf("brief %+v (%v), want the start of a new session, not a resume", b, err)
+	}
+	if es := entryWrites(n.Flow); !reflect.DeepEqual(es, []core.DispatcherWrite{{Entry: newEntry}}) {
+		t.Errorf("entry writes %+v, want entry 7 running with no session", es)
+	}
 }
 
 // TestDispatcherInvalidResult checks that a dispatcher run without a valid
@@ -310,12 +477,68 @@ func TestDispatcherInvalidResult(t *testing.T) {
 			p.Outcome = c.outcome
 			in.Payload = p
 			got := decideQueue(t, s, inputInvalid, in)
-			want := core.RunStallsCleared(projectObject, dispatcherRun)
+			want := append(core.RunStallsCleared(projectObject, dispatcherRun), runDone(dispatcherRun))
 			if c.stall {
 				want = append(want, core.StallWrite{Kind: flow.StallNoValidResult, Object: projectObject, Run: dispatcherRun})
 			}
 			wantWrites(t, got.Ledger, got.Flow, nil, want)
 			wantActions(t, got.Actions, nil)
+		})
+	}
+}
+
+// TestDispatcherOutcomeProcessesRun checks that each rule of a dispatcher
+// run's outcome records that run as processed, once, whether the
+// conclusions are executed or missing, the run has no entry, stopped or gave
+// no valid result, and whether the dispatcher run recorded is that run,
+// another or none, the start's result not processed yet.
+func TestDispatcherOutcomeProcessesRun(t *testing.T) {
+	const other = ids.RunID("0190a0b2-0000-7000-8000-0000000000ea")
+	b := core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)}}
+	startA, startB := conclude(unitA, 1, kinds.PlanConclusionStart, ""), conclude(unitB, 1, kinds.PlanConclusionStart, "")
+	pending := versions(version(1, port.PlanVersionStatePending, hour(1)))
+	for _, c := range []struct {
+		name    string
+		input   core.TableInput
+		entry   bool
+		result  kinds.Result
+		outcome port.OutcomeKind
+	}{
+		{"conclusions executed", inputCollated, true, &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{startA, startB}}, ""},
+		{"conclusions missing", inputCollated, true, &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{startA}}, ""},
+		{"no running entry", inputCollated, false, &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{startA}}, ""},
+		{"stopped", inputStopped, true, nil, ""},
+		{"no valid result", inputInvalid, true, nil, port.OutcomeNoResult},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			opts := []coretest.Option{
+				coretest.WithUnit(unitA, flow.UnitPlanPending, pending), coretest.WithUnit(unitB, flow.UnitPlanPending, pending),
+				coretest.WithBatch(b), coretest.WithSession(dispatcher, port.SessionKindDispatcher, projectObject),
+			}
+			if c.entry {
+				opts = append(opts, runningEntry(1))
+			}
+			in := coretest.Run(project, now, dispatcherRun, dispatcher, "", c.result)
+			if c.outcome != "" {
+				p := in.Payload.(core.RunInput)
+				p.Outcome = port.Outcome{Kind: c.outcome}
+				in.Payload = p
+			}
+			for _, recorded := range []ids.RunID{dispatcherRun, other, ""} {
+				s := coretest.NewSnapshot(project, now, append(slices.Clone(opts), coretest.WithProjectView(func(p *core.ProjectView) {
+					p.DispatcherRun = recorded
+				}))...)
+				got := decideQueue(t, s, c.input, in)
+				var runs []core.DispatcherRunWrite
+				for _, w := range got.Flow {
+					if r, ok := w.(core.DispatcherRunWrite); ok {
+						runs = append(runs, r)
+					}
+				}
+				if want := []core.DispatcherRunWrite{{Run: dispatcherRun, Processed: true}}; !reflect.DeepEqual(runs, want) {
+					t.Errorf("dispatcher run %q recorded: dispatcher run writes %+v, want %+v", recorded, runs, want)
+				}
+			}
 		})
 	}
 }

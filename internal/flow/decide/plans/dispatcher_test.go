@@ -513,6 +513,91 @@ func TestDispatcherQueueStartsEntryItForms(t *testing.T) {
 	}
 }
 
+// TestDispatcherQueueWaitsForRunOutcome replays the model's counterexample
+// to property 3: the result of a collation's start is processed after the
+// run ended and before the run's outcome, so the start is finished and agent
+// shows no run in progress while the outcome is still to be processed. The
+// queue resumes the session only once the outcome's rule has cleared the
+// dispatcher run.
+func TestDispatcherQueueWaitsForRunOutcome(t *testing.T) {
+	opts := []coretest.Option{
+		coretest.WithUnit(unitA, flow.UnitPlanPending),
+		coretest.WithBatch(core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1)}}),
+		coretest.WithDispatcherEntry(core.DispatcherEntry{
+			No: 1, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: hour(1), Running: true, Session: dispatcher,
+		}),
+		coretest.WithSession(dispatcher, port.SessionKindDispatcher, projectObject),
+		coretest.WithSessionRun(dispatcher, dispatcherRun, func(r *core.RunView) {
+			r.Ended, r.Outcome = true, &port.Outcome{Kind: port.OutcomeNoResult}
+		}),
+	}
+	inFlight := coretest.NewSnapshot(project, now, append(slices.Clone(opts), coretest.WithProjectView(func(p *core.ProjectView) {
+		p.DispatcherRun = dispatcherRun
+	}))...)
+	if n := queueNext(t, inFlight); n.Action != nil || n.Wait != "dispatcher-running" {
+		t.Errorf("outcome not processed: action %+v, wait %q; want no action and wait dispatcher-running", n.Action, n.Wait)
+	}
+	n := queueNext(t, coretest.NewSnapshot(project, now, opts...))
+	if n.Action == nil {
+		t.Fatal("outcome processed: no action, want the session resumed")
+	}
+	if b, err := core.DecodeSessionBrief(*n.Action); err != nil || b.Session != dispatcher {
+		t.Errorf("outcome processed: brief %+v (%v), want a resume of session %s", b, err, dispatcher)
+	}
+}
+
+// TestDispatcherQueueResumedRun replays the model's path to a second resume
+// of a dispatcher session: a missing conclusion leaves the collation's
+// session to be resumed, and the resumed run ends in agent. While the
+// resumed run's outcome is still to be processed, the queue does not resume
+// the session again. When that outcome is processed before the resume's
+// result, the rule of each outcome records the run as processed, so the
+// resume's result, arriving late, does not record it as in flight again.
+func TestDispatcherQueueResumedRun(t *testing.T) {
+	const resumed = ids.RunID("0190a0b2-0000-7000-8000-0000000000eb")
+	pending := versions(version(1, port.PlanVersionStatePending, hour(1)))
+	startA, startB := conclude(unitA, 1, kinds.PlanConclusionStart, ""), conclude(unitB, 1, kinds.PlanConclusionStart, "")
+	ended := func(r *core.RunView) { r.Ended, r.Outcome = true, &port.Outcome{Kind: port.OutcomeValidResult} }
+	opts := []coretest.Option{
+		coretest.WithUnit(unitA, flow.UnitPlanPending, pending), coretest.WithUnit(unitB, flow.UnitPlanPending, pending),
+		coretest.WithBatch(core.Batch{
+			No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)},
+			Notes: []core.MemberNote{{Unit: unitA, Conclusion: kinds.PlanConclusionStart}, {Unit: unitB}},
+		}),
+		runningEntry(1), coretest.WithSession(dispatcher, port.SessionKindDispatcher, projectObject),
+		coretest.WithSessionRun(dispatcher, dispatcherRun, func(r *core.RunView) { ended(r); r.StartedAt = hour(1) }),
+		coretest.WithSessionRun(dispatcher, resumed, ended),
+	}
+	recorded := coretest.NewSnapshot(project, now, append(slices.Clone(opts), coretest.WithProjectView(func(p *core.ProjectView) {
+		p.DispatcherRun = resumed
+	}))...)
+	if n := queueNext(t, recorded); n.Action != nil || n.Wait != "dispatcher-running" {
+		t.Errorf("resumed run's outcome not processed: action %+v, wait %q; want no action and wait dispatcher-running", n.Action, n.Wait)
+	}
+	processed := runDone(resumed)
+	noResult := coretest.Run(project, now, resumed, dispatcher, "", nil)
+	p := noResult.Payload.(core.RunInput)
+	p.Outcome = port.Outcome{Kind: port.OutcomeNoResult}
+	noResult.Payload = p
+	for _, c := range []struct {
+		name  string
+		input core.TableInput
+		in    core.Input
+	}{
+		{"conclusions executed", inputCollated, coretest.Run(project, now, resumed, dispatcher, "", &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{startA, startB}})},
+		{"conclusions missing", inputCollated, coretest.Run(project, now, resumed, dispatcher, "", &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{startA}})},
+		{"no valid result", inputInvalid, noResult},
+		{"stopped", inputStopped, coretest.Run(project, now, resumed, dispatcher, "", nil)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := decideQueue(t, coretest.NewSnapshot(project, now, opts...), c.input, c.in)
+			if !containsWrite(got.Flow, processed) {
+				t.Errorf("outcome before the resume's result: writes %+v, want %+v", got.Flow, processed)
+			}
+		})
+	}
+}
+
 // TestUnitNextPlanPending checks the waits of a unit whose plan is pending:
 // in the dispatcher queue while its batch is not collated, and for its batch
 // once that failed.

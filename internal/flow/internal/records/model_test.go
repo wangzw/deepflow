@@ -57,7 +57,7 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.QueueWrite{Task: "task-a", Entry: entry}, core.MailboxWrite{Task: "task-a", Entry: mail},
 		core.EngineerItemWrite{Unit: "unit-a", Item: item}, core.DeliveryWrite{State: question, Item: "unit-a"},
 		core.ReportWrite{Record: report}, core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: collate},
-		core.FaultWrite{Branch: "release", Record: fault},
+		core.DispatcherRunWrite{Run: "run-d"}, core.FaultWrite{Branch: "release", Record: fault},
 		core.GrantWrite{Grant: "grant-a", Terms: &flow.GrantTerms{Scope: "push", Until: ptr(at(90)), Credentials: []string{"deploy"}}, Words: "may push", Control: "conv-a:grant"},
 		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units", Control: "conv-a:add"})
 	tv := taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))
@@ -125,6 +125,8 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.BatchWrite{Batch: core.Batch{Task: "task-a", Stage: flow.BatchValidating, Members: []flow.BatchUnit{{Unit: "unit-a", Version: 3}}, Since: at(50)}},
 		core.DispatcherWrite{Entry: collate, Settled: true},
 		core.DispatcherWrite{Entry: core.DispatcherEntry{Kind: flow.DispatcherFaultInvestigation, Branch: "main", Since: at(50)}},
+		core.DispatcherRunWrite{Run: "run-d", Processed: true},
+		core.DispatcherRunWrite{Run: "run-e"},
 		core.FaultWrite{Branch: "main", Record: core.FaultRecord{Step: core.FaultInvestigating, Since: at(50)}},
 		core.FaultWrite{Branch: "release", Ended: true},
 		core.GrantWrite{Grant: "grant-a", Revoked: true, Control: "conv-a:revoke"},
