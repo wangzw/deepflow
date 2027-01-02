@@ -40,7 +40,8 @@ type RunInput struct {
 	// every other run.
 	Submission ids.SubmissionID
 	// Outcome is the run's outcome; the replies a valid result carries are in
-	// Outcome.Result.Replies.
+	// Outcome.Result.Replies. A stopped run carries the valid result it wrote
+	// before it stopped, if any (design-flow "会话交回的结果").
 	Outcome port.Outcome
 	// Result is Outcome.Result decoded with the kinds package, nil when the
 	// outcome carries no result.
@@ -247,10 +248,12 @@ func (p RunInput) validate(InputKind) error {
 	if !p.Outcome.Kind.Valid() {
 		return invalid("outcome kind %q", p.Outcome.Kind)
 	}
-	carries := p.Outcome.Result != nil
+	carries, k := p.Outcome.Result != nil, p.Outcome.Kind
 	switch {
-	case carries != (p.Outcome.Kind == port.OutcomeValidResult):
-		return invalid("outcome %s with a result: %v", p.Outcome.Kind, carries)
+	case carries && k != port.OutcomeValidResult && k != port.OutcomeStopped:
+		return invalid("outcome %s with a result", k)
+	case !carries && k == port.OutcomeValidResult:
+		return invalid("outcome %s without a result", k)
 	case carries != (p.Result != nil):
 		return invalid("decoded result present: %v, outcome result present: %v", p.Result != nil, carries)
 	case carries && string(p.Result.ResultKind()) != p.Outcome.Result.Kind:

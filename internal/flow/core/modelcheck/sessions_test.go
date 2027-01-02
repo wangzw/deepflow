@@ -53,16 +53,18 @@ func end(t *testing.T, w *modelcheck.World, id ids.RunID, o port.Outcome) core.I
 }
 
 // TestWorldSessionsFromRuns begins and ends the runs of one session with
-// each kind of outcome, all at the world's one time and with identifiers
-// falling, so only the order of the ends can give the answers: after each
-// end the session shows the newest run that confirmed its start as its
-// latest and the count core.CountInvalidRuns gives over every run ended so
-// far, each at its own time, as agent records them; the run's input carries
-// the outcome, the decoded result and the submission. Ending the session
-// shows it ended, a stop asked shows on the run, and an outcome the
-// processing line refuses is not recorded.
+// each kind of outcome, a stop with a result included, all at the world's
+// one time and with identifiers falling, so only the order of the ends can
+// give the answers: after each end the session shows the newest run that
+// confirmed its start as its latest and the count core.CountInvalidRuns
+// gives over every run ended so far, each at its own time, as agent records
+// them; the run's input carries the outcome, the decoded result and the
+// submission. Ending the session shows it ended, a stop asked shows on the
+// run, and an outcome the processing line refuses is not recorded.
 func TestWorldSessionsFromRuns(t *testing.T) {
 	w := newWorld(t)
+	stopped := validOutcome(t)
+	stopped.Kind = port.OutcomeStopped
 	outcomes := []port.Outcome{
 		{Kind: port.OutcomeNoResult},
 		{Kind: port.OutcomeInvalidResult},
@@ -75,6 +77,7 @@ func TestWorldSessionsFromRuns(t *testing.T) {
 		{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity},
 		validOutcome(t),
 		{Kind: port.OutcomeNoResult},
+		stopped,
 		validOutcome(t),
 		{Kind: port.OutcomeInvalidResult},
 	}
@@ -127,9 +130,9 @@ func TestWorldSessionsFromRuns(t *testing.T) {
 	refused["a run ended twice"], refused["an unknown run to end"] = endedTwice, unknownEnd
 	other := newWorld(t)
 	begin(t, other, session, engineer, run)
-	stopped := validOutcome(t)
-	stopped.Kind = port.OutcomeStopped
-	_, refused["a stopped run carrying a result, which the processing line refuses"] = other.EndRun(run, stopped)
+	lost := validOutcome(t)
+	lost.Kind = port.OutcomeLost
+	_, refused["a lost run carrying a result, which the processing line refuses"] = other.EndRun(run, lost)
 	equal(t, "run after a refused end", other.Snapshot.Runs[run].Ended, false)
 	for what, err := range refused {
 		if err == nil {

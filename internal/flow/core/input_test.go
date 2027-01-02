@@ -487,6 +487,11 @@ func validInputs() map[string]core.Input {
 		"review run": project(core.InputRunOutcome, core.RunInput{
 			Run: testRun, Session: testSession, Submission: testSubmission, Outcome: port.Outcome{Kind: port.OutcomeStopped},
 		}),
+		"stopped run with a result": project(core.InputRunOutcome, core.RunInput{
+			Run: testRun, Session: testSession,
+			Outcome: port.Outcome{Kind: port.OutcomeStopped, Result: &port.Result{Kind: string(kinds.KindEngineerWait), Raw: json.RawMessage(`{}`)}},
+			Result:  &kinds.EngineerWait{},
+		}),
 		"question": project(core.InputQuestionAsked, core.QuestionInput{Question: port.QuestionRecord{
 			ID: "question-1", Run: testRun, Session: testSession, Text: "which branch?",
 		}}),
@@ -683,7 +688,9 @@ func TestRunInputIdentity(t *testing.T) {
 }
 
 // TestInputValidate checks that Validate accepts a valid input of every
-// source and refuses each missing or inconsistent field with ErrInvalid.
+// source, a stopped run with a result included, and refuses each missing or
+// inconsistent field with ErrInvalid, a result on an outcome that is neither
+// a valid result nor stopped among them.
 func TestInputValidate(t *testing.T) {
 	valid := validInputs()
 	covered := make(map[core.Source]bool)
@@ -716,6 +723,7 @@ func TestInputValidate(t *testing.T) {
 		return with(base, func(in *core.Input) { in.Payload, in.Identity = p, p.Identity() })
 	}
 	run := valid["run"].Payload.(core.RunInput)
+	stopped := valid["stopped run with a result"].Payload.(core.RunInput)
 	question := valid["question"].Payload.(core.QuestionInput)
 	action := valid["action"].Payload.(core.ActionResultInput)
 	report := valid["delivered report"].Payload.(core.DeliveryInput)
@@ -735,9 +743,19 @@ func TestInputValidate(t *testing.T) {
 		{"control request invalid", withPayload("control", core.ControlInput{Request: flow.ControlRequest{
 			ID: "conversation-1:pause", Conversation: testConversation, Control: flow.PauseProject{},
 		}})},
-		{"result without a valid outcome", withPayload("run", func() core.RunInput {
-			p := run
-			p.Outcome.Kind = port.OutcomeStopped
+		{"stopped result without its decoded result", withPayload("run", func() core.RunInput {
+			p := stopped
+			p.Result = nil
+			return p
+		}())},
+		{"decoded result of a stopped run without its result", withPayload("run", func() core.RunInput {
+			p := stopped
+			p.Outcome.Result = nil
+			return p
+		}())},
+		{"decoded result of another kind for a stopped run", withPayload("run", func() core.RunInput {
+			p := stopped
+			p.Result = &kinds.EngineerBlocked{}
 			return p
 		}())},
 		{"valid outcome without its decoded result", withPayload("run", func() core.RunInput {
@@ -807,6 +825,16 @@ func TestInputValidate(t *testing.T) {
 			p.Payload = json.RawMessage(`{"attempts":`)
 			return p
 		}())},
+	}
+	for _, k := range port.OutcomeKind("").Values() {
+		if k != port.OutcomeValidResult && k != port.OutcomeStopped {
+			p := run
+			p.Outcome.Kind = k
+			cases = append(cases, struct {
+				name string
+				in   core.Input
+			}{"result on outcome " + string(k), withPayload("run", p)})
+		}
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

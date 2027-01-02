@@ -593,6 +593,11 @@ func resultCases() []routeCase {
 	notStarted := func(r port.NotStartedReason) port.Outcome {
 		return port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: r}
 	}
+	stoppedWith := func(s ids.SessionID, r kinds.Result) core.Input {
+		p := runIn(s, r).Payload.(core.RunInput)
+		p.Outcome.Kind = port.OutcomeStopped
+		return routed(core.InputRunOutcome, p)
+	}
 	const start = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
 	return []routeCase{
 		{
@@ -659,6 +664,8 @@ func resultCases() []routeCase {
 		{"architect stopped", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{taskRoute("architect 已经停下", rTask)}},
 		{"triage stopped", endedIn(rTriager, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{reportRoute("受理会话已经停下", rTriaging)}},
 		{"dispatcher stopped", endedIn(rDispatcher, port.Outcome{Kind: port.OutcomeStopped}), []core.Route{dispatcher("已经停下")}},
+		{"engineer stopped with a result", stoppedWith(rEngineer, &kinds.EngineerBlocked{}), []core.Route{unitRoute("已经停下", rUnit)}},
+		{"architect stopped with a result", stoppedWith(rArchitect, architect), []core.Route{taskRoute("architect 已经停下", rTask)}},
 		{"engineer run lost", endedIn(rEngineer, port.Outcome{Kind: port.OutcomeLost}), []core.Route{unitRoute("没有合法的结果", rUnit)}},
 		{
 			"architect result invalid", endedIn(rArchitect, port.Outcome{Kind: port.OutcomeInvalidResult, Problems: []string{"x"}}),
@@ -768,8 +775,9 @@ func actionCases() []routeCase {
 // order; that an input with no row for its object goes to the inputs outside
 // the tables by its name in "输入的清单"; that a ledger registration
 // triggers its item and reaches the reports and faults an ending or
-// reopening concerns; and that the items of one result route in the order
-// of "输入的清单", each route once.
+// reopening concerns; that the items of one result route in the order of
+// "输入的清单", each route once; and that a stopped run routes to its stopped
+// row alone, with a result or without.
 func TestRouteInputs(t *testing.T) {
 	for _, c := range slices.Concat(controlCases(), eventCases(), laterCases(), resultCases(), actionCases()) {
 		t.Run(c.name, func(t *testing.T) {
