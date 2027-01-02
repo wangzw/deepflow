@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
@@ -128,24 +129,45 @@ type Verdicts struct {
 	Partial     bool
 }
 
+// architectEnv returns the entry of World.Env recording that a run of the
+// plan scenarios' architect ended with the i-th of PlanRuns' results.
+func architectEnv(i int) string { return "decidetest.architect result " + strconv.Itoa(i) }
+
 // PlanRuns returns the source of the ends of the runs in progress in the
-// plan scenarios: SessionRuns whose valid results are each of architect for
-// an architect's session and the conclusions of verdicts for a dispatcher's.
-// Only a dispatcher's run also ends in the adverse ways; the runs of other
-// sessions end only with their valid results.
+// plan scenarios: SessionRuns whose valid results are, for an architect's
+// session, each of architect that no run ended with before, and the
+// conclusions of verdicts for a dispatcher's. Each result of architect is so
+// given at most once in a scenario, recorded in World.Env: a run resumed
+// after the architect gave them all has no valid result and stays in
+// progress. This bounds the round trips of plans between the architect and
+// the collations, which the engine bounds by the loop limit of design-flow
+// "上限和策略参数", a rule the plan scenarios do not run. Only a
+// dispatcher's run also ends in the adverse ways; the runs of other sessions
+// end only with their valid results.
 func PlanRuns(architect []*kinds.ArchitectResult, verdicts Verdicts) modelcheck.Source {
-	runs := SessionRuns(func(w *modelcheck.World, s modelcheck.Session) []kinds.Result {
+	runs := sessionRuns(func(w *modelcheck.World, s modelcheck.Session) []kinds.Result {
 		switch s.Role {
 		case modelcheck.RoleArchitect:
-			out := make([]kinds.Result, len(architect))
+			var out []kinds.Result
 			for i, a := range architect {
-				out[i] = a
+				if _, given := w.Env[architectEnv(i)]; !given {
+					out = append(out, a)
+				}
 			}
 			return out
 		case modelcheck.RoleDispatcher:
 			return verdicts.results(w, s)
 		}
 		return nil
+	}, func(w *modelcheck.World, res kinds.Result) {
+		i := slices.IndexFunc(architect, func(a *kinds.ArchitectResult) bool { return kinds.Result(a) == res })
+		if i < 0 {
+			return
+		}
+		if w.Env == nil {
+			w.Env = map[string]string{}
+		}
+		w.Env[architectEnv(i)] = "given"
 	})
 	return modelcheck.Source{Name: runs.Name, Events: func(w *modelcheck.World) []modelcheck.Event {
 		var others []string

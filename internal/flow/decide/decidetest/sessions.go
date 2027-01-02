@@ -274,6 +274,12 @@ var adverse = []runEnd{
 // stopped outcome carrying one (core.Input.Validate). Each valid result
 // carries its kind member.
 func SessionRuns(valid func(w *modelcheck.World, s modelcheck.Session) []kinds.Result) modelcheck.Source {
+	return sessionRuns(valid, nil)
+}
+
+// sessionRuns is SessionRuns whose events ending a run with a valid result
+// then call given, when not nil, with the world and that result.
+func sessionRuns(valid func(w *modelcheck.World, s modelcheck.Session) []kinds.Result, given func(w *modelcheck.World, res kinds.Result)) modelcheck.Source {
 	return modelcheck.Source{Name: "session runs", Events: func(w *modelcheck.World) []modelcheck.Event {
 		var out []modelcheck.Event
 		for _, of := range slices.SortedFunc(maps.Keys(w.Runs), func(a, b modelcheck.Session) int {
@@ -301,14 +307,14 @@ func SessionRuns(valid func(w *modelcheck.World, s modelcheck.Session) []kinds.R
 				}
 			}
 			for _, e := range ends {
-				out = append(out, runEvent(id, e))
+				out = append(out, runEvent(id, e, given))
 			}
 		}
 		return out
 	}}
 }
 
-func runEvent(id ids.RunID, e runEnd) modelcheck.Event {
+func runEvent(id ids.RunID, e runEnd, given func(*modelcheck.World, kinds.Result)) modelcheck.Event {
 	label := fmt.Sprintf("run %s %s", id, e.outcome.Kind)
 	switch {
 	case e.result != nil:
@@ -330,6 +336,9 @@ func runEvent(id ids.RunID, e runEnd) modelcheck.Event {
 		}
 		delete(w.Env, handedEnv(id))
 		in, err := w.EndRun(id, o)
+		if err == nil && e.result != nil && given != nil {
+			given(w, e.result)
+		}
 		return []core.Input{in}, err
 	}}
 }

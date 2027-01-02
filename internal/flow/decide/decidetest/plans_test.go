@@ -8,6 +8,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
 	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
@@ -122,4 +123,71 @@ func TestVerdictsOnHandedMembers(t *testing.T) {
 			equal(t, "units of the valid results", got, tc.want)
 		})
 	}
+}
+
+// TestPlanRunsArchitectResultsOnce checks that the architect of the plan
+// scenarios gives each of its results at most once in a scenario
+// (design-flow "算法保持的性质和验证"): a later run of its session ends only
+// with the results no earlier run ended with, and with none once every
+// result was given, so a resumed architect does not return the same plan
+// change again and again.
+func TestPlanRunsArchitectResultsOnce(t *testing.T) {
+	const architect ids.SessionID = "0190a0b2-0000-7000-8000-0000000000f1"
+	runs := []ids.RunID{"0190a0b2-0000-7000-8000-0000000000f2", "0190a0b2-0000-7000-8000-0000000000f3", "0190a0b2-0000-7000-8000-0000000000f4"}
+	result := func(edit func(*kinds.ArchitectResult)) *kinds.ArchitectResult {
+		a := &kinds.ArchitectResult{
+			Envelope:   kinds.Envelope{Kind: kinds.KindArchitectResult},
+			Conclusion: kinds.Conclusion{Matter: "plans", Outcome: kinds.OutcomeChangePlan},
+		}
+		edit(a)
+		return a
+	}
+	src := decidetest.PlanRuns([]*kinds.ArchitectResult{
+		result(func(a *kinds.ArchitectResult) { a.WithdrawPlans = []ids.ItemID{unit} }),
+		result(func(a *kinds.ArchitectResult) {
+			a.Plans = []kinds.PlanFile{{Unit: unit, Path: "plans/a.md", Worktree: true, Code: true}}
+		}),
+	}, decidetest.Verdicts{})
+	name := func(a *kinds.ArchitectResult) string {
+		switch {
+		case len(a.WithdrawPlans) > 0:
+			return "withdraw"
+		case len(a.Plans) > 0:
+			return "plan"
+		}
+		return "other"
+	}
+	w := newWorld(t,
+		coretest.WithTask(task, flow.TaskAwaitingUnits),
+		coretest.WithUnit(unit, flow.UnitPlanPending, coretest.OfTask(task)),
+		coretest.WithSession(architect, port.SessionKindArchitect, taskRef), coretest.WithSessionRun(architect, runs[0]))
+	of := modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}
+	var got [][]string
+	for i, run := range runs {
+		if i > 0 {
+			must(t, w.BeginRun(architect, of, run, ""))
+		}
+		var ends []string
+		var next *modelcheck.World
+		for _, ev := range src.Events(w) {
+			c := w.Clone()
+			ins, err := ev.Apply(c)
+			must(t, err)
+			p, ok := ins[0].Payload.(core.RunInput)
+			a, isArchitect := p.Result.(*kinds.ArchitectResult)
+			if !ok || !isArchitect || p.Run != run {
+				t.Fatalf("event %s gave %+v", ev.Label, ins[0].Payload)
+			}
+			ends = append(ends, name(a))
+			if next == nil {
+				next = c
+			}
+		}
+		got = append(got, ends)
+		if next == nil {
+			break
+		}
+		w = next
+	}
+	equal(t, "results of each run, the first taken", got, [][]string{{"withdraw", "plan"}, {"plan"}, nil})
 }
