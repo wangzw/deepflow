@@ -43,6 +43,8 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 // close-out is unfinished, that is whose records remain, and every report it
 // received. With them it holds:
 //
+//   - every open unit of project when scope includes the dispatcher, whose
+//     queue reads them;
 //   - the task of each unit of scope, and the units of each task so held
 //     that have not ended;
 //   - the items that the dependencies, the waits and the unreleased holds of
@@ -122,6 +124,18 @@ func (r *reading) load(scope core.Scope) error {
 		if err := r.whole(&scope); err != nil {
 			return err
 		}
+	}
+	if scope.Dispatcher && !scope.Whole {
+		open, err := r.ledger.OpenItems(r.ctx, r.tx, r.s.Project)
+		if err != nil {
+			return err
+		}
+		for _, in := range open {
+			if in.Kind == port.ItemKindUnit {
+				scope.Units = append(scope.Units, in.ID)
+			}
+		}
+		scope.Units = unique(scope.Units)
 	}
 	units, tasks := scope.Units, scope.Tasks
 	running, err := r.runningEngineers()
