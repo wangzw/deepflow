@@ -3,6 +3,7 @@
 package decide_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -107,6 +108,23 @@ func startsFrom(unit ids.ItemID, commit port.Commit, source ids.ItemID) func(*mo
 	}
 }
 
+// movedStart reports whether unit's worktree starts at to on the submission
+// of source while an earlier start of its engineer carried the start from:
+// the start moved while the unit was implementing, since a worktree prepared
+// anew would have given the first start to as well.
+func movedStart(unit ids.ItemID, from, to port.Commit, source ids.ItemID) func(*modelcheck.World) bool {
+	at := startsFrom(unit, to, source)
+	return func(w *modelcheck.World) bool {
+		return at(w) && slices.ContainsFunc(w.Actions, func(r modelcheck.ActionRecord) bool {
+			if r.Action.Kind != core.ActionStartEngineer || r.Action.Object.ID != string(unit) {
+				return false
+			}
+			b, err := core.DecodeSessionBrief(r.Action)
+			return err == nil && b.Start != nil && b.Start.Commit == from
+		})
+	}
+}
+
 // only gives the engineer of unit the results results gives, none for the
 // others.
 func only(unit ids.ItemID, results func(*modelcheck.World, ids.ItemID) []kinds.Result) func(*modelcheck.World, ids.ItemID) []kinds.Result {
@@ -166,7 +184,7 @@ func unitworkDeep(t *testing.T) []unitworkCase {
 			rows:    []string{uwRowReadyBefore, uwRowStart, uwRowUnmet, uwRowMet, uwRowHandOver, uwRowChecked},
 			reach: []unitworkReach{
 				{"the start lies on the counterpart that contains the other", startsFrom(mUnitD, mTipB, mUnitB)},
-				{"the start moved to the counterpart's new submission", startsFrom(mUnitD, mTipB2, mUnitB)},
+				{"the start moved from the counterpart's submission to its new one", movedStart(mUnitD, mTipB, mTipB2, mUnitB)},
 			},
 		}.build("two counterparts and the start")},
 		{"the start moved to the target branch", 209, unitworkSpec{
