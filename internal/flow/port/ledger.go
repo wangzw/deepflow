@@ -166,8 +166,8 @@ type UnitValues struct {
 	// particular order (条目).
 	OpenWorkItems []ids.ItemID
 	// WorkItemDependencies is the dependencies of the open work items, each
-	// with the work item as the waiting side, ordered by work item and then
-	// as registered (先后要求).
+	// with the work item as the waiting side, in no particular order
+	// (先后要求).
 	WorkItemDependencies []DependencyValue
 	// Pendings is the pending items whose subject is the unit, in no
 	// particular order (决策、待定事项).

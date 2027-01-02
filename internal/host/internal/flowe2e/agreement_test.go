@@ -27,9 +27,9 @@ import (
 // The ids each ledger assigns differ; both sides are compared with every id
 // replaced by the name of the item or of the write that returned it. The
 // fields the port leaves in no particular order (TaskValues.Units,
-// UnitValues.OpenWorkItems, Dependencies and Waits, and the Holds and
-// Pendings of both) are compared without regard to order, every other field
-// by position.
+// UnitValues.OpenWorkItems, Dependencies, Waits and WorkItemDependencies, and
+// the Holds and Pendings of both) are compared without regard to order, every
+// other field by position.
 //
 // design-flow "算法保持的性质和验证" lists four differences between the two
 // ledgers. None of them is reached here: every write passes the ledger's
@@ -267,7 +267,8 @@ func nameOf(id string, names map[string]string) string {
 // unordered names the fields of port.UnitValues and port.TaskValues that the
 // port leaves in no particular order.
 var unordered = map[string]bool{
-	"Units": true, "OpenWorkItems": true, "Dependencies": true, "Waits": true, "Holds": true, "Pendings": true,
+	"Units": true, "OpenWorkItems": true, "Dependencies": true, "Waits": true, "WorkItemDependencies": true,
+	"Holds": true, "Pendings": true,
 }
 
 // compareFields reports each field of the values of item that differs
@@ -397,6 +398,7 @@ type sequence struct {
 var agreementSequences = []sequence{
 	{name: "walkthrough", steps: walkthroughSteps()},
 	{name: "dependencies", steps: dependencySteps(), gate: dependencyGate},
+	{name: "work-item-dependencies", steps: workItemDependencySteps()},
 	{name: "waits", steps: waitSteps()},
 	{name: "holds", steps: holdSteps()},
 	{name: "pendings", steps: pendingSteps()},
@@ -692,6 +694,45 @@ func dependencySteps() []step {
 				By: engine,
 			}
 		}},
+	}
+}
+
+// workItemDependencySteps create, in one write, unit D's work items D-1 and
+// D-2, both with dependencies and D-1 with two, on units E and F that one
+// earlier write created; then E and F move so that the dependencies are met,
+// and D-1 ends.
+func workItemDependencySteps() []step {
+	return []step{
+		create("create-counterparts", func(*side) port.CreateItems {
+			return port.CreateItems{
+				Project: projectP, Tasks: []port.NewTask{task("TE", "REQ-wid-001")},
+				Units: []port.NewUnit{unit("E", "TE"), unit("F", "TE")}, By: engine,
+			}
+		}),
+		create("create-d", func(s *side) port.CreateItems {
+			d1, d2, e, f := ref("D-1"), ref("D-2"), existing(s, "E"), existing(s, "F")
+			return port.CreateItems{
+				Project:   projectP,
+				Tasks:     []port.NewTask{task("TD", "REQ-wid-002")},
+				Units:     []port.NewUnit{unit("D", "TD")},
+				WorkItems: []port.NewWorkItem{workItem("D-1", "D"), workItem("D-2", "D")},
+				Dependencies: []port.NewDependency{
+					dep(d1, e, port.UntilStarted, port.BlocksStart),
+					dep(d1, f, port.UntilStarted, port.BlocksStart),
+					dep(d2, e, port.UntilApproved, port.BlocksStart),
+				},
+				By: engine,
+			}
+		}),
+		planVersion("e-plan-1", "E", true, true),
+		event("e-plan-1-current", "E", port.PlanActivated{Version: 1}),
+		event("e-started", "E", port.Started{}),
+		planVersion("f-plan-1", "F", true, true),
+		event("f-plan-1-current", "F", port.PlanActivated{Version: 1}),
+		event("f-started", "F", port.Started{}),
+		submit("e-submitted-1", "E", 1, true),
+		approve("e-approved-1", "E", "e-submitted-1"),
+		event("d1-completed", "D-1", port.Completed{}),
 	}
 }
 
