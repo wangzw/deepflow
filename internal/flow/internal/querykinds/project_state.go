@@ -96,6 +96,9 @@ type dispatchStopRow struct {
 	NextTryAt *time.Time
 	ResetAt   *time.Time
 	Detail    string
+	TrialKind string
+	TrialID   string
+	TrialAt   *time.Time
 }
 
 func dispatchStopKind() querykind.Kind {
@@ -112,6 +115,12 @@ func dispatchStopKind() querykind.Kind {
 			{Name: "next_try_at", Type: querykind.FieldTime, Description: "time of the next try"},
 			{Name: "reset_at", Type: querykind.FieldTime, Description: "reset time a rate-limit error gave"},
 			{Name: "detail", Type: querykind.FieldText, Description: "detail of the stop"},
+			{
+				Name: "trial_kind", Type: querykind.FieldString,
+				Description: "kind of the object the latest retry dispatched, empty before the first retry",
+			},
+			{Name: "trial_id", Type: querykind.FieldID, Description: "the object the latest retry dispatched"},
+			{Name: "trial_at", Type: querykind.FieldTime, Description: "time the latest retry dispatched it"},
 		},
 		filters: []filter{
 			idFilter("project", "project_id", "project"),
@@ -130,7 +139,8 @@ func dispatchStopKind() querykind.Kind {
 			return querykind.Record{
 				"project": r.Project, "no": r.No, "reason": r.Reason, "started_at": timeText(r.StartedAt),
 				"ended_at": optionalTimeText(r.EndedAt), "next_try_at": optionalTimeText(r.NextTryAt),
-				"reset_at": optionalTimeText(r.ResetAt), "detail": r.Detail,
+				"reset_at": optionalTimeText(r.ResetAt), "detail": r.Detail, "trial_kind": r.TrialKind,
+				"trial_id": r.TrialID, "trial_at": optionalTimeText(r.TrialAt),
 			}
 		},
 	}

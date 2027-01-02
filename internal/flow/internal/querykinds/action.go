@@ -12,27 +12,29 @@ import (
 
 type actionRow struct {
 	tenant.Model
-	Key            string
-	Seq            int64
-	Project        string `gorm:"column:project_id"`
-	Kind           string
-	ObjectKind     string
-	ObjectID       string
-	Advancing      bool
-	Purpose        string
-	Payload        any `gorm:"serializer:json"`
-	Status         string
-	Tries          int64
-	Failures       int64
-	Counted        int64
-	RecordedAt     time.Time
-	StartedAt      *time.Time
-	NextTryAt      *time.Time
-	FirstFailureAt *time.Time
-	FinishedAt     *time.Time
-	LastError      string
-	Cause          string
-	Result         any `gorm:"serializer:json"`
+	Key             string
+	Seq             int64
+	Project         string `gorm:"column:project_id"`
+	Kind            string
+	ObjectKind      string
+	ObjectID        string
+	Advancing       bool
+	Purpose         string
+	Payload         any `gorm:"serializer:json"`
+	Status          string
+	Tries           int64
+	Failures        int64
+	StartedFailures int64
+	Counted         int64
+	Attempts        int64
+	RecordedAt      time.Time
+	StartedAt       *time.Time
+	NextTryAt       *time.Time
+	FirstFailureAt  *time.Time
+	FinishedAt      *time.Time
+	LastError       string
+	Cause           string
+	Result          any `gorm:"serializer:json"`
 }
 
 type actionSequenceRow struct {
@@ -58,7 +60,12 @@ func actionKind() querykind.Kind {
 			{Name: "status", Type: querykind.FieldString, Description: "status of the action"},
 			{Name: "tries", Type: querykind.FieldInteger, Description: "recorded outcomes"},
 			{Name: "failures", Type: querykind.FieldInteger, Description: "recorded outcomes that failed"},
+			{
+				Name: "started_failures", Type: querykind.FieldInteger,
+				Description: "failed outcomes after which something had started",
+			},
 			{Name: "counted", Type: querykind.FieldInteger, Description: "outcomes counted toward the retry limit"},
+			{Name: "attempts", Type: querykind.FieldInteger, Description: "executions begun, resends included"},
 			{Name: "recorded_at", Type: querykind.FieldTime, Description: "time the action was recorded"},
 			{Name: "started_at", Type: querykind.FieldTime, Description: "time it last started"},
 			{Name: "next_try_at", Type: querykind.FieldTime, Description: "time of the next try"},
@@ -91,7 +98,8 @@ func actionKind() querykind.Kind {
 			return querykind.Record{
 				"key": r.Key, "seq": r.Seq, "project": r.Project, "kind": r.Kind, "object_kind": r.ObjectKind,
 				"object_id": r.ObjectID, "advancing": r.Advancing, "purpose": r.Purpose, "payload": r.Payload,
-				"status": r.Status, "tries": r.Tries, "failures": r.Failures, "counted": r.Counted,
+				"status": r.Status, "tries": r.Tries, "failures": r.Failures, "started_failures": r.StartedFailures,
+				"counted": r.Counted, "attempts": r.Attempts,
 				"recorded_at": timeText(r.RecordedAt), "started_at": optionalTimeText(r.StartedAt),
 				"next_try_at": optionalTimeText(r.NextTryAt), "first_failure_at": optionalTimeText(r.FirstFailureAt),
 				"finished_at": optionalTimeText(r.FinishedAt), "last_error": r.LastError, "cause": r.Cause,

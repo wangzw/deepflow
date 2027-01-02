@@ -83,22 +83,26 @@ func worktreeKind() querykind.Kind {
 
 type unitRecordRow struct {
 	tenant.Model
-	UnitID            string
-	Project           string `gorm:"column:project_id"`
-	HandedPlanVersion int64
-	PendingReturn     any `gorm:"serializer:json"`
-	EngineCheck       any `gorm:"serializer:json"`
-	CheckFailures     any `gorm:"serializer:json"`
-	UrgentBranch      string
-	UpdatedAt         time.Time
+	UnitID              string
+	Project             string `gorm:"column:project_id"`
+	HandedPlanVersion   int64
+	PendingReturn       any `gorm:"serializer:json"`
+	EngineCheck         any `gorm:"serializer:json"`
+	CheckFailures       any `gorm:"serializer:json"`
+	UrgentBranch        string
+	WithheldCredentials any `gorm:"serializer:json"`
+	Revisit             any `gorm:"serializer:json"`
+	Concluded           string
+	UpdatedAt           time.Time
 }
 
 type holdMarkRow struct {
 	tenant.Model
-	HoldID   string
-	Report   int64
-	ReReview bool
-	Loop     string
+	HoldID      string
+	Report      int64
+	ReReview    bool
+	Loop        string
+	Credentials any `gorm:"serializer:json"`
 }
 
 func unitRecordKind() querykind.Kind {
@@ -114,8 +118,20 @@ func unitRecordKind() querykind.Kind {
 			{Name: "engine_check", Type: querykind.FieldObject, Description: "the check the engine started"},
 			{Name: "check_failures", Type: querykind.FieldList, Description: "failed checks of the submission"},
 			{Name: "urgent_branch", Type: querykind.FieldString, Description: "target branch the unit boards urgently on, empty for none"},
+			{
+				Name: "withheld_credentials", Type: querykind.FieldObject,
+				Description: "credential names of a plan version the architect's mailbox holds and the engineer did not receive",
+			},
+			{
+				Name: "revisit", Type: querykind.FieldObject,
+				Description: "the engineer's last look and the count of scheduled resumes",
+			},
+			{Name: "concluded", Type: querykind.FieldID, Description: "review session whose conclusion the engine processed last"},
 			{Name: "updated_at", Type: querykind.FieldTime, Description: "time of its last change"},
-			{Name: "hold_marks", Type: querykind.FieldList, Description: "marks of the holds on the unit in hold order; Get only"},
+			{
+				Name: "hold_marks", Type: querykind.FieldList,
+				Description: "marks of the holds on the unit in hold order, with the credentials a hold waits for; Get only",
+			},
 		},
 		filters: []filter{
 			idFilter("project", "project_id", "project"),
@@ -132,6 +148,7 @@ func unitRecordKind() querykind.Kind {
 				"project": r.Project, "unit": r.UnitID, "handed_plan_version": r.HandedPlanVersion,
 				"pending_return": r.PendingReturn, "engine_check": r.EngineCheck,
 				"check_failures": r.CheckFailures, "urgent_branch": r.UrgentBranch,
+				"withheld_credentials": r.WithheldCredentials, "revisit": r.Revisit, "concluded": r.Concluded,
 				"updated_at": timeText(r.UpdatedAt), "hold_marks": []querykind.Record{},
 			}
 		},
@@ -143,7 +160,10 @@ func unitRecordKind() querykind.Kind {
 			}
 			marks := make([]querykind.Record, len(rows))
 			for i, m := range rows {
-				marks[i] = querykind.Record{"hold": m.HoldID, "report": m.Report, "re_review": m.ReReview, "loop": m.Loop}
+				marks[i] = querykind.Record{
+					"hold": m.HoldID, "report": m.Report, "re_review": m.ReReview, "loop": m.Loop,
+					"credentials": m.Credentials,
+				}
 			}
 			rec["hold_marks"] = marks
 			return nil

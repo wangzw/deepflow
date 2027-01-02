@@ -60,8 +60,9 @@ func TestWorktreeKind(t *testing.T) {
 	wantNotFound(t, f, f.ctxA, k, "u-9")
 }
 
-// TestUnitRecordKind checks flow.unit_record: the JSON columns decoded, the
-// hold marks of Get in hold order, the filters, the record and the tenant.
+// TestUnitRecordKind checks flow.unit_record: the JSON columns decoded, null
+// ones as null, the hold marks of Get in hold order with the credentials they
+// wait for, the filters, the record and the tenant.
 func TestUnitRecordKind(t *testing.T) {
 	f := newFixture(t)
 	k := kindNamed(t, "flow.unit_record")
@@ -73,6 +74,11 @@ func TestUnitRecordKind(t *testing.T) {
 				EngineCheck:   &store.EngineCheck{Submission: "sub-1", At: t0},
 				CheckFailures: []store.CheckFailure{{At: t0, Reason: "lint"}},
 				UrgentBranch:  "main", UpdatedAt: t0.Add(time.Minute),
+				WithheldCredentials: &store.WithheldCredentials{Version: 3, Names: []string{"npm"}},
+				Revisit: &store.Revisit{
+					Key: "look-1", At: t0, Run: "r-1", Submission: "sub-1", Resumes: 2, First: t0, Pending: "pd-1",
+				},
+				Concluded: "s-review",
 			},
 			{Project: "p1", Unit: "u-2", UpdatedAt: t0},
 			{Project: "p2", Unit: "u-3", UpdatedAt: t0},
@@ -83,7 +89,7 @@ func TestUnitRecordKind(t *testing.T) {
 		}
 		for _, m := range []store.HoldMark{
 			{Project: "p1", Unit: "u-1", Hold: "h-2", Report: 4, ReReview: true},
-			{Project: "p1", Unit: "u-1", Hold: "h-1", Loop: "review"},
+			{Project: "p1", Unit: "u-1", Hold: "h-1", Loop: "review", Credentials: []string{"npm"}},
 			{Project: "p1", Unit: "u-2", Hold: "h-3"},
 		} {
 			if err := f.store.PutHoldMark(ctx, tx, m); err != nil {
@@ -110,14 +116,23 @@ func TestUnitRecordKind(t *testing.T) {
 		"engine_check":   map[string]any{"submission": "sub-1", "at": "2027-01-01T00:00:00Z"},
 		"check_failures": []any{map[string]any{"at": "2027-01-01T00:00:00Z", "reason": "lint"}},
 		"urgent_branch":  "main", "updated_at": "2027-01-01T00:01:00Z",
+		"withheld_credentials": map[string]any{"version": 3.0, "names": []any{"npm"}},
+		"revisit": map[string]any{
+			"key": "look-1", "at": "2027-01-01T00:00:00Z", "run": "r-1", "submission": "sub-1", "resumes": 2.0,
+			"first": "2027-01-01T00:00:00Z", "pending": "pd-1",
+		},
+		"concluded": "s-review",
 		"hold_marks": []querykind.Record{
-			{"hold": "h-1", "report": int64(0), "re_review": false, "loop": "review"},
-			{"hold": "h-2", "report": int64(4), "re_review": true, "loop": ""},
+			{"hold": "h-1", "report": int64(0), "re_review": false, "loop": "review", "credentials": []any{"npm"}},
+			{"hold": "h-2", "report": int64(4), "re_review": true, "loop": "", "credentials": nil},
 		},
 	})
 	rec, err := f.get(t, f.ctxA, k, "u-3")
 	if marks, ok := rec["hold_marks"].([]querykind.Record); err != nil || !ok || len(marks) != 0 {
 		t.Errorf("u-3: got %#v, %v; want no hold marks", rec, err)
+	}
+	if rec["withheld_credentials"] != nil || rec["revisit"] != nil || rec["concluded"] != "" {
+		t.Errorf("u-3: got %#v; want null withheld credentials and revisit, no concluded session", rec)
 	}
 	wantNotFound(t, f, f.ctxA, k, "u-9")
 }

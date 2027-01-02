@@ -61,14 +61,18 @@ func TestPauseKind(t *testing.T) {
 }
 
 // TestDispatchStopKind checks flow.dispatch_stop: ended stops are listed, the
-// reason and open filters, the record with its times and the tenant.
+// reason and open filters, the record with its times and the object its
+// latest retry dispatched, and the tenant.
 func TestDispatchStopKind(t *testing.T) {
 	f := newFixture(t)
 	k := kindNamed(t, "flow.dispatch_stop")
-	retry, reset := t0.Add(3*time.Hour), t0.Add(2*time.Hour)
+	retry, reset, trial := t0.Add(3*time.Hour), t0.Add(2*time.Hour), t0.Add(90*time.Minute)
 	f.write(t, f.ctxA, func(ctx context.Context, tx *gorm.DB) error {
 		for _, d := range []store.DispatchStop{
-			{Project: "p1", Reason: "usage-limit", StartedAt: t0, NextTryAt: &retry, ResetAt: &reset, Detail: "weekly limit"},
+			{
+				Project: "p1", Reason: "usage-limit", StartedAt: t0, NextTryAt: &retry, ResetAt: &reset, Detail: "weekly limit",
+				Trial: store.Object{Kind: "unit", ID: "u-7"}, TrialAt: &trial,
+			},
 			{Project: "p1", Reason: "login-expired", StartedAt: t0.Add(time.Minute)},
 			{Project: "p2", Reason: "usage-limit", StartedAt: t0.Add(2 * time.Minute)},
 		} {
@@ -97,6 +101,7 @@ func TestDispatchStopKind(t *testing.T) {
 	wantRecord(t, f, f.ctxA, k, "p1:1", querykind.Record{
 		"id": "p1:1", "project": "p1", "no": int64(1), "reason": "usage-limit", "started_at": "2027-01-01T00:00:00Z",
 		"ended_at": nil, "next_try_at": "2027-01-01T03:00:00Z", "reset_at": "2027-01-01T02:00:00Z", "detail": "weekly limit",
+		"trial_kind": "unit", "trial_id": "u-7", "trial_at": "2027-01-01T01:30:00Z",
 	})
 	wantNotFound(t, f, f.ctxA, k, "p1:3", "p3:1")
 }

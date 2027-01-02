@@ -25,6 +25,7 @@ func TestActionKind(t *testing.T) {
 			{
 				Key: "a-1", Project: "p1", Kind: "dispatch", Object: unit, Advancing: true, Purpose: "run the unit",
 				Payload: json.RawMessage(`{"session":"s-1"}`), Status: "retrying", Tries: 2, Failures: 1, Counted: 1,
+				StartedFailures: 1, Attempts: 3,
 				RecordedAt: t0, StartedAt: &started, NextTryAt: &next, FirstFailureAt: &started,
 				LastError: "sandbox busy", Cause: "sandbox",
 			},
@@ -73,6 +74,7 @@ func TestActionKind(t *testing.T) {
 		"id": "a-1", "key": "a-1", "seq": int64(1), "project": "p1", "kind": "dispatch", "object_kind": "unit",
 		"object_id": "u-1", "advancing": true, "purpose": "run the unit", "payload": map[string]any{"session": "s-1"},
 		"status": "retrying", "tries": int64(2), "failures": int64(1), "counted": int64(1),
+		"started_failures": int64(1), "attempts": int64(3),
 		"recorded_at": "2027-01-01T00:00:00Z", "started_at": "2027-01-01T00:01:00Z",
 		"next_try_at": "2027-01-01T01:00:00Z", "first_failure_at": "2027-01-01T00:01:00Z", "finished_at": nil,
 		"last_error": "sandbox busy", "cause": "sandbox", "result": nil, "advancing_count": int64(2),
