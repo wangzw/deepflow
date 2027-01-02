@@ -204,7 +204,9 @@ const (
 	WaitOnTargetMissing WaitOn = "target-missing"
 	// WaitOnPaused is the project's pause.
 	WaitOnPaused WaitOn = "paused"
-	// WaitOnProjectSandbox is the project sandbox that cannot be used.
+	// WaitOnProjectSandbox is the project sandbox that cannot be used. It
+	// always comes with a WaitOnAction wait of the same entry, on the action
+	// that restores the project sandbox or checks the build credentials.
 	WaitOnProjectSandbox WaitOn = "project-sandbox"
 )
 

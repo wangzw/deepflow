@@ -529,3 +529,51 @@ func TestExplainDoesNotChangeState(t *testing.T) {
 		t.Fatalf("explanation %+v does not cover the state", first)
 	}
 }
+
+// TestExplainProjectSandboxWaitComesWithAction checks the contract of train.Wait: a wait on the project sandbox
+// comes with a wait on the action that restores it or checks the build credentials, whichever of the two is in flight.
+func TestExplainProjectSandboxWaitComesWithAction(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		prep YieldPreparation
+		want []Wait
+	}{
+		{
+			"restoring",
+			YieldPreparation{Entry: 2, Segment: 1, ResumeKey: "yield_resume/2/1"},
+			[]Wait{{On: WaitOnAction, Action: "yield_resume/2/1"}, {On: WaitOnProjectSandbox}},
+		},
+		{
+			"checking credentials",
+			YieldPreparation{Entry: 2, Segment: 1, CredentialsKey: "yield_credentials/2/1"},
+			[]Wait{{On: WaitOnAction, Action: "yield_credentials/2/1"}, {On: WaitOnProjectSandbox}},
+		},
+		{
+			"both",
+			YieldPreparation{Entry: 2, Segment: 1, ResumeKey: "yield_resume/2/1", CredentialsKey: "yield_credentials/2/1"},
+			[]Wait{{On: WaitOnAction, Action: "yield_resume/2/1"}, {On: WaitOnAction, Action: "yield_credentials/2/1"}, {On: WaitOnProjectSandbox}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := explainState()
+			s.Sandbox.RefusedMount = "/work"
+			s.YieldPreparation = &tc.prep
+			a := entryIn(1, "a", EntryOnTrain, 1)
+			a.Held, a.HeldAt, a.BlockingSince = true, at(2), at(2)
+			b := queuedEntry(2, "b", 3)
+			b.Priority = PriorityHigh
+			s.Entries = []BoardingEntry{a, b}
+			s.Segments = []Segment{trainSegment(1, 1, 1, SegmentPassed, 1)}
+			x := Explain(s)
+			if got := x.Entries[2].Waits; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("waits = %+v, want %+v", got, tc.want)
+			}
+			if err := checkExplanation(s); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if err := checkSandboxWaitHasAction([]Wait{{On: WaitOnProjectSandbox}}); err == nil {
+		t.Fatal("a project-sandbox wait without an action wait passed the contract check")
+	}
+}

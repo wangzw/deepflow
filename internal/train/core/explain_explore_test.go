@@ -107,6 +107,9 @@ func checkExplanation(s State) error {
 // checkWaits checks that each wait of ws is a declared kind naming what the state holds: a unit of an entry, or for
 // a dependency one of e's dependencies; a segment on the train; a key the state waits for.
 func checkWaits(s *State, e *BoardingEntry, ws []Wait, keys map[ActionKey]bool) error {
+	if err := checkSandboxWaitHasAction(ws); err != nil {
+		return err
+	}
 	for _, w := range ws {
 		switch {
 		case !slices.Contains(explainWaitOns, w.On):
@@ -122,6 +125,16 @@ func checkWaits(s *State, e *BoardingEntry, ws []Wait, keys map[ActionKey]bool) 
 		case w.On == WaitOnAction && !keys[w.Action]:
 			return fmt.Errorf("wait on action %q the state does not wait for", w.Action)
 		}
+	}
+	return nil
+}
+
+// checkSandboxWaitHasAction checks the contract of train.Wait: a wait on the project sandbox comes with a wait on
+// an action of the same entry.
+func checkSandboxWaitHasAction(ws []Wait) error {
+	if slices.ContainsFunc(ws, func(w Wait) bool { return w.On == WaitOnProjectSandbox }) &&
+		!slices.ContainsFunc(ws, func(w Wait) bool { return w.On == WaitOnAction }) {
+		return fmt.Errorf("wait on the project sandbox without a wait on an action")
 	}
 	return nil
 }
