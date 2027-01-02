@@ -372,11 +372,16 @@ func TestSeedInModelWorld(t *testing.T) {
 }
 
 // TestFillProjectPendings seeds a pending item about the project itself and
-// raises another and one about a unit: Fill lists the two about the project
-// in the order raised, and still both, with the answer and the withdrawal,
-// once one is answered and the other withdrawn, as the ledger's
-// ProjectPendings does.
+// raises another and one about a unit: Fill lists the two about the project,
+// and still both, with the answer and the withdrawal, once one is answered
+// and the other withdrawn, as the ledger's ProjectPendings does. The port
+// leaves their order open, so they are compared by id.
 func TestFillProjectPendings(t *testing.T) {
+	byID := func(v []port.PendingValue) []port.PendingValue {
+		out := slices.Clone(v)
+		slices.SortFunc(out, func(a, b port.PendingValue) int { return strings.Compare(string(a.ID), string(b.ID)) })
+		return out
+	}
 	seededItem := port.PendingValue{
 		ID: "q-seeded", Subject: port.PendingSubject{Project: "p", Credential: "NPM"},
 		Kind: port.PendingKindBlocker, Stops: port.PendingStopsAction, RaisedAt: t0,
@@ -404,16 +409,22 @@ func TestFillProjectPendings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []ids.PendingID
-	for _, p := range out.ProjectView.Pendings {
+	for _, p := range byID(out.ProjectView.Pendings) {
 		got = append(got, p.ID)
 	}
-	if !slices.Equal(got, []ids.PendingID{seededItem.ID, raised}) {
-		t.Fatalf("pending items about the project = %v", got)
+	if wantIDs := []ids.PendingID{seededItem.ID, raised}; !slices.Equal(got, slices.Sorted(slices.Values(wantIDs))) {
+		t.Fatalf("pending items about the project = %v, want %v", got, wantIDs)
 	}
-	want := slices.Clone(out.ProjectView.Pendings)
+	want := byID(out.ProjectView.Pendings)
 	answeredAt := t0.Add(time.Minute)
-	want[0].Answered, want[0].AnsweredAt, want[0].Answer = true, &answeredAt, "placed"
-	want[1].Withdrawn = true
+	for i := range want {
+		switch want[i].ID {
+		case seededItem.ID:
+			want[i].Answered, want[i].AnsweredAt, want[i].Answer = true, &answeredAt, "placed"
+		case raised:
+			want[i].Withdrawn = true
+		}
+	}
 	if _, _, err := l.Apply(port.AnswerPending{Pending: seededItem.ID, Text: "placed", By: by}, answeredAt); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
@@ -423,7 +434,7 @@ func TestFillProjectPendings(t *testing.T) {
 	if err := l.Fill(out); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(out.ProjectView.Pendings, want) {
-		t.Errorf("pending items about the project = %+v\nwant %+v", out.ProjectView.Pendings, want)
+	if got := byID(out.ProjectView.Pendings); !reflect.DeepEqual(got, want) {
+		t.Errorf("pending items about the project = %+v\nwant %+v", got, want)
 	}
 }

@@ -23,13 +23,14 @@ import (
 // TestLedgerAdapterAgreesWithModel applies fixed write sequences to the real
 // ledger behind flow's adapter and to the abstract ledger ledgermodel, with
 // the same time for both, and after every write compares the values of
-// every unit and task the sequence created and the items the write changed.
-// The ids each ledger assigns differ; both sides are compared with every id
-// replaced by the name of the item or of the write that returned it. The
-// fields the port leaves in no particular order (TaskValues.Units,
-// UnitValues.OpenWorkItems, Dependencies, Waits and WorkItemDependencies, and
-// the Holds and Pendings of both) are compared without regard to order, every
-// other field by position.
+// every unit and task the sequence created, the pending items about project
+// P itself and the items the write changed. The ids each ledger assigns
+// differ; both sides are compared with every id replaced by the name of the
+// item or of the write that returned it. What the port leaves in no
+// particular order (TaskValues.Units, UnitValues.OpenWorkItems,
+// Dependencies, Waits and WorkItemDependencies, the Holds and Pendings of
+// both, and the project's pending items) is compared without regard to
+// order, every other field by position.
 //
 // design-flow "算法保持的性质和验证" lists four differences between the two
 // ledgers. None of them is reached here: every write passes the ledger's
@@ -74,6 +75,8 @@ type side struct {
 	results map[string]port.WriteResult
 	apply   func(w port.LedgerWrite, now time.Time) (port.WriteResult, error)
 	values  func(units, tasks []ids.ItemID) ([]port.UnitValues, []port.TaskValues, error)
+	// pendings reads the pending items about project P itself.
+	pendings func() ([]port.PendingValue, error)
 }
 
 func newSide(t *testing.T) *side {
@@ -103,6 +106,7 @@ func realSide(t *testing.T, r rig) *side {
 		tv, err := l.Tasks(ctx, nil, tasks)
 		return u, tv, err
 	}
+	s.pendings = func() ([]port.PendingValue, error) { return l.ProjectPendings(ctx, nil, projectP) }
 	return s
 }
 
@@ -128,6 +132,13 @@ func modelSide(t *testing.T) *side {
 			tv = append(tv, snap.Tasks[id].Ledger)
 		}
 		return u, tv, nil
+	}
+	s.pendings = func() ([]port.PendingValue, error) {
+		snap := core.Snapshot{Project: projectP}
+		if err := m.Fill(&snap); err != nil {
+			return nil, err
+		}
+		return snap.ProjectView.Pendings, nil
 	}
 	return s
 }
@@ -174,7 +185,8 @@ func (s *side) names() map[string]string {
 
 // runSequence applies steps to a new real ledger and a new abstract ledger.
 // After every step it compares the items the step changed and, when gate is
-// nil or names the step, the values of every unit and task created so far.
+// nil or names the step, the values of every unit and task created so far
+// and the pending items about project P.
 func runSequence(t *testing.T, steps []step, gate []string) {
 	for _, name := range gate {
 		if !slices.ContainsFunc(steps, func(st step) bool { return st.name == name }) {
@@ -214,6 +226,10 @@ func runSequence(t *testing.T, steps []step, gate []string) {
 			for j, ref := range tasks {
 				compareFields(t, st.name, ref, symbolic(rt[j], rn), symbolic(mt[j], mn))
 			}
+			rp, mp := symbolic(real.projectPendings(), rn), symbolic(model.projectPendings(), mn)
+			if r, m := inAnyOrder(reflect.ValueOf(rp)), inAnyOrder(reflect.ValueOf(mp)); !reflect.DeepEqual(r, m) {
+				t.Errorf("after step %s, the pending items about %s: real ledger %s, model %s", st.name, projectP, show(r), show(m))
+			}
 		}
 		if t.Failed() {
 			t.FailNow()
@@ -226,6 +242,20 @@ func (s *side) record(name string, res port.WriteResult) {
 	for ref, id := range res.Items {
 		s.items[ref] = id
 	}
+}
+
+// projectPendings returns the pending items about project P itself, nil for
+// none: the adapter gives an empty slice, the abstract ledger nil.
+func (s *side) projectPendings() []port.PendingValue {
+	s.t.Helper()
+	p, err := s.pendings()
+	if err != nil {
+		s.t.Fatalf("reading the pending items about %s: %v", projectP, err)
+	}
+	if len(p) == 0 {
+		return nil
+	}
+	return p
 }
 
 func (s *side) valuesOf(units, tasks []string) ([]port.UnitValues, []port.TaskValues) {
@@ -837,7 +867,8 @@ func holdSteps() []step {
 }
 
 // pendingSteps raise a pending item about a unit that is noted and answered
-// twice, and one about a task that is withdrawn and then answered.
+// twice, one about a task that is withdrawn and then answered, and two
+// about the project itself, one answered and one withdrawn.
 func pendingSteps() []step {
 	return []step{
 		create("create", func(*side) port.CreateItems {
@@ -857,7 +888,24 @@ func pendingSteps() []step {
 			return port.WithdrawPending{Pending: s.result("tp-blocker").Pending, By: because("TP no longer needs it")}
 		}},
 		answer("tp-blocker-answered", "tp-blocker", "stop"),
+		raiseAbout("p-credential", port.PendingSubject{Project: projectP, Credential: "deploy-key"}, port.PendingKindBlocker),
+		raiseAbout("p-branch", port.PendingSubject{Project: projectP, TargetBranch: "release/1"}, port.PendingKindDecision),
+		answer("p-credential-answered", "p-credential", "placed"),
+		{name: "p-branch-withdrawn", write: func(s *side) port.LedgerWrite {
+			return port.WithdrawPending{Pending: s.result("p-branch").Pending, By: because("release/1 is not needed any more")}
+		}},
 	}
+}
+
+// raiseAbout raises a pending item whose subject is the project itself.
+func raiseAbout(name string, subject port.PendingSubject, kind port.PendingKind) step {
+	return step{name: name, write: func(*side) port.LedgerWrite {
+		return port.RaisePending{
+			Subject: subject, Kind: kind, Stops: port.PendingStopsAction,
+			Question: "How should " + name + " be settled?", Background: "The project needs it settled.",
+			Options: []string{"settled", "not yet"}, Recommendation: "Settle it.", By: engine,
+		}
+	}}
 }
 
 // reviewSteps return a submission with issues, reject one of them by a

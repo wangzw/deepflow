@@ -172,9 +172,10 @@ func TestLedgerReadsMapFields(t *testing.T) {
 	})
 
 	t.Run("ProjectPendings", func(t *testing.T) {
-		first := ledger.PendingFilter{Project: "proj-a", Answered: &no, Withdrawn: &no, Limit: 1000}
+		first := ledger.PendingFilter{Project: "proj-a", Limit: 1000}
 		second := first
 		second.Cursor = "next-1"
+		answeredAt := readAt.Add(time.Hour)
 		pages := map[string]ledger.PendingPage{
 			"": {Pendings: []ledger.PendingRecord{
 				{
@@ -185,11 +186,22 @@ func TestLedgerReadsMapFields(t *testing.T) {
 					ID: "pend-2", Subject: ledger.PendingSubject{Project: "proj-a", Item: "unit-1"}, Kind: ledger.PendingKindBlocker,
 					Stops: ledger.PendingStopsAction, RaisedAt: readAt,
 				},
+				{
+					ID: "pend-6", Subject: ledger.PendingSubject{Project: "proj-a", Credential: "deploy-key"}, Kind: ledger.PendingKindBlocker,
+					Stops: ledger.PendingStopsAction, RaisedAt: readAt,
+					Answer: &ledger.PendingAnswer{At: answeredAt, Text: "placed", By: ledger.Registrant{Kind: ledger.RegistrantKindControl, Control: "ctl-1"}},
+				},
 			}, Next: "next-1"},
-			"next-1": {Pendings: []ledger.PendingRecord{{
-				ID: "pend-3", Subject: ledger.PendingSubject{Project: "proj-a", Report: "rep-1"}, Kind: ledger.PendingKindBlocker,
-				Stops: ledger.PendingStopsAction, RaisedAt: readAt.Add(time.Minute),
-			}}},
+			"next-1": {Pendings: []ledger.PendingRecord{
+				{
+					ID: "pend-3", Subject: ledger.PendingSubject{Project: "proj-a", Report: "rep-1"}, Kind: ledger.PendingKindBlocker,
+					Stops: ledger.PendingStopsAction, RaisedAt: readAt.Add(time.Minute),
+				},
+				{
+					ID: "pend-7", Subject: ledger.PendingSubject{Project: "proj-a"}, Kind: ledger.PendingKindDecision,
+					Stops: ledger.PendingStopsItem, RaisedAt: readAt, Withdrawn: &ledger.Removal{At: answeredAt, Reason: "moot"},
+				},
+			}},
 		}
 		readCase[[]port.PendingValue]{
 			script: func(f *ledgertest.Fake) {
@@ -206,8 +218,16 @@ func TestLedgerReadsMapFields(t *testing.T) {
 					Raiser: "run-1", Stops: port.PendingStopsItem, RaisedAt: readAt,
 				},
 				{
+					ID: "pend-6", Subject: port.PendingSubject{Project: "proj-a", Credential: "deploy-key"}, Kind: port.PendingKindBlocker,
+					Stops: port.PendingStopsAction, RaisedAt: readAt, Answered: true, AnsweredAt: &answeredAt, Answer: "placed",
+				},
+				{
 					ID: "pend-3", Subject: port.PendingSubject{Project: "proj-a", Report: "rep-1"}, Kind: port.PendingKindBlocker,
 					Stops: port.PendingStopsAction, RaisedAt: readAt.Add(time.Minute),
+				},
+				{
+					ID: "pend-7", Subject: port.PendingSubject{Project: "proj-a"}, Kind: port.PendingKindDecision,
+					Stops: port.PendingStopsItem, RaisedAt: readAt, Withdrawn: true,
 				},
 			},
 			calls: []ledgertest.Call{{Method: "Pendings", Args: []any{first}}, {Method: "Pendings", Args: []any{second}}},

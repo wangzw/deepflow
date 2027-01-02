@@ -566,8 +566,8 @@ func (l *Ledger) pendingsOf(id ids.ItemID) []port.PendingValue {
 }
 
 // projectPendings returns the pending items about project itself, with no
-// item, in the order raised, answered and withdrawn ones included, as the
-// ledger's ProjectPendings does.
+// item, answered and withdrawn ones included, as the ledger's
+// ProjectPendings does; the port leaves their order open.
 func (l *Ledger) projectPendings(project ids.ProjectID) []port.PendingValue {
 	var out []port.PendingValue
 	for _, p := range l.pendings {

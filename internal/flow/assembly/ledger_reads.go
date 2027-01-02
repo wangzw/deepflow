@@ -91,11 +91,10 @@ func (a *ledgerAdapter) HoldsNaming(ctx context.Context, tx *gorm.DB, items []id
 	return out, nil
 }
 
-// ProjectPendings reads every page of the project's open pending items and
-// keeps those about no item.
+// ProjectPendings reads every page of the project's pending items, answered
+// and withdrawn ones included, and keeps those about no item.
 func (a *ledgerAdapter) ProjectPendings(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]port.PendingValue, error) {
-	no := false
-	records, err := a.pendingRecords(ctx, tx, ledger.PendingFilter{Project: project, Answered: &no, Withdrawn: &no})
+	records, err := a.pendingRecords(ctx, tx, ledger.PendingFilter{Project: project})
 	if err != nil {
 		return nil, err
 	}
