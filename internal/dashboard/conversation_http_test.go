@@ -280,6 +280,35 @@ func TestConversationRoutesMapErrors(t *testing.T) {
 	})
 }
 
+// TestConversationRoutesFailureText checks that the error a handler returns
+// for a failure without a problem type has a fixed text and unwraps to the
+// cause: speed writes that error's text into its log.
+func TestConversationRoutesFailureText(t *testing.T) {
+	r := newRouteRig(t)
+	h := conversationHandlers{conversationConfig{Conversations: r.convs, Labels: r.labels, Markdown: r.md}}
+	r.convs.addEntry(r.conv, Entry{Kind: EntryTell, Tell: &Tell{Session: "s-1"}})
+	id, cause := string(r.conv), errors.New("dial tcp 10.1.2.3:5432 secret-detail")
+	cases := []struct {
+		name string
+		fail func()
+		call func() error
+	}{
+		{"create", func() { r.convs.failNext("Create", cause) }, func() error { _, err := h.create(r.ctx, createIn{Key: "k-f"}); return err }},
+		{"earlier", func() { r.convs.failNext("ReadEntries", cause) }, func() error { _, err := h.earlier(r.ctx, earlierIn{ID: id, Before: 9}); return err }},
+		{"earlier labels", func() { r.labels.setFail(cause) }, func() error { _, err := h.earlier(r.ctx, earlierIn{ID: id, Before: 9}); return err }},
+		{"say", func() { r.convs.failNext("Say", cause) }, func() error { _, err := h.say(r.ctx, sayIn{ID: id, Key: "k-f", Text: "hi"}); return err }},
+		{"discard", func() { r.convs.failNext("Discard", cause) }, func() error { _, err := h.discard(r.ctx, discardIn{ID: id, Key: "k-f"}); return err }},
+	}
+	for _, c := range cases {
+		c.fail()
+		err := c.call()
+		r.labels.setFail(nil)
+		if !errors.Is(err, cause) || strings.Contains(err.Error(), "secret-detail") {
+			t.Errorf("%s: err %v, want a fixed text that unwraps to the cause", c.name, err)
+		}
+	}
+}
+
 func TestConversationSayRepeatSafe(t *testing.T) {
 	r := newRouteRig(t)
 	decode := func(rec *httptest.ResponseRecorder, into any) {

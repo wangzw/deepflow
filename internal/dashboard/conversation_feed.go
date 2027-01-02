@@ -39,7 +39,7 @@ func (f conversationFeeds) Open(ctx context.Context, tx *gorm.DB, conv ids.Conve
 		return &OpenConversation{ID: conv, Gone: true, Entries: []ConversationEntry{}}, goneFeed{}, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("dashboard: conversation entries: %w", err)
+		return nil, nil, portFailure("conversation entries", err)
 	}
 	entries, forms, err := f.cfg.convertAndEncode(ctx, tx, page.Entries)
 	if err != nil {
@@ -47,7 +47,7 @@ func (f conversationFeeds) Open(ctx context.Context, tx *gorm.DB, conv ids.Conve
 	}
 	live, err := f.cfg.Conversations.ReadLive(ctx, conv, LivePosition{})
 	if err != nil {
-		return nil, nil, fmt.Errorf("dashboard: live reply: %w", err)
+		return nil, nil, portFailure("live reply", err)
 	}
 	feed := &conversationFeed{
 		cfg: f.cfg, conv: conv,
@@ -96,7 +96,7 @@ func (f *conversationFeed) Next(ctx context.Context) ([]Event, error) {
 	}
 	live, err := f.cfg.Conversations.ReadLive(ctx, f.conv, f.live)
 	if err != nil {
-		return nil, fmt.Errorf("dashboard: live reply: %w", err)
+		return nil, portFailure("live reply", err)
 	}
 	events := f.take(entries, forms)
 	if live.Text != "" && f.follow(live) {
@@ -115,7 +115,7 @@ func (f *conversationFeed) readForward(ctx context.Context) ([]Entry, error) {
 	for {
 		page, err := f.cfg.Conversations.ReadEntries(ctx, nil, f.conv, r)
 		if err != nil {
-			return nil, fmt.Errorf("dashboard: conversation entries: %w", err)
+			return nil, portFailure("conversation entries", err)
 		}
 		out = append(out, page.Entries...)
 		above, next := 0, r.After

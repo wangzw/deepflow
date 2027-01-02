@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -432,7 +433,7 @@ func TestFeedErrorsReturned(t *testing.T) {
 	for _, f := range failures {
 		f.fail()
 		o, feed, err := r.feeds.Open(ctx, nil, r.conv)
-		if !errors.Is(err, boom) || o != nil || feed != nil {
+		if !errors.Is(err, boom) || strings.Contains(err.Error(), "boom") || o != nil || feed != nil {
 			t.Errorf("Open with %s failing = %+v, %v, %v; want the error", f.port, o, feed, err)
 		}
 		r.labels.setFail(nil)
@@ -440,7 +441,7 @@ func TestFeedErrorsReturned(t *testing.T) {
 	_, feed := r.open(t, ctx, nil)
 	for _, f := range failures {
 		f.fail()
-		if evs, err := feed.Next(ctx); !errors.Is(err, boom) || len(evs) != 0 {
+		if evs, err := feed.Next(ctx); !errors.Is(err, boom) || strings.Contains(err.Error(), "boom") || len(evs) != 0 {
 			t.Errorf("Next with %s failing = %v, %v; want the error", f.port, describeEvents(r.conv, evs), err)
 		}
 		r.labels.setFail(nil)

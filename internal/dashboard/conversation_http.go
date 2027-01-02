@@ -167,8 +167,8 @@ func invalidRequest(detail string) error {
 }
 
 // conversationFailure turns the sentinels of Conversations into the problems
-// the routes declare, with the error's text as detail. Any other error is
-// returned unchanged, so speed answers 500 without its text.
+// the routes declare, with the error's text as detail. Any other error gets a
+// fixed text, so speed answers 500 and logs none of the cause's text.
 func conversationFailure(err error) error {
 	for _, m := range []struct {
 		sentinel error
@@ -184,5 +184,5 @@ func conversationFailure(err error) error {
 			return http.Fault{Status: status, Type: m.problem, Detail: err.Error()}
 		}
 	}
-	return err
+	return portFailure("conversations", err)
 }

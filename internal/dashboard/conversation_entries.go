@@ -2,12 +2,27 @@ package dashboard
 
 import (
 	"context"
-	"fmt"
 
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
+
+// portError is the error of a failed port call: a fixed text, matching the
+// cause with errors.Is and errors.As. The cause's text stays out of it, as it
+// comes from a lower module and speed logs the text of a failed operation.
+type portError struct {
+	text  string
+	cause error
+}
+
+func (e *portError) Error() string { return e.text }
+
+func (e *portError) Unwrap() error { return e.cause }
+
+func portFailure(op string, cause error) error {
+	return &portError{text: "dashboard: " + op, cause: cause}
+}
 
 // sessionLabels resolves the sessions named on tell and answer entries. It has
 // the method set of SessionLabels: the module assembly passes one adapter to
@@ -63,7 +78,7 @@ func (c conversationConfig) convertEntries(ctx context.Context, tx *gorm.DB, ent
 	if len(sessions) > 0 {
 		var err error
 		if labels, err = c.Labels.Labels(ctx, tx, sessions); err != nil {
-			return nil, fmt.Errorf("dashboard: session labels: %w", err)
+			return nil, portFailure("session labels", err)
 		}
 	}
 	labelOf := func(s ids.SessionID) *SessionLabel {

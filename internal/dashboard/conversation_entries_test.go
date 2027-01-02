@@ -128,8 +128,8 @@ func TestConversationEntryLabelLookup(t *testing.T) {
 
 	boom := errors.New("labels down")
 	lb.setFail(boom)
-	if _, err := cfg.convertEntries(ctx, tx, mixed); !errors.Is(err, boom) {
-		t.Errorf("err = %v, want the Labels failure", err)
+	if _, err := cfg.convertEntries(ctx, tx, mixed); !errors.Is(err, boom) || strings.Contains(err.Error(), "labels down") {
+		t.Errorf("err = %v, want a fixed text that unwraps to the Labels failure", err)
 	}
 }
 
