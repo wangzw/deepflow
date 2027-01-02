@@ -9,17 +9,22 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vislake/speed/pkg/tenant"
+	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/dashboard"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/flowtest"
+	"github.com/wangzw/deepflow/internal/ledger"
+	"github.com/wangzw/deepflow/internal/ledger/ledgertest"
 )
 
 const flowSecret = "pq: flow_records secret-host:5432 refused"
@@ -74,6 +79,68 @@ func flowCalls(t *testing.T, f *flowtest.Fake, method string, wantNilTx bool) in
 		}
 	}
 	return n
+}
+
+// flowCallerKey keys the value a test's caller puts into its ctx.
+type flowCallerKey struct{}
+
+type flowSeenCall struct {
+	method string
+	tenant tenant.ID
+	caller any
+}
+
+// flowSeen wraps the fake of flow and keeps, for each read the adapters make,
+// the tenant and the caller's value of the ctx it received; flowtest.Fake
+// reads neither.
+type flowSeen struct {
+	*flowtest.Fake
+	calls []flowSeenCall
+}
+
+func (f *flowSeen) see(ctx context.Context, method string) {
+	id, _ := tenant.FromContext(ctx)
+	f.calls = append(f.calls, flowSeenCall{method: method, tenant: id, caller: ctx.Value(flowCallerKey{})})
+}
+
+func (f *flowSeen) Projects(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]flow.ProjectView, error) {
+	f.see(ctx, "Projects")
+	return f.Fake.Projects(ctx, tx, project)
+}
+
+func (f *flowSeen) Actions(ctx context.Context, tx *gorm.DB, q flow.ActionQuery) (flow.ActionPage, error) {
+	f.see(ctx, "Actions")
+	return f.Fake.Actions(ctx, tx, q)
+}
+
+func (f *flowSeen) Items(ctx context.Context, tx *gorm.DB, q flow.ItemQuery) ([]flow.ItemView, error) {
+	f.see(ctx, "Items")
+	return f.Fake.Items(ctx, tx, q)
+}
+
+func (f *flowSeen) Requirements(ctx context.Context, tx *gorm.DB, q flow.RequirementQuery) (flow.RequirementPage, error) {
+	f.see(ctx, "Requirements")
+	return f.Fake.Requirements(ctx, tx, q)
+}
+
+func (f *flowSeen) Reports(ctx context.Context, tx *gorm.DB, q flow.ReportQuery) (flow.ReportPage, error) {
+	f.see(ctx, "Reports")
+	return f.Fake.Reports(ctx, tx, q)
+}
+
+func (f *flowSeen) TrainBlockers(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]flow.TrainBlocker, error) {
+	f.see(ctx, "TrainBlockers")
+	return f.Fake.TrainBlockers(ctx, tx, project)
+}
+
+func (f *flowSeen) ControlTail(ctx context.Context, tx *gorm.DB) (uint64, error) {
+	f.see(ctx, "ControlTail")
+	return f.Fake.ControlTail(ctx, tx)
+}
+
+func (f *flowSeen) ControlRecords(ctx context.Context, tx *gorm.DB, after uint64, limit int) (flow.ControlRecordPage, error) {
+	f.see(ctx, "ControlRecords")
+	return f.Fake.ControlRecords(ctx, tx, after, limit)
 }
 
 // flowConstants returns, by type name, the texts of the string constants that
@@ -304,5 +371,86 @@ func TestFlowRecordPages(t *testing.T) {
 	}
 	if got, want := flowRequirementLabel(requirements[2]), requirement("req-3", flowPr1, "Add logout"); got != want {
 		t.Errorf("label of a requirement without tasks = %+v, want %+v", got, want)
+	}
+}
+
+// TestFlowPassCallerContext checks that every flow adapter reads flow, and
+// the units adapter the ledger, with the caller's ctx and so in the caller's
+// tenant.
+func TestFlowPassCallerContext(t *testing.T) {
+	const caller tenant.ID = "t_caller"
+	const mark = "the caller's ctx"
+	ctx := context.WithValue(tenanttest.Enter(t, context.Background(), caller), flowCallerKey{}, mark)
+	plans := flowPlans(map[ids.ItemID][]ledger.Submission{usageUnit1: nil})
+	for _, c := range []struct {
+		adapter string
+		methods []string
+		read    func(f *flowSeen) error
+	}{
+		{"dispatch stops", []string{"Projects"}, func(f *flowSeen) error {
+			_, err := newDispatchStops(f).DispatchStops(ctx, nil, flowPr1)
+			return err
+		}},
+		{"action owners", []string{"Actions"}, func(f *flowSeen) error {
+			_, err := newActionOwners(f).ActionOwners(ctx, nil, []string{"start/unit-1"})
+			return err
+		}},
+		{"recent", []string{"ControlRecords", "ControlTail", "Requirements"}, func(f *flowSeen) error {
+			_, err := newRecentFlow(f).RecentFlow(ctx, nil, flowPr1, 5)
+			return err
+		}},
+		{"demands", []string{"Items", "Reports", "Requirements"}, func(f *flowSeen) error {
+			_, err := newDemandsFlow(f).Demands(ctx, nil, flowPr1)
+			return err
+		}},
+		{"units", []string{"Items", "Plans", "Reports", "Requirements"}, func(f *flowSeen) error {
+			led := &ledgertest.Fake{PlansFunc: func(ctx context.Context, tx *gorm.DB, units []ids.ItemID) ([]ledger.ItemPlans, error) {
+				f.see(ctx, "Plans")
+				return plans(ctx, tx, units)
+			}}
+			_, err := newUnitsFlow(f, led).Units(ctx, nil, dashboard.UnitsQuery{Project: flowPr1})
+			return err
+		}},
+		{"train", []string{"TrainBlockers"}, func(f *flowSeen) error {
+			_, err := newTrainFlow(f).Blockers(ctx, nil, flowPr1)
+			return err
+		}},
+		{"usage", []string{"Items"}, func(f *flowSeen) error {
+			_, err := newUsageFlow(f).Statuses(ctx, nil, []ids.ItemID{usageUnit1})
+			return err
+		}},
+	} {
+		fake := &flowtest.Fake{}
+		fake.SetItems([]flow.ItemView{
+			flowTaskItem(usageTask1, flowPr1, flow.TaskAwaitingUnits, 1),
+			flowUnitItem(usageUnit1, usageTask1, flowPr1, flow.UnitImplementing, 2),
+		})
+		flowPause(t, fake, "c1", flowPr1)
+		before := len(fake.Calls())
+		seen := &flowSeen{Fake: fake}
+		if err := c.read(seen); err != nil {
+			t.Errorf("%s: %v", c.adapter, err)
+		}
+		var methods, flowReads []string
+		for _, s := range seen.calls {
+			if s.tenant != caller || s.caller != mark {
+				t.Errorf("%s: %s got tenant %q and caller value %v; want the caller's ctx in tenant %q", c.adapter, s.method, s.tenant, s.caller, caller)
+			}
+			methods = append(methods, s.method)
+			if s.method != "Plans" {
+				flowReads = append(flowReads, s.method)
+			}
+		}
+		var reached []string
+		for _, call := range fake.Calls()[before:] {
+			reached = append(reached, call.Method)
+		}
+		if !slices.Equal(reached, flowReads) {
+			t.Errorf("%s: flow got the reads %q, the recorder saw %q", c.adapter, reached, flowReads)
+		}
+		slices.Sort(methods)
+		if methods = slices.Compact(methods); !slices.Equal(methods, c.methods) {
+			t.Errorf("%s read %q, want %q", c.adapter, methods, c.methods)
+		}
 	}
 }
