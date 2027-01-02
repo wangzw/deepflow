@@ -79,9 +79,9 @@ func approve(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, run core.RunIn
 
 // queueOpenPlan queues the architect's matter of a unit without commits that
 // ended while its current plan was not handed to the engineer or a new
-// version is still pending.
+// version has not settled.
 func queueOpenPlan(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, p *core.Plan) {
-	if u.Flow.Engine.HandedPlanVersion != u.Ledger.Current || hasPendingVersion(u) {
+	if u.Flow.Engine.HandedPlanVersion != u.Ledger.Current || hasNewVersion(u) {
 		p.Flow = append(p.Flow, queueEntry(u.Ledger.Task, flow.OriginEndedWithOpenPlan, unit, s.Now))
 	}
 }
@@ -142,15 +142,6 @@ func withoutCommits(u *core.UnitView, sub ids.SubmissionID) bool {
 	for _, x := range u.Ledger.Submissions {
 		if x.ID == sub {
 			return x.Commits == nil
-		}
-	}
-	return false
-}
-
-func hasPendingVersion(u *core.UnitView) bool {
-	for _, v := range u.Ledger.Versions {
-		if v.State == port.PlanVersionStatePending {
-			return true
 		}
 	}
 	return false

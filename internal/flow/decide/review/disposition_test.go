@@ -309,9 +309,10 @@ func TestIssuesConcludedWithoutCommits(t *testing.T) {
 
 // TestIssuesConcludedWithoutCommitsEnd checks what the end of an approved
 // unit without commits puts before the architect: a unit ending while a
-// plan is pending or current but never handed is queued as ended with an
-// open plan, as the review's approval does, and no mailbox entry is added
-// because the architect concluded the matter itself.
+// plan is pending, failed and newer than the current one, or current but
+// never handed is queued as ended with an open plan, as the review's
+// approval does, and no mailbox entry is added because the architect
+// concluded the matter itself.
 func TestIssuesConcludedWithoutCommitsEnd(t *testing.T) {
 	all := []port.ReviewIssue{issuePlan}
 	for _, tc := range []struct {
@@ -325,6 +326,9 @@ func TestIssuesConcludedWithoutCommitsEnd(t *testing.T) {
 			u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateCurrent})
 		}}, true},
 		{"version not yet current", []coretest.UnitEdit{noCommits, pendingVersion}, true},
+		{"newer version failed", []coretest.UnitEdit{noCommits, func(u *core.UnitView) {
+			u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateFailed})
+		}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := concluded(t, returnedIssues(all, nil, tc.edits...), kinds.OutcomeDisposeIssues, reject("p1"))

@@ -236,8 +236,10 @@ func TestReviewApproveUncomparedPlan(t *testing.T) {
 }
 
 // TestReviewApproveWithoutCommits checks that a unit without commits ends
-// with its approval, and that a plan version not yet handed or not yet
-// current is put in the architect's queue.
+// with its approval, and that a plan version not yet handed, not yet
+// current, or failed and newer than the current one is put in the
+// architect's queue, while a failed version the current one replaced is
+// not.
 func TestReviewApproveWithoutCommits(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -252,6 +254,13 @@ func TestReviewApproveWithoutCommits(t *testing.T) {
 		{"version not yet current", []coretest.UnitEdit{withoutCommits, func(u *core.UnitView) {
 			u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStatePending})
 		}}, true},
+		{"newer version failed", []coretest.UnitEdit{withoutCommits, func(u *core.UnitView) {
+			u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateFailed})
+		}}, true},
+		{"failed version replaced", []coretest.UnitEdit{withoutCommits, func(u *core.UnitView) {
+			u.Ledger.Current, u.Flow.Engine.HandedPlanVersion = 2, 2
+			u.Ledger.Versions = []port.PlanVersion{{Version: 1, State: port.PlanVersionStateFailed}, {Version: 2, State: port.PlanVersionStateCurrent}}
+		}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := decideAt(t, inReview(3, tc.edits...), approval(), rowOwn)
