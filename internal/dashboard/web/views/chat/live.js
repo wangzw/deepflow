@@ -6,7 +6,6 @@ import { el } from "../../lib/dom.js";
 export const zh = {
   "Starting": "正在启动",
   "Replying": "正在回复",
-  "Discarding": "正在丢弃",
   "The last run did not finish. Retrying.": "上一次没有答完，正在重试",
   "The assistant stopped after too many failed tries.": "助理会话连续多次没有答完，已经不再自动重试。",
   "The assistant was stopped.": "助理会话已被停止。",
