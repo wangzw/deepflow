@@ -231,8 +231,8 @@ func TestRecentBlockKindsAndOutcomes(t *testing.T) {
 
 	f.flow.facts = append(f.flow.facts, FlowEventFact{ID: "x", Kind: "bogus", At: at(10)})
 	_, err := r.Read(inTenant(t), nil, ReadRequest{})
-	if err == nil || !strings.Contains(err.Error(), "bogus") {
-		t.Errorf("unknown kind: error %v, want one naming it", err)
+	if err == nil || strings.Contains(err.Error(), "bogus") || !strings.Contains(err.Error(), "recent") {
+		t.Errorf("unknown kind: error %v, want one naming the block and not the kind", err)
 	}
 }
 

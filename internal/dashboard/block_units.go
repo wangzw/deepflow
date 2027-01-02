@@ -3,7 +3,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -213,14 +212,14 @@ func (r *unitsReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (B
 		kept := make([]UnitState, 0, len(states))
 		for _, s := range states {
 			if _, ok := StageOf(s.Status); !ok {
-				return fmt.Errorf("dashboard: unit %s has unknown status %q", s.ID, s.Status)
+				return faultf("unit %s has an unknown status", s.ID)
 			}
 			rec, ok := byRec[s.ID]
 			if !ok {
-				return fmt.Errorf("dashboard: unit %s has no ledger record", s.ID)
+				return faultf("unit %s has no ledger record", s.ID)
 			}
-			if ended := s.Status == StatusEnded; ended != (rec.Ended != nil) || (ended && rec.EndedAt == nil) {
-				return fmt.Errorf("dashboard: unit %s has status %q and ended %v", s.ID, s.Status, rec.Ended != nil)
+			if ended := s.Status == StatusEnded; ended != (rec.Ended != nil) || ended != (rec.EndedAt != nil) {
+				return faultf("unit %s has a status and an end that do not agree", s.ID)
 			}
 			if rec.EndedAt != nil && !workInWindow(workDay(*rec.EndedAt, o.Location), today) {
 				continue
@@ -260,6 +259,7 @@ func (r *unitsReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (B
 		for _, s := range kept {
 			out.Units = append(out.Units, r.unit(s, byRec[s.ID], byWait, byAct[s.ID], labels))
 		}
+		slices.SortFunc(out.Units, unitCompare)
 		steps := stepsToStart(out.Units)
 		for i := range out.Units {
 			if n, ok := steps[out.Units[i].ID]; ok {
@@ -271,7 +271,6 @@ func (r *unitsReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (B
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(out.Units, unitCompare)
 	return out, nil
 }
 
@@ -280,7 +279,7 @@ func unitsIndex[T any](facts []T, id func(T) ids.ItemID, what string) (map[ids.I
 	out := make(map[ids.ItemID]T, len(facts))
 	for _, f := range facts {
 		if _, dup := out[id(f)]; dup {
-			return nil, fmt.Errorf("dashboard: two %s facts for unit %s", what, id(f))
+			return nil, faultf("two %s facts for unit %s", what, id(f))
 		}
 		out[id(f)] = f
 	}

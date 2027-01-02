@@ -3,7 +3,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -113,7 +112,7 @@ func (r *demandsReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) 
 			}
 			key := DemandLabel{Kind: f.Label.Kind, ID: f.Label.ID}
 			if seen[key] {
-				return fmt.Errorf("dashboard: two demand facts for %s %s", f.Label.Kind, f.Label.ID)
+				return faultf("two demand facts for %s %s", f.Label.Kind, f.Label.ID)
 			}
 			seen[key] = true
 			p, keep, perr := demandProgress(f, today, o.Location)
@@ -156,7 +155,7 @@ func demandProgress(f DemandFact, today Date, loc *time.Location) (p DemandProgr
 	case DemandOpen:
 	case DemandDone, DemandWithdrawn:
 		if f.StateAt == nil {
-			return p, false, fmt.Errorf("dashboard: demand %s is %s without a moment", f.Label.ID, f.State)
+			return p, false, faultf("demand %s is done or withdrawn without a moment", f.Label.ID)
 		}
 		day := workDay(*f.StateAt, loc)
 		if !workInWindow(day, today) {
@@ -164,7 +163,7 @@ func demandProgress(f DemandFact, today Date, loc *time.Location) (p DemandProgr
 		}
 		p.StateDay = &day
 	default:
-		return p, false, fmt.Errorf("dashboard: demand %s has unknown state %q", f.Label.ID, f.State)
+		return p, false, faultf("demand %s has an unknown state", f.Label.ID)
 	}
 	for _, tf := range f.Tasks {
 		t := TaskProgress{
@@ -175,11 +174,11 @@ func demandProgress(f DemandFact, today Date, loc *time.Location) (p DemandProgr
 		for _, u := range tf.Units {
 			stage, ok := StageOf(u.Status)
 			if !ok {
-				return p, false, fmt.Errorf("dashboard: unit %s has unknown status %q", u.ID, u.Status)
+				return p, false, faultf("unit %s has an unknown status", u.ID)
 			}
 			ended := u.Status == StatusEnded
 			if ended != (u.EndedAt != nil) {
-				return p, false, fmt.Errorf("dashboard: unit %s has status %q and ended %v", u.ID, u.Status, u.EndedAt != nil)
+				return p, false, faultf("unit %s has a status and an end that do not agree", u.ID)
 			}
 			*demandsStage(&t.Stages, stage)++
 			t.UnitsTotal++

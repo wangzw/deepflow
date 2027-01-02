@@ -162,8 +162,8 @@ func TestDispatchStopRefusesUnknownReason(t *testing.T) {
 		t.Fatalf("newDispatchStopReader: %v", err)
 	}
 	v, err := r.Read(ctx, nil, ReadRequest{})
-	if err == nil || !strings.Contains(err.Error(), "mystery-stop") || v != nil {
-		t.Errorf("Read = %v, %v; want no block and an error naming mystery-stop", v, err)
+	if err == nil || strings.Contains(err.Error(), "mystery-stop") || !strings.Contains(err.Error(), "dispatch_stop") || v != nil {
+		t.Errorf("Read = %v, %v; want no block and an error naming the block and not the reason", v, err)
 	}
 }
 

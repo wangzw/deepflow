@@ -12,8 +12,9 @@ import (
 // of it must still move before it can start (design-dashboard "工作"). A unit
 // with no unmet dependency or wait limiting plan or start has 0; otherwise the
 // count is 1 plus the largest count among the units it waits for. A
-// counterpart that is not queued, is not in units or is a task counts 0, and a
-// unit reached again while it is being computed counts 0, so a cycle ends.
+// counterpart that is not queued, is not in units or is a task counts 0, so a
+// dependency on one of them still adds a step, and a unit reached again while
+// it is being computed counts 0, so a cycle ends.
 // Units that are not queued are absent from the result.
 func stepsToStart(units []Unit) map[ids.ItemID]int {
 	byID := make(map[ids.ItemID]*Unit, len(units))
@@ -37,7 +38,7 @@ func stepsToStart(units []Unit) map[ids.ItemID]int {
 		active[id] = true
 		n := 0
 		for _, d := range u.Dependencies {
-			if d.Met || d.On.Kind == ItemTask || (d.Limits != LimitPlan && d.Limits != LimitStart) {
+			if d.Met || (d.Limits != LimitPlan && d.Limits != LimitStart) {
 				continue
 			}
 			n = max(n, 1+visit(d.On.ID))

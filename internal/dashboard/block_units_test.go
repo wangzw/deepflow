@@ -538,8 +538,8 @@ func TestUnitsReaderFailures(t *testing.T) {
 		t.Run("port "+name, func(t *testing.T) {
 			p := ready()
 			fail(p)
-			if err := read(p); !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockUnits)) {
-				t.Errorf("error = %v, want the port's error wrapped with the block name", err)
+			if err := read(p); !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockUnits)) || strings.Contains(err.Error(), cause.Error()) {
+				t.Errorf("error = %v, want the port's error wrapped with the block name and not its text", err)
 			}
 		})
 	}
@@ -555,12 +555,13 @@ func TestUnitsReaderFailures(t *testing.T) {
 		"ended without end":  {func(p *unitsPorts) { unitsRecord(p, "2").Ended = nil }, "unit 2"},
 		"unfinished an end":  {func(p *unitsPorts) { unitsRecord(p, "1").Ended = new(EndLanded) }, "unit 1"},
 		"ended without time": {func(p *unitsPorts) { unitsRecord(p, "2").EndedAt = nil }, "unit 2"},
+		"unfinished a time":  {func(p *unitsPorts) { unitsRecord(p, "1").EndedAt = new(unitsDay(3, 0)) }, "unit 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := ready()
 			c.change(p)
-			if err := read(p); err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("error = %v, want one naming %q", err, c.want)
+			if err := read(p); err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "bogus") {
+				t.Errorf("error = %v, want one naming %q and no value of a port", err, c.want)
 			}
 		})
 	}
@@ -637,4 +638,43 @@ func TestUnitsReaderNullMembers(t *testing.T) {
 	workCheckNulls(t, reflect.TypeFor[UnitsBlock](), seen, map[string]string{
 		"UnitWaiting.since": "the reader falls back to the unit's status_since, so a waiting unit always has a moment",
 	})
+}
+
+// TestUnitsReaderCycleDoesNotDependOnPortOrder checks that the steps of units
+// that wait for each other do not change with the order the ports return them
+// in.
+func TestUnitsReaderCycleDoesNotDependOnPortOrder(t *testing.T) {
+	build := func() *unitsPorts {
+		p := newUnitsPorts()
+		for _, id := range []string{"1", "2", "3"} {
+			unitsAdd(p, id, StatusToStart, unitsDay(3, 0))
+		}
+		unitsRecord(p, "1").Dependencies = []UnitDependencyFact{{Kind: DependencyKindDependency, On: "2", Step: "landed", Limit: LimitStart}}
+		unitsRecord(p, "2").Dependencies = []UnitDependencyFact{{Kind: DependencyKindDependency, On: "3", Step: "landed", Limit: LimitStart}}
+		unitsRecord(p, "3").Dependencies = []UnitDependencyFact{{Kind: DependencyKindDependency, On: "1", Step: "landed", Limit: LimitStart}}
+		unitsLabelItems(p)
+		return p
+	}
+	steps := func(p *unitsPorts) map[ids.ItemID]int {
+		out := map[ids.ItemID]int{}
+		for _, u := range unitsRead(t, p.reader(t, unitsZone), nil, "").Units {
+			if u.StepsToStart == nil {
+				t.Fatalf("unit %s has no steps", u.ID)
+			}
+			out[u.ID] = *u.StepsToStart
+		}
+		return out
+	}
+	want := steps(build())
+	for range 2 {
+		p := build()
+		p.reverse()
+		if got := steps(p); !reflect.DeepEqual(got, want) {
+			t.Errorf("steps with the ports reversed = %v, want %v", got, want)
+		}
+		p.flow.states = append(p.flow.states[1:], p.flow.states[0])
+		if got := steps(p); !reflect.DeepEqual(got, want) {
+			t.Errorf("steps with the ports rotated = %v, want %v", got, want)
+		}
+	}
 }

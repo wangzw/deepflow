@@ -131,12 +131,12 @@ func TestCutTextFlattensAndCuts(t *testing.T) {
 }
 
 // TestBlockErrorKeepsCause checks that blockError names the block, keeps the
-// cause for errors.Is and leaves nil as nil.
+// cause for errors.Is without its text and leaves nil as nil.
 func TestBlockErrorKeepsCause(t *testing.T) {
 	cause := errors.New("ledger down")
 	err := blockError(BlockPending, cause)
-	if !errors.Is(err, cause) || err.Error() != "dashboard: read block pending: ledger down" {
-		t.Errorf("blockError = %v, want the block name and the cause", err)
+	if !errors.Is(err, cause) || err.Error() != "dashboard: read block pending" {
+		t.Errorf("blockError = %v, want the block name and the cause without its text", err)
 	}
 	if err := blockError(BlockPending, nil); err != nil {
 		t.Errorf("blockError(nil) = %v, want nil", err)

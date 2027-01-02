@@ -3,7 +3,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -180,7 +179,7 @@ func (r *usageReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (B
 					u.Unit = labels.item(u.Unit)
 					u.Status = UnitStatus(statuses[u.Unit.ID])
 					if _, ok := StageOf(u.Status); !ok {
-						return fmt.Errorf("dashboard: unit %s has unknown status %q", u.Unit.ID, u.Status)
+						return faultf("unit %s has an unknown status", u.Unit.ID)
 					}
 				}
 			}
@@ -198,31 +197,38 @@ func (r *usageReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (B
 func usageRange(days int, q UsageQuery, f UsageFact) (UsageRange, error) {
 	rg := UsageRange{Days: days, From: q.From, To: q.To, Summary: f.Summary}
 	if (f.Service != nil) == (f.Project != nil) || (f.Project != nil) != (q.Project != "") {
-		return rg, fmt.Errorf("dashboard: usage of %d days has service %v and project %v for project %q", days, f.Service != nil, f.Project != nil, q.Project)
+		return rg, faultf("usage of %d days has service %v and project %v for project %q", days, f.Service != nil, f.Project != nil, q.Project)
 	}
 	if !usageCategoryOrderOK(f.Summary.Categories) {
-		return rg, fmt.Errorf("dashboard: usage of %d days does not hold the four categories in order", days)
+		return rg, faultf("usage of %d days does not hold the four categories in order", days)
 	}
-	rg.Summary.PerDay = slices.SortedStableFunc(slices.Values(f.Summary.PerDay), func(a, b DayUsage) int { return cmp.Compare(a.Date, b.Date) })
+	rg.Summary.PerDay = usageNonNil(slices.SortedStableFunc(slices.Values(f.Summary.PerDay), func(a, b DayUsage) int { return cmp.Compare(a.Date, b.Date) }))
+	for i := range rg.Summary.PerDay {
+		rg.Summary.PerDay[i].Categories = usageNonNil(rg.Summary.PerDay[i].Categories)
+	}
 	if f.Service != nil {
 		s := *f.Service
-		s.Projects = slices.SortedStableFunc(slices.Values(f.Service.Projects), func(a, b ProjectUsageLine) int {
+		s.Projects = usageNonNil(slices.SortedStableFunc(slices.Values(f.Service.Projects), func(a, b ProjectUsageLine) int {
 			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Project, b.Project))
-		})
+		}))
 		rg.Service = &s
 		return rg, nil
 	}
 	fp := f.Project
 	if len(fp.Parts) != len(usagePartOrder) {
-		return rg, fmt.Errorf("dashboard: usage of %d days does not hold the three parts in order", days)
+		return rg, faultf("usage of %d days does not hold the three parts in order", days)
 	}
 	for i, p := range fp.Parts {
 		if p.Part != usagePartOrder[i] {
-			return rg, fmt.Errorf("dashboard: usage of %d days does not hold the three parts in order", days)
+			return rg, faultf("usage of %d days does not hold the three parts in order", days)
 		}
 	}
+	parts := slices.Clone(fp.Parts)
+	for i := range parts {
+		parts[i].Categories = usageNonNil(parts[i].Categories)
+	}
 	pu := &ProjectUsage{
-		Parts: fp.Parts, TasksEnded: fp.TasksEnded, UnitsEnded: fp.UnitsEnded,
+		Parts: parts, TasksEnded: fp.TasksEnded, UnitsEnded: fp.UnitsEnded,
 		AveragePerEndedUnit: fp.AveragePerEndedUnit, Tasks: []TaskUsage{},
 	}
 	for _, t := range slices.SortedStableFunc(slices.Values(fp.Tasks), func(a, b UsageTaskFact) int {
@@ -241,6 +247,14 @@ func usageRange(days int, q UsageQuery, f UsageFact) (UsageRange, error) {
 	}
 	rg.Project = pu
 	return rg, nil
+}
+
+// usageNonNil returns s, or an empty list for nil, so that it encodes as [].
+func usageNonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
 }
 
 func usageCategoryOrderOK(cs []CategoryUsage) bool {

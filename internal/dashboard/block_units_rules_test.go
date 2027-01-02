@@ -201,3 +201,19 @@ func TestUnitOrder(t *testing.T) {
 		t.Fatal("unitLess disagrees with unitCompare")
 	}
 }
+
+// TestUnitStepsToStartTaskDependency checks that a queued unit that waits
+// only for a task counts one step, as a unit that waits for a unit that has
+// nothing to wait for does.
+func TestUnitStepsToStartTaskDependency(t *testing.T) {
+	onTask := Dependency{Kind: DependencyKindDependency, On: ItemLabel{ID: "90", Kind: ItemTask}, Limits: LimitStart}
+	units := []Unit{rulesUnit("1", StageQueued, onTask)}
+	if got, want := stepsToStart(units), map[ids.ItemID]int{"1": 1}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("stepsToStart = %v, want %v", got, want)
+	}
+	met := onTask
+	met.Met = true
+	if got, want := stepsToStart([]Unit{rulesUnit("1", StageQueued, met)}), map[ids.ItemID]int{"1": 0}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("stepsToStart with the task met = %v, want %v", got, want)
+	}
+}

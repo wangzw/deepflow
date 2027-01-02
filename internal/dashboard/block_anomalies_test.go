@@ -166,8 +166,8 @@ func TestAnomalyBlockDispatchStopMarker(t *testing.T) {
 	port := &fakeAnomalies{facts: AnomalyFacts{Anomalies: []AnomalyFact{{Key: "wait-cycle:abc", StopsDispatch: true, Since: anomalyT0}}}}
 	r := newAnomalyTestReader(t, db, port, newFakeLabelPorts())
 	v, err := r.Read(inTenant(t), nil, ReadRequest{})
-	if err == nil || v != nil || !strings.Contains(err.Error(), "wait-cycle:abc") || !strings.Contains(err.Error(), "anomalies") {
-		t.Errorf("stopping anomaly with another cause: value %v, error %v, want an error naming the block and the key", v, err)
+	if err == nil || v != nil || strings.Contains(err.Error(), "wait-cycle:abc") || !strings.Contains(err.Error(), "anomalies") {
+		t.Errorf("stopping anomaly with another cause: value %v, error %v, want an error naming the block and not the key", v, err)
 	}
 }
 

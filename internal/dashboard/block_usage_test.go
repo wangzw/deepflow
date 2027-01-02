@@ -481,8 +481,8 @@ func TestUsageReaderJoinsSources(t *testing.T) {
 			p, _ := usageRich(t)
 			set(p)
 			_, err = p.reader(t, unitsZone).Read(inTenant(t), nil, ReadRequest{Project: "p1", Now: unitsNow})
-			if !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockUsage)) {
-				t.Errorf("%s error = %v, want the port's error wrapped with the block name", name, err)
+			if !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockUsage)) || strings.Contains(err.Error(), cause.Error()) {
+				t.Errorf("%s error = %v, want the port's error wrapped with the block name and not its text", name, err)
 			}
 		}
 
@@ -506,8 +506,8 @@ func TestUsageReaderJoinsSources(t *testing.T) {
 		}
 		p, _ := usageRich(t)
 		p.flow.statuses["22"] = "bogus"
-		if _, err = p.reader(t, unitsZone).Read(inTenant(t), nil, ReadRequest{Project: "p1", Now: unitsNow}); err == nil || !strings.Contains(err.Error(), "unit 22") {
-			t.Errorf("unknown unit status: error = %v, want one naming unit 22", err)
+		if _, err = p.reader(t, unitsZone).Read(inTenant(t), nil, ReadRequest{Project: "p1", Now: unitsNow}); err == nil || !strings.Contains(err.Error(), "unit 22") || strings.Contains(err.Error(), "bogus") {
+			t.Errorf("unknown unit status: error = %v, want one naming unit 22 and not the status", err)
 		}
 	})
 
@@ -582,4 +582,47 @@ func TestUsageReaderNullMembers(t *testing.T) {
 		workNull(b, seen)
 	}
 	workCheckNulls(t, reflect.TypeFor[UsageBlock](), seen, nil)
+}
+
+// TestUsageReaderEmptyListsAreLists checks that a list the stats fact leaves
+// nil reaches the block as an empty list: no projects, no days, and the
+// categories of a day or a part that the fact leaves out.
+func TestUsageReaderEmptyListsAreLists(t *testing.T) {
+	for project, name := range map[ids.ProjectID]string{"": "service", "p1": "project"} {
+		t.Run(name, func(t *testing.T) {
+			p := newUsagePorts(func(q UsageQuery) UsageFact {
+				f := usageFacts(q)
+				f.Summary.PerDay = nil
+				if f.Service != nil {
+					f.Service.Projects = nil
+				}
+				if f.Project != nil {
+					f.Project.Tasks = nil
+					for i := range f.Project.Parts {
+						f.Project.Parts[i].Categories = nil
+					}
+				}
+				return f
+			})
+			p.flow.statuses = usageStatuses()
+			got := usageRead(t, p.reader(t, unitsZone), nil, project, unitsNow)
+			checkShape(t, "usage", got)
+
+			withDay := newUsagePorts(func(q UsageQuery) UsageFact {
+				f := usageFacts(q)
+				f.Summary.PerDay = []DayUsage{{Date: "2027-01-07"}}
+				return f
+			})
+			withDay.flow.statuses = usageStatuses()
+			got = usageRead(t, withDay.reader(t, unitsZone), nil, project, unitsNow)
+			checkShape(t, "usage", got)
+			raw, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(raw, []byte(`"categories":null`)) {
+				t.Errorf("the encoded block has a null categories list")
+			}
+		})
+	}
 }

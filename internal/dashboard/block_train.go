@@ -3,7 +3,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -160,13 +159,13 @@ func (r *trainReader) Read(ctx context.Context, tx *gorm.DB, req ReadRequest) (B
 		projects := map[ids.ProjectID]bool{}
 		for _, v := range views {
 			if projects[v.Project] {
-				return fmt.Errorf("dashboard: two train facts for project %s", v.Project)
+				return faultf("two train facts for project %s", v.Project)
 			}
 			projects[v.Project] = true
 			targets := map[string]bool{}
 			for _, b := range v.Branches {
 				if targets[b.Target] {
-					return fmt.Errorf("dashboard: two train facts for branch %s of project %s", b.Target, v.Project)
+					return faultf("two train facts for a branch of project %s", v.Project)
 				}
 				targets[b.Target] = true
 				trainNeed(&need, b)

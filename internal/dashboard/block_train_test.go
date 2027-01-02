@@ -429,8 +429,8 @@ func TestTrainReaderJoinsSources(t *testing.T) {
 		} {
 			p := ready()
 			fail(p)
-			if err := readErr(p); !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockTrain)) {
-				t.Errorf("port %s: error = %v, want the port's error wrapped with the block name", name, err)
+			if err := readErr(p); !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockTrain)) || strings.Contains(err.Error(), cause.Error()) {
+				t.Errorf("port %s: error = %v, want the port's error wrapped with the block name and not its text", name, err)
 			}
 		}
 		for name, c := range map[string]struct {
@@ -446,8 +446,8 @@ func TestTrainReaderJoinsSources(t *testing.T) {
 		} {
 			p := ready()
 			c.change(p)
-			if err := readErr(p); err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("%s: error = %v, want one naming %q", name, err, c.want)
+			if err := readErr(p); err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "main") || strings.Contains(err.Error(), "release") {
+				t.Errorf("%s: error = %v, want one naming %q and no value of a port", name, err, c.want)
 			}
 		}
 

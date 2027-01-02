@@ -91,8 +91,8 @@ func TestWorkReadTransactions(t *testing.T) {
 	t.Run("port error", func(t *testing.T) {
 		cause := errors.New("flow down")
 		err := workRead(ctx, BlockTrain, handle, nil, func(*gorm.DB) error { return cause })
-		if !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockTrain)) {
-			t.Errorf("port error = %v, want it wrapped with the block name", err)
+		if !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockTrain)) || strings.Contains(err.Error(), cause.Error()) {
+			t.Errorf("port error = %v, want it wrapped with the block name and not its text", err)
 		}
 	})
 }

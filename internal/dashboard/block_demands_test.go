@@ -306,8 +306,8 @@ func TestDemandsReaderJoinsSources(t *testing.T) {
 		cause := errors.New("lower module down")
 		flow := &demandsFlowFake{demands: demandsJoinFacts()}
 		flow.fail = cause
-		if err = read(flow, &fakeLabelItems{}); !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockDemands)) {
-			t.Errorf("flow error = %v, want the port's error wrapped with the block name", err)
+		if err = read(flow, &fakeLabelItems{}); !errors.Is(err, cause) || !strings.Contains(err.Error(), string(BlockDemands)) || strings.Contains(err.Error(), cause.Error()) {
+			t.Errorf("flow error = %v, want the port's error wrapped with the block name and not its text", err)
 		}
 		items := &fakeLabelItems{}
 		items.fail = cause
@@ -327,8 +327,8 @@ func TestDemandsReaderJoinsSources(t *testing.T) {
 		} {
 			f := demandsReq("7", DemandOpen, nil, DemandTaskFact{ID: "2", Units: []DemandUnitFact{demandsUnit("1", StatusPlanning)}})
 			c.change(&f)
-			if err = read(&demandsFlowFake{demands: []DemandFact{f}}, &fakeLabelItems{}); err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("%s: error = %v, want one naming %q", name, err, c.want)
+			if err = read(&demandsFlowFake{demands: []DemandFact{f}}, &fakeLabelItems{}); err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "bogus") {
+				t.Errorf("%s: error = %v, want one naming %q and no value of a port", name, err, c.want)
 			}
 		}
 		twice := demandsReq("7", DemandOpen, nil)

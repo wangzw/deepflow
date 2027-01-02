@@ -73,12 +73,43 @@ func cutText(s string, n int) string {
 	return string(out)
 }
 
+// readFault is a failure of reading a block whose text is fixed: the block
+// name and, for a fault of dashboard's own, what is wrong. The text of the
+// cause from a lower module is not in it, because the service log records it
+// and classes are all the log may carry; errors.Is and errors.As find the
+// cause through Unwrap.
+type readFault struct {
+	text  string
+	cause error
+}
+
+func (e *readFault) Error() string { return e.text }
+
+func (e *readFault) Unwrap() error { return e.cause }
+
+// ownFault is an inconsistency dashboard finds in what the ports returned. Its
+// text names ids only, never a value a port supplied.
+type ownFault struct{ text string }
+
+func (e *ownFault) Error() string { return e.text }
+
+// faultf returns an ownFault with the formatted text; arguments are ids and
+// counts of dashboard's own, not values of a port.
+func faultf(format string, args ...any) error {
+	return &ownFault{text: fmt.Sprintf(format, args...)}
+}
+
 // blockError wraps err, a failure of a lower module while reading block name,
-// with the block name; errors.Is and errors.As still find err. A nil err gives
-// nil.
+// with the block name; errors.Is and errors.As still find err. Only the text
+// of a fault made by faultf is kept; the text of any other err is left out. A
+// nil err gives nil.
 func blockError(name BlockName, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("dashboard: read block %s: %w", name, err)
+	text := "dashboard: read block " + string(name)
+	if own, ok := errors.AsType[*ownFault](err); ok {
+		text += ": " + own.text
+	}
+	return &readFault{text: text, cause: err}
 }
