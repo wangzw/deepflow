@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/db"
 
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
@@ -20,6 +23,7 @@ import (
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/train"
 	trainassembly "github.com/wangzw/deepflow/internal/train/assembly"
+	trainmigrations "github.com/wangzw/deepflow/internal/train/migrations"
 )
 
 // trainStartupRecord is the message of the record train's instance writes when
@@ -55,6 +59,35 @@ func TestTrainWiringEntry(t *testing.T) {
 		!reflect.DeepEqual(got.Provides, want.Provides) || len(got.Resources) != len(want.Resources) {
 		t.Errorf("build gives %+v, want train's descriptor %+v", got, want)
 	}
+	files := migrationFiles(t, got.Resources)
+	if wantFiles := migrationFiles(t, []any{db.Migrations{FS: trainmigrations.FS}}); len(wantFiles) == 0 || !maps.Equal(files, wantFiles) {
+		t.Errorf("build declares the migrations %v, want train's %v", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(wantFiles)))
+	}
+}
+
+// migrationFiles returns the content of every file of the db.Migrations among
+// resources, by path.
+func migrationFiles(t *testing.T, resources []any) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	for _, res := range resources {
+		m, ok := res.(db.Migrations)
+		if !ok {
+			continue
+		}
+		err := fs.WalkDir(m.FS, ".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(m.FS, path)
+			files[path] = string(data)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("read the migrations: %v", err)
+		}
+	}
+	return files
 }
 
 // TestTrainWired checks that an assembly of the production wiring list
