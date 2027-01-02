@@ -379,3 +379,98 @@ func TestBrowserUsagePartsAndTasks(t *testing.T) {
 		usageNoViolations(t, p)
 	})
 }
+
+// usageChartPoints returns the number of points of each polyline in the
+// chart, in document order.
+func usageChartPoints(t *testing.T, p *Page) []int {
+	t.Helper()
+	var got []int
+	p.eval(`[...document.querySelectorAll('section[data-key="chart"] svg.usage-chart polyline')].map((e) => e.getAttribute("points").split(" ").length)`, &got)
+	return got
+}
+
+func usageChartShape(t *testing.T, p *Page, days int) {
+	t.Helper()
+	usageCount(t, p, `section[data-key="chart"] svg.usage-chart[role="img"][viewBox]`, 1)
+	usageCount(t, p, `svg.usage-chart polyline`, 4)
+	usageCount(t, p, `svg.usage-chart circle`, 4)
+	usageCount(t, p, `svg.usage-chart rect.usage-hit`, days)
+	usageCount(t, p, `svg.usage-chart rect.usage-hit > title`, days)
+	usageCount(t, p, `svg.usage-chart path.usage-area`, 4)
+	usageCount(t, p, `ul.usage-legend li`, 4)
+	for i, n := range usageChartPoints(t, p) {
+		if n != days {
+			t.Errorf("polyline %d has %d points, want %d", i, n, days)
+		}
+	}
+}
+
+// TestBrowserUsageChart checks the daily chart: it exists only for 7 and 30
+// days, draws one point per calendar day and series, and keeps its data
+// table out of the document until asked for, in English and Chinese.
+func TestBrowserUsageChart(t *testing.T) {
+	t.Run("en", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "en")
+		usageCount(t, p, `section[data-key="chart"]`, 0)
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		usagePanels(t, p, []string{"range", "totals", "categories", "chart"})
+		usageChartShape(t, p, 7)
+		usageCount(t, p, `section[data-key="chart"] table`, 0)
+		usageCount(t, p, `button[data-focus-key="usage.chart-table"][aria-expanded="false"]`, 1)
+		usageCount(t, p, `svg.usage-chart[aria-label="Daily tokens by category, 2026-12-26 to 2027-01-01"]`, 1)
+
+		p.Click(`button[data-focus-key="usage.chart-table"]`)
+		usageHasCall(t, p, "ui.set", `["usage.chartTable",true]`)
+		usageCount(t, p, `button[data-focus-key="usage.chart-table"][aria-expanded="true"]`, 1)
+		usageCount(t, p, `section[data-key="chart"] tbody tr`, 7)
+		usageText(t, p, `section[data-key="chart"] tr[data-key="2026-12-26"] td:nth-child(2)`, "0")
+		usageText(t, p, `section[data-key="chart"] tr[data-key="2027-01-01"] td:nth-child(2)`, "67.8K")
+		usageText(t, p, `section[data-key="chart"] tr[data-key="2027-01-01"] td:nth-child(5)`, "11.3K")
+
+		p.Click(`button[data-focus-key="usage.metric.cost"]`)
+		usageCount(t, p, `svg.usage-chart[aria-label="Daily estimated cost by category, 2026-12-26 to 2027-01-01"]`, 1)
+		usageText(t, p, `section[data-key="chart"] tr[data-key="2026-12-26"] td:nth-child(2)`, "$0.00")
+		usageText(t, p, `section[data-key="chart"] tr[data-key="2027-01-01"] td:nth-child(2)`, "$0.25")
+		usageCount(t, p, `section[data-key="chart"] tbody tr`, 7)
+
+		p.Click(`button[data-focus-key="usage.days.30"]`)
+		usageChartShape(t, p, 30)
+		usageCount(t, p, `section[data-key="chart"] tbody tr`, 30)
+
+		e := openUsage(t, "snapshot-empty.json", "en")
+		e.Click(`button[data-focus-key="usage.days.7"]`)
+		usageCount(t, e, `section[data-key="chart"]`, 0)
+		usageNoViolations(t, p)
+		usageNoViolations(t, e)
+	})
+
+	t.Run("zh", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "zh")
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		usageChartShape(t, p, 7)
+		usageText(t, p, `ul.usage-legend li:nth-child(1)`, "实施")
+		usageText(t, p, `ul.usage-legend li:nth-child(4)`, "协调")
+		usageCount(t, p, `svg.usage-chart[aria-label="按类别分的每日 token，2026-12-26 至 2027-01-01"]`, 1)
+		usageText(t, p, `button[data-focus-key="usage.chart-table"]`, "显示数据表")
+		usageNoViolations(t, p)
+	})
+}
+
+// TestBrowserUsageKeepsChoicesAcrossUpdates checks that the chosen days and
+// measure, an expanded task and the shown chart table all survive an update,
+// and that the focus control is still in the document.
+func TestBrowserUsageKeepsChoicesAcrossUpdates(t *testing.T) {
+	p := openUsage(t, "snapshot.json", "en")
+	p.Click(`button[data-focus-key="usage.days.7"]`)
+	p.Click(`button[data-focus-key="usage.metric.cost"]`)
+	p.Click(`tr[data-key="10"] button`)
+	p.Click(`button[data-focus-key="usage.chart-table"]`)
+
+	p.Apply("update.json")
+	usagePressed(t, p, "usage.days", []string{"1", "7", "30"}, "7")
+	usagePressed(t, p, "usage.metric", []string{"tokens", "cost"}, "cost")
+	usageCount(t, p, `tr[data-key="10"] button[aria-expanded="true"]`, 1)
+	usageCount(t, p, `button[data-focus-key="usage.chart-table"][aria-expanded="true"]`, 1)
+	usageCount(t, p, `section[data-key="chart"] tbody tr`, 7)
+	usageNoViolations(t, p)
+}

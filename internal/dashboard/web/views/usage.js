@@ -1,6 +1,7 @@
 // The usage view: the usage of the chosen 1, 7 or 30 days from the `usage`
 // block.
 
+import { MESSAGES as CHART_MESSAGES, chartPanel } from "./usage/chart.js";
 import { MESSAGES as COMMON_MESSAGES, METRICS } from "./usage/common.js";
 import { MESSAGES as PARTS_MESSAGES, partsPanel } from "./usage/parts.js";
 import { MESSAGES as PROJECTS_MESSAGES, projectsPanel } from "./usage/projects.js";
@@ -24,7 +25,7 @@ export default {
   name: "usage",
   slot: "main",
   label: "Usage",
-  messages: { zh: { "Usage": "用量", ...COMMON_MESSAGES, ...TOTALS_MESSAGES, ...PROJECTS_MESSAGES, ...PARTS_MESSAGES, ...TASKS_MESSAGES } },
+  messages: { zh: { "Usage": "用量", ...COMMON_MESSAGES, ...CHART_MESSAGES, ...TOTALS_MESSAGES, ...PROJECTS_MESSAGES, ...PARTS_MESSAGES, ...TASKS_MESSAGES } },
   styles: ["views/usage.css"],
   badge: () => null,
   panels(state, ctx) {
@@ -37,6 +38,9 @@ export default {
       return [top, emptyPanel(ctx)];
     }
     const panels = [top, totalsPanel(ctx, range.summary), categoriesPanel(ctx, range.summary, metric)];
+    if (range.days > 1) {
+      panels.push(chartPanel(ctx, range, metric));
+    }
     if (range.service !== null) {
       panels.push(projectsPanel(ctx, range.service, range.summary.total));
     }
