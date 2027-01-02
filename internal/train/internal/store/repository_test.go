@@ -78,6 +78,7 @@ var (
 	readNames = []string{
 		"Project", "Projects", "Targets", "Entries", "Segments", "Reports", "Events", "Actions", "Periods",
 		"BaseCheck", "BaseChecks", "ReadOnly", "LandedEntries",
+		"EntryPage", "SegmentPage", "ReportPage", "ActionPage", "EventPage", "PeriodPage", "BaseCheckPage",
 	}
 	otherNames = []string{"Transact", "ChangeSeq", "WaitChange"}
 )

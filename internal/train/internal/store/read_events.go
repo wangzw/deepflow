@@ -24,6 +24,12 @@ func (s *Store) Events(ctx context.Context, tx *gorm.DB, project ids.ProjectID, 
 	}); err != nil {
 		return nil, err
 	}
+	return eventsOf(rows)
+}
+
+// eventsOf returns the events of rows, in their order; the first payload
+// that does not decode fails it.
+func eventsOf(rows []eventRow) ([]train.Event, error) {
 	events := make([]train.Event, len(rows))
 	for i, r := range rows {
 		var err error

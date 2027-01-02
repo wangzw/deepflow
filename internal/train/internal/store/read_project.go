@@ -84,18 +84,23 @@ func (s *Store) Targets(ctx context.Context, tx *gorm.DB, f TargetFilter) ([]Tar
 // then project id and number.
 func (s *Store) Periods(ctx context.Context, tx *gorm.DB, f PeriodFilter) ([]PeriodRecord, error) {
 	return readRecords(ctx, s, tx, "periods", func(q *gorm.DB) *gorm.DB {
-		q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), "target", f.Targets), "reason", f.Reasons)
-		if !f.Since.IsZero() {
-			q = q.Where("(ended_at IS NULL OR ended_at > ?)", f.Since)
-		}
-		if !f.Until.IsZero() {
-			q = q.Where("started_at < ?", f.Until)
-		}
-		if f.Open {
-			q = q.Where("ended_at IS NULL")
-		}
-		return q.Order(`started_at, project_id, "no"`)
+		return f.where(q).Order(`started_at, project_id, "no"`)
 	}, periodRow.record)
+}
+
+// where applies f's conditions, without an order.
+func (f PeriodFilter) where(q *gorm.DB) *gorm.DB {
+	q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), "target", f.Targets), "reason", f.Reasons)
+	if !f.Since.IsZero() {
+		q = q.Where("(ended_at IS NULL OR ended_at > ?)", f.Since)
+	}
+	if !f.Until.IsZero() {
+		q = q.Where("started_at < ?", f.Until)
+	}
+	if f.Open {
+		q = q.Where("ended_at IS NULL")
+	}
+	return q
 }
 
 // BaseCheck returns the result of the basic check command with the given

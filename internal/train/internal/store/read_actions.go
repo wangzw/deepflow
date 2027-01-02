@@ -40,23 +40,29 @@ func (s *Store) Actions(ctx context.Context, tx *gorm.DB, f ActionFilter) ([]Act
 		return nil, fmt.Errorf("%w: ActionFilter.Limit %d is negative", ErrInvalid, f.Limit)
 	}
 	return readRecords(ctx, s, tx, "actions", func(q *gorm.DB) *gorm.DB {
-		q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), `"key"`, f.Keys), "kind", f.Kinds)
-		q = whereIn(q, "entry_seq", f.Entries)
-		if f.Unfinished {
-			q = q.Where("finished_at IS NULL")
-		}
-		if !f.DueBy.IsZero() {
-			q = q.Where("finished_at IS NULL AND (next_try_at IS NULL OR next_try_at <= ?)", f.DueBy)
-		}
-		if f.Blocked {
-			q = q.Where("blocked_class <> ''")
-		}
-		if f.After != 0 {
-			q = q.Where("seq > ?", f.After)
-		}
+		q = f.where(q)
 		if f.Limit > 0 {
 			q = q.Limit(f.Limit)
 		}
 		return q.Order("seq, project_id")
 	}, actionRow.record)
+}
+
+// where applies f's conditions, without its order and limit.
+func (f ActionFilter) where(q *gorm.DB) *gorm.DB {
+	q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), `"key"`, f.Keys), "kind", f.Kinds)
+	q = whereIn(q, "entry_seq", f.Entries)
+	if f.Unfinished {
+		q = q.Where("finished_at IS NULL")
+	}
+	if !f.DueBy.IsZero() {
+		q = q.Where("finished_at IS NULL AND (next_try_at IS NULL OR next_try_at <= ?)", f.DueBy)
+	}
+	if f.Blocked {
+		q = q.Where("blocked_class <> ''")
+	}
+	if f.After != 0 {
+		q = q.Where("seq > ?", f.After)
+	}
+	return q
 }

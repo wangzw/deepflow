@@ -28,6 +28,13 @@ type ReadRepository interface {
 	BaseCheck(ctx context.Context, tx *gorm.DB, project ids.ProjectID, base train.Commit, digest string) (BaseCheckRecord, bool, error)
 	BaseChecks(ctx context.Context, tx *gorm.DB, project ids.ProjectID, digest string, bases []train.Commit) ([]BaseCheckRecord, error)
 	LandedEntries(ctx context.Context, tx *gorm.DB, f LandedFilter) ([]LandedEntry, error)
+	EntryPage(ctx context.Context, tx *gorm.DB, f EntryFilter, after *Position, limit int) ([]EntryRecord, int, error)
+	SegmentPage(ctx context.Context, tx *gorm.DB, f SegmentFilter, after *Position, limit int) ([]SegmentRecord, int, error)
+	ReportPage(ctx context.Context, tx *gorm.DB, f ReportFilter, after *Position, limit int) ([]ReportRecord, int, error)
+	ActionPage(ctx context.Context, tx *gorm.DB, f ActionFilter, after *Position, limit int) ([]ActionRecord, int, error)
+	EventPage(ctx context.Context, tx *gorm.DB, f EventFilter, after *Position, limit int) ([]train.Event, int, error)
+	PeriodPage(ctx context.Context, tx *gorm.DB, f PeriodFilter, after *Position, limit int) ([]PeriodRecord, int, error)
+	BaseCheckPage(ctx context.Context, tx *gorm.DB, f BaseCheckFilter, after *Position, limit int) ([]BaseCheckRecord, int, error)
 }
 
 // WriteRepository is every write of the store. Each method needs the ctx

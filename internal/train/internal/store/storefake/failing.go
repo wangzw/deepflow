@@ -183,6 +183,50 @@ func (f *FailingRepository) LandedEntries(ctx context.Context, tx *gorm.DB, q st
 	return call(f, "LandedEntries", func() ([]store.LandedEntry, error) { return f.inner.LandedEntries(ctx, tx, q) })
 }
 
+func callPage[T any](f *FailingRepository, method string, fn func() ([]T, int, error)) ([]T, int, error) {
+	if err := f.enter(method); err != nil {
+		return nil, 0, err
+	}
+	return fn()
+}
+
+// EntryPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) EntryPage(ctx context.Context, tx *gorm.DB, q store.EntryFilter, after *store.Position, limit int) ([]store.EntryRecord, int, error) {
+	return callPage(f, "EntryPage", func() ([]store.EntryRecord, int, error) { return f.inner.EntryPage(ctx, tx, q, after, limit) })
+}
+
+// SegmentPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) SegmentPage(ctx context.Context, tx *gorm.DB, q store.SegmentFilter, after *store.Position, limit int) ([]store.SegmentRecord, int, error) {
+	return callPage(f, "SegmentPage", func() ([]store.SegmentRecord, int, error) { return f.inner.SegmentPage(ctx, tx, q, after, limit) })
+}
+
+// ReportPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) ReportPage(ctx context.Context, tx *gorm.DB, q store.ReportFilter, after *store.Position, limit int) ([]store.ReportRecord, int, error) {
+	return callPage(f, "ReportPage", func() ([]store.ReportRecord, int, error) { return f.inner.ReportPage(ctx, tx, q, after, limit) })
+}
+
+// ActionPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) ActionPage(ctx context.Context, tx *gorm.DB, q store.ActionFilter, after *store.Position, limit int) ([]store.ActionRecord, int, error) {
+	return callPage(f, "ActionPage", func() ([]store.ActionRecord, int, error) { return f.inner.ActionPage(ctx, tx, q, after, limit) })
+}
+
+// EventPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) EventPage(ctx context.Context, tx *gorm.DB, q store.EventFilter, after *store.Position, limit int) ([]train.Event, int, error) {
+	return callPage(f, "EventPage", func() ([]train.Event, int, error) { return f.inner.EventPage(ctx, tx, q, after, limit) })
+}
+
+// PeriodPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) PeriodPage(ctx context.Context, tx *gorm.DB, q store.PeriodFilter, after *store.Position, limit int) ([]store.PeriodRecord, int, error) {
+	return callPage(f, "PeriodPage", func() ([]store.PeriodRecord, int, error) { return f.inner.PeriodPage(ctx, tx, q, after, limit) })
+}
+
+// BaseCheckPage counts the call and fails or delegates as FailNext says.
+func (f *FailingRepository) BaseCheckPage(ctx context.Context, tx *gorm.DB, q store.BaseCheckFilter, after *store.Position, limit int) ([]store.BaseCheckRecord, int, error) {
+	return callPage(f, "BaseCheckPage", func() ([]store.BaseCheckRecord, int, error) {
+		return f.inner.BaseCheckPage(ctx, tx, q, after, limit)
+	})
+}
+
 // PutParams counts the call and fails or delegates as FailNext says.
 func (f *FailingRepository) PutParams(ctx context.Context, tx *gorm.DB, project ids.ProjectID, p train.Params) error {
 	if err := f.enter("PutParams"); err != nil {

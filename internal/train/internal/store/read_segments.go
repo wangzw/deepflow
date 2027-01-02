@@ -40,17 +40,32 @@ var endedSegmentStates = []train.SegmentState{train.SegmentLanded, train.Segment
 // order, in number order, then project id: one statement for the segments and
 // one for all their check runs, whatever their number.
 func (s *Store) Segments(ctx context.Context, tx *gorm.DB, f SegmentFilter) ([]SegmentRecord, error) {
-	var rows []segmentRow
-	var checks []checkRunRow
+	var segments []SegmentRecord
 	err := s.read(ctx, tx, "segments", func(tx *gorm.DB) error {
-		if err := f.query(tx).Find(&rows).Error; err != nil || len(rows) == 0 {
-			return err
-		}
-		keys := f.query(tx.Model(&segmentRow{})).Select("tenant_id, project_id, number")
-		return tx.Where("(tenant_id, project_id, segment_number) IN (?)", keys).Order("ordinal").Find(&checks).Error
+		var err error
+		segments, err = findSegments(tx, f.query)
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return segments, nil
+}
+
+// findSegments reads the segments query selects, in its order, each with its
+// check runs in their order: one statement for the segments and one for all
+// their check runs, whatever their number.
+func findSegments(tx *gorm.DB, query func(*gorm.DB) *gorm.DB) ([]SegmentRecord, error) {
+	var rows []segmentRow
+	var checks []checkRunRow
+	if err := query(tx).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if len(rows) > 0 {
+		keys := query(tx.Model(&segmentRow{})).Select("tenant_id, project_id, number")
+		if err := tx.Where("(tenant_id, project_id, segment_number) IN (?)", keys).Order("ordinal").Find(&checks).Error; err != nil {
+			return nil, err
+		}
 	}
 	bySegment := make(map[recordKey][]train.CheckRun)
 	for _, c := range checks {
@@ -64,22 +79,32 @@ func (s *Store) Segments(ctx context.Context, tx *gorm.DB, f SegmentFilter) ([]S
 	}), nil
 }
 
-func (f SegmentFilter) query(q *gorm.DB) *gorm.DB {
+// where applies f's conditions, without an order.
+func (f SegmentFilter) where(q *gorm.DB) *gorm.DB {
 	q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), "target", f.Targets), "entry_seq", f.Entries)
 	q = whereIn(whereIn(q, "number", f.Numbers), "state", f.States)
 	if f.OnTrain {
 		q = q.Where("state NOT IN ?", endedSegmentStates)
 	}
-	return q.Order("number, project_id")
+	return q
+}
+
+func (f SegmentFilter) query(q *gorm.DB) *gorm.DB {
+	return f.where(q).Order("number, project_id")
 }
 
 // Reports returns the reports f selects, in number order, then project id.
 func (s *Store) Reports(ctx context.Context, tx *gorm.DB, f ReportFilter) ([]ReportRecord, error) {
 	return readRecords(ctx, s, tx, "reports", func(q *gorm.DB) *gorm.DB {
-		q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), "entry_seq", f.Entries), "number", f.Numbers)
-		if f.Unanswered {
-			q = q.Where("answered_at IS NULL")
-		}
-		return q.Order("number, project_id")
+		return f.where(q).Order("number, project_id")
 	}, reportRow.record)
+}
+
+// where applies f's conditions, without an order.
+func (f ReportFilter) where(q *gorm.DB) *gorm.DB {
+	q = whereIn(whereIn(whereIn(q, "project_id", f.Projects), "entry_seq", f.Entries), "number", f.Numbers)
+	if f.Unanswered {
+		q = q.Where("answered_at IS NULL")
+	}
+	return q
 }
