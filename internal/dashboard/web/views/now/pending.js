@@ -34,11 +34,12 @@ function field(label, ...value) {
 function body(ctx, item) {
   const scope = `pending.${item.id}`;
   return [
-    serverHTML(item.question_html, "now-html now-question"),
-    item.background_html === "" ? null : field(ctx.t("Background"), serverHTML(item.background_html)),
+    serverHTML(item.question_html, `${scope}.question`, "now-html now-question"),
+    item.background_html === "" ? null : field(ctx.t("Background"), serverHTML(item.background_html, `${scope}.background`)),
     item.options.length === 0 ? null : field(ctx.t("Options"),
-      el("ol", { class: "now-options" }, item.options.map((o) => el("li", null, serverHTML(o.html))))),
-    item.recommendation_html === "" ? null : field(ctx.t("Recommendation"), serverHTML(item.recommendation_html)),
+      el("ol", { class: "now-options" }, item.options.map((o, i) => el("li", null, serverHTML(o.html, `${scope}.option.${i}`))))),
+    item.recommendation_html === "" ? null :
+      field(ctx.t("Recommendation"), serverHTML(item.recommendation_html, `${scope}.recommendation`)),
     el("p", { class: "now-meta" },
       ctx.t("Raised by"), " ", item.raised_by.session === null ? ctx.t("The engine") : sessionLabel(ctx, item.raised_by.session, `${scope}.raised`), " ",
       ctx.t("Concerns"), " ", objectLabel(ctx, item.target, `${scope}.target`), " ",

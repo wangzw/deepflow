@@ -39,8 +39,8 @@ export function nowPanel(key, parts, build) {
 /**
  * The root of a panel: a `section` with `data-key="now-<key>"` whose head
  * holds an `h2` with `title`, the count when it is not null, and
- * `tabindex="-1"` so a jump can focus it, then `note`; the children follow
- * the head.
+ * `tabindex="-1"` and a focus key so a jump or the last "show more" press
+ * can leave the focus on it, then `note`; the children follow the head.
  *
  * @param {Ctx} ctx
  * @param {string} key
@@ -51,7 +51,7 @@ export function nowPanel(key, parts, build) {
 export function panelRoot(ctx, key, { title, count = null, note = null, className = null }, ...children) {
   return el("section", { class: [CLASS.panel, className], [ATTR.key]: `now-${key}` },
     el("div", { class: CLASS.panelHead },
-      el("h2", { tabindex: "-1" }, title, count === null ? null : [" ", el("span", null, ctx.fmt.number(count))]),
+      el("h2", { tabindex: "-1", [ATTR.focusKey]: `now.head.${key}` }, title, count === null ? null : [" ", el("span", null, ctx.fmt.number(count))]),
       note),
     ...children);
 }
@@ -246,7 +246,8 @@ export function shown(ctx, list, first) {
 }
 
 // The button goes with the press that shows the last entries: the focus moves
-// first to the last control above it, which the rebuilt panel keeps.
+// first to the last keyed element above it, at least the panel heading, which
+// the rebuilt panel keeps.
 function handOverFocus(button) {
   const keyed = button.closest("section").querySelectorAll(`[${ATTR.focusKey}]`);
   [...keyed].filter((c) => c !== button).at(-1)?.focus({ preventScroll: true });
@@ -307,14 +308,21 @@ export function talkButton(ctx, kind, value) {
 
 /**
  * A `div` of class `className` holding server HTML through
- * insertServerHTML, or null when `html` is empty.
+ * insertServerHTML, or null when `html` is empty. Its links get the focus
+ * keys `now.html.<scope>.<n>`, so `scope` must be unique on the page.
  *
  * @param {string} html
+ * @param {string} scope
  * @param {string} [className]
  * @returns {HTMLElement|null}
  */
-export function serverHTML(html, className = "now-html") {
-  return html === "" ? null : insertServerHTML(el("div", { class: className }), html);
+export function serverHTML(html, scope, className = "now-html") {
+  if (html === "") {
+    return null;
+  }
+  const box = insertServerHTML(el("div", { class: className }), html);
+  box.querySelectorAll("a").forEach((a, i) => a.setAttribute(ATTR.focusKey, `now.html.${scope}.${i}`));
+  return box;
 }
 
 /**

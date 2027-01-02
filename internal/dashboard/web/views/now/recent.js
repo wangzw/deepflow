@@ -91,7 +91,7 @@ function eventRow(ctx, state, event, seen) {
       projectTag(state, event.project),
       timeMark(ctx, event.at),
       seen !== null && !seen.has(event.id) ? el("span", { class: [CLASS.tag, "now-new"] }, ctx.t("New")) : null),
-    serverHTML(event.detail_html));
+    serverHTML(event.detail_html, `event.${event.id}`));
 }
 
 const latest = { ctx: null, ids: [], registered: false };

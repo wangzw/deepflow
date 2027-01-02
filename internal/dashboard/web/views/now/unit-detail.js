@@ -68,10 +68,10 @@ function dependency(ctx, d, scope) {
   ];
 }
 
-function hold(ctx, h) {
+function hold(ctx, h, scope) {
   return [
     el("span", { class: "tag" }, term(ctx, HOLD_KINDS, h.kind)), " ",
-    serverHTML(h.reason_html), " ",
+    serverHTML(h.reason_html, scope), " ",
     ctx.t(h.by_user ? "Placed by the user" : "Placed by the engine"), " ",
     timeMark(ctx, h.since, "since"),
   ];
@@ -79,7 +79,7 @@ function hold(ctx, h) {
 
 function question(ctx, q, scope) {
   return [
-    serverHTML(q.html), " ",
+    serverHTML(q.html, scope), " ",
     q.by === null ? ctx.t("Asked") : [ctx.t("Asked by"), " ", sessionLabel(ctx, q.by, scope)], " ",
     timeMark(ctx, q.asked_at, "ago"),
   ];
@@ -120,7 +120,7 @@ export function unitDetail(ctx, u) {
     })),
     u.dependencies.length === 0 ? null :
       field(ctx.t("Dependencies and waits"), list(u.dependencies.map((d, i) => dependency(ctx, d, `${scope}.dependency.${i}`)))),
-    u.holds.length === 0 ? null : field(ctx.t("Holds"), list(u.holds.map((h) => hold(ctx, h)))),
+    u.holds.length === 0 ? null : field(ctx.t("Holds"), list(u.holds.map((h, i) => hold(ctx, h, `${scope}.hold.${i}`)))),
     u.questions.length === 0 ? null :
       field(ctx.t("Unanswered questions"), list(u.questions.map((q, i) => question(ctx, q, `${scope}.question.${i}`)))),
     u.blocks.length === 0 ? null : field(ctx.t("Blocks"), list(u.blocks.map((b, i) => itemLabel(b, `${scope}.blocks.${i}`)))),

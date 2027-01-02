@@ -21,11 +21,13 @@ const s = await state("now/snapshot-busy.json");
 const base = s.blocks.pending.items;
 const items = Array.from({ length: 30 }, (_, i) => ({ ...base[i % 5], id: "x" + i }));
 const manyPending = { ...s, blocks: { ...s.blocks, pending: { items } } };
+const noTasks = { ...s, blocks: { ...s.blocks, demands: { demands: s.blocks.demands.demands.map((d) => ({ ...d, tasks: [] })) } } };
 const cases = {
   pending: ["pending", 0, manyPending],
   demands: ["demands", 0, s],
   started: ["units", 0, s],
   waiting: ["units", 1, s],
+  alone: ["demands", 0, noTasks],
 };
 const host = document.body.appendChild(document.createElement("div"));
 const out = {};
@@ -68,12 +70,13 @@ type nowFocusHandover struct {
 
 // TestNowMoreButtonHandsFocusOver checks that the press that removes a
 // "show more" button leaves the focus on a control of the same panel that the
-// rebuilt panel keeps, so the focus is not lost with the button.
+// rebuilt panel keeps, so the focus is not lost with the button; in "alone"
+// the button is the panel's only control.
 func TestNowMoreButtonHandsFocusOver(t *testing.T) {
 	p := openNowPanel(t, Options{Fixture: "snapshot.json"}, "units")
 	var got map[string]nowFocusHandover
 	nowEval(p, "en", nowFocusScript, &got)
-	for _, name := range []string{"pending", "demands", "started", "waiting"} {
+	for _, name := range []string{"pending", "demands", "started", "waiting", "alone"} {
 		h := got[name]
 		switch {
 		case !h.Last:

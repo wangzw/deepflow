@@ -37,11 +37,11 @@ function reworkPill(ctx, u) {
 }
 
 function holdMarks(ctx, u) {
-  const marks = u.holds.map((h) => [
+  const marks = u.holds.map((h, i) => [
     h.kind === "iteration-limit"
       ? pill(term(ctx, HOLD_KINDS, h.kind), { tone: "warn" })
       : el("span", { class: CLASS.tag }, term(ctx, HOLD_KINDS, h.kind)),
-    " ", serverHTML(h.reason_html), " ", timeMark(ctx, h.since, "since"), " ",
+    " ", serverHTML(h.reason_html, `${rowKey(u)}.wait.${i}`), " ", timeMark(ctx, h.since, "since"), " ",
   ]);
   if (u.attention.includes("iteration-limit") && !u.holds.some((h) => h.kind === "iteration-limit")) {
     marks.push(pill(term(ctx, HOLD_KINDS, "iteration-limit"), { tone: "warn" }));
