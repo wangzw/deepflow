@@ -146,17 +146,41 @@ func (d *decider) settle(e *BoardingEntry) {
 }
 
 // settleBase judges e's land-as-landed base per "答复的规则": a base on the target branch ends e as landed; a base
-// with a segment on the train keeps e waiting, except while the target branch is broken and e is urgent, since an
-// urgent entry does not wait for a base that has not landed during a breakage; any other base, with a voided
-// segment or rolled back or deleted with the target branch, makes e a plain queued entry, to be built again.
+// the state cannot place keeps e waiting for an observation of the branch (judgeBases); a base with a segment on the
+// train keeps e waiting, except while the target branch is broken and e is urgent, since an urgent entry does not
+// wait for a base that has not landed during a breakage; any other base, with a voided segment or rolled back or
+// deleted with the target branch, makes e a plain queued entry, to be built again.
 func (d *decider) settleBase(e *BoardingEntry) {
 	b := e.LandAsLandedBase
-	switch {
-	case d.state.baseOnTarget(b):
+	switch on, known := d.state.baseOnTarget(b); {
+	case on:
 		d.endAsLanded(e)
+	case !known:
 	case e.Urgent && d.state.Branch.Broken,
 		!slices.ContainsFunc(d.state.Segments, func(g Segment) bool { return g.Tip == b && onTrain(g.Status) }):
 		e.LandAsLandedBase = ""
+	}
+}
+
+// judgeBases settles, by observation on of the recorded tip, each boarding entry that waits for a land-as-landed base
+// the state cannot place and is neither held nor in a paused project: a base on the branch ends it as landed, a base
+// off it makes it a plain queued entry, to be built again. A base on does not name stays unjudged.
+func (d *decider) judgeBases(on map[CommitRef]bool) {
+	s := &d.state
+	for i := range s.Entries {
+		e := &s.Entries[i]
+		if e.Status != EntryQueued || e.LandAsLandedBase == "" || e.Held || s.Paused {
+			continue
+		}
+		if _, known := s.baseOnTarget(e.LandAsLandedBase); known {
+			continue
+		}
+		switch found, ok := on[e.LandAsLandedBase]; {
+		case found:
+			d.endAsLanded(e)
+		case ok:
+			e.LandAsLandedBase = ""
+		}
 	}
 }
 
@@ -166,26 +190,27 @@ func (s *State) baseLanded(b CommitRef) bool {
 		slices.ContainsFunc(s.Segments, func(g Segment) bool { return g.Tip == b && g.Status == SegmentLanded })
 }
 
-// baseOnTarget tells whether commit b is on the target branch as far as s knows. The branch must exist; b is on it
-// as the recorded tip, as the tip of a landed segment whose landing stands, or as a commit no segment has as its
-// tip, which a build took as the recorded tip, unless a rollback walk runs: the walk checks landed tips alone.
-func (s *State) baseOnTarget(b CommitRef) bool {
+// baseOnTarget tells whether commit b is on the target branch, and whether s knows it. The branch must exist; b is
+// on it as the recorded tip, or as the tip or the base of a landed segment whose landing stands; the tip of any other
+// segment is not. Any other commit was the recorded tip when a build took it, and an external change has moved the
+// recorded tip since, as a landing moves it only onto a segment built on it: whether that change kept b on the branch
+// or rolled it back or deleted it, only an observation tells.
+func (s *State) baseOnTarget(b CommitRef) (on, known bool) {
 	if s.Branch.Missing {
-		return false
+		return false, true
 	}
 	if b == s.Branch.RecordedTip {
-		return true
+		return true, true
 	}
 	built := false
 	for i := range s.Segments {
-		if g := &s.Segments[i]; g.Tip == b {
-			built = true
-			if g.Status == SegmentLanded && s.landingStands(g.Entry) {
-				return true
-			}
+		g := &s.Segments[i]
+		if (g.Tip == b || g.Base == b) && g.Status == SegmentLanded && s.landingStands(g.Entry) {
+			return true, true
 		}
+		built = built || g.Tip == b
 	}
-	return !built && s.Branch.Walk == nil
+	return false, built
 }
 
 // landingStands tells whether the landed tip of entry seq is taken to be on the target branch: it was not reported

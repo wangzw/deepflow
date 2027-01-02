@@ -258,7 +258,7 @@ type ReadTip struct {
 	keyed
 	Target BranchRef
 	// Candidates are the tips of the segments on the train, the tips of the voided segments of unfinished boarding
-	// entries and the recorded tip.
+	// entries, the recorded tip and the land-as-landed bases the state cannot place.
 	Candidates []CommitRef
 	// Branches are the branches of the segments on the train with their tips.
 	Branches []BranchTip

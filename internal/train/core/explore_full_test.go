@@ -174,6 +174,12 @@ func fullRungs() []fullRung {
 		{"G7", "as-landed-held-base-sandbox", 4, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetHold: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, landAsLanded: true, params: credentials, ceiling: 36_157}},
+		{"G7", "as-landed-external-rollback", 1, 0, scenario{units: one, budget: budget{
+			budgetExternalPush: 1, budgetRollback: 1, budgetNoChange: 1,
+		}, landAsLanded: true, ceiling: 5530}},
+		{"G7", "as-landed-external-deleted", 1, 0, scenario{units: one, budget: budget{
+			budgetExternalPush: 1, budgetTargetDeleted: 1, budgetNoChange: 1,
+		}, landAsLanded: true, ceiling: 46_264}},
 
 		{"G8", "external-push-hold", 1, 0, scenario{units: two, budget: budget{budgetExternalPush: 1, budgetHold: 1}, ceiling: 12_968}},
 		{"G8", "external-push-pause", 1, 0, scenario{units: two, budget: budget{budgetExternalPush: 1, budgetPause: 1}, ceiling: 8967}},

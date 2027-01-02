@@ -1469,6 +1469,17 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 	onLandedBase, onTrainBase := contentOnBase(landedA, false), contentOnBase(valid, true)
 	offTipBase := changed(onLandedBase, func(w *world) { w.State.Reports[0].Evidence.Base = "T0+a+X" })
 	asLanded := LandAsLandedAnswer{Report: 1}
+	// endsAtOnce ends b as landed when the answer leaves it waiting for its base, as a core that does not wait for
+	// an observation of a base it cannot place would.
+	endsAtOnce := *sc
+	endsAtOnce.apply = func(s State, in Input, now time.Time) Decision {
+		d := Apply(s, in, now)
+		x := &decider{state: d.State, now: now, events: d.Events, actions: d.Actions, reply: d.Reply}
+		if e := x.state.latestEntry("b"); e != nil && e.Status == EntryQueued && e.LandAsLandedBase != "" {
+			x.endAsLanded(e)
+		}
+		return x.decision()
+	}
 	landingUnchecked := *sc
 	landingUnchecked.unchecked = 2
 	landedOnRepeat := *sc
@@ -1682,7 +1693,8 @@ func TestPropertyCheckersOnKnownBadStates(t *testing.T) {
 				"a release leaving an entry waiting for its base repeated replies landed", 10, &releasedOnRepeat,
 				heldWaiting, applied(&releasedOnRepeat, heldWaiting, kindRelease, releaseB),
 			},
-			{"an entry ended as landed on a base off the target branch", 2, sc, offTipBase, applied(sc, offTipBase, kindAnswer, asLanded)},
+			{"an entry ended as landed on a base off the target branch", 2, sc, offTipBase, applied(&endsAtOnce, offTipBase, kindAnswer, asLanded)},
+			{"an entry waiting to find its base on the target branch", 0, sc, offTipBase, applied(sc, offTipBase, kindAnswer, asLanded)},
 			{"an entry ended as landed without that answer", 2, sc, queuedB, at(kindRound, nil, nil, []Event{
 				Landed{Unit: "b", Approval: "ap-b", Base: "T0+a", AsLanded: true},
 			}, nil, asLandedB)},

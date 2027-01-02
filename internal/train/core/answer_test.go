@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -387,24 +388,25 @@ func wantEndedAsLanded(t *testing.T, h *harness, d Decision, seq SequenceNumber,
 	}
 }
 
-// TestLandAsLandedWaitsForBase checks the answer to end as landed: a base on the target branch ends the entry at
-// once; a base holding a segment on the train makes it wait outside the queue head until that segment lands, or
-// requeues it when that segment is voided; a held segment in the base keeps it waiting; a held entry whose base
-// landed counts for the queue head without its dependencies read, and its release ends it; nothing ends while the
-// project is paused.
+// TestLandAsLandedWaitsForBase checks the answer to end as landed: a base on the target branch, the recorded tip or
+// the tip or the base of a landed segment, ends the entry at once; a base holding a segment on the train makes it
+// wait outside the queue head until that segment lands, or requeues it when that segment is voided; a held segment
+// in the base keeps it waiting; a held entry whose base landed counts for the queue head without its dependencies
+// read, and its release ends it; nothing ends while the project is paused.
 func TestLandAsLandedWaitsForBase(t *testing.T) {
 	t.Run("a base on the target branch ends the entry at once", func(t *testing.T) {
-		for _, base := range []CommitRef{"T0", "T-1"} {
-			h := newHarness(t, reported(ReasonContentOnBase, Evidence{Base: base}))
-			d := h.apply(LandAsLandedAnswer{Report: 1})
-			wantAccepted(t, d, false)
-			wantEndedAsLanded(t, h, d, 1, base)
-		}
+		h := newHarness(t, reported(ReasonContentOnBase, Evidence{Base: "T0"}))
+		d := h.apply(LandAsLandedAnswer{Report: 1})
+		wantAccepted(t, d, false)
+		wantEndedAsLanded(t, h, d, 1, "T0")
 
-		s := contentOnBase()
-		s.Segments[0].Status, s.Branch.RecordedTip, s.Entries[0].Status = SegmentLanded, "V1", EntryLanded
-		h := newHarness(t, s)
-		wantEndedAsLanded(t, h, h.apply(LandAsLandedAnswer{Report: 1}), 2, "V1")
+		for _, base := range []CommitRef{"V1", "T0"} {
+			s := contentOnBase()
+			s.Segments[0].Status, s.Branch.RecordedTip, s.Entries[0].Status = SegmentLanded, "V1", EntryLanded
+			s.Reports[0].Evidence.Base = base
+			h := newHarness(t, s)
+			wantEndedAsLanded(t, h, h.apply(LandAsLandedAnswer{Report: 1}), 2, base)
+		}
 	})
 
 	t.Run("a base with a segment on the train waits outside the queue head, then ends when it lands", func(t *testing.T) {
@@ -591,6 +593,120 @@ func TestLandAsLandedJudgesBaseWhenCarriedOut(t *testing.T) {
 		if e := h.entry(2); e.Status != EntryQueued || e.LandAsLandedBase != "" || e.Approval != "ap-U" {
 			t.Fatalf("entry %+v", e)
 		}
+	})
+}
+
+// TestLandAsLandedObservesUnplacedBase checks an answer to end as landed whose base is neither the recorded tip nor
+// the tip or the base of a landed segment whose landing stands: the base was the recorded tip until an external
+// change moved it, so the entry waits on the observation of the target branch, whose candidates carry the base. An
+// observation that finds the base on the branch ends the entry as landed; one that finds the branch rolled back past
+// the base, or deleted and recreated before it, makes the entry a plain queued entry, built again with the same
+// approval, also when the answer was recorded while the entry was held and the rollback came before the release.
+func TestLandAsLandedObservesUnplacedBase(t *testing.T) {
+	// observe answers the observation in flight with the target branch at tip and the commits on.
+	observe := func(h *harness, tip CommitRef, on ...CommitOnBranch) Decision {
+		h.t.Helper()
+		return h.apply(TipReadDone{Key: h.state.Branch.TipRead, Tip: tip, Exists: true, Commits: on})
+	}
+	// onExternalBase pushes T0+x to the target branch from outside the train, then builds U onto it until the replay
+	// finds U's content on base T0+x and reports it.
+	onExternalBase := func(t *testing.T) *harness {
+		t.Helper()
+		h := newHarness(t, baseState())
+		observe(h, "T0+x", CommitOnBranch{Commit: "T0", On: true})
+		h.apply(submit("U"))
+		h.fetched(h.nextFetch().Key())
+		r := find[Replay](t, h.round())
+		h.apply(NoChange{Key: r.Key()})
+		if rep := h.state.reportByNumber(1); r.Base != "T0+x" || rep == nil || rep.Reason != ReasonContentOnBase || rep.Evidence.Base != "T0+x" {
+			t.Fatalf("replay %+v, report %+v", r, rep)
+		}
+		return h
+	}
+	// endWalk ends the rollback walk that d starts, with no landed entry to check.
+	endWalk := func(t *testing.T, h *harness, d Decision) {
+		t.Helper()
+		h.apply(LandedPageChecked{Key: find[CheckLandedPage](t, d).Key()})
+		if h.state.Branch.Walk != nil || h.state.Branch.RecordedTip != "T0" || h.state.Branch.Missing {
+			t.Fatalf("branch %+v", h.state.Branch)
+		}
+	}
+	// wantWaits fails unless d ends nothing as landed and, after a round, U waits for base on the observation in
+	// flight; the answer to that observation, at tip and without the base, leaves U waiting, and the next observation
+	// carries the base.
+	wantWaits := func(t *testing.T, h *harness, d Decision, base, tip CommitRef) {
+		t.Helper()
+		if l := landedEvents(d); len(l) != 0 {
+			t.Fatalf("landed %+v, want U waiting for an observation of %s", l, base)
+		}
+		h.round()
+		if e := h.entry(1); e.Status != EntryQueued || e.LandAsLandedBase != base || e.Report != 0 {
+			t.Fatalf("entry %+v, want it waiting for %s", e, base)
+		}
+		if ws := Explain(h.state).Entries[1].Waits; !slices.Contains(ws, Wait{On: WaitOnAction, Action: h.state.Branch.TipRead}) {
+			t.Fatalf("waits %+v, want the observation %s", ws, h.state.Branch.TipRead)
+		}
+		read := find[ReadTip](t, observe(h, tip))
+		if !slices.Contains(read.Candidates, base) || h.entry(1).LandAsLandedBase != base {
+			t.Fatalf("observation %+v, entry %+v", read, h.entry(1))
+		}
+	}
+	// wantBuiltAgain answers the observation in flight with the target branch at T0 without T0+x and fails unless U
+	// becomes a plain queued entry, built again onto T0 with its approval.
+	wantBuiltAgain := func(t *testing.T, h *harness) {
+		t.Helper()
+		d := observe(h, "T0", CommitOnBranch{Commit: "T0+x"})
+		if l := landedEvents(d); len(l) != 0 {
+			t.Fatalf("landed %+v", l)
+		}
+		if e := h.entry(1); e.Status != EntryQueued || e.LandAsLandedBase != "" || e.Approval != "ap-U" {
+			t.Fatalf("entry %+v, want a plain queued entry", e)
+		}
+		h.fetched(h.nextFetch().Key())
+		if r := find[Replay](t, h.round()); r.Location != "loc-U" || r.Base != "T0" {
+			t.Fatalf("replay %+v, want U's onto T0", r)
+		}
+	}
+
+	t.Run("the target branch rolled back past the base before the answer", func(t *testing.T) {
+		h := onExternalBase(t)
+		endWalk(t, h, observe(h, "T0", CommitOnBranch{Commit: "T0+x"}))
+		d := h.apply(LandAsLandedAnswer{Report: 1})
+		wantAccepted(t, d, false)
+		wantWaits(t, h, d, "T0+x", "T0")
+		wantBuiltAgain(t, h)
+	})
+
+	t.Run("the target branch deleted and recreated before the base", func(t *testing.T) {
+		h := onExternalBase(t)
+		h.apply(TipReadDone{Key: h.state.Branch.TipRead})
+		endWalk(t, h, observe(h, "T0", CommitOnBranch{Commit: "T0+x"}))
+		d := h.apply(LandAsLandedAnswer{Report: 1})
+		wantAccepted(t, d, false)
+		wantWaits(t, h, d, "T0+x", "T0")
+		wantBuiltAgain(t, h)
+	})
+
+	t.Run("the answer recorded while held, the target branch rolled back before the release", func(t *testing.T) {
+		h := onExternalBase(t)
+		h.apply(Hold{Unit: "U"})
+		wantAccepted(t, h.apply(LandAsLandedAnswer{Report: 1}), false)
+		endWalk(t, h, observe(h, "T0", CommitOnBranch{Commit: "T0+x"}))
+		wantWaits(t, h, h.apply(Release{Unit: "U"}), "T0+x", "T0")
+		wantBuiltAgain(t, h)
+	})
+
+	t.Run("an external push keeps the base, and the observation ends the entry", func(t *testing.T) {
+		h := newHarness(t, baseState())
+		h.apply(submit("U"))
+		h.fetched(h.nextFetch().Key())
+		r := find[Replay](t, h.round())
+		observe(h, "T0+x", CommitOnBranch{Commit: "T0", On: true})
+		h.apply(NoChange{Key: r.Key()})
+		d := h.apply(LandAsLandedAnswer{Report: 1})
+		wantAccepted(t, d, false)
+		wantWaits(t, h, d, "T0", "T0+x")
+		wantEndedAsLanded(t, h, observe(h, "T0+x", CommitOnBranch{Commit: "T0", On: true}), 1, "T0")
 	})
 }
 

@@ -31,6 +31,13 @@ func (s *State) observation() ReadTip {
 		r.Candidates = appendNew(r.Candidates, g.Tip)
 	}
 	r.Candidates = appendNew(r.Candidates, s.Branch.RecordedTip)
+	for i := range s.Entries {
+		if e := &s.Entries[i]; e.Status == EntryQueued && e.LandAsLandedBase != "" {
+			if _, known := s.baseOnTarget(e.LandAsLandedBase); !known {
+				r.Candidates = appendNew(r.Candidates, e.LandAsLandedBase)
+			}
+		}
+	}
 	return r
 }
 
@@ -66,8 +73,9 @@ func (s *State) voidedOn(seq SequenceNumber, on map[CommitRef]bool) *Segment {
 // tipReadDone handles an observation of the target branch in the order of steps 1, 2 and 4 of a round: a missing
 // or reappearing branch, the landing in progress, an external change, the segment branches, then the conclusion of
 // the checks of the recorded tip. A read tip that is the recorded tip once handled clears the tip a fetch found
-// instead. A result of another observation changes nothing. A result that misses a commit the handling needs,
-// because the train changed since the observation was issued, is dropped; the observation is issued again.
+// instead and judges the land-as-landed bases the state cannot place. A result of another observation changes
+// nothing. A result that misses a commit the handling needs, because the train changed since the observation was
+// issued, is dropped; the observation is issued again.
 func (d *decider) tipReadDone(in TipReadDone) {
 	b := &d.state.Branch
 	if in.Key == "" || in.Key != b.TipRead {
@@ -101,6 +109,7 @@ func (d *decider) tipReadDone(in TipReadDone) {
 	}
 	if in.Tip == b.RecordedTip {
 		b.FetchedTip, b.FetchedAgainst = "", ""
+		d.judgeBases(on)
 	}
 	d.verifySegmentBranches(in.Branches)
 	d.watchBreakage(checked, in.TipPassed, in.TipFailures)

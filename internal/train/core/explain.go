@@ -274,7 +274,7 @@ func (x *explainer) queued(e *BoardingEntry, ex *EntryExplanation) []Wait {
 }
 
 // baseWaits are the waits of e on the segments of its land-as-landed base that have not landed and on the held
-// units among them.
+// units among them, or, for a base the state cannot place, on the observation of the target branch.
 func (x *explainer) baseWaits(e *BoardingEntry, ex *EntryExplanation) []Wait {
 	var ws []Wait
 	for _, g := range x.baseSegments(e.LandAsLandedBase) {
@@ -285,6 +285,9 @@ func (x *explainer) baseWaits(e *BoardingEntry, ex *EntryExplanation) []Wait {
 	}
 	for _, u := range ex.HeldInBase {
 		ws = append(ws, Wait{On: WaitOnHeldInBase, Unit: u, Since: e.Since})
+	}
+	if _, known := x.s.baseOnTarget(e.LandAsLandedBase); !known && x.s.Branch.TipRead != "" {
+		ws = append(ws, Wait{On: WaitOnAction, Action: x.s.Branch.TipRead})
 	}
 	return ws
 }
