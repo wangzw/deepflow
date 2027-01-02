@@ -41,8 +41,9 @@ export function affectedItem(ctx, f, withWaiting, scope) {
 }
 
 function title(ctx, a) {
-  return [el("span", { class: "now-cause" }, term(ctx, ANOMALY_CAUSES, a.cause)),
-    a.argument === "" ? null : [" ", el("span", { class: "now-argument" }, a.argument)]];
+  const cause = term(ctx, ANOMALY_CAUSES, a.cause);
+  return [el("span", { class: "now-cause", title: cause }, cause),
+    a.argument === "" ? null : [" ", el("span", { class: "now-argument", title: a.argument }, a.argument)]];
 }
 
 function waitsFor(ctx, a) {
@@ -56,11 +57,11 @@ function openEntry(ctx, a) {
   const key = `anomaly.${a.key}`;
   return el("div", { class: [CLASS.row, "now-anomaly"], [ATTR.key]: key },
     el("div", { class: "now-anomaly-head" },
-      expander(ctx, key, title(ctx, a)),
+      a.affected.length === 0 ? title(ctx, a) : expander(ctx, key, title(ctx, a)),
       timeMark(ctx, a.since, "since"),
       el("span", { class: "now-wait-text" }, waitsFor(ctx, a)),
       talkButton(ctx, "anomaly", a)),
-    isOpen(ctx, key)
+    isOpen(ctx, key) && a.affected.length > 0
       ? el("div", { class: "now-anomaly-detail" }, el("h3", null, ctx.t("Affected objects")),
         el("ul", { class: "now-detail-list" }, a.affected.map((f, i) => affectedItem(ctx, f, true, `${key}.${i}`))))
       : null);

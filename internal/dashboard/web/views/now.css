@@ -382,7 +382,8 @@
   margin: 0;
 }
 
-.now-field {
+.now-field,
+.now-fields > dd {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }

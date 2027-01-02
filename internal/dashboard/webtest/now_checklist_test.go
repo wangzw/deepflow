@@ -145,8 +145,9 @@ func TestNowControlsCarryFocusKeys(t *testing.T) {
 	}
 }
 
-// TestNowExpanderOnlyWhereThereIsDetail checks that a demand with no task has
-// no expander, because pressing it would change nothing.
+// TestNowExpanderOnlyWhereThereIsDetail checks that a demand with no task and
+// an anomaly with no affected object have no expander, because pressing it
+// would change nothing.
 func TestNowExpanderOnlyWhereThereIsDetail(t *testing.T) {
 	p := openNowPanel(t, Options{Fixture: "now/snapshot-busy.json"}, "demands")
 	nowShowAll(p, "now-demands")
@@ -160,6 +161,56 @@ func TestNowExpanderOnlyWhereThereIsDetail(t *testing.T) {
 	checkContains(t, "title", p.Text(empty), "Archive old runs")
 	if p.Count(`[data-key="demand.project-a.REQ-5"] .now-expander`) != 1 {
 		t.Error("a demand with tasks has no expander")
+	}
+	var anomalies struct {
+		Rows      int `json:"rows"`
+		Expanders int `json:"expanders"`
+	}
+	nowEval(p, "en", `
+ctx.fmt = { number: String, dateTime: (s) => s };
+ctx.time = (e) => e;
+ctx.ui = { get: (k, d) => d, set() {} };
+ctx.talk = () => {};
+const s = structuredClone(await state("now/snapshot-busy.json"));
+for (const a of s.blocks.anomalies.anomalies) { a.affected = []; }
+const root = (await import("/web/views/now/anomalies.js")).panels(s, ctx)[0].build();
+return { rows: root.querySelectorAll(".now-anomaly").length, expanders: root.querySelectorAll(".now-anomaly .now-expander").length };`, &anomalies)
+	if anomalies.Rows == 0 || anomalies.Expanders != 0 {
+		t.Errorf("%d anomalies without affected objects have %d expanders, want some rows and no expander", anomalies.Rows, anomalies.Expanders)
+	}
+	checkNoViolations(t, p)
+}
+
+// TestNowClippedTextHasTitle checks, with every row expanded, that each
+// element the style sheet clips with an ellipsis carries its whole text in
+// its title, and that the values of the unit detail's field table wrap.
+func TestNowClippedTextHasTitle(t *testing.T) {
+	p := openNow(t, "now/snapshot-busy.json", "en")
+	nowExpandAll(p)
+	var got struct {
+		Clipped   int      `json:"clipped"`
+		Untitled  []string `json:"untitled"`
+		Values    int      `json:"values"`
+		Unwrapped int      `json:"unwrapped"`
+	}
+	p.eval(`(() => {
+  const clipped = [...document.querySelectorAll("#harness-view *")].filter((e) => getComputedStyle(e).textOverflow === "ellipsis");
+  const values = [...document.querySelectorAll("#harness-view .now-fields > dd")];
+  return {
+    clipped: clipped.length,
+    untitled: clipped.filter((e) => e.getAttribute("title") !== e.textContent).map((e) => e.getAttribute("class") + " " + e.textContent),
+    values: values.length,
+    unwrapped: values.filter((e) => getComputedStyle(e).overflowWrap !== "anywhere").length,
+  };
+})()`, &got)
+	if got.Clipped == 0 || got.Values == 0 {
+		t.Fatalf("%d clipped texts and %d field values, want some of each", got.Clipped, got.Values)
+	}
+	if len(got.Untitled) != 0 {
+		t.Errorf("clipped texts without their whole text in a title: %q", got.Untitled)
+	}
+	if got.Unwrapped != 0 {
+		t.Errorf("%d of %d field values do not wrap anywhere", got.Unwrapped, got.Values)
 	}
 	checkNoViolations(t, p)
 }

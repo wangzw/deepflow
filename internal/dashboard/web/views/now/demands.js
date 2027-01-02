@@ -74,7 +74,7 @@ function taskRow(ctx, state, d, t) {
   const key = taskKey(d, t);
   return el("div", { class: "now-task", [ATTR.key]: key },
     el("div", { class: "now-task-head" },
-      head(ctx, key, el("span", { class: "now-task-title" }, itemText(t.task)), t.units.length > 0),
+      head(ctx, key, el("span", { class: "now-task-title", title: itemText(t.task) }, itemText(t.task)), t.units.length > 0),
       t.ended ? el("span", { class: CLASS.tag }, term(ctx, STAGES, "done")) : null,
       progressBar(ctx, t.stages),
       countText(ctx, t)),
@@ -87,7 +87,7 @@ function demandRow(ctx, state, d) {
   const key = demandKey(d);
   return el("div", { class: [CLASS.row, "now-demand"], [ATTR.key]: key },
     el("div", { class: "now-demand-head" },
-      head(ctx, key, el("span", { class: "now-demand-title" }, d.demand.title), d.tasks.length > 0),
+      head(ctx, key, el("span", { class: "now-demand-title", title: d.demand.title }, d.demand.title), d.tasks.length > 0),
       el("span", { class: CLASS.tag }, term(ctx, KINDS, d.demand.kind)),
       d.state === "open" ? null : el("span", { class: "now-demand-state" },
         el("span", { class: CLASS.tag }, term(ctx, STATES, d.state)), " ", ctx.fmt.date(d.state_day)),
