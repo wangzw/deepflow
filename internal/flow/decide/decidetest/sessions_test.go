@@ -144,6 +144,9 @@ func TestSessionStartsBegin(t *testing.T) {
 		})
 
 		begun.Budgets = map[string]int{decidetest.ClassNoSandboxPlace: 1, decidetest.ClassStartUnknown: 1, modelcheck.ClassRestart: 1}
+		unknown := result(t, take(t, begun, end+"start-unknown"))
+		equal(t, string(c.kind)+": start unknown: status, detail", []any{unknown.Status, unknown.Detail},
+			[]any{core.StatusStartUnknown, "start result unknown"})
 		unplaced := take(t, begun, end+"no-sandbox-place")
 		shown := unplaced.Snapshot.Runs[run]
 		equal(t, string(c.kind)+": no place: run not started, in progress, latest, state", []any{

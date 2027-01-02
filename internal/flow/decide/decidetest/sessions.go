@@ -131,7 +131,7 @@ func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.
 			},
 		})
 	}
-	unknown := core.ActionOutcome{Status: core.StatusStartUnknown, Detail: "the sandbox backend is unreachable"}
+	unknown := core.ActionOutcome{Status: core.StatusStartUnknown, Detail: "start result unknown"}
 	return append(out, modelcheck.Outcome{Outcome: unknown, Class: ClassStartUnknown})
 }
 
