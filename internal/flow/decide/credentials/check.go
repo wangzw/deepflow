@@ -118,9 +118,10 @@ func PolicyChanged(s *core.Snapshot, next flow.Policy) []port.LedgerWrite {
 // checkResult handles the result of reading the credential directory again.
 // When the pending item waits in a hold marked with the names, finding all
 // releases the hold; when it is the project's build item and that is not
-// withdrawn, answered or not, finding all writes nothing, for the kept starts
-// run on their own retries. Names still missing are noted on the pending
-// item. A result at the retry limit is a stall.
+// withdrawn, answered or not, finding all withdraws it, so that a later miss
+// raises a new one, and the kept starts run on their own retries. Names
+// still missing are noted on the pending item. A result at the retry limit
+// is a stall.
 func checkResult(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 	row := rowOf(nameReread)
 	p, ok := in.Payload.(core.ActionResultInput)
@@ -155,6 +156,8 @@ func checkResult(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 		}}
 	case hold != nil:
 		plan.Ledger = []port.LedgerWrite{port.ReleaseHold{Hold: hold.ID, By: engineBy(foundReason)}}
+	default:
+		plan.Ledger = []port.LedgerWrite{port.WithdrawPending{Pending: pending, By: engineBy(foundReason)}}
 	}
 	return plan
 }

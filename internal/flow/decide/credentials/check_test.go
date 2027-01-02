@@ -51,9 +51,10 @@ func hasReason(t *testing.T, note port.NotePending, want string) {
 }
 
 // TestCheckResult checks what the second reading of the credential directory
-// does: release the hold marked with the names once all are found, write
-// nothing for build names found, and note the pending item while any is
-// still missing, the project's build item once the user answered it too,
+// does: release the hold marked with the names once all are found, withdraw
+// the project's build item once its names are found, answered or not, so
+// that a later miss raises a new one, and note the pending item while any
+// is still missing, the project's build item once the user answered it too,
 // but not once it is withdrawn.
 func TestCheckResult(t *testing.T) {
 	r := rules(t)
@@ -91,8 +92,32 @@ func TestCheckResult(t *testing.T) {
 		s, in := checkResult(t, "p-build", core.StatusDone, nil)
 		s.ProjectView.Pendings = []port.PendingValue{{ID: "p-build", Subject: port.PendingSubject{Project: project, Credential: "NPM"}}}
 		p := otherRule(t, r, reread, s, in, projObj)
-		if p.Verdict != core.VerdictApply || len(p.Ledger)+len(p.Flow)+len(p.Actions)+len(p.Bound) != 0 {
-			t.Errorf("plan %+v", p)
+		if p.Verdict != core.VerdictApply || len(p.Ledger) != 1 || len(p.Flow)+len(p.Actions)+len(p.Bound) != 0 {
+			t.Fatalf("plan %+v", p)
+		}
+		if w, ok := p.Ledger[0].(port.WithdrawPending); !ok || w.Pending != "p-build" || w.By.Reason != foundReason {
+			t.Errorf("write %+v", p.Ledger[0])
+		}
+	})
+	t.Run("build found after the answer, then missing again", func(t *testing.T) {
+		s := snapshot(flow.UnitImplementing, []string{"NPM"})
+		b := booked(t, s)
+		item := b.record(credentials.BuildMissing(s, []string{"NPM"})...)[0].Pending
+		b.record(port.AnswerPending{Pending: item, Text: "placed", By: userBy})
+		p := otherRule(t, r, reread, s, checkInput(t, s, item, core.StatusDone, nil), projObj)
+		if p.Verdict != core.VerdictApply || len(p.Ledger) != 1 {
+			t.Fatalf("plan %+v", p)
+		}
+		if w, ok := p.Ledger[0].(port.WithdrawPending); !ok || w.Pending != item {
+			t.Fatalf("write %+v", p.Ledger[0])
+		}
+		b.record(p.Ledger...)
+		again := credentials.BuildMissing(s, []string{"NPM"})
+		if len(again) != 1 {
+			t.Fatalf("a later miss wrote %+v", again)
+		}
+		if raise, ok := again[0].(port.RaisePending); !ok || raise.Subject.Credential != "NPM" {
+			t.Errorf("a later miss wrote %+v", again[0])
 		}
 	})
 	t.Run("build missing", func(t *testing.T) {
