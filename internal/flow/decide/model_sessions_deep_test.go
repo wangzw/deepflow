@@ -23,16 +23,16 @@ func TestModelSessionsDeep(t *testing.T) {
 		decidetest.ClassRunStopped: 1, decidetest.ClassRunNoResult: 1, decidetest.ClassRunInvalidResult: 1,
 		decidetest.ClassRunLost: 1, decidetest.ClassRunLostUnconfirmed: 1, decidetest.ClassRunServerError: 1,
 	}
-	for _, sc := range []scenario{
+	for _, sc := range []sessionsScenario{
 		{
 			name: "engineer runs, every end", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 			budgets: runs, ceiling: 7_892,
-			rows: []string{rowStopped, rowInvalid, rowStart, fixtureRow("engineer"), fixtureRow("blocked")},
+			rows: []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 		},
 		{
 			name: "review runs, every end", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 2,
 			budgets: runs, ceiling: 27_501,
-			rows: []string{rowStopped, rowInvalid, rowStart, fixtureRow("review"), fixtureRow("concluded")},
+			rows: []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("review"), sessionsFixtureRow("concluded")},
 		},
 		{
 			name: "engineer starts without a place or unknown", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
@@ -41,13 +41,13 @@ func TestModelSessionsDeep(t *testing.T) {
 				decidetest.ClassRunNoResult: 1, decidetest.ClassRunStopped: 1,
 			},
 			ceiling: 6_224,
-			rows:    []string{rowStopped, rowInvalid, rowStart, fixtureRow("engineer"), fixtureRow("blocked")},
+			rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 		},
 		{
 			name: "pause during a start, restart at any point", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 			budgets: map[string]int{"pause": 1, modelcheck.ClassRestart: 1}, user: userPause(startExecuting, stillWorld), valid: unlessPausing,
 			ceiling: 895,
-			rows:    append([]string{rowStopped, rowStart, fixtureRow("engineer"), fixtureRow("blocked")}, pauseRows...),
+			rows:    append([]string{rowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 		},
 	} {
 		t.Run(sc.name, func(t *testing.T) { sc.run(t) })

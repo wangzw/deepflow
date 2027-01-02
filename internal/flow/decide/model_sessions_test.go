@@ -21,15 +21,15 @@ import (
 )
 
 const (
-	project ids.ProjectID = "0190a0b2-0000-7000-8000-000000000001"
-	unit    ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000c1"
+	sessionsProject ids.ProjectID = "0190a0b2-0000-7000-8000-000000000001"
+	sessionsUnit    ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000c1"
 )
 
 var (
-	t0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
-	unitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)}
-	blocked = &kinds.EngineerBlocked{Envelope: kinds.Envelope{Kind: kinds.KindEngineerBlocked}, Reason: "the fixture cannot go on"}
-	approve = &kinds.ReviewerApprove{Envelope: kinds.Envelope{Kind: kinds.KindReviewerApprove}, Submission: coretest.Submission}
+	sessionsT0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
+	sessionsUnitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(sessionsUnit)}
+	blocked         = &kinds.EngineerBlocked{Envelope: kinds.Envelope{Kind: kinds.KindEngineerBlocked}, Reason: "the fixture cannot go on"}
+	approve         = &kinds.ReviewerApprove{Envelope: kinds.Envelope{Kind: kinds.KindReviewerApprove}, Submission: coretest.Submission}
 )
 
 // The rows of this package's rules the scenarios name.
@@ -57,9 +57,9 @@ const (
 	nameSend       core.TableInput = "停下的消息，中断和终止，投递"
 )
 
-func fixtureRow(name string) string { return "design-flow#model sessions fixture|" + name }
+func sessionsFixtureRow(name string) string { return "design-flow#model sessions fixture|" + name }
 
-func must(t *testing.T, err error) {
+func sessionsMust(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func (quietLedger) AppendKey(buf []byte) []byte { return buf }
 func sessionRules(t *testing.T) *core.Rules {
 	t.Helper()
 	r, err := decide.Rules()
-	must(t, err)
+	sessionsMust(t, err)
 	end := func(row string) core.RegisterRule {
 		return func(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
 			p, _ := in.Payload.(core.RunInput)
@@ -118,12 +118,12 @@ func sessionRules(t *testing.T) *core.Rules {
 		{inputBlocked, flow.UnitImplementing, "blocked", end},
 		{inputConcluded, flow.UnitInReview, "concluded", end},
 	} {
-		row := fixtureRow(c.row)
-		must(t, r.Units.Add(c.input, c.state, core.WhereOwn, row, c.rule(row)))
+		row := sessionsFixtureRow(c.row)
+		sessionsMust(t, r.Units.Add(c.input, c.state, core.WhereOwn, row, c.rule(row)))
 	}
-	must(t, r.Other.Add(nameSend, fixtureRow("stop results"), discard(fixtureRow("stop results"))))
-	must(t, r.UnitNext.Add(flow.UnitImplementing, 1, fixtureRow("engineer"), engineerNext))
-	must(t, r.UnitNext.Add(flow.UnitInReview, 1, fixtureRow("review"), reviewNext))
+	sessionsMust(t, r.Other.Add(nameSend, sessionsFixtureRow("stop results"), discard(sessionsFixtureRow("stop results"))))
+	sessionsMust(t, r.UnitNext.Add(flow.UnitImplementing, 1, sessionsFixtureRow("engineer"), sessionsEngineerNext))
+	sessionsMust(t, r.UnitNext.Add(flow.UnitInReview, 1, sessionsFixtureRow("review"), reviewNext))
 	return r
 }
 
@@ -137,9 +137,9 @@ func start(s *core.Snapshot, o core.ObjectRef, kind core.ActionKind, b core.Sess
 	return core.Next{Object: o, Action: &a, Row: row}
 }
 
-// engineerNext is the fixture next step of a unit implementing.
-func engineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
-	row := fixtureRow("engineer")
+// sessionsEngineerNext is the fixture next step of a unit implementing.
+func sessionsEngineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+	row := sessionsFixtureRow("engineer")
 	u := s.Units[ids.ItemID(o.ID)]
 	wait := core.Next{Object: o, Wait: "engineer", Row: row}
 	if u.Flow.Advancing != nil || unitRunning(u) {
@@ -163,10 +163,10 @@ func engineerNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 // whose latest run stopped is ending (已经停下), so a new review starts
 // without waiting for its end.
 func reviewNext(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
-	row := fixtureRow("review")
+	row := sessionsFixtureRow("review")
 	u := s.Units[ids.ItemID(o.ID)]
 	wait := core.Next{Object: o, Wait: "review", Row: row}
-	if u.Flow.Advancing != nil || unitRunning(u) || concluded(s, o) {
+	if u.Flow.Advancing != nil || unitRunning(u) || sessionsConcluded(s, o) {
 		return wait, true
 	}
 	b := core.SessionBrief{Purpose: core.PurposeReview, Submission: u.Ledger.ValidSubmission}
@@ -197,8 +197,9 @@ func had(s *core.Snapshot, o core.ObjectRef, role port.SessionKind) bool {
 	})
 }
 
-// concluded reports whether a review session of o returned a conclusion.
-func concluded(s *core.Snapshot, o core.ObjectRef) bool {
+// sessionsConcluded reports whether a review session of o returned a
+// conclusion.
+func sessionsConcluded(s *core.Snapshot, o core.ObjectRef) bool {
 	for _, v := range s.Sessions {
 		if r := s.Runs[v.Latest]; v.Role == port.SessionKindReviewer && v.Object == o && r != nil && r.Outcome != nil && r.Outcome.Result != nil {
 			return true
@@ -207,9 +208,9 @@ func concluded(s *core.Snapshot, o core.ObjectRef) bool {
 	return false
 }
 
-// results are the valid results of the scenarios' sessions: an engineer
-// cannot go on, a review approves.
-func results(_ *modelcheck.World, s modelcheck.Session) []kinds.Result {
+// sessionsResults are the valid results of the scenarios' sessions: an
+// engineer cannot go on, a review approves.
+func sessionsResults(_ *modelcheck.World, s modelcheck.Session) []kinds.Result {
 	switch s.Role {
 	case modelcheck.RoleEngineer:
 		return []kinds.Result{blocked}
@@ -226,8 +227,8 @@ func settled(role port.SessionKind) func(*modelcheck.World) bool {
 		if len(w.Pending) > 0 || slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Phase != modelcheck.PhaseFinished }) {
 			return false
 		}
-		_, _, open := w.Snapshot.SessionOf(unitRef, role)
-		return !open || core.SessionAtLimit(w.Snapshot, unitRef, role)
+		_, _, open := w.Snapshot.SessionOf(sessionsUnitRef, role)
+		return !open || core.SessionAtLimit(w.Snapshot, sessionsUnitRef, role)
 	}
 }
 
@@ -236,14 +237,14 @@ func settled(role port.SessionKind) func(*modelcheck.World) bool {
 // on a paused world where resume holds; a nil condition holds on any world.
 func userPause(pause, resume func(*modelcheck.World) bool) func(*modelcheck.World) []modelcheck.Event {
 	return func(w *modelcheck.World) []modelcheck.Event {
-		c, id, class, may := flow.Control(flow.PauseProject{Project: project}), ids.IdempotencyKey("pause"), "pause", pause
+		c, id, class, may := flow.Control(flow.PauseProject{Project: sessionsProject}), ids.IdempotencyKey("pause"), "pause", pause
 		if w.Snapshot.ProjectView.PausedSince != nil {
-			c, id, class, may = flow.ResumeProject{Project: project}, "resume", "", resume
+			c, id, class, may = flow.ResumeProject{Project: sessionsProject}, "resume", "", resume
 		}
 		if may != nil && !may(w) {
 			return nil
 		}
-		in := coretest.Control(project, w.Snapshot.Now, id, c)
+		in := coretest.Control(sessionsProject, w.Snapshot.Now, id, c)
 		if slices.ContainsFunc(w.Pending, func(p core.Input) bool { return p.Identity == in.Identity }) {
 			return nil
 		}
@@ -267,9 +268,9 @@ func startExecuting(w *modelcheck.World) bool {
 // action and no run in progress.
 func stillWorld(w *modelcheck.World) bool { return decidetest.Settled(w) && len(w.Runs) == 0 }
 
-// unlessPausing is results while the user's pause is neither pending nor in
-// force, and none otherwise: a run then ends only once asked to stop,
-// stopped without a result.
+// unlessPausing is sessionsResults while the user's pause is neither
+// pending nor in force, and none otherwise: a run then ends only once asked
+// to stop, stopped without a result.
 func unlessPausing(w *modelcheck.World, s modelcheck.Session) []kinds.Result {
 	pausing := slices.ContainsFunc(w.Pending, func(in core.Input) bool {
 		c, ok := in.Payload.(core.ControlInput)
@@ -278,7 +279,7 @@ func unlessPausing(w *modelcheck.World, s modelcheck.Session) []kinds.Result {
 	if pausing || w.Snapshot.ProjectView.PausedSince != nil {
 		return nil
 	}
-	return results(w, s)
+	return sessionsResults(w, s)
 }
 
 // checks are the properties the scenarios check besides the built-in ones,
@@ -385,19 +386,19 @@ func (c *checks) stopAfterStart(_ *modelcheck.World, mv modelcheck.Move) error {
 	if err != nil {
 		return err
 	}
-	stop := core.StopRunAction(project, st.Session, st.Run)
+	stop := core.StopRunAction(sessionsProject, st.Session, st.Run)
 	if !slices.ContainsFunc(mv.To.Actions, func(r modelcheck.ActionRecord) bool { return r.Action.Key == stop.Key }) {
 		return fmt.Errorf("%s processed the start of run %s, which should stop, and recorded no stop-run", mv.Label, st.Run)
 	}
 	return nil
 }
 
-// scenario is one exploration of the session rules: the unit's state and its
-// session's role, the policy's limit of runs without a valid result, the
-// budgets of the adverse events, the user's events, the valid results of the
-// runs, results when nil, the ceiling, the rows it must name and the change
-// to the stages that plants a defect, nil for none.
-type scenario struct {
+// sessionsScenario is one exploration of the session rules: the unit's state
+// and its session's role, the policy's limit of runs without a valid result,
+// the budgets of the adverse events, the user's events, the valid results of
+// the runs, sessionsResults when nil, the ceiling, the rows it must name and
+// the change to the stages that plants a defect, nil for none.
+type sessionsScenario struct {
 	name    string
 	state   flow.UnitState
 	role    port.SessionKind
@@ -419,13 +420,13 @@ func done(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
 // run explores sc over sessionRules from a world of the unit in sc.state
 // with its first next step applied, under the built-in properties, the
 // agreement check and checks, and returns the counts of checks' cases.
-func (sc scenario) run(t *testing.T) checks {
+func (sc sessionsScenario) run(t *testing.T) checks {
 	t.Helper()
 	return sc.runTo(t, t)
 }
 
 // runTo is run reporting the exploration's failures to tb.
-func (sc scenario) runTo(t *testing.T, tb testing.TB) checks {
+func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 	t.Helper()
 	r := sessionRules(t)
 	st := decidetest.Stages(r, func(s *core.Snapshot, a core.Action) (bool, error) { return sessions.Recheck(r, s, a) })
@@ -433,13 +434,13 @@ func (sc scenario) runTo(t *testing.T, tb testing.TB) checks {
 		sc.plant(&st)
 	}
 	allowed, _ := r.Precondition()
-	w, err := modelcheck.NewWorld(coretest.NewSnapshot(project, t0, coretest.WithUnit(unit, sc.state)), quietLedger{})
-	must(t, err)
+	w, err := modelcheck.NewWorld(coretest.NewSnapshot(sessionsProject, sessionsT0, coretest.WithUnit(sessionsUnit, sc.state)), quietLedger{})
+	sessionsMust(t, err)
 	w.Snapshot.ProjectView.Policy.Loops.InvalidResults = sc.limit
-	n, _, err := st.Next(w.Snapshot, unitRef)
-	must(t, err)
-	must(t, w.ApplyNext(n, &modelcheck.Applied{}))
-	valid := results
+	n, _, err := st.Next(w.Snapshot, sessionsUnitRef)
+	sessionsMust(t, err)
+	sessionsMust(t, w.ApplyNext(n, &modelcheck.Applied{}))
+	valid := sessionsResults
 	if sc.valid != nil {
 		valid = sc.valid
 	}
@@ -467,26 +468,26 @@ func (sc scenario) runTo(t *testing.T, tb testing.TB) checks {
 // The gate scenarios, 125, 136, 195 and 58 worlds measured; each ceiling is
 // 1.2 times that.
 var (
-	// engineerRuns: a unit implementing whose engineer runs end stopped and
-	// without a result, once each, or with a valid result, the limit being
-	// two: 已经停下 and 没有合法的结果 hand the engineer the work left and it is
-	// resumed, whether a resume's result is processed before or after the
-	// end of the run it began.
-	engineerRuns = scenario{
+	// sessionsEngineerRuns: a unit implementing whose engineer runs end
+	// stopped and without a result, once each, or with a valid result, the
+	// limit being two: 已经停下 and 没有合法的结果 hand the engineer the work
+	// left and it is resumed, whether a resume's result is processed before
+	// or after the end of the run it began.
+	sessionsEngineerRuns = sessionsScenario{
 		name: "engineer runs", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunNoResult: 1},
 		ceiling: 150,
-		rows:    []string{rowStopped, rowInvalid, rowStart, fixtureRow("engineer"), fixtureRow("blocked")},
+		rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 	}
 	// reviewRuns: a unit in review whose review runs end stopped and with an
 	// invalid result, once each, or with a conclusion, the limit being one:
 	// 已经停下 ends the session and a new review of the same submission
 	// starts; 没有合法的结果 at the limit stops the review being resumed.
-	reviewRuns = scenario{
+	reviewRuns = sessionsScenario{
 		name: "review runs", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 1,
 		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunInvalidResult: 1},
 		ceiling: 163,
-		rows:    []string{rowStopped, rowInvalid, rowStart, fixtureRow("review"), fixtureRow("concluded")},
+		rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("review"), sessionsFixtureRow("concluded")},
 	}
 	// pauseDuringStart: the user pauses the project once, at one point of
 	// the engineer's start, while it executes, the run it began in progress
@@ -497,20 +498,20 @@ var (
 	// engineer is resumed. These bounds keep the gate small; the deep
 	// tier's pauseAroundStart lets the pause and the resume come at any
 	// point.
-	pauseDuringStart = scenario{
+	pauseDuringStart = sessionsScenario{
 		name: "pause during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{"pause": 1}, user: userPause(startExecuting, stillWorld), valid: unlessPausing,
 		ceiling: 234,
-		rows:    append([]string{rowStopped, rowStart, fixtureRow("engineer"), fixtureRow("blocked")}, pauseRows...),
+		rows:    append([]string{rowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 	}
 	// restartDuringStart: the service restarts once, at any point: a start
 	// begun before it is sent again without the re-check, the run it began
 	// going on.
-	restartDuringStart = scenario{
+	restartDuringStart = sessionsScenario{
 		name: "restart during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{modelcheck.ClassRestart: 1},
 		ceiling: 69,
-		rows:    []string{rowStart, fixtureRow("engineer"), fixtureRow("blocked")},
+		rows:    []string{rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 	}
 )
 
@@ -521,16 +522,16 @@ var (
 // is processed, and the run stops. It reaches 4,616 worlds; the ceiling is
 // 1.2 times that. The deep tier runs it whole; the gate's pauseDuringStart
 // is its narrowed version, and the gate runs it only with a planted defect.
-var pauseAroundStart = scenario{
+var pauseAroundStart = sessionsScenario{
 	name: "pause around a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 	budgets: map[string]int{"pause": 1}, user: userPause(nil, nil),
 	ceiling: 5_539,
-	rows:    append([]string{rowStopped, rowStart, fixtureRow("engineer"), fixtureRow("blocked")}, pauseRows...),
+	rows:    append([]string{rowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 }
 
-// TestModelSessionsEngineerRuns runs engineerRuns.
+// TestModelSessionsEngineerRuns runs sessionsEngineerRuns.
 func TestModelSessionsEngineerRuns(t *testing.T) {
-	engineerRuns.run(t)
+	sessionsEngineerRuns.run(t)
 }
 
 // TestModelSessionsReviewRuns runs reviewRuns and checks it reached the
@@ -569,7 +570,7 @@ func (f *failureLog) Errorf(format string, args ...any) {
 
 // plantedSessions runs sc, whose rows are not checked, and requires one
 // failure containing want and a shortest trace of steps steps.
-func plantedSessions(t *testing.T, sc scenario, want string, steps int) {
+func plantedSessions(t *testing.T, sc sessionsScenario, want string, steps int) {
 	t.Helper()
 	sc.rows = nil
 	f := &failureLog{TB: t}
@@ -583,8 +584,9 @@ func plantedSessions(t *testing.T, sc scenario, want string, steps int) {
 
 type registerStage = func(*core.Snapshot, core.Input, core.Route) (core.Plan, error)
 
-// startResult reports whether in is the done result of a session start.
-func startResult(in core.Input) (core.ActionResultInput, bool) {
+// sessionsStartResult reports whether in is the done result of a session
+// start.
+func sessionsStartResult(in core.Input) (core.ActionResultInput, bool) {
 	p, ok := in.Payload.(core.ActionResultInput)
 	return p, ok && p.Outcome.Status == core.StatusDone && p.Action.Kind.Props().StartsSession
 }
@@ -596,7 +598,7 @@ func startResult(in core.Input) (core.ActionResultInput, bool) {
 // result.
 func carriedAlwaysGo(register registerStage) registerStage {
 	return func(s *core.Snapshot, in core.Input, r core.Route) (core.Plan, error) {
-		p, ok := startResult(in)
+		p, ok := sessionsStartResult(in)
 		if !ok {
 			return register(s, in, r)
 		}
@@ -646,13 +648,13 @@ func blindToLimit(next func(*core.Snapshot, core.ObjectRef) (core.Next, bool, er
 func TestModelSessionsPropertiesCatchPlantedViolations(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		sc    scenario
+		sc    sessionsScenario
 		plant func(st *modelcheck.Stages)
 		want  string
 		steps int
 	}{
 		{
-			"7", engineerRuns,
+			"7", sessionsEngineerRuns,
 			func(st *modelcheck.Stages) { st.Register = carriedAlwaysGo(st.Register) },
 			"property 7: reaching the end", 8,
 		},
