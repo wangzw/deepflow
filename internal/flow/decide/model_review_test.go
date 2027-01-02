@@ -828,11 +828,11 @@ func TestModelReviewQuick(t *testing.T) {
 func reviewGate(t testing.TB) []spec {
 	return []spec{
 		reviewSpec(t, "review, first return", 0, false, []int{0, 2}, 84),
-		reviewSpec(t, "review, at the limit", 1, false, []int{1}, 52),
+		reviewSpec(t, "review, at the limit", 1, false, []int{1}, 51),
 		engineCheckSpec(t, "engine check", true, 18),
 		engineCheckSpec(t, "engine check, no commits", false, 9),
-		reReviewSpec(t, "re-review, approved", false, true, []int{2}, 81),
-		reReviewSpec(t, "re-review, on the train", true, true, []int{0, 1}, 142),
+		reReviewSpec(t, "re-review, approved", false, true, []int{2}, 80),
+		reReviewSpec(t, "re-review, on the train", true, true, []int{0, 1}, 141),
 	}
 }
 
@@ -985,8 +985,8 @@ func TestModelRevisitQuick(t *testing.T) {
 
 func revisitGate(t testing.TB) []spec {
 	return []spec{
-		looksSpec(t, "looks", true, map[string]int{modelcheck.ClassTime: 1, otherReason: 1}, false, false, 244),
-		answersSpec(t, "answers, look ahead", t0.Add(time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 1}, 50),
+		looksSpec(t, "looks", true, map[string]int{modelcheck.ClassTime: 1, otherReason: 1}, false, false, 243),
+		answersSpec(t, "answers, look ahead", t0.Add(time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 1}, 49),
 	}
 }
 

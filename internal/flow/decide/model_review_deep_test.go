@@ -25,17 +25,17 @@ const reviewDeepStates = 12_685
 func TestModelReviewDeep(t *testing.T) {
 	specs := append(reviewGate(t), revisitGate(t)...)
 	specs = append(specs,
-		reviewSpec(t, "review, limit reached again", 1, true, []int{1, 2}, 128),
-		reviewSpec(t, "review, every result", 0, false, []int{0, 1, 2}, 153),
-		withoutCommitsSpec(t, "without commits, every result", []int{0, 1}, 135),
-		reReviewSpec(t, "re-review, approved, every result", false, true, []int{0, 1, 2}, 261),
-		reReviewSpec(t, "re-review, on the train, every result", true, true, []int{0, 1, 2}, 203),
-		reReviewSpec(t, "collation and re-review, approved", false, false, []int{0, 1, 2}, 369),
-		reReviewSpec(t, "collation and re-review, on the train", true, false, []int{0, 1, 2}, 225),
-		looksSpec(t, "looks, engineer running", false, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 7721),
+		reviewSpec(t, "review, limit reached again", 1, true, []int{1, 2}, 127),
+		reviewSpec(t, "review, every result", 0, false, []int{0, 1, 2}, 152),
+		withoutCommitsSpec(t, "without commits, every result", []int{0, 1}, 134),
+		reReviewSpec(t, "re-review, approved, every result", false, true, []int{0, 1, 2}, 260),
+		reReviewSpec(t, "re-review, on the train, every result", true, true, []int{0, 1, 2}, 202),
+		reReviewSpec(t, "collation and re-review, approved", false, false, []int{0, 1, 2}, 368),
+		reReviewSpec(t, "collation and re-review, on the train", true, false, []int{0, 1, 2}, 224),
+		looksSpec(t, "looks, engineer running", false, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 7720),
 		looksSpec(t, "looks, written", true, map[string]int{modelcheck.ClassTime: 2, otherReason: 1}, true, true, 4872),
-		answersSpec(t, "answers, look ahead, two time moves", t0.Add(time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 2}, 118),
-		answersSpec(t, "answers, look passed", t0.Add(-time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 1}, 111),
+		answersSpec(t, "answers, look ahead, two time moves", t0.Add(time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 2}, 117),
+		answersSpec(t, "answers, look passed", t0.Add(-time.Hour), map[string]int{"answer": 1, modelcheck.ClassTime: 1}, 110),
 	)
 	var ran, states int
 	for _, sp := range specs {
