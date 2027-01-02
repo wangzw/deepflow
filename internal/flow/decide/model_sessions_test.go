@@ -1,6 +1,7 @@
 package decide_test
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/core/ledgermodel"
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
 	"github.com/wangzw/deepflow/internal/flow/decide"
 	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
@@ -83,15 +85,17 @@ func (l quietLedger) Clone() modelcheck.LedgerModel { return l }
 func (quietLedger) AppendKey(buf []byte) []byte { return buf }
 
 // sessionRules returns decide.Rules() with fixture rules on the rows of other
-// decision units the scenarios reach: the next step of a unit implementing
-// starts its engineer when the unit never had one and resumes it with what
-// there is to hand it, or when no run of it confirmed its start; the next
-// step of a unit in review starts a review of the valid submission when no
-// review concluded and no open review session is to be resumed, and resumes
-// the open one whose latest run ended without a result, with an invalid one
-// or lost, or none of whose runs confirmed its start; a valid result of
-// either session ends the session; replies and the results of stop-run
-// change nothing.
+// decision units the scenarios reach, each added only where decide.Rules has
+// no rule, and a next step only for a state that has no next-step row: the
+// next step of a unit implementing starts its engineer when the unit never
+// had one and resumes it with what there is to hand it, or when no run of it
+// confirmed its start; the next step of a unit in review starts a review of
+// the valid submission when no review concluded and no open review session
+// is to be resumed, and resumes the open one whose latest run ended without
+// a result, with an invalid one or lost, or none of whose runs confirmed its
+// start; a valid result of either session ends the session; replies and the
+// results of stop-run change nothing; an approved unit, in the row of
+// "单元的下一步" that hands it to the train, and a task wait.
 func sessionRules(t *testing.T) *core.Rules {
 	t.Helper()
 	r, err := decide.Rules()
@@ -118,13 +122,43 @@ func sessionRules(t *testing.T) *core.Rules {
 		{inputBlocked, flow.UnitImplementing, "blocked", end},
 		{inputConcluded, flow.UnitInReview, "concluded", end},
 	} {
+		if _, ok := r.Units.Lookup(c.input, c.state); ok {
+			continue
+		}
 		row := sessionsFixtureRow(c.row)
 		sessionsMust(t, r.Units.Add(c.input, c.state, core.WhereOwn, row, c.rule(row)))
 	}
-	sessionsMust(t, r.Other.Add(nameSend, sessionsFixtureRow("stop results"), discard(sessionsFixtureRow("stop results"))))
-	sessionsMust(t, r.UnitNext.Add(flow.UnitImplementing, 1, sessionsFixtureRow("engineer"), sessionsEngineerNext))
-	sessionsMust(t, r.UnitNext.Add(flow.UnitInReview, 1, sessionsFixtureRow("review"), reviewNext))
+	if _, ok := r.Other.Lookup(nameSend); !ok {
+		sessionsMust(t, r.Other.Add(nameSend, sessionsFixtureRow("stop results"), discard(sessionsFixtureRow("stop results"))))
+	}
+	for _, c := range []struct {
+		state flow.UnitState
+		name  string
+		rule  core.NextRule
+	}{
+		{flow.UnitImplementing, "engineer", sessionsEngineerNext},
+		{flow.UnitInReview, "review", reviewNext},
+	} {
+		if len(r.UnitNext.Rows(c.state)) == 0 {
+			sessionsMust(t, r.UnitNext.Add(c.state, 1, sessionsFixtureRow(c.name), c.rule))
+		}
+	}
+	if err := r.UnitNext.Add(flow.UnitApproved, posApproved, sessionsFixtureRow("approved"), sessionsWait("approved")); !errors.Is(err, core.ErrDuplicate) {
+		sessionsMust(t, err)
+	}
+	for _, st := range taskStates {
+		if len(r.TaskNext.Rows(st)) == 0 {
+			sessionsMust(t, r.TaskNext.Add(st, 1, sessionsFixtureRow("task"), sessionsWait("task")))
+		}
+	}
 	return r
+}
+
+// sessionsWait is the fixture next step that waits, named name.
+func sessionsWait(name string) core.NextRule {
+	return func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+		return core.Next{Object: o, Wait: core.WaitReason(name), Row: sessionsFixtureRow(name)}, true
+	}
 }
 
 // start returns the next step that records a start of kind about o with b.
@@ -397,18 +431,39 @@ func (c *checks) stopAfterStart(_ *modelcheck.World, mv modelcheck.Move) error {
 // and its session's role, the policy's limit of runs without a valid result,
 // the budgets of the adverse events, the user's events, the valid results of
 // the runs, sessionsResults when nil, the ceiling, the rows it must name and
-// the change to the stages that plants a defect, nil for none.
+// the change to the stages that plants a defect, nil for none. With ledgered
+// the world holds the ledger facts the review rules read (reviewFacts), the
+// abstract ledger takes the ledger writes and the actions are those of
+// model_review_test.go, whose starts move the clock so that each run begins
+// after the runs before it, as the review rules' newest run needs; otherwise
+// the world holds the unit alone and the ledger takes no write.
 type sessionsScenario struct {
-	name    string
-	state   flow.UnitState
-	role    port.SessionKind
-	limit   int
-	budgets map[string]int
-	user    func(*modelcheck.World) []modelcheck.Event
-	valid   func(*modelcheck.World, modelcheck.Session) []kinds.Result
-	ceiling int
-	rows    []string
-	plant   func(st *modelcheck.Stages)
+	name     string
+	state    flow.UnitState
+	role     port.SessionKind
+	limit    int
+	budgets  map[string]int
+	user     func(*modelcheck.World) []modelcheck.Event
+	valid    func(*modelcheck.World, modelcheck.Session) []kinds.Result
+	ceiling  int
+	rows     []string
+	plant    func(st *modelcheck.Stages)
+	ledgered bool
+}
+
+// reviewFacts are the options of a snapshot holding what the review rules'
+// conclusion reads, as model_review_test.go's worlds hold it: the unit in
+// state, of the task awaiting its units, with commits in its valid
+// submission.
+func reviewFacts(state flow.UnitState) []coretest.Option {
+	return []coretest.Option{
+		coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) {
+			v.Ledger.Units = []port.ItemInfo{{
+				ID: sessionsUnit, Kind: port.ItemKindUnit, Project: sessionsProject, Task: task, Status: port.StatusStarted,
+			}}
+		}),
+		coretest.WithUnit(sessionsUnit, state, coretest.OfTask(task), submissions(true, 0)),
+	}
 }
 
 // done ends an execution done: how the model executes asking train to pause
@@ -434,7 +489,11 @@ func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 		sc.plant(&st)
 	}
 	allowed, _ := r.Precondition()
-	w, err := modelcheck.NewWorld(coretest.NewSnapshot(sessionsProject, sessionsT0, coretest.WithUnit(sessionsUnit, sc.state)), quietLedger{})
+	opts, ledger := []coretest.Option{coretest.WithUnit(sessionsUnit, sc.state)}, modelcheck.LedgerModel(quietLedger{})
+	if sc.ledgered {
+		opts, ledger = reviewFacts(sc.state), ledgermodel.New()
+	}
+	w, err := modelcheck.NewWorld(coretest.NewSnapshot(sessionsProject, sessionsT0, opts...), ledger)
 	sessionsMust(t, err)
 	w.Snapshot.ProjectView.Policy.Loops.InvalidResults = sc.limit
 	n, _, err := st.Next(w.Snapshot, sessionsUnitRef)
@@ -449,6 +508,9 @@ func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 		sources = append(sources, modelcheck.Source{Name: "user", Events: sc.user})
 	}
 	actions := decidetest.SessionStarts()
+	if sc.ledgered {
+		actions = actionModels()
+	}
 	for _, k := range []core.ActionKind{core.ActionPauseProjectOnTrain, core.ActionResumeProjectOnTrain} {
 		actions[k] = modelcheck.ActionModel{Outcomes: done}
 	}
@@ -465,7 +527,7 @@ func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 	return c
 }
 
-// The gate scenarios, 125, 136, 195 and 58 worlds measured; each ceiling is
+// The gate scenarios, 125, 232, 195 and 58 worlds measured; each ceiling is
 // 1.2 times that.
 var (
 	// sessionsEngineerRuns: a unit implementing whose engineer runs end
@@ -480,14 +542,15 @@ var (
 		rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 	}
 	// reviewRuns: a unit in review whose review runs end stopped and with an
-	// invalid result, once each, or with a conclusion, the limit being one:
-	// 已经停下 ends the session and a new review of the same submission
-	// starts; 没有合法的结果 at the limit stops the review being resumed.
+	// invalid result, once each, or with an approval, the limit being one, on
+	// the review rules' next step and conclusion: 已经停下 ends the session and
+	// a new review of the same submission starts; 没有合法的结果 at the limit
+	// stops the review being resumed.
 	reviewRuns = sessionsScenario{
 		name: "review runs", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 1,
 		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunInvalidResult: 1},
-		ceiling: 163,
-		rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("review"), sessionsFixtureRow("concluded")},
+		ceiling: 278, ledgered: true,
+		rows: []string{rowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
 	}
 	// pauseDuringStart: the user pauses the project once, at one point of
 	// the engineer's start, while it executes, the run it began in progress

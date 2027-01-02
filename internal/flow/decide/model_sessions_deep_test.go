@@ -31,8 +31,8 @@ func TestModelSessionsDeep(t *testing.T) {
 		},
 		{
 			name: "review runs, every end", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 2,
-			budgets: runs, ceiling: 27_501,
-			rows: []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("review"), sessionsFixtureRow("concluded")},
+			budgets: runs, ceiling: 68_974, ledgered: true,
+			rows: []string{rowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
 		},
 		{
 			name: "engineer starts without a place or unknown", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
