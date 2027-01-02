@@ -9,7 +9,10 @@ import (
 
 // Kinds returns flow's query kinds sorted by name, one value per kind.
 func Kinds() []querykind.Kind {
-	kinds := []querykind.Kind{}
+	kinds := []querykind.Kind{
+		requirementKind(), grantKind(), instructionKind(), reportKind(),
+		policyKind(), pauseKind(), dispatchStopKind(),
+	}
 	slices.SortFunc(kinds, func(a, b querykind.Kind) int {
 		return strings.Compare(a.Descriptor().Name, b.Descriptor().Name)
 	})

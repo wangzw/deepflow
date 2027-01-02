@@ -15,12 +15,10 @@ import (
 // notCovered lists the flow tables no kind of Kinds() covers yet.
 var notCovered = []string{
 	"flow_action_sequences", "flow_actions", "flow_branch_faults", "flow_control_records",
-	"flow_control_results", "flow_deliveries", "flow_directives", "flow_dispatch_queue",
-	"flow_dispatch_stops", "flow_grants", "flow_hold_marks", "flow_inputs",
-	"flow_plan_batch_members", "flow_plan_batches", "flow_policies", "flow_positions",
-	"flow_project_pauses", "flow_queue_items", "flow_reports", "flow_requirements",
-	"flow_stalls", "flow_task_records", "flow_timers", "flow_train_reports",
-	"flow_train_units", "flow_unit_records", "flow_worktrees",
+	"flow_control_results", "flow_deliveries", "flow_dispatch_queue", "flow_hold_marks",
+	"flow_inputs", "flow_plan_batch_members", "flow_plan_batches", "flow_positions",
+	"flow_queue_items", "flow_stalls", "flow_task_records", "flow_timers",
+	"flow_train_reports", "flow_train_units", "flow_unit_records", "flow_worktrees",
 }
 
 // TestKindDescriptorsValid checks every kind of Kinds(): a valid descriptor
@@ -64,7 +62,10 @@ func TestKindDescriptorsValid(t *testing.T) {
 	if !slices.IsSorted(names) || len(slices.Compact(slices.Clone(names))) != len(names) {
 		t.Errorf("kind names %v are not sorted and unique", names)
 	}
-	if want := []string{}; !slices.Equal(names, want) {
+	if want := []string{
+		"flow.dispatch_stop", "flow.grant", "flow.instruction", "flow.pause", "flow.policy", "flow.report",
+		"flow.requirement",
+	}; !slices.Equal(names, want) {
 		t.Errorf("kind names = %v, want %v", names, want)
 	}
 }
