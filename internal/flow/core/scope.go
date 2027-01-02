@@ -5,13 +5,14 @@ import "github.com/wangzw/deepflow/internal/base/ids"
 // Scope is what the engine decides again after registering an input, and so
 // what the snapshot of the next-step stage holds (design-flow "处理一条输入"):
 // with Whole, every open item, every report and the dispatcher queue of the
-// project; otherwise the listed units, tasks, reports and target branches,
-// and the dispatcher queue with Dispatcher. Sessions, Runs and Actions are
-// the records the registration stage reads about the input (Names); they
-// are empty in a scope the engine decides again. Sessions are read, not
-// decided again: the snapshot holds each listed session that has a run,
-// such as the session an action result is routed to, even when its owner
-// is not held.
+// project, and every ended task with a question or the user's words not yet
+// delivered to its architect; otherwise the listed units, tasks, reports and
+// target branches, and the dispatcher queue with Dispatcher. Sessions, Runs
+// and Actions are the records the registration stage reads about the input
+// (Names); they are empty in a scope the engine decides again. Sessions are
+// read, not decided again: the snapshot holds each listed session that has a
+// run, such as the session an action result is routed to, even when its
+// owner is not held.
 type Scope struct {
 	Whole      bool
 	Units      []ids.ItemID
