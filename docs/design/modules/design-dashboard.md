@@ -565,7 +565,7 @@ SSE 连接只用 speed 的 SSE 写入，不用它的消息中心，因为消息�
 | SSE 连接和推送 | 部分实现 | `internal/dashboard` |
 | 块的读取 | 部分实现 | `internal/dashboard/block_*.go`：各块的读取，以及把下层的对象换成页面上的名称；由模块装配接上下层模块 |
 | 断线重连 | 部分实现 | `internal/dashboard/web/skeleton/connection.js`：页面自管的 SSE 连接，按 1、2、5、10 秒重试，60 秒没有事件当作已断开，页面隐藏时断开，换项目或换对话时重建；对话各条和正在回复的文字的合并在 `state.js`。服务端的推送由“SSE 连接和推送”提供 |
-| 当前视图 | 部分实现 | `internal/dashboard/web/views/now.js` 和 `internal/dashboard/web/views/now/`：状态横幅、流转条、停止派发、待定事项、异常、需求和报告的进展、已开工和在等的单元、合并列车摘要、最近动态各面板，在浏览器测试用的页面骨架里挂载并检查；读出各块的服务端、真正的页面骨架和装配待实现 |
+| 当前视图 | 部分实现 | `internal/dashboard/web/views/now.js` 和 `internal/dashboard/web/views/now/`：状态横幅、流转条、停止派发、待定事项、异常、需求和报告的进展、已开工和在等的单元、合并列车摘要、最近动态各面板，由页面骨架载入。各块的内容由“块的读取”提供，挂到监听上由模块装配完成 |
 | 工作视图 | 部分实现 | `internal/dashboard/web/views/work.js` |
 | 用量视图 | 部分实现 | `internal/dashboard/web/views/usage.js` 和 `usage/`：合计、类别、项目表、各部分、任务和单元、折线；由骨架载入，用量块由读取它的单元提供，装配在别的单元 |
 | 对话栏 | 部分实现 | `internal/dashboard/web/views/chat.js` 和 `internal/dashboard/web/views/chat/`：列表和新建、各种内容和“更早的”、正在回复和助理会话的状态、输入框和重试、丢弃、从面板带来的文字；由页面骨架挂载，模块装配接上之后可用 |
