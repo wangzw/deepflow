@@ -55,6 +55,9 @@ func TestMarkdownBlockAllowedForms(t *testing.T) {
 		{"blank", "  \n\t\n", ""},
 		{"empty", "", ""},
 		{"crlf", "a\r\nb\r\n\r\nc", "<p>a<br>b</p><p>c</p>"},
+		{"reference link", "[d][r]\n\n[r]: http://e.com \"t\"", `<p><a href="http://e.com">d</a></p>`},
+		{"collapsed and shortcut references", "[r][] [r]\n\n[r]: HTTPS://e.com", `<p><a href="HTTPS://e.com">r</a> <a href="HTTPS://e.com">r</a></p>`},
+		{"definition only", "[r]: http://e.com", ""},
 	})
 }
 
@@ -64,6 +67,7 @@ func TestMarkdownBlockOutsideSet(t *testing.T) {
 		{"inline tags", "a <b>x</b>", "<p>a &lt;b&gt;x&lt;/b&gt;</p>"},
 		{"img with handler", "<img src=x onerror=alert(1)>", "<p>&lt;img src=x onerror=alert(1)&gt;</p>"},
 		{"multi line html block", "<div>\nx\n</div>", "<p>&lt;div&gt;<br>x<br>&lt;/div&gt;</p>"},
+		{"multi line script block", "<script>\nx\n</script>\n\na", "<p>&lt;script&gt;<br>x<br>&lt;/script&gt;</p><p>a</p>"},
 		{"image", "![alt](http://e.com/a.png)", "<p>![alt](http://e.com/a.png)</p>"},
 		{"javascript link", "[x](javascript:alert(1))", "<p>[x](javascript:alert(1))</p>"},
 		{"mailto link", "[x](mailto:a@b.c)", "<p>[x](mailto:a@b.c)</p>"},
@@ -71,7 +75,20 @@ func TestMarkdownBlockOutsideSet(t *testing.T) {
 		{"scheme only", "[x](http://)", "<p>[x](http://)</p>"},
 		{"mailto autolink", "<mailto:a@b.c>", "<p>&lt;mailto:a@b.c&gt;</p>"},
 		{"email autolink", "<a@b.c>", "<p>&lt;a@b.c&gt;</p>"},
-		{"link keeps emphasis in source", "[*x*](ftp://h)", "<p>[<em>x</em>](ftp://h)</p>"},
+		{"link keeps emphasis in source", "[*x*](ftp://h)", "<p>[*x*](ftp://h)</p>"},
+		{"link title in source", `[x](mailto:a@b.c "t")`, "<p>[x](mailto:a@b.c &quot;t&quot;)</p>"},
+		{"angle destination in source", "[x](<ftp://a b>)", "<p>[x](&lt;ftp://a b&gt;)</p>"},
+		{"reference link in source", "[x][r]\n\n[r]: mailto:a@b.c", "<p>[x][r]</p>"},
+		{"collapsed and shortcut references in source", "[r][] and [r]\n\n[r]: /rel", "<p>[r][] and [r]</p>"},
+		{"image title in source", `![a](http://e.com/a.png "t")`, "<p>![a](http://e.com/a.png &quot;t&quot;)</p>"},
+		{"image in a web link", `[![b](http://i "t")](http://c)`, `<p><a href="http://c">![b](http://i &quot;t&quot;)</a></p>`},
+		{"image ending an emphasised label", "[*a ![b](x)*](http://c)", `<p><a href="http://c"><em>a ![b](x)</em></a></p>`},
+		{"link before a leftover delimiter", "*[x](ftp://h)**", "<p><em>[x](ftp://h)</em>*</p>"},
+		{"fence at the third level", "- a\n  - b\n    - ```\n      x\n      ```", "<ul><li>a<ul><li>b<p>- ```<br>      x<br>      ```</p></li></ul></li></ul>"},
+		{"setext heading at the third level", "- a\n  - b\n    - c\n      ---", "<ul><li>a<ul><li>b<p>- c<br>      ---</p></li></ul></li></ul>"},
+		{"nested quote lines", "> a\n> > b\n> > c", "<blockquote><p>a</p><p>&gt; b<br>&gt; &gt; c</p></blockquote>"},
+		{"nested quote with a lazy line", "> > a\nb", "<blockquote><p>&gt; a<br>b</p></blockquote>"},
+		{"nested quote after a tab", ">\t> b", "<blockquote><p>&gt;\t&gt; b</p></blockquote>"},
 		{"atx heading", "# Title", "<p>Title</p>"},
 		{"heading with inline", "## a **b**", "<p>a <strong>b</strong></p>"},
 		{"setext heading", "Title\n===", "<p>Title</p>"},
@@ -99,6 +116,8 @@ func TestMarkdownInline(t *testing.T) {
 		{"html block", "<b>x</b>", "&lt;b&gt;x&lt;/b&gt;"},
 		{"quote", "> q", "&gt; q"},
 		{"code block", "```\n<i>\n```", "```<br>&lt;i&gt;<br>```"},
+		{"reference link", "see [d][r]\n\n[r]: http://e.com", `see <a href="http://e.com">d</a>`},
+		{"link in source", `[x](ftp://h "t")`, "[x](ftp://h &quot;t&quot;)"},
 		{"blank", " \n ", ""},
 		{"empty", "", ""},
 	}
@@ -119,7 +138,21 @@ func TestMarkdownInline(t *testing.T) {
 var (
 	blockTag = regexp.MustCompile(`<(p|ul|ol|li|blockquote|pre)>`)
 	okTag    = regexp.MustCompile(`^(</?(p|ul|ol|li|blockquote|pre|code|strong|em|a)>|<br>|<a href="[Hh][Tt][Tt][Pp][Ss]?://[^"<>]+">)`)
+	href     = regexp.MustCompile(`<a href="[^"]*">`)
 )
+
+// checkLength checks that out has at most 16 bytes per byte of in plus 64,
+// link destinations left out, as a reference-style link repeats the
+// destination of its definition at every use. Escaping turns one byte into at
+// most 6 (`"` into &quot;), and a line opens at most a list item holding a
+// quote holding a list item, 61 bytes of tags for the 5 bytes of "- >-" and
+// its line end; 64 covers the tags of a text of a few bytes (">-" gives 43).
+func checkLength(t *testing.T, in, out string) {
+	t.Helper()
+	if n := len(href.ReplaceAllString(out, `<a href="">`)); n > 16*len(in)+64 {
+		t.Errorf("output of %d bytes for an input of %d", n, len(in))
+	}
+}
 
 func checkAllowlist(t *testing.T, out string) {
 	t.Helper()
@@ -145,15 +178,24 @@ func FuzzMarkdownAllowlist(f *testing.F) {
 		"[a](<http://e.com/\"x>)", "[a](http://e.com \"t\"><script>)", "<a", "<", "[<](http://e.com)",
 		"[[a](http://e.com)](http://f.com)", "[x](http://a b)", "&lt;script&gt;", "&#60;script&#62;",
 		"\\<script>", "a\xffb", "a\x00b", "<!-- c -->", "<![CDATA[x]]>", "<?php ?>",
+		`[x](ftp://h "t")`, "[x][r]\n\n[r]: mailto:a", "[r]: http://e.com\n[r] [r][] [x][r]",
+		`[![b](http://i "t")](http://c)`, "[*a ![b](x)*](http://c)", "*[x](ftp://h)**", "[x](<ftp://a b>)",
+		"> > > a\nb\nc", ">\t>", ">\t>\n>\t-", "- a\n  - b\n    - c\n      - d\ne\nf", "> - > - a\nb", "- a\n  - b\n    - ```\n      x\n      ```",
+		strings.Repeat(">", 3000) + " a\n" + strings.Repeat("b\n", 3000),
+		strings.Repeat("- ", 3000) + "a\n" + strings.Repeat("b\n", 3000),
+		strings.Repeat("> - ", 1500) + "a\n" + strings.Repeat("b\n", 3000),
 	}
 	for _, s := range seeds {
 		f.Add(s)
 	}
 	md := newMarkdown()
 	f.Fuzz(func(t *testing.T, in string) {
-		checkAllowlist(t, string(md.Block(in)))
+		block := string(md.Block(in))
+		checkAllowlist(t, block)
+		checkLength(t, in, block)
 		inline := string(md.Inline(in))
 		checkAllowlist(t, inline)
+		checkLength(t, in, inline)
 		if blockTag.MatchString(inline) {
 			t.Errorf("Inline(%q) has a block element: %s", in, inline)
 		}

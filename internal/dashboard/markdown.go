@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"html"
-	"strconv"
+	"sort"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -28,7 +28,7 @@ type markdownRenderer struct{}
 func newMarkdown() Markdown { return markdownRenderer{} }
 
 // Block renders text as the allowed blocks; what the set does not cover is
-// written as escaped source lines.
+// written as its escaped source, and link reference definitions not at all.
 func (markdownRenderer) Block(text string) HTML {
 	src, ok := markdownSource(text)
 	if !ok {
@@ -39,24 +39,19 @@ func (markdownRenderer) Block(text string) HTML {
 	return w.result()
 }
 
-// Inline renders a text that is one paragraph as its inline content and any
-// other text as escaped source with a line break at each line end.
+// Inline renders a text that is one paragraph, link reference definitions
+// aside, as its inline content and any other text as escaped source with a
+// line break at each line end.
 func (markdownRenderer) Inline(text string) HTML {
 	src, ok := markdownSource(text)
 	if !ok {
 		return ""
 	}
 	w := newMarkdownWriter(src)
-	root := mdParser.Parse(newReader(src))
-	if p, one := root.FirstChild().(*ast.Paragraph); one && root.ChildCount() == 1 {
-		w.inlines(p)
-		return w.result()
-	}
-	for i, line := range strings.Split(strings.TrimRight(string(src), "\n"), "\n") {
-		if i > 0 {
-			w.str("<br>")
-		}
-		w.raw([]byte(line))
+	if p := onlyParagraph(mdParser.Parse(newReader(src))); p != nil {
+		w.inlineBlock(p)
+	} else {
+		w.source(bytes.TrimRight(src, "\n"))
 	}
 	return w.result()
 }
@@ -73,10 +68,31 @@ func markdownSource(s string) ([]byte, bool) {
 	return []byte(s), true
 }
 
+func onlyParagraph(root ast.Node) ast.Node {
+	var p ast.Node
+	for c := root.FirstChild(); c != nil; c = c.NextSibling() {
+		switch c.(type) {
+		case *ast.LinkReferenceDefinition:
+		case *ast.Paragraph:
+			if p != nil {
+				return nil
+			}
+			p = c
+		default:
+			return nil
+		}
+	}
+	return p
+}
+
 type markdownWriter struct {
 	src []byte
 	buf bytes.Buffer
 	w   *bufio.Writer
+	// lines are the lines of the block whose inline content is written, and
+	// end the offset where that content ends.
+	lines *text.Segments
+	end   int
 }
 
 func newMarkdownWriter(src []byte) *markdownWriter {
@@ -95,15 +111,28 @@ func (m *markdownWriter) str(s string) { _, _ = m.w.WriteString(s) }
 // raw writes b escaped, with no unescaping of Markdown forms.
 func (m *markdownWriter) raw(b []byte) { ghtml.DefaultWriter.RawWrite(m.w, b) }
 
+// source writes b escaped, with a line break at each line end.
+func (m *markdownWriter) source(b []byte) {
+	for {
+		line, rest, more := bytes.Cut(b, []byte("\n"))
+		m.raw(line)
+		if !more {
+			return
+		}
+		m.str("<br>")
+		b = rest
+	}
+}
+
 func (m *markdownWriter) blocks(parent ast.Node, lists, quotes int) {
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
 		switch n := n.(type) {
 		case *ast.Paragraph, *ast.Heading:
 			m.str("<p>")
-			m.inlines(n)
+			m.inlineBlock(n)
 			m.str("</p>")
 		case *ast.TextBlock:
-			m.inlines(n)
+			m.inlineBlock(n)
 		case *ast.List:
 			if lists >= maxListDepth {
 				m.sourceBlock(n)
@@ -135,81 +164,71 @@ func (m *markdownWriter) blocks(parent ast.Node, lists, quotes int) {
 				m.raw(seg.Value(m.src))
 			}
 			m.str("</code></pre>")
+		case *ast.LinkReferenceDefinition:
 		default:
 			m.sourceBlock(n)
 		}
 	}
 }
 
-// sourceBlock writes the content lines of n, with their list and quote
-// markers, as one paragraph.
+// sourceBlock writes the source of block n, from where n starts to where it
+// ends, escaped as one paragraph. After a tab on its line goldmark counts the
+// tab's columns into the position of n, so such a line is written whole.
 func (m *markdownWriter) sourceBlock(n ast.Node) {
-	lines := m.sourceLines(n)
-	if len(lines) == 0 {
+	start := n.Pos()
+	if start < 0 {
 		return
 	}
-	m.str("<p>")
-	for i, line := range lines {
-		if i > 0 {
-			m.str("<br>")
-		}
-		m.raw([]byte(line))
+	start = min(start, len(m.src))
+	if line := bytes.LastIndexByte(m.src[:start], '\n') + 1; bytes.IndexByte(m.src[line:start], '\t') >= 0 {
+		start = line
 	}
+	m.str("<p>")
+	m.source(m.src[start:m.blockEnd(n)])
 	m.str("</p>")
 }
 
-func (m *markdownWriter) sourceLines(n ast.Node) []string {
-	var out []string
-	if n.Type() != ast.TypeBlock {
-		return out
-	}
-	lines := n.Lines()
-	for i := 0; i < lines.Len(); i++ {
-		seg := lines.At(i)
-		out = append(out, string(bytes.TrimRight(seg.Value(m.src), "\r\n")))
-	}
-	switch n := n.(type) {
-	case *ast.HTMLBlock:
-		if n.HasClosure() {
-			out = append(out, string(bytes.TrimRight(n.ClosureLine.Value(m.src), "\r\n")))
-		}
-	case *ast.ThematicBreak:
-		if p := n.Pos(); p >= 0 && p <= len(m.src) {
-			line, _, _ := bytes.Cut(m.src[p:], []byte("\n"))
-			out = append(out, string(line))
+// blockEnd returns the offset where block n ends: the end of the line of its
+// last content, or of the next line when that is not blank and lies before the
+// next block: a closing fence, HTML end line or setext underline.
+func (m *markdownWriter) blockEnd(n ast.Node) int {
+	last := 0
+	for c := n; c != nil && c.Type() == ast.TypeBlock; c = c.LastChild() {
+		last = max(last, c.Pos())
+		if lines := c.Lines(); lines.Len() > 0 {
+			last = max(last, lines.At(lines.Len()-1).Stop-1)
 		}
 	}
-	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-		out = append(out, m.sourceLines(c)...)
-	}
-	if len(out) == 0 {
-		return out
-	}
-	switch n := n.(type) {
-	case *ast.ListItem:
-		out[0] = listMarker(n) + out[0]
-	case *ast.Blockquote:
-		for i := range out {
-			out[i] = "> " + out[i]
+	end := lineEnd(m.src, min(last, len(m.src)))
+	next := len(m.src)
+	for a := n; a != nil; a = a.Parent() {
+		if s := a.NextSibling(); s != nil {
+			next = min(s.Pos(), next)
+			break
 		}
 	}
-	return out
+	if end < next {
+		if after := lineEnd(m.src, end+1); after <= next && len(bytes.Trim(m.src[end+1:after], " \t>")) > 0 {
+			end = after
+		}
+	}
+	return end
 }
 
-func listMarker(item *ast.ListItem) string {
-	list, ok := item.Parent().(*ast.List)
-	if !ok {
-		return ""
+func lineEnd(src []byte, i int) int {
+	if j := bytes.IndexByte(src[i:], '\n'); j >= 0 {
+		return i + j
 	}
-	marker := string(list.Marker) + " "
-	if !list.IsOrdered() {
-		return marker
+	return len(src)
+}
+
+// inlineBlock writes the inline content of block n.
+func (m *markdownWriter) inlineBlock(n ast.Node) {
+	m.lines = n.Lines()
+	if k := m.lines.Len(); k > 0 {
+		m.end = m.lines.At(k - 1).Stop
 	}
-	index := 0
-	for s := item.PreviousSibling(); s != nil; s = s.PreviousSibling() {
-		index++
-	}
-	return strconv.Itoa(list.Start+index) + marker
+	m.inlines(n)
 }
 
 func (m *markdownWriter) inlines(parent ast.Node) {
@@ -254,17 +273,9 @@ func (m *markdownWriter) inlines(parent ast.Node) {
 				m.anchor(c.Destination, true, func() { m.inlines(c) })
 				continue
 			}
-			m.str("[")
-			m.inlines(c)
-			m.str("](")
-			m.raw(c.Destination)
-			m.str(")")
+			m.source(m.src[c.Pos():m.linkEnd(c)])
 		case *ast.Image:
-			m.str("![")
-			m.inlines(c)
-			m.str("](")
-			m.raw(c.Destination)
-			m.str(")")
+			m.source(m.src[c.Pos():m.linkEnd(c)])
 		case *ast.AutoLink:
 			url := c.URL(m.src)
 			if c.AutoLinkType == ast.AutoLinkURL && isWebURL(url) {
@@ -283,6 +294,55 @@ func (m *markdownWriter) inlines(parent ast.Node) {
 			m.inlines(c)
 		}
 	}
+}
+
+// linkEnd returns the offset after link or image n. Its source ends with ')'
+// or ']', and none lies between it and what follows it.
+func (m *markdownWriter) linkEnd(n ast.Node) int {
+	start := n.Pos()
+	limit := max(m.following(n), start)
+	if i := bytes.LastIndexAny(m.src[start:limit], ")]"); i >= 0 {
+		return start + i + 1
+	}
+	return limit
+}
+
+// following returns the offset where the source after inline n starts: that
+// of the next sibling of n or of its nearest ancestor with one, of the bracket
+// closing the label of the link n is in, or the end of the block.
+func (m *markdownWriter) following(n ast.Node) int {
+	for {
+		if s := n.NextSibling(); s != nil {
+			return s.Pos()
+		}
+		switch p := n.Parent().(type) {
+		case *ast.Emphasis:
+			n = p
+		case *ast.Link:
+			return m.labelEnd(p)
+		default:
+			return m.end
+		}
+	}
+}
+
+// labelEnd returns the offset of the bracket closing the label of link l,
+// matching brackets over the block's lines outside escapes and code spans, or
+// what follows l when there is none.
+func (m *markdownWriter) labelEnd(l *ast.Link) int {
+	limit := m.following(l)
+	from := l.Pos() + 1
+	line := sort.Search(m.lines.Len(), func(i int) bool { return m.lines.At(i).Stop > from })
+	if line == m.lines.Len() {
+		return limit
+	}
+	r := text.NewBlockReader(m.src, m.lines)
+	r.SetPosition(line, text.NewSegment(from, m.lines.At(line).Stop))
+	if _, ok := r.FindClosure('[', ']', text.FindClosureOptions{Nesting: true, Newline: true, CodeSpan: true, Advance: true}); !ok {
+		return limit
+	}
+	_, pos := r.Position()
+	return min(pos.Start-1, limit)
 }
 
 func (m *markdownWriter) anchor(dest []byte, resolve bool, label func()) {
