@@ -21,11 +21,15 @@ const (
 )
 
 // The reasons of a submit control that did not apply because its check did
-// not pass: each is followed by the target branch, and the document's by the
-// path, " on " and the branch.
+// not pass, each followed by what it names: a missing or malformed target
+// branch by the branch, a malformed design document path by the path, a
+// document missing on the branch by the path, " on " and the branch. A branch
+// and a path both malformed give their two reasons joined by "; ".
 const (
 	CheckReasonBranchMissing   = "target branch not found on the remote: "
 	CheckReasonDocumentMissing = "design document not found on the target branch: "
+	CheckReasonBranchMalformed = "target branch is not a valid branch name: "
+	CheckReasonPathMalformed   = "design document path is not a slash-separated relative path without empty, . or .. elements: "
 )
 
 const (
@@ -75,14 +79,18 @@ func DecodeCheck(a core.Action) (CheckRequest, error) {
 
 // CheckData is the data of a done core.ActionCheckRequirement: the request
 // checked, echoed; the target branch, the spec's or the project's default;
+// whether the target branch or the design document's path is malformed by
+// the rules flow-check-target applies, in which case the remote was not read;
 // and whether the branch was checked, exists on the remote and holds the
-// design document. Without a design document the branch is not checked.
+// design document. Without a design document the remote is not read.
 type CheckData struct {
-	Request        CheckRequest `json:"request"`
-	TargetBranch   string       `json:"target_branch"`
-	BranchChecked  bool         `json:"branch_checked,omitempty"`
-	BranchExists   bool         `json:"branch_exists,omitempty"`
-	DocumentExists bool         `json:"document_exists,omitempty"`
+	Request         CheckRequest `json:"request"`
+	TargetBranch    string       `json:"target_branch"`
+	BranchMalformed bool         `json:"branch_malformed,omitempty"`
+	PathMalformed   bool         `json:"path_malformed,omitempty"`
+	BranchChecked   bool         `json:"branch_checked,omitempty"`
+	BranchExists    bool         `json:"branch_exists,omitempty"`
+	DocumentExists  bool         `json:"document_exists,omitempty"`
 }
 
 // EncodeCheckData returns the data of a done check that found d.
@@ -90,13 +98,14 @@ func EncodeCheckData(d CheckData) (json.RawMessage, error) { return json.Marshal
 
 // DecodeCheckData returns the data of the outcome o of a
 // core.ActionCheckRequirement. It returns an error when the data is missing,
-// is not the data, or names no control or no target branch.
+// is not the data, or names no control or, unless it is marked malformed, no
+// target branch.
 func DecodeCheckData(o core.ActionOutcome) (CheckData, error) {
 	var d CheckData
 	if err := json.Unmarshal(o.Data, &d); err != nil {
 		return CheckData{}, fmt.Errorf("data of a check-requirement outcome: %w", err)
 	}
-	if d.Request.Control == "" || strings.TrimSpace(d.TargetBranch) == "" {
+	if d.Request.Control == "" || !d.BranchMalformed && strings.TrimSpace(d.TargetBranch) == "" {
 		return CheckData{}, errors.New("data of a check-requirement outcome names no control or no target branch")
 	}
 	return d, nil
@@ -164,6 +173,15 @@ func requirementChecked(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.
 	}
 	req, doc := d.Request, d.Request.Spec.DesignDocument
 	switch {
+	case d.BranchMalformed || d.PathMalformed:
+		var why []string
+		if d.BranchMalformed {
+			why = append(why, CheckReasonBranchMalformed+d.TargetBranch)
+		}
+		if d.PathMalformed {
+			why = append(why, CheckReasonPathMalformed+doc)
+		}
+		p.Flow = []core.FlowWrite{notApplied(req.Control, strings.Join(why, "; "))}
 	case doc != "" && !d.BranchExists:
 		p.Flow = []core.FlowWrite{notApplied(req.Control, CheckReasonBranchMissing+d.TargetBranch)}
 	case doc != "" && !d.DocumentExists:

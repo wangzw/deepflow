@@ -54,9 +54,11 @@ type checkRequirement struct {
 // (design-flow "任务的推进"): it resolves the target branch, the spec's or
 // else the project's default one, and with a design document runs
 // flow-check-target for that branch and the document's path. It answers done
-// with the task.CheckData of what it found; a requirement without a design
-// document is done at once, its branch not checked. Every other ending of the
-// step is mapped as design-flow "执行和结局" maps it.
+// with the task.CheckData of what it found; a target branch or a document
+// path that flow-check-target would refuse is marked without running the
+// step, and a requirement without a design document is done at once, its
+// branch not looked up on the remote. Every other ending of the step is
+// mapped as design-flow "执行和结局" maps it.
 func NewCheckRequirement(steps StepRunner, projects ProjectReader) core.Handler {
 	return &checkRequirement{steps: steps, projects: projects}
 }
@@ -86,7 +88,10 @@ func (h *checkRequirement) Execute(ctx context.Context, a core.Action, ex core.E
 			return nothingStarted("the project has no default branch"), nil
 		}
 	}
-	if doc := req.Spec.DesignDocument; doc != "" {
+	doc := req.Spec.DesignDocument
+	d.BranchMalformed = !steps.ValidBranchName(d.TargetBranch)
+	d.PathMalformed = doc != "" && !steps.ValidTreePath(doc)
+	if doc != "" && !d.BranchMalformed && !d.PathMalformed {
 		var res steprun.Result
 		if res, err = h.steps.CheckTarget(ctx, CheckTargetRun{
 			Project: a.Project, Key: ids.IdempotencyKey(ex.Key), Origin: string(a.Key), Target: d.TargetBranch, Path: doc,

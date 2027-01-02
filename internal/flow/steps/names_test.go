@@ -69,13 +69,13 @@ func TestNamesAndChecks(t *testing.T) {
 		valid := []string{"docs/design/a.md", "README", "a b/c", "x..y", ".github/ci.yml"}
 		invalid := []string{"", ".", "/docs", "docs/", "a//b", "./a", "a/./b", "a/../b", "..", "a\x00b"}
 		for _, s := range valid {
-			if !validTreePath(s) {
-				t.Errorf("validTreePath(%q) = false", s)
+			if !ValidTreePath(s) {
+				t.Errorf("ValidTreePath(%q) = false", s)
 			}
 		}
 		for _, s := range invalid {
-			if validTreePath(s) {
-				t.Errorf("validTreePath(%q) = true", s)
+			if ValidTreePath(s) {
+				t.Errorf("ValidTreePath(%q) = true", s)
 			}
 		}
 	})
@@ -100,8 +100,8 @@ func TestNamesAndChecks(t *testing.T) {
 			}
 			gitValid := err == nil
 			seen[gitValid]++
-			if got := validBranchName(name); got != gitValid {
-				t.Errorf("validBranchName(%q) = %v, git check-ref-format says %v", name, got, gitValid)
+			if got := ValidBranchName(name); got != gitValid {
+				t.Errorf("ValidBranchName(%q) = %v, git check-ref-format says %v", name, got, gitValid)
 			}
 		}
 		if seen[true] == 0 || seen[false] == 0 {

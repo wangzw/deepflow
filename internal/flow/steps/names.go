@@ -23,10 +23,10 @@ const (
 // for every flow step; the caller passes the request's Repo as the main clone.
 func (Name) DeclaresMainClone() bool { return true }
 
-// validBranchName reports whether git check-ref-format --branch accepts name outside a
+// ValidBranchName reports whether git check-ref-format --branch accepts name outside a
 // repository: refs/heads/<name> is a valid ref, and name neither starts with "-" nor is
 // "HEAD".
-func validBranchName(name string) bool {
+func ValidBranchName(name string) bool {
 	return !strings.HasPrefix(name, "-") && name != "HEAD" && validRefName("refs/heads/"+name)
 }
 

@@ -197,7 +197,7 @@ func (q CheckTargetRequest) Validate() error {
 	p.path("repo", q.Repo)
 	p.url("url", q.URL)
 	p.branch("target", q.Target)
-	if q.Path != "" && !validTreePath(q.Path) {
+	if q.Path != "" && !ValidTreePath(q.Path) {
 		p.add("path", "not a slash-separated relative path without empty, . or .. elements")
 	}
 	return p.err()
@@ -408,14 +408,14 @@ const (
 // validListedBranch reports whether a branch name can be one value of a list argument:
 // the command line splits list values at commas.
 func validListedBranch(name string) bool {
-	return validBranchName(name) && !strings.Contains(name, ",")
+	return ValidBranchName(name) && !strings.Contains(name, ",")
 }
 
 func validPath(v string) bool { return filepath.IsAbs(v) && filepath.Clean(v) == v }
 
-// validTreePath reports whether v names an entry below the top of a tree: slash-separated,
+// ValidTreePath reports whether v names an entry below the top of a tree: slash-separated,
 // relative, without empty, "." or ".." elements and without NUL.
-func validTreePath(v string) bool {
+func ValidTreePath(v string) bool {
 	return v != "." && fs.ValidPath(v) && !strings.ContainsRune(v, 0)
 }
 
@@ -461,7 +461,7 @@ func (p *problems) branch(flag, v string) {
 	switch {
 	case v == "":
 		p.add(flag, "missing")
-	case !validBranchName(v):
+	case !ValidBranchName(v):
 		p.add(flag, badBranch)
 	}
 }

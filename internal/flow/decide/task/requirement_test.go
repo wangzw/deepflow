@@ -201,9 +201,15 @@ func TestCheckPassed(t *testing.T) {
 
 // TestCheckFailed checks a check that does not pass: nothing is registered
 // and the control does not apply, its reason naming what failed with the
-// branch and the path.
+// branch and the path. A malformed branch fails with or without a design
+// document.
 func TestCheckFailed(t *testing.T) {
 	req := checkRequest(submitted)
+	badPath := submitted
+	badPath.DesignDocument = "/docs/x.md"
+	noDoc := submitted
+	noDoc.DesignDocument = ""
+	badPathReq, noDocReq := checkRequest(badPath), checkRequest(noDoc)
 	for _, c := range []struct {
 		name   string
 		data   task.CheckData
@@ -215,9 +221,29 @@ func TestCheckFailed(t *testing.T) {
 			task.CheckData{Request: req, TargetBranch: "release", BranchChecked: true, BranchExists: true},
 			task.CheckReasonDocumentMissing + "docs/report.md on release",
 		},
+		{
+			"branch malformed",
+			task.CheckData{Request: req, TargetBranch: "release..2", BranchMalformed: true},
+			task.CheckReasonBranchMalformed + "release..2",
+		},
+		{
+			"branch malformed without a document",
+			task.CheckData{Request: noDocReq, TargetBranch: "-release", BranchMalformed: true},
+			task.CheckReasonBranchMalformed + "-release",
+		},
+		{
+			"path malformed",
+			task.CheckData{Request: badPathReq, TargetBranch: "release", PathMalformed: true},
+			task.CheckReasonPathMalformed + "/docs/x.md",
+		},
+		{
+			"branch and path malformed",
+			task.CheckData{Request: badPathReq, TargetBranch: "release..2", BranchMalformed: true, PathMalformed: true},
+			task.CheckReasonBranchMalformed + "release..2; " + task.CheckReasonPathMalformed + "/docs/x.md",
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p := registerCheck(t, checkIn(req, doneData(t, c.data)), requirementObj(task.RequirementID(submitID)))
+			p := registerCheck(t, checkIn(c.data.Request, doneData(t, c.data)), requirementObj(task.RequirementID(submitID)))
 			if p.Verdict != core.VerdictApply || len(p.Ledger)+len(p.Actions)+len(p.Bound) != 0 || len(p.Flow) != 1 {
 				t.Fatalf("plan %+v, want the control's result alone", p)
 			}
@@ -227,6 +253,23 @@ func TestCheckFailed(t *testing.T) {
 				t.Errorf("flow write %+v, want the control not applied with reason %q", p.Flow[0], c.reason)
 			}
 		})
+	}
+}
+
+// TestCheckDataRoundTrip checks that the data of a done check decodes to what
+// was encoded, the malformed marks included, and that a malformed target
+// branch without text still decodes.
+func TestCheckDataRoundTrip(t *testing.T) {
+	req := checkRequest(submitted)
+	for _, d := range []task.CheckData{
+		passed(req),
+		{Request: req, TargetBranch: "release..2", BranchMalformed: true},
+		{Request: req, TargetBranch: "release", PathMalformed: true},
+		{Request: req, TargetBranch: " ", BranchMalformed: true, PathMalformed: true},
+	} {
+		if got, err := task.DecodeCheckData(doneData(t, d)); err != nil || got != d {
+			t.Errorf("DecodeCheckData(EncodeCheckData(%+v)) = %+v, %v, want it back", d, got, err)
+		}
 	}
 }
 

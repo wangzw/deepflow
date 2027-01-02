@@ -161,6 +161,44 @@ func TestCheckRequirementNoDocument(t *testing.T) {
 	}
 }
 
+// TestCheckRequirementMalformed checks that a target branch or a design
+// document path flow-check-target would refuse is done at once with the
+// malformed one marked, running no step: the target branch, the spec's or the
+// project's default, always; the path only when one is given.
+func TestCheckRequirementMalformed(t *testing.T) {
+	for _, tc := range []struct {
+		name, branch, doc, target string
+		branchBad, pathBad        bool
+	}{
+		{"path with a dot element", requirementBranch, "./docs/x.md", requirementBranch, false, true},
+		{"absolute path", requirementBranch, "/docs/x.md", requirementBranch, false, true},
+		{"path with a parent element", requirementBranch, "a/../b", requirementBranch, false, true},
+		{"invalid branch", "release..2", requirementDoc, "release..2", true, false},
+		{"invalid branch without a document", "-release", "", "-release", true, false},
+		{"blank branch", " ", requirementDoc, " ", true, false},
+		{"invalid default branch", "", requirementDoc, "trunk..1", true, false},
+		{"invalid branch and path", "release..2", "/docs/x.md", "release..2", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := requirementRequest(tc.branch, tc.doc)
+			runner := &requirementRunner{result: requirementFound(true, true)}
+			projects := &requirementProjects{branch: "trunk..1"}
+			out, err := handlers.NewCheckRequirement(runner, projects).Execute(t.Context(), task.CheckAction(project, req), core.Execution{Key: "exec-1"})
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if len(runner.runs) != 0 {
+				t.Errorf("runs %+v, want none", runner.runs)
+			}
+			if got, want := requirementData(t, out), (task.CheckData{
+				Request: req, TargetBranch: tc.target, BranchMalformed: tc.branchBad, PathMalformed: tc.pathBad,
+			}); got != want {
+				t.Errorf("data %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 // TestCheckRequirementDefaultBranch checks that a spec without a target
 // branch checks the document on the project's default branch, and that a
 // project whose default branch cannot be had is a failure that runs no step
