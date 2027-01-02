@@ -1,6 +1,7 @@
 package review_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -256,6 +257,69 @@ func TestReReviewReturnAtLimit(t *testing.T) {
 		t.Errorf("flow writes %+v: marked %v, queued %v, want the limit mark with ReReview and an iteration-limit entry", flows, marked, queued)
 	}
 	checkEnds(t, p)
+}
+
+// TestReReviewReturnLetsReworkUnboard checks that after a re-review return
+// of a unit handed to train no hold left open on the unit holds back the
+// unboarding for rework the return marks: the hold for the re-review is
+// released, and the hold for the architect, the limit's hold and the hold
+// of the limit reached again carry the mark of a re-review return.
+func TestReReviewReturnLetsReworkUnboard(t *testing.T) {
+	earlier := func(u *core.UnitView) {
+		u.Ledger.Returns = []port.Return{{Submission: coretest.Submission, At: now.Add(-time.Hour), Kind: port.ReturnKindReview}}
+	}
+	limitedBefore := func(u *core.UnitView) {
+		released := now.Add(-2 * time.Hour)
+		u.Ledger.Holds = append(u.Ledger.Holds, port.Hold{
+			ID: "hold-limit", Item: unit, Reason: string(flow.HoldIterationLimit), PlacedAt: now.Add(-4 * time.Hour), ReleasedAt: &released,
+		})
+		u.Flow.Engine.Holds = map[port.HoldID]core.HoldMark{"hold-limit": {Loop: core.LoopReviewReturns}}
+	}
+	for _, state := range []flow.UnitState{flow.UnitOnTrain, flow.UnitHandlingTrainReport} {
+		for _, tc := range []struct {
+			name string
+			s    *core.Snapshot
+		}{
+			{"plan issues", onApproval(state, 3)},
+			{"at the limit", onApproval(state, 2, earlier)},
+			{"at the limit again", onApproval(state, 2, earlier, limitedBefore)},
+		} {
+			t.Run(string(state)+", "+tc.name, func(t *testing.T) {
+				ledger, flows := resolve(t, decideIn(t, tc.s, rereviewInput, rereviewReturn(kinds.IssueOwnerPlan), rowReReview))
+				marks, rework := tc.s.Units[unit].Flow.Engine.Holds, false
+				for _, w := range flows {
+					switch w := w.(type) {
+					case core.EngineRecordWrite:
+						marks = w.Record.Holds
+					case core.TrainRecordWrite:
+						rework = w.Record.Rework
+					}
+				}
+				open := make(map[port.HoldID]string)
+				for _, h := range tc.s.Units[unit].Ledger.Holds {
+					if h.ReleasedAt == nil {
+						open[h.ID] = h.Reason
+					}
+				}
+				for i, w := range ledger {
+					switch w := w.(type) {
+					case port.PlaceHold:
+						open[port.HoldID("hold-"+strconv.Itoa(i))] = w.Reason
+					case port.ReleaseHold:
+						delete(open, w.Hold)
+					}
+				}
+				if !rework || len(open) != 1 {
+					t.Fatalf("rework %v, open holds %v, want the rework marked and the one hold the return placed", rework, open)
+				}
+				for id, reason := range open {
+					if e := core.HoldEffectOf(flow.HoldReason(reason), marks[id]); e.HoldsReworkUnboard {
+						t.Errorf("hold %s of reason %s with mark %+v holds back the unboarding for rework", id, reason, marks[id])
+					}
+				}
+			})
+		}
+	}
 }
 
 // TestReReviewStaleVersion checks that a conclusion is dropped, with only the
