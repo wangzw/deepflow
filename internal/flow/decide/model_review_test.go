@@ -70,6 +70,7 @@ const (
 	inMatter    core.TableInput = "对交办的事的结论"
 	inAnswer    core.TableInput = "engineer 的待定事项和用户的答复"
 	inDecisions core.TableInput = "新的决策"
+	inTrainHold core.TableInput = "搁置和解除的结果"
 	inStart     core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
 )
 
@@ -171,10 +172,11 @@ func (f *fixtures) taskNext(name string, rule core.NextRule) {
 }
 
 // register adds the fixture rules: an action result of a session action,
-// the words of a result or of the user, a released hold and a unit's end
-// change nothing, except that a done start takes the engineer items it
-// carried and a user's words to a unit's engineer become an engineer item;
-// an engineer's submission registers a submission with its commits; the
+// the words of a result or of the user, a released hold, the result of
+// asking train to hold or release a unit and a unit's end change nothing,
+// except that a done start takes the engineer items it carried and a user's
+// words to a unit's engineer become an engineer item; an engineer's
+// submission registers a submission with its commits; the
 // submission check the engine owes after the architect rejected every
 // issue approves the latest submission; the architect's decisions are
 // registered and its conclusion on an entry of origin review-plan-issues is
@@ -189,6 +191,7 @@ func (f *fixtures) register() {
 	f.unit(inReply, userWords(fixtureRow(string(inReply))))
 	f.task(inTaskReply, discard(fixtureRow(string(inTaskReply))))
 	f.unit(inReleased, discard(fixtureRow(string(inReleased))))
+	f.unit(inTrainHold, discard(fixtureRow(string(inTrainHold))))
 	f.task(inUnitEnded, discard(fixtureRow(string(inUnitEnded))))
 	f.unit(inSubmit, submitted(fixtureRow(string(inSubmit))), flow.UnitImplementing)
 	f.unit(inChecked, checked(fixtureRow(string(inChecked))), flow.UnitImplementing)
@@ -488,7 +491,7 @@ func begin(t testing.TB, w *modelcheck.World, st modelcheck.Stages) {
 // actionModels are the session actions of decidetest, a start's run
 // beginning one second after the world's time so that every run begins
 // after everything registered before it, as agent's clock gives, and the
-// submission check, which ends done.
+// submission check and the release of a unit on the train, which end done.
 func actionModels() map[core.ActionKind]modelcheck.ActionModel {
 	m := decidetest.SessionStarts()
 	for _, k := range []core.ActionKind{core.ActionStartEngineer, core.ActionStartReview, core.ActionStartArchitect} {
@@ -502,9 +505,10 @@ func actionModels() map[core.ActionKind]modelcheck.ActionModel {
 		}
 		m[k] = am
 	}
-	m[core.ActionCheckSubmission] = modelcheck.ActionModel{Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+	done := modelcheck.ActionModel{Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
 		return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone}}}
 	}}
+	m[core.ActionCheckSubmission], m[core.ActionReleaseOnTrain] = done, done
 	return m
 }
 
@@ -536,16 +540,19 @@ type spec struct {
 	plant func(st *modelcheck.Stages, r *core.Rules)
 }
 
-// scenario returns sp over decide.Rules with the fixture rules, the real
-// stages, the re-check stand-in and properties 16 and 24, and the fixture
-// rows it added.
+// scenario returns sp over decide.Rules with the fixture rules, the
+// precondition stand-in while decide.Rules registers no precondition, the
+// real stages, the re-check stand-in and properties 16 and 24, and the
+// fixture rows it added.
 func scenario(t testing.TB, sp spec) (modelcheck.Scenario, []string) {
 	t.Helper()
 	r, err := decide.Rules()
 	must(t, err)
 	f := &fixtures{t: t, r: r}
 	f.register()
-	must(t, r.SetPrecondition(precondition))
+	if _, ok := r.Precondition(); !ok {
+		must(t, r.SetPrecondition(precondition))
+	}
 	st := decidetest.Stages(r, recheckOver(r.NextStep))
 	if sp.plant != nil {
 		sp.plant(&st, r)
@@ -847,7 +854,7 @@ func reviewGate(t testing.TB) []spec {
 		engineCheckSpec(t, "engine check", true, 18),
 		engineCheckSpec(t, "engine check, no commits", false, 10),
 		reReviewSpec(t, "re-review, approved", false, true, []int{2}, 81),
-		reReviewSpec(t, "re-review, on the train", true, true, []int{0, 1}, 99),
+		reReviewSpec(t, "re-review, on the train", true, true, []int{0, 1}, 142),
 	}
 }
 
