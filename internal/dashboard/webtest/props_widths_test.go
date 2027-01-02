@@ -72,9 +72,9 @@ const propsWidthScan = `(() => {
 
 // propsWidthFound is what propsWidthScan reports.
 type propsWidthFound struct {
-	Page    int `json:"page"`
-	Window  int `json:"window"`
-	Slot    int `json:"slot"`
+	Page    int     `json:"page"`
+	Window  int     `json:"window"`
+	Slot    int     `json:"slot"`
 	Covered float64 `json:"covered"`
 	Header  float64 `json:"header"`
 	Cut     []struct {
