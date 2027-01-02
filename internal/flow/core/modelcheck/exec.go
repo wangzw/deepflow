@@ -211,9 +211,11 @@ func (w *World) executable(i int) bool {
 // begin begins an execution of the record at i as the executor does
 // (design-flow "处理一条输入"): a session start that is not a resend is
 // re-checked first and, no longer due, ends as not executed; otherwise the
-// kind's model applies its begin effects. A resend is an execution of a
-// record still Begun, or a start whose outcome is unknown. begin returns the
-// session whose start it began while that session had a run.
+// kind's model applies its begin effects, and the session a start began a
+// run of shows the plan version its brief hands over until the start
+// finishes. A resend is an execution of a record still Begun, or a start
+// whose outcome is unknown. begin returns the session whose start it began
+// while that session had a run.
 func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
 	r := w.Actions[i]
 	resend := r.Begun || r.Status == core.StatusStartUnknown
@@ -240,6 +242,11 @@ func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
 	if am.Begin != nil {
 		if err := am.Begin(w, r); err != nil {
 			return nil, fmt.Errorf("beginning action %s: %w", r.Action.Key, err)
+		}
+	}
+	if s, ok := SessionOf(r.Action); ok {
+		if run := w.Runs[s]; run != "" && run != before[s] {
+			w.startingWith(r.Action, w.Agent.Runs[run].Session)
 		}
 	}
 	w.Actions[i].Phase, w.Actions[i].Begun, w.Actions[i].Resend = PhaseBegun, true, resend
@@ -273,7 +280,7 @@ func (w *World) end(i int, o Outcome) error {
 
 // complete records the outcome o of the record at i as the executor does
 // (design-flow "错误与失败语义") and queues its result; a done session start
-// gives its session the plan version it handed. A failure adds to
+// that handed a plan version gives it to its session. A failure adds to
 // Failures and, unless uncounted, to Counted; a counted failure past the
 // project's retry limit is recorded as retry-limit. A resend that o ended
 // before the downstream call keeps Begun, so the next execution is a resend

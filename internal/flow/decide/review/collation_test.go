@@ -23,8 +23,14 @@ func rework() core.Input {
 }
 
 // newPlanIn returns a snapshot with the unit in state, version 2 current and
-// not compared yet, and the hold for the re-review a unit with an approval has.
+// not compared yet, the hold for the re-review a unit with an approval has,
+// and the engineer session whose done start handed its run version 2.
 func newPlanIn(state flow.UnitState, edits ...coretest.UnitEdit) *core.Snapshot {
+	return comparedIn(state, func(v *core.SessionView) { v.PlanVersion = planVersion }, edits...)
+}
+
+// comparedIn is newPlanIn with the engineer session as edit makes it.
+func comparedIn(state flow.UnitState, edit func(*core.SessionView), edits ...coretest.UnitEdit) *core.Snapshot {
 	all := []coretest.UnitEdit{coretest.OfTask(task), newPlan(0)}
 	if state != flow.UnitInReview {
 		all = append(all, awaitingReReview)
@@ -33,6 +39,7 @@ func newPlanIn(state flow.UnitState, edits ...coretest.UnitEdit) *core.Snapshot 
 	return coretest.NewSnapshot(project, now,
 		coretest.WithTask(task, flow.TaskAwaitingUnits),
 		coretest.WithUnit(unit, state, all...),
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef, edit),
 	)
 }
 
@@ -158,6 +165,44 @@ func TestCollationUnanswered(t *testing.T) {
 			t.Errorf("plan %+v, want the conclusion adopted", p)
 		}
 	})
+}
+
+// TestCollationVersion checks that a conclusion is adopted only when its run
+// compared the current version: the one the session's done start recorded
+// or, while the unit's start of the engineer is unfinished, the one that
+// start's brief hands over, as the run may end before the start's result is
+// processed. A conclusion not adopted writes nothing, so the next step hands
+// the current version again.
+func TestCollationVersion(t *testing.T) {
+	starting := coretest.Advancing(core.ActionStartEngineer)
+	cases := []struct {
+		name    string
+		session func(*core.SessionView)
+		unit    coretest.UnitEdit
+		adopted bool
+	}{
+		{"superseded", func(v *core.SessionView) { v.PlanVersion = staleVersion }, nil, false},
+		{"before the start's result", func(v *core.SessionView) { v.StartingPlanVersion = planVersion }, starting, true},
+		{
+			"resumed before the start's result",
+			func(v *core.SessionView) { v.PlanVersion, v.StartingPlanVersion = staleVersion, planVersion }, starting, true,
+		},
+		{"superseded before the start's result", func(v *core.SessionView) { v.StartingPlanVersion = staleVersion }, starting, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var edits []coretest.UnitEdit
+			if c.unit != nil {
+				edits = append(edits, c.unit)
+			}
+			for _, in := range []core.Input{noRework(), rework()} {
+				p := decideIn(t, comparedIn(flow.UnitApproved, c.session, edits...), collationInput, in, rowCollation)
+				if wrote := len(p.Ledger)+len(p.Flow)+len(p.Bound)+len(p.Actions) != 0; wrote != c.adopted {
+					t.Errorf("%T: plan %+v, want the conclusion adopted %v", in.Payload.(core.RunInput).Result, p, c.adopted)
+				}
+			}
+		})
+	}
 }
 
 // TestCollationEnded checks that a conclusion arriving after the unit ended

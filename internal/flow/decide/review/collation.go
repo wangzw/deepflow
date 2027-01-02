@@ -10,7 +10,9 @@ import (
 
 // collated is the rule of 对照新计划的结论 for a unit that has not ended.
 // Whatever the conclusion, the new plan counts as handed to the engineer; a
-// conclusion is not adopted while the engineer waits for an answer.
+// conclusion is not adopted while the engineer waits for an answer, nor when
+// its run did not compare the current version (comparedVersion), and then
+// the next step hands the current version again.
 func collated(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	run, ok := in.Payload.(core.RunInput)
 	unit := ids.ItemID(o.ID)
@@ -27,7 +29,7 @@ func collated(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	default:
 		return stall(rowCollation, "the result of the collation run is neither no rework nor rework")
 	}
-	if awaitsAnswers(u) {
+	if comparedVersion(s, u, run.Session) != u.Ledger.Current || awaitsAnswers(u) {
 		return p
 	}
 	rec := u.Flow.Engine
@@ -46,6 +48,22 @@ func collated(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 		placeHold(s, unit, flow.HoldAwaitingReReview, core.HoldMark{}, by).AppendTo(&p)
 	}
 	return p
+}
+
+// comparedVersion returns the plan version a run of session compared: while
+// the unit's start of the engineer is unfinished, the one that start's brief
+// hands over, as the run may end before the start's result is processed;
+// otherwise the one the session's done start recorded. It is 0 for a session
+// the snapshot lacks.
+func comparedVersion(s *core.Snapshot, u *core.UnitView, session ids.SessionID) int {
+	v := s.Sessions[session]
+	switch {
+	case v == nil:
+		return 0
+	case u.Flow.Advancing != nil && u.Flow.Advancing.Kind == core.ActionStartEngineer:
+		return v.StartingPlanVersion
+	}
+	return v.PlanVersion
 }
 
 // collationRework adds the writes of a conclusion that the unit has to be

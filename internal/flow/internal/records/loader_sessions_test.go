@@ -351,6 +351,110 @@ func TestLoaderSessionsPlanVersion(t *testing.T) {
 	}
 }
 
+// TestLoaderSessionsPlanVersionKept checks that a done start whose result
+// records no plan version, such as a resume for a fix, leaves the session
+// the version of its latest done start that recorded one.
+func TestLoaderSessionsPlanVersionKept(t *testing.T) {
+	r := open(t)
+	unit := obj(flow.ObjectUnit, "unit-a")
+	r.doneStart("start-engineer:unit-a:1", core.ActionStartEngineer, unit, 1, "session-e", "run-e1", 2)
+	r.doneStart("start-engineer:unit-a:2", core.ActionStartEngineer, unit, 5, "session-e", "run-e2", 0)
+	e1 := ended(run("run-e1", "session-e", port.SessionKindEngineer, project, "unit-a", 2), port.OutcomeValidResult, 3)
+	e2 := run("run-e2", "session-e", port.SessionKindEngineer, project, "unit-a", 6)
+	agent := sessionAgent(map[ids.SessionID]port.SessionState{"session-e": port.SessionStateIdle}, e1, e2)
+
+	s := r.load(oneUnit(), agent, core.Scope{Units: []ids.ItemID{"unit-a"}})
+	if got := s.Sessions["session-e"].PlanVersion; got != 2 {
+		t.Errorf("Sessions[session-e].PlanVersion = %d, want 2", got)
+	}
+}
+
+// startAction returns the unfinished start-engineer action key on o,
+// recorded at at(recorded), whose payload is brief and whose executions
+// begun number attempts, the latest still under way.
+func startAction(t *testing.T, key string, o store.Object, recorded int, brief core.SessionBrief, attempts int) store.Action {
+	t.Helper()
+	raw, err := core.EncodeSessionBrief(brief)
+	if err != nil {
+		t.Fatalf("EncodeSessionBrief: %v", err)
+	}
+	a := store.Action{
+		Key: ids.IdempotencyKey(key), Project: project, Kind: string(core.ActionStartEngineer), Object: o, Advancing: true,
+		Payload: raw, Status: "pending", Attempts: attempts, RecordedAt: at(recorded),
+	}
+	if attempts > 0 {
+		a.StartedAt = ptr(at(recorded + 1))
+	}
+	return a
+}
+
+// TestLoaderSessionsStartingPlanVersion checks that a session's view carries
+// the plan version the brief of its unfinished start or resume hands over
+// once the start's execution has begun, a done start's included: a resume
+// gives it to the session it names, a new start to the sessions of its role
+// on its object that no finished start names. A start not begun, a finished
+// one and a session of another role give none.
+func TestLoaderSessionsStartingPlanVersion(t *testing.T) {
+	r := open(t)
+	objs := map[string]store.Object{}
+	var units []ids.ItemID
+	l := ledgerItems{units: map[ids.ItemID]port.UnitValues{}, tasks: map[ids.ItemID]port.TaskValues{}}
+	for _, id := range []ids.ItemID{"unit-a", "unit-b", "unit-c", "unit-d"} {
+		objs[string(id)] = obj(flow.ObjectUnit, string(id))
+		units = append(units, id)
+		l.units[id] = unitValues(id, "task-a", project, port.StatusStarted)
+	}
+	l.tasks["task-a"] = taskValues("task-a", project)
+	collate := func(session ids.SessionID, version int) core.SessionBrief {
+		return core.SessionBrief{Purpose: core.PurposeEngineerCollate, Session: session, PlanVersion: version, Checkout: true}
+	}
+	add := func(a store.Action) {
+		if err := r.tx(func(ctx context.Context, tx *gorm.DB) error { _, _, err := r.s.AddAction(ctx, tx, a); return err }); err != nil {
+			t.Fatalf("AddAction %s: %v", a.Key, err)
+		}
+	}
+	r.doneStart("start-engineer:unit-a:1", core.ActionStartEngineer, objs["unit-a"], 1, "session-a", "run-a1", 1)
+	add(startAction(t, "start-engineer:unit-a:2", objs["unit-a"], 5, collate("session-a", 2), 1))
+	r.doneStart("start-engineer:unit-b:1", core.ActionStartEngineer, objs["unit-b"], 1, "session-o", "run-o1", 1)
+	add(startAction(t, "start-engineer:unit-b:2", objs["unit-b"], 5, collate("", 3), 2))
+	add(startAction(t, "start-engineer:unit-c:1", objs["unit-c"], 5, collate("session-c", 2), 0))
+	done := startAction(t, "start-engineer:unit-d:1", objs["unit-d"], 5, collate("", 4), 1)
+	raw, err := core.EncodeSessionStarted(core.SessionStarted{Session: "session-d", Run: "run-d1", Purpose: core.PurposeEngineerCollate, PlanVersion: 4})
+	if err != nil {
+		t.Fatalf("EncodeSessionStarted: %v", err)
+	}
+	done.Status, done.StartedAt, done.Result = string(core.StatusDone), nil, raw
+	add(done)
+	runs := []port.RunInfo{
+		ended(run("run-a1", "session-a", port.SessionKindEngineer, project, "unit-a", 2), port.OutcomeValidResult, 3),
+		run("run-a2", "session-a", port.SessionKindEngineer, project, "unit-a", 6),
+		run("run-r1", "session-r", port.SessionKindReviewer, project, "unit-a", 7),
+		ended(run("run-o1", "session-o", port.SessionKindEngineer, project, "unit-b", 2), port.OutcomeValidResult, 3),
+		ended(run("run-n1", "session-n", port.SessionKindEngineer, project, "unit-b", 6), port.OutcomeValidResult, 7),
+		run("run-c1", "session-c", port.SessionKindEngineer, project, "unit-c", 2),
+		ended(run("run-d1", "session-d", port.SessionKindEngineer, project, "unit-d", 6), port.OutcomeValidResult, 7),
+	}
+	states := map[ids.SessionID]port.SessionState{}
+	for _, run := range runs {
+		states[run.Session] = port.SessionStateIdle
+	}
+
+	s := r.load(l, sessionAgent(states, runs...), core.Scope{Units: units})
+	want := map[ids.SessionID][2]int{
+		"session-a": {1, 2}, "session-r": {0, 0}, "session-o": {1, 0}, "session-n": {0, 3}, "session-c": {0, 0}, "session-d": {4, 4},
+	}
+	for id, w := range want {
+		v := s.Sessions[id]
+		if v == nil {
+			t.Errorf("no session %s", id)
+			continue
+		}
+		if got := [2]int{v.PlanVersion, v.StartingPlanVersion}; got != w {
+			t.Errorf("Sessions[%s] has the plan version and the starting one %v, want %v", id, got, w)
+		}
+	}
+}
+
 // startResults is the name the results of session starts are routed to.
 const startResults core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
 

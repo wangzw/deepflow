@@ -71,8 +71,8 @@ func (r *reading) sequences() error {
 // one without has. A session's runs without a valid result are counted back
 // over its runs ended after the latest clearing of a no-valid-result stall
 // record of one of them. A run's stop was asked when the stop-run action of
-// the run is recorded. A session's plan version is the one its start
-// recorded (planVersions).
+// the run is recorded. A session's plan versions are the ones its starts
+// recorded and hand over (planVersions).
 func (r *reading) sessions() error {
 	runs, err := r.sessionRuns()
 	if err != nil {
@@ -119,10 +119,12 @@ func (r *reading) sessions() error {
 	return r.stalls(stalls, sessionOf)
 }
 
-// planVersions fills the plan version of each session in the snapshot from the
-// results of the done start actions of the objects the sessions work on; the
-// latest recorded start that names a session gives its version. A start with
-// no result that decodes as a start result names no session.
+// planVersions fills the plan versions of each session in the snapshot from
+// the start actions of the objects the sessions work on. PlanVersion comes
+// from the results of the done starts: the latest recorded one that names the
+// session and records a version gives it. StartingPlanVersion comes from the
+// brief of an unfinished start whose execution has begun (startingVersion). A
+// done start with no result that decodes as a start result names no session.
 func (r *reading) planVersions() error {
 	var objects []store.Object
 	for _, v := range r.s.Sessions {
@@ -144,7 +146,12 @@ func (r *reading) planVersions() error {
 	if err != nil {
 		return err
 	}
+	named := map[ids.SessionID]bool{}
+	var begun []store.Action
 	for _, a := range actions {
+		if a.FinishedAt == nil && a.Attempts > 0 {
+			begun = append(begun, a)
+		}
 		if a.Status != string(core.StatusDone) {
 			continue
 		}
@@ -152,11 +159,33 @@ func (r *reading) planVersions() error {
 		if err != nil {
 			continue
 		}
-		if v := r.s.Sessions[st.Session]; v != nil {
+		named[st.Session] = named[st.Session] || a.FinishedAt != nil
+		if v := r.s.Sessions[st.Session]; v != nil && st.PlanVersion != 0 {
 			v.PlanVersion = st.PlanVersion
 		}
 	}
+	for _, a := range begun {
+		r.startingVersion(a, named)
+	}
 	return nil
+}
+
+// startingVersion gives the plan version the brief of a, an unfinished start
+// whose execution has begun, hands over to the session it resumes or, for a
+// new session, to the sessions of its role on its object that no finished
+// start names in named: the result of a session's start names it once done.
+// A payload that does not decode gives nothing.
+func (r *reading) startingVersion(a store.Action, named map[ids.SessionID]bool) {
+	b, err := core.DecodeSessionBrief(core.Action{Kind: core.ActionKind(a.Kind), Payload: a.Payload})
+	if err != nil {
+		return
+	}
+	o := core.ObjectRef{Kind: core.ObjectKind(a.Object.Kind), ID: a.Object.ID}
+	for id, v := range r.s.Sessions {
+		if v.Object == o && v.Role == b.Purpose.Role() && (id == b.Session || b.Session == "" && !named[id]) {
+			v.StartingPlanVersion = b.PlanVersion
+		}
+	}
 }
 
 // sessionRuns returns every run of the engineer, review and architect

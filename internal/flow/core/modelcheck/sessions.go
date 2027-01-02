@@ -99,8 +99,13 @@ type AgentSession struct {
 	// adds up, in the order they ended.
 	Counted []ids.RunID
 	// PlanVersion is the plan version the latest done start of the session
-	// handed it, 0 when none did.
+	// that recorded one handed it, 0 when none did.
 	PlanVersion int
+	// StartingPlanVersion is the plan version the brief of the unfinished
+	// start that began the session's latest run hands over, from the
+	// start's first execution until it finishes; 0 when there is none or
+	// the brief carries none.
+	StartingPlanVersion int
 }
 
 // AgentRun is one run as agent records it.
@@ -257,7 +262,7 @@ func (w *World) seedAgent() error {
 			return fmt.Errorf("session %s of kind %q, which the engine does not manage", id, v.Role)
 		}
 		of := Session{Role: role, Object: v.Object}
-		put(&w.Agent.Sessions, id, AgentSession{Of: of, Ended: v.Ended, PlanVersion: v.PlanVersion})
+		put(&w.Agent.Sessions, id, AgentSession{Of: of, Ended: v.Ended, PlanVersion: v.PlanVersion, StartingPlanVersion: v.StartingPlanVersion})
 		put(&w.Sessions, id, of)
 	}
 	latest := func(r *core.RunView) int {
@@ -319,7 +324,7 @@ func (w *World) sameSessions(s *core.Snapshot) error {
 // latest run or the newest ended one that confirmed its start, and while its
 // session's count adds it up. Sessions show their latest run, the newest that
 // confirmed its start, a run in progress included, their count and their plan
-// version. A run shows as asked to stop once a stop-run action of it is
+// versions. A run shows as asked to stop once a stop-run action of it is
 // recorded, and the run on the object of a run in progress as stop-requested
 // while one of the object's runs in progress is asked (showRunStates). A
 // world without agent's records leaves the snapshot's sessions and runs as
@@ -365,7 +370,7 @@ func (w *World) showSessions() {
 		w.Agent.Sessions[id] = rec
 		s.Sessions[id] = &core.SessionView{
 			Role: rec.Of.Role.SessionKind(), Object: rec.Of.Object, Ended: rec.Ended, Latest: latest, InvalidRuns: w.countOf(rec.Counted),
-			PlanVersion: rec.PlanVersion,
+			PlanVersion: rec.PlanVersion, StartingPlanVersion: rec.StartingPlanVersion,
 		}
 	}
 	w.showRunStates()
@@ -400,17 +405,50 @@ func (w *World) showRunStates() {
 }
 
 // startedWith takes the plan version a done start's data o gives to its
-// session; data that does not decode, or names a session the world does not
-// hold, changes nothing.
+// session; data that records no version or does not decode, or names a
+// session the world does not hold, changes nothing.
 func (w *World) startedWith(o core.ActionOutcome) {
 	st, err := core.DecodeSessionStarted(o)
 	rec, ok := w.Agent.Sessions[st.Session]
-	if err != nil || !ok {
+	if err != nil || !ok || st.PlanVersion == 0 {
 		return
 	}
 	rec.PlanVersion = st.PlanVersion
 	w.Agent.Sessions[st.Session] = rec
 	w.showSessions()
+}
+
+// startingWith gives session, whose run the start a began, the plan version
+// a's brief hands over; a brief that does not decode gives none.
+func (w *World) startingWith(a core.Action, session ids.SessionID) {
+	b, err := core.DecodeSessionBrief(a)
+	rec, ok := w.Agent.Sessions[session]
+	if err != nil || !ok {
+		return
+	}
+	rec.StartingPlanVersion = b.PlanVersion
+	w.Agent.Sessions[session] = rec
+	w.showSessions()
+}
+
+// startFinished takes back the plan version the finished start a gave: from
+// every session of its role on its object, as an object has one unfinished
+// start at a time.
+func (w *World) startFinished(a core.Action) {
+	of, ok := SessionOf(a)
+	if !ok {
+		return
+	}
+	var changed bool
+	for id, rec := range w.Agent.Sessions {
+		if rec.Of == of && rec.StartingPlanVersion != 0 {
+			rec.StartingPlanVersion, changed = 0, true
+			w.Agent.Sessions[id] = rec
+		}
+	}
+	if changed {
+		w.showSessions()
+	}
 }
 
 // latest returns the newest run of rec that confirmed its start, a run in

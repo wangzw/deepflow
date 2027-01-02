@@ -81,9 +81,15 @@ type SessionView struct {
 	// counts as one without (agent Runs, 停滞记录, 任务的引擎记录).
 	InvalidRuns int
 	// PlanVersion is the plan version the session was started with, echoed
-	// by the start action's result (SessionStarted.PlanVersion); 0 when no
-	// recorded start names the session or the start recorded none (动作记录).
+	// by the result of its latest done start that recorded one
+	// (SessionStarted.PlanVersion); 0 when no such start names the session
+	// (动作记录).
 	PlanVersion int
+	// StartingPlanVersion is the plan version the brief of the session's
+	// unfinished start or resume hands over once its execution has begun,
+	// as the run it began may end before its result is processed; 0 when
+	// there is none or the brief carries none (动作记录).
+	StartingPlanVersion int
 }
 
 // RunView is one run as a decision reads it.

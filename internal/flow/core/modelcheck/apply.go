@@ -730,8 +730,9 @@ func (w *World) advancing(o core.ObjectRef) (**core.ActionRef, *int, error) {
 	return nil, nil, fmt.Errorf("%s %s is not in the snapshot", o.Kind, o.ID)
 }
 
-// finish finishes the record at i: it no longer counts as unfinished and
-// no longer advances its object.
+// finish finishes the record at i: it no longer counts as unfinished, no
+// longer advances its object and, a session start, no longer gives a plan
+// version to the sessions it starts (startFinished).
 func (w *World) finish(i int) {
 	r := &w.Actions[i]
 	r.Phase = PhaseFinished
@@ -741,6 +742,7 @@ func (w *World) finish(i int) {
 	if p := &w.Snapshot.ProjectView; !r.Action.Kind.Props().Advancing && w.aboutProject(r.Action) {
 		p.Unfinished = slices.DeleteFunc(p.Unfinished, func(ref core.ActionRef) bool { return ref == r.Action.Ref() })
 	}
+	w.startFinished(r.Action)
 }
 
 // updateAction finishes the recorded action x names or, with x.Restart,

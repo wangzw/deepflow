@@ -300,7 +300,9 @@ func TestWorldSeedsSessions(t *testing.T) {
 	seeds := []coretest.Option{
 		coretest.WithTask(task, flow.TaskAwaitingUnits),
 		coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), coretest.WithRun(flow.RunRunning)),
-		coretest.WithSession(session, port.SessionKindEngineer, unitRef, func(v *core.SessionView) { v.InvalidRuns = 1 }),
+		coretest.WithSession(session, port.SessionKindEngineer, unitRef, func(v *core.SessionView) {
+			v.InvalidRuns, v.PlanVersion, v.StartingPlanVersion = 1, 2, 3
+		}),
 		coretest.WithSessionRun(session, runID(0), ended),
 		coretest.WithSessionRun(session, runID(1), func(r *core.RunView) { r.StopAsked = true }),
 		coretest.WithSession(architect, port.SessionKindArchitect, taskRef, func(v *core.SessionView) { v.Ended = true }),
@@ -466,4 +468,75 @@ func TestWorldSessionPlanVersion(t *testing.T) {
 	equal(t, "begun", begun.Snapshot.Sessions[session].PlanVersion, 2)
 	done := take(t, moves(t, m, begun), "end start-engineer start-1 done").To
 	equal(t, "started", done.Snapshot.Sessions[session].PlanVersion, 3)
+}
+
+// TestWorldSessionStartingPlanVersion checks that a session shows the plan
+// version the brief of its unfinished start hands over from the start's
+// first execution until its result is read, and that a done start whose data
+// records no version leaves the session's plan version, as the loader reads
+// both from the start actions.
+func TestWorldSessionStartingPlanVersion(t *testing.T) {
+	cases := []struct {
+		name                string
+		brief               core.SessionBrief
+		begun, done, closed [2]int
+	}{
+		{
+			"hands a version",
+			core.SessionBrief{Purpose: core.PurposeEngineerImplement, Session: session, PlanVersion: 3, Checkout: true},
+			[2]int{2, 3},
+			[2]int{3, 3},
+			[2]int{3, 0},
+		},
+		{
+			"hands none",
+			core.SessionBrief{Purpose: core.PurposeEngineerReplyOnly, Session: session, Checkout: true},
+			[2]int{2, 0},
+			[2]int{2, 0},
+			[2]int{2, 0},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := coretest.NewSnapshot(project, t0,
+				coretest.WithUnit(unit, flow.UnitImplementing),
+				coretest.WithSession(session, port.SessionKindEngineer, unitRef, func(v *core.SessionView) { v.PlanVersion = 2 }),
+			)
+			w, err := modelcheck.NewWorld(s, &fixtureLedger{})
+			if err != nil {
+				t.Fatalf("new world: %v", err)
+			}
+			resume := action(core.ActionStartEngineer, "start-1")
+			if resume.Payload, err = core.EncodeSessionBrief(c.brief); err != nil {
+				t.Fatal(err)
+			}
+			data, err := core.EncodeSessionStarted(core.SessionStarted{Session: session, Run: run, Purpose: c.brief.Purpose, PlanVersion: c.brief.PlanVersion})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := quiet()
+			m.Stages.Recheck = func(*core.Snapshot, core.Action) (bool, error) { return true, nil }
+			m.Actions = map[core.ActionKind]modelcheck.ActionModel{core.ActionStartEngineer: {
+				Begin: func(w *modelcheck.World, _ modelcheck.ActionRecord) error {
+					return w.BeginRun(session, engineer, run, "")
+				},
+				Outcomes: func(*modelcheck.World, modelcheck.ActionRecord) []modelcheck.Outcome {
+					return []modelcheck.Outcome{{Outcome: core.ActionOutcome{Status: core.StatusDone, Data: data}}}
+				},
+			}}
+			if err := w.ApplyPlan(plan(nil, resume), unitRef, &modelcheck.Applied{}); err != nil {
+				t.Fatalf("recording the start: %v", err)
+			}
+			versions := func(w *modelcheck.World) [2]int {
+				v := w.Snapshot.Sessions[session]
+				return [2]int{v.PlanVersion, v.StartingPlanVersion}
+			}
+			begun := take(t, moves(t, m, w), "begin start-engineer start-1").To
+			equal(t, "begun: plan version, starting plan version", versions(begun), c.begun)
+			done := take(t, moves(t, m, begun), "end start-engineer start-1 done").To
+			equal(t, "done: plan version, starting plan version", versions(done), c.done)
+			read := take(t, moves(t, m, done), delivery(resultOf(resume, 1, core.StatusDone))).To
+			equal(t, "result read: plan version, starting plan version", versions(read), c.closed)
+		})
+	}
 }
