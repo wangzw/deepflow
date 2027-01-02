@@ -722,7 +722,17 @@ func TestPendings(t *testing.T) {
 	}
 	res, ch = r.do(port.WithdrawPending{Pending: second.Pending, By: by})
 	wantNothing(t, res, ch)
-	r.fails(port.AnswerPending{Pending: second.Pending, Text: "x", By: by}, port.ErrForm)
+	_, ch = r.do(port.AnswerPending{Pending: second.Pending, Text: "late", By: by})
+	wantKinds(t, ch, port.LedgerChangePendingAnswered)
+	if got := r.unitValues(u).Pendings[1]; !got.Withdrawn || !got.Answered || got.Answer != "late" || got.AnsweredAt == nil || !got.AnsweredAt.Equal(r.now) {
+		t.Errorf("pending = %+v, want withdrawn and answered late", got)
+	}
+	res, ch = r.do(port.AnswerPending{Pending: second.Pending, Text: "late", By: by})
+	wantNothing(t, res, ch)
+	_, _, err = r.try(port.AnswerPending{Pending: second.Pending, Text: "other", By: by})
+	if !errors.As(err, &answered) || answered.Existing != "late" {
+		t.Errorf("err = %v, want the existing answer late", err)
+	}
 	r.fails(port.NotePending{Pending: "missing", Text: "x", By: by}, port.ErrNotFound)
 	r.fails(port.WithdrawPending{Pending: "missing", By: by}, port.ErrNotFound)
 	r.fails(port.AnswerPending{Pending: "missing", Text: "x", By: by}, port.ErrNotFound)

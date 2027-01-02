@@ -1086,8 +1086,6 @@ func (t *txn) answerPending(w port.AnswerPending) error {
 		return nil
 	case p.Answered:
 		return &port.AnsweredError{Existing: p.Answer}
-	case p.Withdrawn:
-		return form("pending item %s is withdrawn", w.Pending)
 	}
 	answered := t.now
 	p.Answered, p.AnsweredAt, p.Answer = true, &answered, w.Text
