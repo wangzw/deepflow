@@ -9,13 +9,15 @@ import (
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
 	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-// TestResolverReads checks each read of the resolver against a snapshot that
-// holds what the router reads from the store and the ports, and that a
-// lookup the snapshot cannot answer is an error naming what it looked for.
+// TestResolverReads checks each read of the resolver against a snapshot and
+// recorded actions that hold what the router reads from the store and the
+// ports, and that a lookup they cannot answer is an error naming what it
+// looked for.
 func TestResolverReads(t *testing.T) {
 	const (
 		work      ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000c4"
@@ -58,7 +60,8 @@ func TestResolverReads(t *testing.T) {
 			}
 		}),
 	)
-	v := decidetest.Resolver(s)
+	stop := core.StopRunAction(project, architect, archRun)
+	v := decidetest.Resolver(s, []modelcheck.ActionRecord{{Action: stop, Phase: modelcheck.PhaseFinished, Status: core.StatusDone}})
 	two := func(a, b any) any { return []any{a, b} }
 	owner := func(item ids.ItemID) port.Owner { return port.Owner{Project: project, Item: item} }
 	info := func(id ids.ItemID, kind port.ItemKind, parent, tk, u ids.ItemID, st port.Status) port.ItemInfo {
@@ -85,7 +88,11 @@ func TestResolverReads(t *testing.T) {
 			id, k, o, err := v.Run(archRun)
 			return []any{id, k, o}, err
 		}, []any{architect, port.SessionKindArchitect, owner(task)}},
-		{"Action", func() (any, error) { return v.Action(ids.IdempotencyKey("advancing-" + string(unit))) }, unitRef},
+		{"Action", func() (any, error) {
+			a, err := v.Action(ids.IdempotencyKey("advancing-" + string(unit)))
+			b, err2 := v.Action(stop.Key)
+			return two(a, b), firstErr(err, err2)
+		}, two(unitRef, stop.Object)},
 		{"Issue", func() (any, error) {
 			a, ok, err := v.Issue(issue)
 			b, other, err2 := v.Issue(port.IssueRef{Ref: "issue-other"})
@@ -146,6 +153,26 @@ func TestResolverReads(t *testing.T) {
 			t.Errorf("%s of what the snapshot lacks: %v, want an error naming %s", name, err, want)
 		}
 	}
+}
+
+// TestResolverRecordedAction checks that routing the user's retry of an
+// action reads the object of any action the world recorded, as the router
+// reads it from flow's store: here one that finished at the retry limit,
+// which the snapshot no longer shows as advancing.
+func TestResolverRecordedAction(t *testing.T) {
+	w := newWorld(t, coretest.WithUnit(unit, flow.UnitImplementing))
+	a := core.Action{Kind: core.ActionStartEngineer, Project: project, Object: unitRef, Key: "start-engineer/limit"}
+	w.Actions = append(w.Actions, modelcheck.ActionRecord{Action: a, Phase: modelcheck.PhaseFinished, Status: core.StatusRetryLimit})
+	in := coretest.Control(project, t0, "retry/limit", flow.Retry{Target: flow.RetryTarget{Action: a.Key}})
+	w.Pending = append(w.Pending, in)
+	m := &modelcheck.Model{Actions: decidetest.SessionStarts(), Stages: decidetest.Stages(gateRules(t), nil)}
+	var routes []core.Route
+	must(t, m.Moves(w, func(mv modelcheck.Move) {
+		if mv.Step != nil && mv.Step.Input.Identity == in.Identity {
+			routes = mv.Step.Routes
+		}
+	}))
+	equal(t, "routes of the retry", routes, []core.Route{{Table: core.TableUnits, Input: rowStop, Object: unitRef}})
 }
 
 func firstErr(errs ...error) error {

@@ -11,13 +11,14 @@ import (
 )
 
 // Stages returns the engine's stages over r: Routes is core.RouteInput over
-// Resolver of the snapshot, Register and Next are r's, Decided is
-// core.DecidedSet and Recheck is recheck, nil when recheck is. An action
-// about a report is re-checked by the report stand-in instead, while the
-// rules have no next step for a report: it is due when the snapshot holds
-// the report with a progress that is not final (declined, withdrawn or
-// completed) and r's precondition allows the action. When r has no
-// precondition, Stages registers StandInPrecondition on it first.
+// Resolver of the snapshot and the recorded actions, Register and Next are
+// r's, Decided is core.DecidedSet and Recheck is recheck, nil when recheck
+// is. An action about a report is re-checked by the report stand-in
+// instead, while the rules have no next step for a report: it is due when
+// the snapshot holds the report with a progress that is not final
+// (declined, withdrawn or completed) and r's precondition allows the
+// action. When r has no precondition, Stages registers StandInPrecondition
+// on it first.
 func Stages(r *core.Rules, recheck func(*core.Snapshot, core.Action) (bool, error)) modelcheck.Stages {
 	allowed, ok := r.Precondition()
 	if !ok {
@@ -25,8 +26,8 @@ func Stages(r *core.Rules, recheck func(*core.Snapshot, core.Action) (bool, erro
 		_ = r.SetPrecondition(allowed) // it refuses only nil and a second precondition
 	}
 	st := modelcheck.Stages{
-		Routes: func(s *core.Snapshot, in core.Input) ([]core.Route, error) {
-			return core.RouteInput(in, Resolver(s))
+		Routes: func(s *core.Snapshot, actions []modelcheck.ActionRecord, in core.Input) ([]core.Route, error) {
+			return core.RouteInput(in, Resolver(s, actions))
 		},
 		Register: r.Register,
 		Next:     r.NextStep,

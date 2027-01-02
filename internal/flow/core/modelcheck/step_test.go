@@ -24,7 +24,7 @@ var (
 // quiet returns a model whose stages route no input and give no next step.
 func quiet() *modelcheck.Model {
 	return &modelcheck.Model{Stages: modelcheck.Stages{
-		Routes: func(*core.Snapshot, core.Input) ([]core.Route, error) { return nil, nil },
+		Routes: func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) { return nil, nil },
 		Register: func(*core.Snapshot, core.Input, core.Route) (core.Plan, error) {
 			return core.Plan{}, errors.New("no route was given")
 		},
@@ -63,11 +63,11 @@ func take(t *testing.T, ms []modelcheck.Move, label string) modelcheck.Move {
 
 func delivery(in core.Input) string { return string(in.Kind) + " " + in.Identity }
 
-// TestStepRegistersThenDecides checks decision 1442's order: each route is
-// registered on the world its earlier routes left, the decided set gets the
-// snapshot from before registration and the items changed, and the next
-// stage reads the registration's writes; without a decided-set stage every
-// open object of the project is decided again.
+// TestStepRegistersThenDecides checks the order of design-flow
+// "处理一条输入": each route is registered on the world its earlier routes
+// left, the decided set gets the snapshot from before registration and the
+// items changed, and the next stage reads the registration's writes; without
+// a decided-set stage every open object of the project is decided again.
 func TestStepRegistersThenDecides(t *testing.T) {
 	w := newWorld(t)
 	w.Pending = []core.Input{revisit}
@@ -84,7 +84,7 @@ func TestStepRegistersThenDecides(t *testing.T) {
 		changed                   []ids.ItemID
 	)
 	m := &modelcheck.Model{Stages: modelcheck.Stages{
-		Routes: func(*core.Snapshot, core.Input) ([]core.Route, error) { return routes, nil },
+		Routes: func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) { return routes, nil },
 		Register: func(s *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
 			if r.Input == "fixture-a" {
 				return core.Plan{Row: row, Verdict: core.VerdictApply, Ledger: []port.LedgerWrite{port.RegisterPlanVersion{Item: unit, Digest: "d"}}}, nil
@@ -149,7 +149,7 @@ func TestStepReportsStallAndUnregistered(t *testing.T) {
 	stall := core.Route{Table: core.TableUnits, Input: "fixture-stall", Object: unitRef}
 	none := core.Route{Table: core.TableTasks, Input: "fixture-none", Object: taskRef}
 	m := quiet()
-	m.Stages.Routes = func(*core.Snapshot, core.Input) ([]core.Route, error) { return []core.Route{stall, none}, nil }
+	m.Stages.Routes = func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) { return []core.Route{stall, none}, nil }
 	m.Stages.Register = func(_ *core.Snapshot, _ core.Input, r core.Route) (core.Plan, error) {
 		if r == stall {
 			return core.Plan{Row: row, Verdict: core.VerdictStall, Stall: &core.StallNote{Detail: "cannot occur"}}, nil
@@ -212,7 +212,7 @@ func TestStepRegistersResultBeforeFinishing(t *testing.T) {
 				routes = append(routes, core.Route{Table: core.TableUnits, Input: in, Object: unitRef})
 			}
 			var saw, next []string
-			m.Stages.Routes = func(s *core.Snapshot, _ core.Input) ([]core.Route, error) {
+			m.Stages.Routes = func(s *core.Snapshot, _ []modelcheck.ActionRecord, _ core.Input) ([]core.Route, error) {
 				saw = append(saw, advancing(s))
 				return routes, nil
 			}

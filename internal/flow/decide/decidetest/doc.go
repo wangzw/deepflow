@@ -2,12 +2,12 @@
 // internal/flow/core/modelcheck (design-flow "算法保持的性质和验证").
 //
 // Stages wires the framework's stages to the engine's: core.RouteInput over
-// Resolver, which answers the routing's reads from the snapshot, the rules'
-// Register and NextStep, and core.DecidedSet. The re-check before a session
-// start comes from the caller. SessionStarts models the actions that start
-// or resume a session, ask a run to stop and end a session; SessionRuns is
-// the source of the ends of the runs in progress, the valid results coming
-// from the caller.
+// Resolver, which answers the routing's reads from the snapshot and the
+// actions the world recorded, the rules' Register and NextStep, and
+// core.DecidedSet. The re-check before a session start comes from the
+// caller. SessionStarts models the actions that start or resume a session,
+// ask a run to stop and end a session; SessionRuns is the source of the ends
+// of the runs in progress, the valid results coming from the caller.
 //
 // Two stand-ins take the place of rules the engine does not register yet; a
 // property checked on a rule that relies on one is not checked on the

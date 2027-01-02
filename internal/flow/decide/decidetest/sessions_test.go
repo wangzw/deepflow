@@ -17,7 +17,7 @@ import (
 // decide no next step and find every start due.
 func sessionModel() *modelcheck.Model {
 	return &modelcheck.Model{Actions: decidetest.SessionStarts(), Stages: modelcheck.Stages{
-		Routes:  func(*core.Snapshot, core.Input) ([]core.Route, error) { return nil, nil },
+		Routes:  func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) { return nil, nil },
 		Next:    func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error) { return core.Next{}, false, nil },
 		Recheck: func(*core.Snapshot, core.Action) (bool, error) { return true, nil },
 	}}

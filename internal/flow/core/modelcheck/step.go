@@ -17,8 +17,10 @@ import (
 // action that starts a session is executed.
 type Stages struct {
 	// Routes maps an input to its registrations, normally core.RouteInput
-	// with a resolver over the snapshot.
-	Routes func(s *core.Snapshot, in core.Input) ([]core.Route, error)
+	// with a resolver over the snapshot and the actions the world recorded,
+	// finished ones included, as flow's store keeps them; it does not
+	// change actions.
+	Routes func(s *core.Snapshot, actions []ActionRecord, in core.Input) ([]core.Route, error)
 	// Register returns the plan of one route, normally
 	// (*core.Rules).Register; an error matching core.ErrNoRule is a cell
 	// with no rule.
@@ -76,7 +78,7 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	var out Applied
 	w.endRun(in)
 	w.finishResult(in, &out)
-	routes, err := st.Routes(step.Before, in)
+	routes, err := st.Routes(step.Before, w.Actions, in)
 	if err != nil {
 		return nil, fmt.Errorf("routing input %s: %w", in.Kind, err)
 	}

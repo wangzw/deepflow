@@ -10,19 +10,27 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-// Resolver returns the reads core.RouteInput needs answered from s, as the
-// engine's router answers them from flow's store and the ports: items as
-// core.RelationsOf gives them; sessions and runs from s.Sessions and s.Runs;
-// an action's object from the unfinished advancing actions; an issue no item
-// of the project has is not the service's; the units whose close-out is
-// unfinished are those with a worktree, engine or train record. A lookup s
-// cannot answer is an error naming what it looked for.
-func Resolver(s *core.Snapshot) core.Resolver { return resolver{s: s} }
+// Resolver returns the reads core.RouteInput needs answered from s and the
+// actions the world recorded, as the engine's router answers them from
+// flow's store and the ports: items as core.RelationsOf gives them; sessions
+// and runs from s.Sessions and s.Runs; an action's object from any recorded
+// action, finished ones included, or else from an unfinished advancing
+// action s shows; an issue no item of the project has is not the service's;
+// the units whose close-out is unfinished are those with a worktree, engine
+// or train record. A lookup s cannot answer is an error naming what it
+// looked for.
+func Resolver(s *core.Snapshot, actions []modelcheck.ActionRecord) core.Resolver {
+	return resolver{s: s, actions: actions}
+}
 
-type resolver struct{ s *core.Snapshot }
+type resolver struct {
+	s       *core.Snapshot
+	actions []modelcheck.ActionRecord
+}
 
 func lacks(format string, args ...any) error {
 	return fmt.Errorf("decidetest: the snapshot lacks "+format, args...)
@@ -110,6 +118,9 @@ func (v resolver) Run(run ids.RunID) (ids.SessionID, port.SessionKind, port.Owne
 }
 
 func (v resolver) Action(key ids.IdempotencyKey) (core.ObjectRef, error) {
+	if i := slices.IndexFunc(v.actions, func(r modelcheck.ActionRecord) bool { return r.Action.Key == key }); i >= 0 {
+		return v.actions[i].Action.Object, nil
+	}
 	refs := []*core.ActionRef{v.s.ProjectView.Advancing}
 	for _, u := range v.s.Units {
 		refs = append(refs, u.Flow.Advancing)

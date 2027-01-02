@@ -266,7 +266,7 @@ func TestRunStatesFollowRuns(t *testing.T) {
 	other, own := coretest.Run(project, t0, otherRun, session, "", nil), coretest.Run(project, t0, run, session, "", nil)
 	begun.Pending = []core.Input{own}
 	var saw, next []flow.RunState
-	m.Stages.Routes = func(*core.Snapshot, core.Input) ([]core.Route, error) {
+	m.Stages.Routes = func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) {
 		return []core.Route{
 			{Table: core.TableUnits, Input: "fixture-write", Object: unitRef},
 			{Table: core.TableUnits, Input: "fixture-read", Object: unitRef},

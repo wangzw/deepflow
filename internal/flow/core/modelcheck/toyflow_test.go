@@ -362,7 +362,7 @@ func endTask(row string) core.NextRule {
 
 // toyRoutes routes an action result and a run's result to its unit's cell, a
 // landing to the landed unit's cell, and a ledger change to its item.
-func toyRoutes(s *core.Snapshot, in core.Input) ([]core.Route, error) {
+func toyRoutes(s *core.Snapshot, _ []modelcheck.ActionRecord, in core.Input) ([]core.Route, error) {
 	unit := func(input core.TableInput, id ids.ItemID) []core.Route {
 		return []core.Route{{Table: core.TableUnits, Input: input, Object: unitRefOf(id)}}
 	}

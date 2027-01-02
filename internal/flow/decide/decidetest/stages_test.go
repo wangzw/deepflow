@@ -40,7 +40,7 @@ func TestStagesWireRules(t *testing.T) {
 		coretest.WithSession(engineer, port.SessionKindEngineer, unitRef),
 		coretest.WithSessionRun(engineer, engineerRun, func(v *core.RunView) { v.Ended, v.Outcome = true, &port.Outcome{Kind: port.OutcomeStopped} }))
 	in := coretest.Run(project, t0, engineerRun, engineer, "", nil)
-	routes, err := st.Routes(s, in)
+	routes, err := st.Routes(s, nil, in)
 	must(t, err)
 	equal(t, "routes", routes, []core.Route{{Table: core.TableUnits, Input: rowStopped, Object: unitRef}})
 	p, err := st.Register(s, in, routes[0])
