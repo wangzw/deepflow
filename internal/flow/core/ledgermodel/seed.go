@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -163,7 +162,7 @@ func (d *seeder) add(rec item, at time.Time) {
 func (d *seeder) event(id ids.ItemID, at time.Time, e event) ids.EventID {
 	e.Seq, e.At = d.l.next(), at
 	if e.ID == "" {
-		e.ID = ids.EventID("e" + strconv.FormatInt(e.Seq, 10))
+		e.ID = ids.EventID(uuid('e', e.Seq))
 	}
 	if e.Payload != nil {
 		e.Kind = e.Payload.Kind()
@@ -468,11 +467,11 @@ func (d *seeder) reach(id ids.ItemID, k port.EventKind) {
 	}
 	switch k {
 	case port.EventSubmitted:
-		sid := ids.SubmissionID("s" + strconv.FormatInt(d.l.seq+1, 10))
+		sid := ids.SubmissionID(uuid('s', d.l.seq+1))
 		d.l.submissions[sid] = port.Submission{ID: sid}
 		d.event(id, time.Time{}, event{Kind: port.EventSubmitted, Submission: sid})
 	case port.EventApproved:
-		aid := ids.ApprovalID("a" + strconv.FormatInt(d.l.seq+1, 10))
+		aid := ids.ApprovalID(uuid('a', d.l.seq+1))
 		d.event(id, time.Time{}, event{Payload: port.Approved{Submission: last}, Approval: aid})
 	default:
 		d.happen(id, time.Time{}, k)

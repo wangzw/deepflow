@@ -6,7 +6,6 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -148,7 +147,7 @@ func (t *txn) addFor(item ids.ItemID, kind port.LedgerChangeKind, d port.ChangeD
 // event appends an event to item and the change that records it.
 func (t *txn) event(item ids.ItemID, e event, recs ...port.RecordRef) event {
 	e.Seq, e.At, e.Reason, e.Cause = t.l.next(), t.now, t.by.Reason, t.by.Cause
-	e.ID = ids.EventID("e" + strconv.FormatInt(e.Seq, 10))
+	e.ID = ids.EventID(uuid('e', e.Seq))
 	if e.Payload != nil {
 		e.Kind = e.Payload.Kind()
 	}
@@ -158,7 +157,7 @@ func (t *txn) event(item ids.ItemID, e event, recs ...port.RecordRef) event {
 	return e
 }
 
-func (t *txn) newID(prefix string) string { return prefix + strconv.FormatInt(t.l.next(), 10) }
+func (t *txn) newID(tag byte) string { return uuid(tag, t.l.next()) }
 
 func (l *Ledger) ended(id ids.ItemID) bool {
 	_, ended := lastStatus(l.live(id))
@@ -261,7 +260,7 @@ func (t *txn) createItems(w port.CreateItems) (port.WriteResult, error) {
 			return form("item ref %q is empty or used twice", r)
 		}
 		for {
-			id := ids.ItemID(strconv.FormatInt(l.next(), 10))
+			id := ids.ItemID(uuid('i', l.next()))
 			if _, taken := l.items[id]; !taken {
 				res.Items[r] = id
 				return nil
@@ -589,7 +588,7 @@ func (t *txn) recordEvent(w port.RecordEvent) (port.WriteResult, error) {
 		}
 	case port.Approved:
 		err = t.checkReview(w.Item, p.Submission)
-		e.Approval = ids.ApprovalID(t.newID("a"))
+		e.Approval = ids.ApprovalID(t.newID('a'))
 		recs = append(recs, ref(port.RecordKindApproval, string(e.Approval)))
 		res.Approval = e.Approval
 	}
@@ -810,7 +809,7 @@ func (t *txn) placeHold(w port.PlaceHold) (port.WriteResult, error) {
 		return res, err
 	}
 	h := port.Hold{
-		ID: port.HoldID(t.newID("h")), Item: w.Item, Reason: w.Reason, Detail: w.Detail,
+		ID: port.HoldID(t.newID('h')), Item: w.Item, Reason: w.Reason, Detail: w.Detail,
 		Counterpart: w.Counterpart, Awaiting: w.Awaiting, PlacedAt: t.now,
 	}
 	l.holds = append(l.holds, h)
@@ -915,7 +914,7 @@ func (t *txn) registerSubmission(w port.RegisterSubmission) (port.WriteResult, e
 		return res, form("a submission has commits with their size, or neither, and artifacts with path and digest")
 	}
 	s := port.Submission{
-		ID: ids.SubmissionID(t.newID("s")), PlanVersion: w.PlanVersion, Commits: w.Commits, Evidence: w.Evidence,
+		ID: ids.SubmissionID(t.newID('s')), PlanVersion: w.PlanVersion, Commits: w.Commits, Evidence: w.Evidence,
 		Report: w.Report, Export: w.Export, Size: w.Size, RegisteredAt: t.now,
 	}
 	l.submissions[s.ID] = s
@@ -1001,7 +1000,7 @@ func (t *txn) recordDecision(w port.RecordDecision) (port.WriteResult, error) {
 		return res, err
 	}
 	d := decision{
-		ID: ids.DecisionID(t.newID("d")), Project: w.Project, Item: w.Item, Source: w.Source, Question: w.Question,
+		ID: ids.DecisionID(t.newID('d')), Project: w.Project, Item: w.Item, Source: w.Source, Question: w.Question,
 		Options: slices.Clone(w.Options), Choice: w.Choice, Rationale: w.Rationale, Undo: w.Undo, Basis: w.Basis,
 		RejectedIssues: slices.Clone(w.RejectedIssues),
 	}
@@ -1052,7 +1051,7 @@ func (t *txn) raisePending(w port.RaisePending) (port.WriteResult, error) {
 	if err := l.checkCause(w.By.Cause); err != nil {
 		return res, err
 	}
-	p := port.PendingValue{ID: ids.PendingID(t.newID("q")), Subject: s, Kind: w.Kind, Raiser: w.Raiser, Stops: w.Stops, RaisedAt: t.now}
+	p := port.PendingValue{ID: ids.PendingID(t.newID('q')), Subject: s, Kind: w.Kind, Raiser: w.Raiser, Stops: w.Stops, RaisedAt: t.now}
 	l.pendings = append(l.pendings, p)
 	res.Pending = p.ID
 	t.pendingChange(len(l.pendings)-1, port.LedgerChangePendingRaised)

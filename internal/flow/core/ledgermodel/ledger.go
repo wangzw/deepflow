@@ -13,6 +13,7 @@
 package ledgermodel
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -60,6 +61,13 @@ func New() *Ledger {
 func (l *Ledger) next() int64 {
 	l.seq++
 	return l.seq
+}
+
+// uuid returns the identifier of kind tag numbered n in canonical UUID text:
+// the tag names the kind in the second group and n fills the last, so the same
+// records always get the same identifiers.
+func uuid(tag byte, n int64) string {
+	return fmt.Sprintf("0190a0b2-%04x-7000-8000-%012x", tag, n)
 }
 
 // item is the record of an item. The task fields are empty for the other
