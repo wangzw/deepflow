@@ -618,6 +618,27 @@ func TestConcludeMatter(t *testing.T) {
 			t.Errorf("ConcludeMatter: %v %+v, want the note of %s handled", ok, flows, unitD)
 		}
 	})
+	t.Run("kept units sharing a batch", func(t *testing.T) {
+		kept := func(v *core.UnitView) {
+			v.Ledger.Versions = []port.PlanVersion{version(1, port.PlanVersionStateCurrent, hour(0)), version(2, port.PlanVersionStatePending, hour(1))}
+			v.Ledger.Current = 1
+		}
+		b := core.Batch{
+			No: 3, Task: task, Stage: flow.BatchCollating,
+			Members: []flow.BatchUnit{member(unitA, 2), member(unitB, 2), member(unitC, 1)},
+			Notes:   []core.MemberNote{depth(unitA, 1), depth(unitB, 1), depth(unitC, 1)},
+		}
+		s := coretest.NewSnapshot(project, now,
+			coretest.WithUnit(unitA, flow.UnitImplementing, kept), coretest.WithUnit(unitB, flow.UnitImplementing, kept),
+			coretest.WithUnit(unitC, flow.UnitPlanPending), coretest.WithBatch(b))
+		in := coretest.Run(project, now, run, session, "", &kinds.ArchitectResult{KeepPlans: []ids.ItemID{unitA, unitB}})
+		_, flows, _ := ConcludeMatter(s, in, core.QueueEntry{No: 9, Origin: flow.OriginPlanCheckFailed, Units: []ids.ItemID{unitA, unitB}})
+		left := b
+		left.Members, left.Notes = []flow.BatchUnit{member(unitC, 1)}, []core.MemberNote{depth(unitC, 1)}
+		if bs := batchWrites(flows); !reflect.DeepEqual(bs, []core.BatchWrite{{Batch: left}}) {
+			t.Errorf("batch writes\n got  %+v\n want %+v", bs, []core.BatchWrite{{Batch: left}})
+		}
+	})
 	t.Run("other origin", func(t *testing.T) {
 		if l, f, ok := ConcludeMatter(s, in, core.QueueEntry{No: 9, Origin: flow.OriginWritePlan, Units: []ids.ItemID{unitC}}); ok || len(l)+len(f) > 0 {
 			t.Errorf("ConcludeMatter: %v %v %v, want false and nothing", l, f, ok)

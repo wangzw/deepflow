@@ -244,7 +244,8 @@ func during(*core.Snapshot, core.Input, core.ObjectRef) core.Plan {
 // of origin plan-check-failed or definition-conflict: the notes of the
 // entry's units in their failed batches handled, so the batches are formed
 // again and validated, and the units the result keeps on their current plan
-// continuing as planned. It returns false for an entry of another origin.
+// continuing as planned. A batch is written once, without every kept unit
+// it held. It returns false for an entry of another origin.
 func ConcludeMatter(s *core.Snapshot, in core.Input, entry core.QueueEntry) ([]port.LedgerWrite, []core.FlowWrite, bool) {
 	if entry.Origin != flow.OriginPlanCheckFailed && entry.Origin != flow.OriginDefinitionConflict {
 		return nil, nil, false
@@ -258,18 +259,28 @@ func ConcludeMatter(s *core.Snapshot, in core.Input, entry core.QueueEntry) ([]p
 		}
 	}
 	var w writes
-	written := make(map[int64]bool)
+	written := make(map[int64]int)
 	for _, b := range handled(s, entry.Units, kept) {
-		written[b.Batch.No] = true
+		written[b.Batch.No] = len(w.flow)
 		w.flow = append(w.flow, b)
 	}
 	for _, u := range kept {
 		ledger, flows := ContinueAsPlanned(s, u)
 		w.ledger = append(w.ledger, ledger...)
 		for _, f := range flows {
-			if b, ok := f.(core.BatchWrite); !ok || !written[b.Batch.No] {
+			b, ok := f.(core.BatchWrite)
+			if !ok {
 				w.flow = append(w.flow, f)
+				continue
 			}
+			if i, ok := written[b.Batch.No]; ok {
+				prev := w.flow[i].(core.BatchWrite)
+				prev.Batch = without(prev.Batch, u)
+				w.flow[i] = prev
+				continue
+			}
+			written[b.Batch.No] = len(w.flow)
+			w.flow = append(w.flow, b)
 		}
 	}
 	return w.ledger, w.flow, true
