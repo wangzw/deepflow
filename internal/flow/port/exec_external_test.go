@@ -94,7 +94,8 @@ func TestExternalEnumTexts(t *testing.T) {
 	checkEnum(t, enumOf("TokenFailure", ParseTokenFailure, "unobtainable", "rejected"))
 	checkEnum(t, enumOf("RefusalReason", ParseRefusalReason,
 		"not-repository-root", "no-origin", "credentials-in-remote", "unsupported-forge", "shallow-clone",
-		"token-unobtainable", "repository-unreadable", "directory-mismatch", "credential-update"))
+		"token-unobtainable", "repository-unreadable", "directory-mismatch", "credential-update",
+		"directory-overlap", "outside-project-roots"))
 }
 
 func TestExternalErrors(t *testing.T) {

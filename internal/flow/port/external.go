@@ -121,6 +121,8 @@ const (
 	RefusalReasonRepositoryUnreadable RefusalReason = "repository-unreadable"
 	RefusalReasonDirectoryMismatch    RefusalReason = "directory-mismatch"
 	RefusalReasonCredentialUpdate     RefusalReason = "credential-update" //nolint:gosec // G101: refusal reason label, not a credential
+	RefusalReasonDirectoryOverlap     RefusalReason = "directory-overlap"
+	RefusalReasonOutsideProjectRoots  RefusalReason = "outside-project-roots"
 )
 
 var refusalReasonValues = []RefusalReason{
@@ -133,6 +135,8 @@ var refusalReasonValues = []RefusalReason{
 	RefusalReasonRepositoryUnreadable,
 	RefusalReasonDirectoryMismatch,
 	RefusalReasonCredentialUpdate,
+	RefusalReasonDirectoryOverlap,
+	RefusalReasonOutsideProjectRoots,
 }
 
 // Valid reports whether k is one of the listed values.

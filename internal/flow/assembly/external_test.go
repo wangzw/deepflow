@@ -89,30 +89,12 @@ func TestExternalEnumsTotal(t *testing.T) {
 		[]external.CloseReason{external.CloseCompleted, external.CloseNotPlanned})
 	checkExternalEnum(t, externalTokenFailures, port.TokenFailure("").Values(),
 		[]external.TokenFailure{external.TokenUnobtainable, external.TokenRejected})
-
-	// external refuses for two reasons the port does not name; they map to
-	// the sentinel alone (TestExternalTypedErrors).
-	unnamed := map[external.RefusalReason]bool{
-		external.RefusedDirectoryOverlap: true, external.RefusedOutsideProjectRoots: true,
-	}
-	all := []external.RefusalReason{
+	checkExternalEnum(t, externalRefusals, port.RefusalReason("").Values(), []external.RefusalReason{
 		external.RefusedNotRepositoryRoot, external.RefusedNoOrigin, external.RefusedCredentialsInRemote,
 		external.RefusedUnsupportedForge, external.RefusedShallowClone, external.RefusedTokenUnobtainable,
 		external.RefusedRepositoryUnreadable, external.RefusedDirectoryMismatch, external.RefusedCredentialUpdate,
 		external.RefusedDirectoryOverlap, external.RefusedOutsideProjectRoots,
-	}
-	var named []external.RefusalReason
-	for _, r := range all {
-		if !unnamed[r] {
-			named = append(named, r)
-		}
-	}
-	checkExternalEnum(t, externalRefusals, port.RefusalReason("").Values(), named)
-	for r := range unnamed {
-		if _, ok := externalRefusals.toPort[r]; ok {
-			t.Errorf("refusal reason %q has a port value", r)
-		}
-	}
+	})
 }
 
 func TestExternalProjects(t *testing.T) {
@@ -525,22 +507,41 @@ func TestExternalTypedErrors(t *testing.T) {
 		if !errors.As(err, &reg) || reg.Reason != reason || reg.Text != "/home/secret/x is registered as /home/secret/y" {
 			t.Errorf("Register(%s) = %v, want a RegistrationError with the reason and text", reason, err)
 		}
-		checkExternalErr(t, "Register("+string(reason)+")", err, port.ErrRegistrationRefused)
+		checkExternalErr(t, "Register("+string(reason)+")", err, errors.Join(port.ErrRegistrationRefused, port.ErrTokenInvalid))
 		if want := "port: registration refused: " + string(reason); err.Error() != want {
 			t.Errorf("Register(%s): text %q, want %q without external's or the cause's text", reason, err, want)
 		}
 	}
-	for _, reason := range []external.RefusalReason{external.RefusedDirectoryOverlap, external.RefusedOutsideProjectRoots, "other"} {
-		r.fake.FailNext(externaltest.MethodRegister, &external.RegistrationError{Reason: reason, Text: "words"})
+	for _, c := range []struct {
+		reason external.RefusalReason
+		cause  error
+		want   error
+	}{
+		{external.RefusedRepositoryUnreadable, &external.RateLimitError{ResumeAt: resume}, errors.Join(port.ErrRegistrationRefused, port.ErrRateLimited)},
+		{"other", &external.RateLimitError{ResumeAt: resume}, errors.Join(port.ErrRegistrationRefused, port.ErrRateLimited)},
+		{"other", fmt.Errorf("%w: /home/secret/path", external.ErrTokenInvalid), errors.Join(port.ErrRegistrationRefused, port.ErrTokenInvalid)},
+		{"other", nil, port.ErrRegistrationRefused},
+		{external.RefusedNoOrigin, errors.New("disk /home/secret/path failed"), port.ErrRegistrationRefused},
+	} {
+		r.fake.FailNext(externaltest.MethodRegister, &external.RegistrationError{Reason: c.reason, Text: "words", Cause: c.cause})
 		_, err := r.adapter.Register(r.ctx, "/work/x")
+		what := fmt.Sprintf("Register(%s, %v)", c.reason, c.cause)
+		checkExternalErr(t, what, err, c.want)
 		var reg *port.RegistrationError
-		if errors.As(err, &reg) {
-			t.Errorf("Register(%s) = %v, want no RegistrationError for a reason the port lacks", reason, err)
+		if errors.As(err, &reg) != (c.reason != "other") {
+			t.Errorf("%s = %v: want a RegistrationError exactly when the port names the reason", what, err)
 		}
-		checkExternalErr(t, "Register("+string(reason)+")", err, port.ErrRegistrationRefused)
 		var ext *external.RegistrationError
-		if !errors.As(err, &ext) || ext.Reason != reason {
-			t.Errorf("Register(%s): external's error is not in the chain: %v", reason, err)
+		if !errors.As(err, &ext) || ext.Reason != c.reason {
+			t.Errorf("%s: external's error is not in the chain: %v", what, err)
+		}
+		if strings.Contains(err.Error(), "/home") || strings.Contains(err.Error(), "words") {
+			t.Errorf("%s: text %q carries external's text", what, err)
+		}
+		var rate *port.RateLimitError
+		var limit *external.RateLimitError
+		if errors.As(c.cause, &limit) && (!errors.As(err, &rate) || !rate.ResumeAt.Equal(limit.ResumeAt)) {
+			t.Errorf("%s = %v, want the cause's RateLimitError", what, err)
 		}
 	}
 

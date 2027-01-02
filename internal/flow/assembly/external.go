@@ -70,6 +70,8 @@ var (
 		port.RefusalReasonRepositoryUnreadable: external.RefusedRepositoryUnreadable,
 		port.RefusalReasonDirectoryMismatch:    external.RefusedDirectoryMismatch,
 		port.RefusalReasonCredentialUpdate:     external.RefusedCredentialUpdate,
+		port.RefusalReasonDirectoryOverlap:     external.RefusedDirectoryOverlap,
+		port.RefusalReasonOutsideProjectRoots:  external.RefusedOutsideProjectRoots,
 	})
 )
 
@@ -133,20 +135,38 @@ func (e *externalError) Error() string { return e.text }
 func (e *externalError) Unwrap() []error { return e.errs }
 
 // externalErr returns the error err of external's operation op as the port's
-// error of the same meaning, or as a failure of op; err stays in the chain.
+// error of the same meaning, a refused registration with the port's error for
+// its cause as well, or as a failure of op; err stays in the chain.
 func externalErr(op string, err error) error {
 	if err == nil {
 		return nil
 	}
+	e := externalPortErr(op, err)
+	if e == nil {
+		return &externalError{text: "external " + op + " failed", errs: []error{err}}
+	}
+	var registration *external.RegistrationError
+	if errors.As(err, &registration) {
+		if cause := externalPortErr(op, registration.Cause); cause != nil {
+			e.errs = append(e.errs, cause.errs...)
+		}
+	}
+	e.errs = append(e.errs, err)
+	return e
+}
+
+// externalPortErr returns the port's error of the same meaning as err, without
+// err in its chain, or nil when the port has none.
+func externalPortErr(op string, err error) *externalError {
 	if typed := externalTypedErr(err); typed != nil {
-		return &externalError{text: typed.Error(), errs: []error{typed, err}}
+		return &externalError{text: typed.Error(), errs: []error{typed}}
 	}
 	for _, m := range externalErrors {
 		if errors.Is(err, m.external) {
-			return &externalError{text: "external " + op + ": " + m.port.Error(), errs: []error{m.port, err}}
+			return &externalError{text: "external " + op + ": " + m.port.Error(), errs: []error{m.port}}
 		}
 	}
-	return &externalError{text: "external " + op + " failed", errs: []error{err}}
+	return nil
 }
 
 // externalTypedErr returns the port's error for one of external's errors
