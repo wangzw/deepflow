@@ -175,6 +175,18 @@ func resultInput(r store.Action, o core.ActionOutcome, now time.Time) (store.Inp
 	}, nil
 }
 
+// reachedNothing reports whether o ended its execution before the downstream
+// call: a wait for a place, the backend or a credential, or a failure that
+// started nothing. A start whose result is unknown is not one: the call was
+// sent.
+func reachedNothing(o core.ActionOutcome) bool {
+	switch o.Status {
+	case core.StatusNoSandboxPlace, core.StatusSandboxBackendUnreachable, core.StatusCredentialsMissing:
+		return true
+	}
+	return o.Status == core.StatusFailed && o.NothingStarted
+}
+
 // isResend reports whether executing r now resends an execution whose end is
 // not known: one under way at a crash, or one whose start is unknown. Such an
 // execution is not re-checked (design-flow "处理一条输入").

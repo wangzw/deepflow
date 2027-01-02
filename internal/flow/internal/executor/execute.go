@@ -63,7 +63,7 @@ func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.Idempo
 		if err != nil {
 			return nil, err
 		}
-		return e.record(ctx, tx, id, cur, o, class)
+		return e.record(ctx, tx, id, cur, o, class, resend)
 	})
 }
 
@@ -108,7 +108,7 @@ func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyK
 		}
 		idle = false
 		if o.Status != "" {
-			return e.record(ctx, tx, id, r, o, class)
+			return e.record(ctx, tx, id, r, o, class, false)
 		}
 		wasResend := isResend(r)
 		now := e.cfg.Clock.Now()
@@ -126,11 +126,13 @@ func (e *Executor) begin(ctx context.Context, id tenant.ID, key ids.IdempotencyK
 }
 
 // record applies the outcome o, of defect class class, to r in tx and adds
-// its result input. It returns what follows the commit: the project's line
+// its result input. When the execution was a resend and o ended before the
+// downstream call (reachedNothing), r keeps its started mark, so that the
+// next execution is a resend too. It returns what follows the commit: the project's line
 // is woken, one record is logged, and a place release is marked when a done
 // end-session or suspend-project-sandbox freed a sandbox place or when the
 // head of the place queue ended neither done nor waiting for a place again.
-func (e *Executor) record(ctx context.Context, tx *gorm.DB, id tenant.ID, r store.Action, o core.ActionOutcome, class string) (func(context.Context), error) {
+func (e *Executor) record(ctx context.Context, tx *gorm.DB, id tenant.ID, r store.Action, o core.ActionOutcome, class string, resend bool) (func(context.Context), error) {
 	limit, err := e.limit(ctx, tx, r.Project)
 	if err != nil {
 		return nil, err
@@ -158,6 +160,9 @@ func (e *Executor) record(ctx context.Context, tx *gorm.DB, id tenant.ID, r stor
 		before.Tries++
 		class = defectResultTaken
 		r, o = applyOutcome(before, defectOutcome(class), now, limit, e.backoff)
+	}
+	if resend && reachedNothing(o) {
+		r.StartedAt = before.StartedAt
 	}
 	if _, err := e.cfg.Repo.PutAction(ctx, tx, r); err != nil {
 		return nil, err

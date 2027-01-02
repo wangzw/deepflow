@@ -635,3 +635,45 @@ func TestPruneActionsDropsRetryEntries(t *testing.T) {
 		}
 	})
 }
+
+// TestResendStaysUntilReached checks that a session start under way at a
+// crash stays a resend for its next executions while each ends before the
+// downstream call (no sandbox place, backend unreachable, a failure that
+// started nothing): none is re-checked, even when the action is no longer
+// due, and the last, a failure after the call started, ends the resends.
+func TestResendStaysUntilReached(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		h := r.handler(core.ActionStartEngineer)
+		h.notDue = true
+		h.outcomes = []core.ActionOutcome{
+			{Status: core.StatusNoSandboxPlace},
+			{Status: core.StatusSandboxBackendUnreachable},
+			{Status: core.StatusFailed, NothingStarted: true},
+			{Status: core.StatusFailed},
+			rigDone,
+		}
+		a := rigAction(core.ActionStartEngineer, "unit-1")
+		r.record(r.ctx, a)
+		earlier := r.clock.Now().Add(-time.Minute)
+		r.put(a.Key, func(s *store.Action) { s.StartedAt = &earlier })
+		r.start()
+		for range 3 {
+			r.at(a.Key)
+		}
+
+		var got []bool
+		for _, c := range h.called() {
+			got = append(got, c.resend)
+		}
+		if want := []bool{true, true, true, true}; !slices.Equal(got, want) {
+			t.Errorf("resend marks %v, want %v", got, want)
+		}
+		if re := h.rechecked(); len(re) != 0 {
+			t.Errorf("re-checks %v, want none", re)
+		}
+		if s := r.get(a.Key); s.StartedAt != nil || s.Status != string(core.StatusFailed) {
+			t.Errorf("record %+v, want failed and not started after the call was reached", s)
+		}
+	})
+}

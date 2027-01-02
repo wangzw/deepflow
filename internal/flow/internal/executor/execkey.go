@@ -14,16 +14,18 @@ import (
 // append "/<step>" to it (design-flow "脚本步骤").
 const MaxExecKeyLen = 232
 
-// ExecKey returns the key of an execution of the action keyed key after
-// failures recorded failures: unchanged while no failure is recorded, and
-// another one after each (design-flow "错误与失败语义"). The result is a
+// ExecKey returns the key of an execution of the action keyed key, started
+// being the number of its failures after which something had started
+// (Action.StartedFailures): unchanged while there is none, and another one
+// after each. A failure that
+// started nothing keeps the key (design-flow "错误与失败语义"). The result is a
 // valid key of at most MaxExecKeyLen bytes for a valid key. It is
-// "<key>/<failures>" when that fits; otherwise key is cut at a character
-// boundary and followed by "/<digest>.<failures>", digest being 128 bits of
+// "<key>/<started>" when that fits; otherwise key is cut at a character
+// boundary and followed by "/<digest>.<started>", digest being 128 bits of
 // the SHA-256 of the whole key in hexadecimal, so long keys sharing a prefix
 // give different results.
-func ExecKey(key ids.IdempotencyKey, failures int) ids.IdempotencyKey {
-	n := strconv.Itoa(failures)
+func ExecKey(key ids.IdempotencyKey, started int) ids.IdempotencyKey {
+	n := strconv.Itoa(started)
 	if len(key)+1+len(n) <= MaxExecKeyLen {
 		return key + "/" + ids.IdempotencyKey(n)
 	}

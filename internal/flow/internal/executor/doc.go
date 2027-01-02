@@ -23,6 +23,11 @@
 // it uncounted; the waits for a place, the backend or a credential, and a
 // start whose result is unknown, count nothing.
 //
+// An execution that resends one whose end is not known (core.Execution.Resend)
+// stays a resend for the executions after it until one reaches the downstream
+// call: an outcome that ended before it keeps the record's started mark, so
+// none is re-checked.
+//
 // Log records and returned errors carry an error's class and identifiers,
 // never its text. The executor runs in one process: the target form's
 // leasing of background jobs is not implemented.
