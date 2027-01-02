@@ -36,9 +36,9 @@ var (
 
 // The rows of this package's rules the scenarios name.
 const (
-	rowStopped = "design-flow#各状态通用的规定|已经停下"
-	rowInvalid = "design-flow#各状态通用的规定|没有合法的结果"
-	rowStart   = "design-flow#输入的清单|启动、恢复和结束会话"
+	sessionsRowStopped = "design-flow#各状态通用的规定|已经停下"
+	rowInvalid         = "design-flow#各状态通用的规定|没有合法的结果"
+	rowStart           = "design-flow#输入的清单|启动、恢复和结束会话"
 )
 
 // The rows of the stop rules that pause and resume the project, which the
@@ -539,7 +539,7 @@ var (
 		name: "engineer runs", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunNoResult: 1},
 		ceiling: 150,
-		rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
+		rows:    []string{sessionsRowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 	}
 	// reviewRuns: a unit in review whose review runs end stopped and with an
 	// invalid result, once each, or with an approval, the limit being one, on
@@ -550,7 +550,7 @@ var (
 		name: "review runs", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 1,
 		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunInvalidResult: 1},
 		ceiling: 278, ledgered: true,
-		rows: []string{rowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
+		rows: []string{sessionsRowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
 	}
 	// pauseDuringStart: the user pauses the project once, at one point of
 	// the engineer's start, while it executes, the run it began in progress
@@ -565,7 +565,7 @@ var (
 		name: "pause during a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 		budgets: map[string]int{"pause": 1}, user: userPause(startExecuting, stillWorld), valid: unlessPausing,
 		ceiling: 234,
-		rows:    append([]string{rowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
+		rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 	}
 	// restartDuringStart: the service restarts once, at any point: a start
 	// begun before it is sent again without the re-check, the run it began
@@ -589,7 +589,7 @@ var pauseAroundStart = sessionsScenario{
 	name: "pause around a start", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 	budgets: map[string]int{"pause": 1}, user: userPause(nil, nil),
 	ceiling: 5_539,
-	rows:    append([]string{rowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
+	rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 }
 
 // TestModelSessionsEngineerRuns runs sessionsEngineerRuns.

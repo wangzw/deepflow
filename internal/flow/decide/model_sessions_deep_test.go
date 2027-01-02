@@ -27,12 +27,12 @@ func TestModelSessionsDeep(t *testing.T) {
 		{
 			name: "engineer runs, every end", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 			budgets: runs, ceiling: 7_892,
-			rows: []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
+			rows: []string{sessionsRowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 		},
 		{
 			name: "review runs, every end", state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 2,
 			budgets: runs, ceiling: 68_974, ledgered: true,
-			rows: []string{rowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
+			rows: []string{sessionsRowStopped, rowInvalid, rowStart, rowNextReview, rowConclusion},
 		},
 		{
 			name: "engineer starts without a place or unknown", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
@@ -41,13 +41,13 @@ func TestModelSessionsDeep(t *testing.T) {
 				decidetest.ClassRunNoResult: 1, decidetest.ClassRunStopped: 1,
 			},
 			ceiling: 6_224,
-			rows:    []string{rowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
+			rows:    []string{sessionsRowStopped, rowInvalid, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")},
 		},
 		{
 			name: "pause during a start, restart at any point", state: flow.UnitImplementing, role: port.SessionKindEngineer, limit: 2,
 			budgets: map[string]int{"pause": 1, modelcheck.ClassRestart: 1}, user: userPause(startExecuting, stillWorld), valid: unlessPausing,
 			ceiling: 895,
-			rows:    append([]string{rowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
+			rows:    append([]string{sessionsRowStopped, rowStart, sessionsFixtureRow("engineer"), sessionsFixtureRow("blocked")}, pauseRows...),
 		},
 	} {
 		t.Run(sc.name, func(t *testing.T) { sc.run(t) })
