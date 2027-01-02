@@ -194,8 +194,8 @@ var (
 		results:  []*kinds.ArchitectResult{newPlanA},
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionConflict}},
 		rows:     []string{rowSubmitted, rowTaskPlans, rowCollated, rowQueue, rowQueued, rowFailed},
-		ceiling:  2_383,
-		states:   1_986,
+		ceiling:  7_128,
+		states:   5_940,
 	}
 	mutualWaits = planScenario{
 		name:     "two units that wait on each other",

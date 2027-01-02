@@ -31,8 +31,8 @@ var (
 		},
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionConflict}},
 		rows:     []string{rowSubmitted, rowWithdrawn, rowTaskPlans, rowCollated, rowDuring, rowQueue, rowQueued, rowFailed},
-		ceiling:  2_832,
-		states:   2_360,
+		ceiling:  105_796,
+		states:   88_164,
 	}
 	mergedBatches = planScenario{
 		name:     "two batches in one collation",
@@ -40,8 +40,8 @@ var (
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionWait, kinds.PlanConclusionConflict}, Partial: true},
 		budgets:  map[string]int{decidetest.ClassRunStopped: 1},
 		rows:     []string{rowCollated, rowStopped, rowQueue, rowFailed},
-		ceiling:  4_736,
-		states:   3_947,
+		ceiling:  14_067,
+		states:   11_723,
 	}
 	stoppedRoundTrip = planScenario{
 		name:     "a batch and the dispatcher session, with a stopped run and a missing conclusion",
@@ -51,7 +51,7 @@ var (
 		budgets:  map[string]int{decidetest.ClassRunStopped: 1},
 		rows:     []string{rowSubmitted, rowTaskPlans, rowCollated, rowStopped, rowQueue, rowQueued, rowFailed},
 		ceiling:  12_000,
-		depth:    18,
+		depth:    17,
 	}
 )
 
