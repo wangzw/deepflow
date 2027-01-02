@@ -22,24 +22,23 @@ export const messages = Object.freeze({
   "No merge train": "没有合并列车",
   "No target branches": "没有目标分支",
   "Last landed": "最近落地",
-  "On the train": "车上",
+  "Segments on the train": "车上的合并段",
   "Queue": "队列",
   "Nothing on the train": "车上没有内容",
   "Nothing in the queue": "队列里没有内容",
   "Urgent": "加急",
-  "Check request": "检查请求",
   "Blocked by": "被挡住，因为",
   "Segments waiting: {n}": "等着的合并段：{n}",
   "Held unit": "搁置的单元",
 });
 
-function unitLine(unit) {
-  return [refLink(unit.issue, unit.issue === null ? `#${unit.id}` : unit.issue.text, "work-issue"), " ", el("span", { class: "work-title" }, unit.title)];
+function unitLine(unit, scope) {
+  return [refLink(unit.issue, unit.issue === null ? `#${unit.id}` : unit.issue.text, "work-issue", `${scope}:${unit.id}:issue`), " ", el("span", { class: "work-title" }, unit.title)];
 }
 
-function item(ctx, it) {
+function item(ctx, it, scope) {
   return el("li", { class: "work-train-item row", "data-key": it.unit.id },
-    el("span", { class: "work-train-unit" }, unitLine(it.unit)),
+    el("span", { class: "work-train-unit" }, unitLine(it.unit, scope)),
     el("span", { class: "pill work-train-item-state" }, vocab(ctx, "train", it.state)),
     it.urgent
       ? el("span", { class: "pill pill-warn work-urgent", "data-urgent-key": it.unit.id }, el("span", { "aria-hidden": "true" }, "▲ "), ctx.t("Urgent"))
@@ -47,20 +46,20 @@ function item(ctx, it) {
     it.waiting === null ? null : waitNode(ctx, it.waiting),
     it.behind === null ? null : el("span", { class: "work-behind" }, ctx.t("behind {unit}", { unit: itemText(it.behind) })),
     ctx.time(el("span", { class: "work-time" }), it.since, "since"),
-    it.check_request === null ? null : refLink(it.check_request, it.check_request.text, "tag work-check"));
+    it.check_request === null ? null : refLink(it.check_request, it.check_request.text, "tag work-check", `${scope}:${it.unit.id}:check`));
 }
 
-function itemList(ctx, cls, label, items, emptyText) {
+function itemList(ctx, scope, cls, label, items, emptyText) {
   return el("div", { class: cls },
     el("h4", null, ctx.t(label)),
     items.length === 0
       ? el("p", { class: "empty" }, ctx.t(emptyText))
-      : el("ul", { class: "work-train-items" }, items.map((it) => item(ctx, it))));
+      : el("ul", { class: "work-train-items" }, items.map((it) => item(ctx, it, `${scope}:${cls}`))));
 }
 
-function blocker(ctx, b) {
+function blocker(ctx, b, scope) {
   return el("li", { class: "work-train-blocker row row-attention", "data-key": b.unit.id },
-    el("span", { class: "work-train-unit" }, el("span", { class: "work-blocked-by" }, ctx.t("Blocked by"), " "), unitLine(b.unit)),
+    el("span", { class: "work-train-unit" }, el("span", { class: "work-blocked-by" }, ctx.t("Blocked by"), " "), unitLine(b.unit, `${scope}:blocker`)),
     ctx.time(el("span", { class: "work-time" }), b.since, "since"),
     el("span", { class: "work-segments-waiting" }, ctx.t("Segments waiting: {n}", { n: b.segments_waiting })),
     el("ul", { class: "work-holds" }, b.holds.map((h) => el("li", { class: "work-hold" },
@@ -77,16 +76,17 @@ function stateText(ctx, project, branch) {
 }
 
 function branchBlock(ctx, project, branch) {
-  return el("section", { class: "work-train-branch", "data-key": `${project.project}/${branch.target}` },
+  const scope = `${project.project}/${branch.target}`;
+  return el("section", { class: "work-train-branch", "data-key": scope },
     el("div", { class: "work-train-branch-head" },
       el("h4", { class: "work-train-target" }, branch.target),
       stateText(ctx, project, branch),
       branch.last_landed === null ? null : el("span", { class: "work-last-landed" },
         ctx.t("Last landed"), " ", itemText(branch.last_landed.unit), " ",
         ctx.time(el("span", { class: "work-time" }), branch.last_landed.at, "ago"))),
-    branch.blockers.length === 0 ? null : el("ul", { class: "work-train-blockers" }, branch.blockers.map((b) => blocker(ctx, b))),
-    itemList(ctx, "work-train-segments", "On the train", branch.segments, "Nothing on the train"),
-    itemList(ctx, "work-train-queue", "Queue", branch.queue, "Nothing in the queue"));
+    branch.blockers.length === 0 ? null : el("ul", { class: "work-train-blockers" }, branch.blockers.map((b) => blocker(ctx, b, scope))),
+    itemList(ctx, scope, "work-train-segments", "Segments on the train", branch.segments, "Nothing on the train"),
+    itemList(ctx, scope, "work-train-queue", "Queue", branch.queue, "Nothing in the queue"));
 }
 
 function projectBlock(ctx, env, project) {

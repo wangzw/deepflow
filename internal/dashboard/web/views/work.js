@@ -7,6 +7,7 @@
 
 import { signature } from "../lib/contract.js";
 import { el } from "../lib/dom.js";
+import { STAGES } from "./work/common.js";
 import * as board from "./work/board.js";
 import * as deps from "./work/deps.js";
 import * as train from "./work/train.js";
@@ -48,7 +49,7 @@ export default {
   label: "Work",
   messages: { zh: messages },
   styles: [...new Set([...train.styles, ...board.styles, ...deps.styles])],
-  badge: (state) => ({ count: state.blocks.units.units.filter((u) => u.ended === null).length, tone: null, dot: false }),
+  badge: (state) => ({ count: state.blocks.units.units.filter((u) => u.ended === null && STAGES.includes(u.stage)).length, tone: null, dot: false }),
   panels(state, ctx) {
     const layout = layoutOf(state);
     return [layoutPanel(ctx, layout), ...(layout === "dependencies"

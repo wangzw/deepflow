@@ -6,7 +6,7 @@
 
 import { signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { projectName, refLink, showProject, unitSort } from "./common.js";
+import { idOrder, projectName, refLink, showProject, unitSort } from "./common.js";
 import { messages as unitMessages, unitCard } from "./unit.js";
 
 /** The style files of the layout, paths under web/. */
@@ -32,10 +32,6 @@ const RELATION_TEXT = Object.freeze({
   "work-related-up": "Required by the selected unit",
   "work-related-down": "Requires the selected unit",
 });
-
-function idOrder(a, b) {
-  return Number(a) - Number(b) || (a < b ? -1 : a > b ? 1 : 0);
-}
 
 function columnOf(unit) {
   const steps = unit.steps_to_start;
@@ -90,7 +86,7 @@ function taskPanel(ctx, env, group, progress, rel) {
   const card = (unit) => unitCard(unit, { ...env, cls: rel.get(unit.id), extra: (u) => selectControl(ctx, u, rel.get(u.id)) });
   return el("section", { class: "panel work-deps-task", "data-key": task.id },
     el("div", { class: "panel-head" },
-      el("h2", null, refLink(task.issue, task.issue === null ? `#${task.id}` : task.issue.text, "work-issue"), " ", task.title),
+      el("h2", null, refLink(task.issue, task.issue === null ? `#${task.id}` : task.issue.text, "work-issue", `task:${task.id}:issue`), " ", task.title),
       progress === undefined ? null : el("span", { class: "work-deps-progress" }, ctx.t("{ended} / {total} ended", progress))),
     el("div", { class: "panel-body work-deps-columns" }, COLUMNS.map(([steps, label]) => {
       const list = units.filter((u) => columnOf(u) === steps).sort(unitSort);

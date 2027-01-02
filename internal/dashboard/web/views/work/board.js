@@ -14,8 +14,8 @@ export const messages = Object.freeze({
   ...unitMessages,
   "Board": "看板",
   "No units": "没有单元",
-  "Show {n} more": "再显示 {n} 个",
-  "Today": "今天",
+  "Show {n} more": "再显示 {n} 条",
+  "1 day": "1 天",
   "3 days": "3 天",
   "7 days": "7 天",
   "Ended units shown for": "已结束的单元显示多久内的",
@@ -23,7 +23,7 @@ export const messages = Object.freeze({
 
 const PAGE = 8;
 const STEP = 24;
-const DAYS = Object.freeze([[1, "Today"], [3, "3 days"], [7, "7 days"]]);
+const DAYS = Object.freeze([[1, "1 day"], [3, "3 days"], [7, "7 days"]]);
 
 function inDays(unit, today, days) {
   return unit.ended_day === null || (Date.parse(today) - Date.parse(unit.ended_day)) / 864e5 < days;
@@ -40,6 +40,15 @@ function daysChoice(ctx, days) {
     }, ctx.t(label))));
 }
 
+// The button goes when nothing is left to show, so the focus moves first to
+// the expand button of the last card, which the rebuilt column keeps.
+function showMore(ctx, stage, limit, more, button) {
+  if (more <= STEP) {
+    button.closest(".work-column-body").querySelector(".work-card:last-child .work-expand")?.focus();
+  }
+  ctx.ui.set(`work.limit.${stage}`, limit + STEP);
+}
+
 function column(ctx, env, stage, list, limit, days) {
   const more = list.length - limit;
   return el("section", { class: ["work-column", `stage-${stage}`], "data-stage": stage },
@@ -53,7 +62,7 @@ function column(ctx, env, stage, list, limit, days) {
           type: "button",
           class: "more work-more",
           "data-focus-key": `more:${stage}`,
-          on: { click: () => ctx.ui.set(`work.limit.${stage}`, limit + STEP) },
+          on: { click: (event) => showMore(ctx, stage, limit, more, event.currentTarget) },
         }, ctx.t("Show {n} more", { n: more }))
         : null));
 }

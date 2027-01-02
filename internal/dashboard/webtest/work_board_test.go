@@ -248,7 +248,7 @@ func TestBrowserWorkExternalText(t *testing.T) {
 			if got := p.Text(card + " .work-question"); !strings.Contains(got, "Look") {
 				t.Errorf("question = %q, want its text", got)
 			}
-			if got := p.Count(card + " .work-issue a"); got != 0 {
+			if got := p.Count(card + " a.work-issue"); got != 0 {
 				t.Errorf("issue anchors = %d, want plain text for a javascript: url", got)
 			}
 			if got := p.Text(card + " .work-issue"); !strings.Contains(got, "#143") {

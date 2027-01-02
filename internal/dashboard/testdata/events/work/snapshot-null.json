@@ -1,0 +1,107 @@
+{
+  "event": "snapshot",
+  "data": {
+    "now": "2027-01-01T10:30:00Z",
+    "today": "2027-01-01",
+    "page_version": "2027.1",
+    "project": null,
+    "blocks": {
+      "projects": {"projects": [{"id": "project-a", "name": "Project A"}]},
+      "dispatch_stop": {"reasons": []},
+      "pending": {"items": []},
+      "anomalies": {"checked_at": null, "anomalies": []},
+      "demands": {"demands": [{"demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "state": "open", "state_day": null, "stages": {"queued": 5, "in_progress": 1, "in_review": 1, "ready": 0, "done": 1}, "units_total": 8, "units_ended": 1, "tasks": [{"task": {"id": "20", "kind": "task", "project": "project-a", "issue": {"text": "#20", "url": "https://github.com/example/project-a/issues/20"}, "title": "Export the audit log"}, "ended": false, "stages": {"queued": 3, "in_progress": 1, "in_review": 0, "ready": 0, "done": 0}, "units_total": 4, "units_ended": 0, "units": ["201", "202", "203", "204"]}, {"task": {"id": "21", "kind": "task", "project": "project-a", "issue": null, "title": "Add the export button"}, "ended": false, "stages": {"queued": 2, "in_progress": 0, "in_review": 1, "ready": 0, "done": 1}, "units_total": 4, "units_ended": 1, "units": ["205", "206", "207", "208"]}]}, {"demand": {"kind": "report", "id": "REP-2", "project": "project-a", "title": "The date filter fails at month end"}, "state": "open", "state_day": null, "stages": {"queued": 2, "in_progress": 0, "in_review": 0, "ready": 0, "done": 0}, "units_total": 2, "units_ended": 0, "tasks": [{"task": {"id": "22", "kind": "task", "project": "project-a", "issue": {"text": "#22", "url": "https://github.com/example/project-a/issues/22"}, "title": "Repair the date filter"}, "ended": false, "stages": {"queued": 2, "in_progress": 0, "in_review": 0, "ready": 0, "done": 0}, "units_total": 2, "units_ended": 0, "units": ["209", "210"]}]}]},
+      "units": {
+        "units": [
+          {"id": "201", "project": "project-a", "issue": null, "title": "Start the export job", "task": {"id": "20", "kind": "task", "project": "project-a", "issue": {"text": "#20", "url": "https://github.com/example/project-a/issues/20"}, "title": "Export the audit log"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "implementing", "stage": "in-progress", "ended": null, "status_since": "2027-01-01T08:19:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": true, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 1, "total": 3}, "dependencies": [], "questions": [], "blocks": [{"id": "210", "kind": "unit", "project": "project-a", "issue": {"text": "#210", "url": "https://github.com/example/project-a/issues/210"}, "title": "Repair the month end bug"}], "steps_to_start": null, "tokens": null},
+          {"id": "202", "project": "project-a", "issue": {"text": "#202", "url": "https://github.com/example/project-a/issues/202"}, "title": "Define the export schema", "task": {"id": "20", "kind": "task", "project": "project-a", "issue": {"text": "#20", "url": "https://github.com/example/project-a/issues/20"}, "title": "Export the audit log"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "to-start", "stage": "queued", "ended": null, "status_since": "2027-01-01T07:48:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": {"facts": [{"kind": "user-pause", "object": {"kind": "project", "id": "project-a", "project": "project-a", "item": null, "session": null, "title": "Project A"}, "step": "", "since": null, "until": null, "detail": ""}], "behind": {"id": "201", "kind": "unit", "project": "project-a", "issue": null, "title": "Start the export job"}, "since": "2027-01-01T05:30:00Z", "end": null, "via": []}, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [], "questions": [], "blocks": [{"id": "203", "kind": "unit", "project": "project-a", "issue": {"text": "#203", "url": "https://github.com/example/project-a/issues/203"}, "title": "Write the export query"}], "steps_to_start": 0, "tokens": null},
+          {"id": "203", "project": "project-a", "issue": {"text": "#203", "url": "https://github.com/example/project-a/issues/203"}, "title": "Write the export query", "task": {"id": "20", "kind": "task", "project": "project-a", "issue": {"text": "#20", "url": "https://github.com/example/project-a/issues/20"}, "title": "Export the audit log"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "to-start", "stage": "queued", "ended": null, "status_since": "2027-01-01T07:17:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [{"kind": "dependency", "on": {"id": "202", "kind": "unit", "project": "project-a", "issue": {"text": "#202", "url": "https://github.com/example/project-a/issues/202"}, "title": "Define the export schema"}, "step": "implementing", "limits": "start", "met": false}], "questions": [], "blocks": [{"id": "204", "kind": "unit", "project": "project-a", "issue": {"text": "#204", "url": "https://github.com/example/project-a/issues/204"}, "title": "Format the export rows"}], "steps_to_start": 1, "tokens": null},
+          {"id": "204", "project": "project-a", "issue": {"text": "#204", "url": "https://github.com/example/project-a/issues/204"}, "title": "Format the export rows", "task": {"id": "20", "kind": "task", "project": "project-a", "issue": {"text": "#20", "url": "https://github.com/example/project-a/issues/20"}, "title": "Export the audit log"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "plan-pending", "stage": "queued", "ended": null, "status_since": "2027-01-01T06:46:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [{"kind": "dependency", "on": {"id": "203", "kind": "unit", "project": "project-a", "issue": {"text": "#203", "url": "https://github.com/example/project-a/issues/203"}, "title": "Write the export query"}, "step": "landed", "limits": "start", "met": false}], "questions": [], "blocks": [{"id": "205", "kind": "unit", "project": "project-a", "issue": {"text": "#205", "url": "https://github.com/example/project-a/issues/205"}, "title": "Add the export button"}], "steps_to_start": 2, "tokens": null},
+          {"id": "205", "project": "project-a", "issue": {"text": "#205", "url": "https://github.com/example/project-a/issues/205"}, "title": "Add the export button", "task": {"id": "21", "kind": "task", "project": "project-a", "issue": null, "title": "Add the export button"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "planning", "stage": "queued", "ended": null, "status_since": "2027-01-01T06:15:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [{"kind": "dependency", "on": {"id": "204", "kind": "unit", "project": "project-a", "issue": {"text": "#204", "url": "https://github.com/example/project-a/issues/204"}, "title": "Format the export rows"}, "step": "landed", "limits": "start", "met": false}], "questions": [], "blocks": [], "steps_to_start": 3, "tokens": null},
+          {"id": "206", "project": "project-a", "issue": {"text": "#206", "url": "https://github.com/example/project-a/issues/206"}, "title": "Review the button label", "task": {"id": "21", "kind": "task", "project": "project-a", "issue": null, "title": "Add the export button"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "in-review", "stage": "in-review", "ended": null, "status_since": "2027-01-01T05:44:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [], "questions": [], "blocks": [{"id": "207", "kind": "unit", "project": "project-a", "issue": {"text": "#207", "url": "https://github.com/example/project-a/issues/207"}, "title": "Test the button"}], "steps_to_start": null, "tokens": null},
+          {"id": "207", "project": "project-a", "issue": {"text": "#207", "url": "https://github.com/example/project-a/issues/207"}, "title": "Test the button", "task": {"id": "21", "kind": "task", "project": "project-a", "issue": null, "title": "Add the export button"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "to-start", "stage": "queued", "ended": null, "status_since": "2027-01-01T05:13:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [{"kind": "dependency", "on": {"id": "206", "kind": "unit", "project": "project-a", "issue": {"text": "#206", "url": "https://github.com/example/project-a/issues/206"}, "title": "Review the button label"}, "step": "approved", "limits": "board", "met": false}], "questions": [], "blocks": [], "steps_to_start": 1, "tokens": null},
+          {"id": "208", "project": "project-a", "issue": {"text": "#208", "url": "https://github.com/example/project-a/issues/208"}, "title": "Place the button", "task": {"id": "21", "kind": "task", "project": "project-a", "issue": null, "title": "Add the export button"}, "demand": {"kind": "requirement", "id": "REQ-5", "project": "project-a", "title": "Export and button"}, "status": "ended", "stage": "done", "ended": "landed", "status_since": "2027-01-01T08:00:00Z", "ended_at": null, "ended_day": "2027-01-01", "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [], "questions": [], "blocks": [], "steps_to_start": null, "tokens": null},
+          {"id": "209", "project": "project-a", "issue": {"text": "#209", "url": "https://github.com/example/project-a/issues/209"}, "title": "Find the month end bug", "task": {"id": "22", "kind": "task", "project": "project-a", "issue": {"text": "#22", "url": "https://github.com/example/project-a/issues/22"}, "title": "Repair the date filter"}, "demand": {"kind": "report", "id": "REP-2", "project": "project-a", "title": "The date filter fails at month end"}, "status": "planning", "stage": "queued", "ended": null, "status_since": "2027-01-01T04:42:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [], "questions": [], "blocks": [{"id": "210", "kind": "unit", "project": "project-a", "issue": {"text": "#210", "url": "https://github.com/example/project-a/issues/210"}, "title": "Repair the month end bug"}], "steps_to_start": 0, "tokens": null},
+          {"id": "210", "project": "project-a", "issue": {"text": "#210", "url": "https://github.com/example/project-a/issues/210"}, "title": "Repair the month end bug", "task": {"id": "22", "kind": "task", "project": "project-a", "issue": {"text": "#22", "url": "https://github.com/example/project-a/issues/22"}, "title": "Repair the date filter"}, "demand": {"kind": "report", "id": "REP-2", "project": "project-a", "title": "The date filter fails at month end"}, "status": "to-start", "stage": "queued", "ended": null, "status_since": "2027-01-01T04:11:00Z", "ended_at": null, "ended_day": null, "priority": "normal", "running": false, "attention": [], "waiting": null, "holds": [], "work_items": {"done": 0, "total": 0}, "dependencies": [{"kind": "dependency", "on": {"id": "209", "kind": "unit", "project": "project-a", "issue": {"text": "#209", "url": "https://github.com/example/project-a/issues/209"}, "title": "Find the month end bug"}, "step": "planned", "limits": "plan", "met": false}, {"kind": "dependency", "on": {"id": "201", "kind": "unit", "project": "project-a", "issue": null, "title": "Start the export job"}, "step": "implementing", "limits": "start", "met": false}], "questions": [], "blocks": [], "steps_to_start": 1, "tokens": null}
+        ]
+      },
+      "train": {"projects": [{"project": "project-a", "paused": false, "paused_since": null, "branches": [{"target": "main", "state": "normal", "broken_since": null, "last_landed": null, "segments": [{"unit": {"id": "201", "kind": "unit", "project": "project-a", "issue": null, "title": "Start the export job"}, "state": "building", "waiting": null, "behind": null, "since": "2027-01-01T10:15:00Z", "check_request": null, "urgent": false}], "queue": [], "blockers": []}]}]},
+      "recent": {"events": []},
+      "usage": {
+        "ranges": [
+          {
+            "days": 1,
+            "from": "2027-01-01",
+            "to": "2027-01-01",
+            "summary": {
+              "total": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+              "categories": [
+                {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+              ],
+              "per_day": [],
+              "in_progress": null,
+              "without_usage": 0,
+              "back_filled": 0
+            },
+            "service": {
+              "projects": [],
+              "global_assistant": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}
+            },
+            "project": null
+          },
+          {
+            "days": 7,
+            "from": "2026-12-26",
+            "to": "2027-01-01",
+            "summary": {
+              "total": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+              "categories": [
+                {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+              ],
+              "per_day": [],
+              "in_progress": null,
+              "without_usage": 0,
+              "back_filled": 0
+            },
+            "service": {
+              "projects": [],
+              "global_assistant": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}
+            },
+            "project": null
+          },
+          {
+            "days": 30,
+            "from": "2026-12-03",
+            "to": "2027-01-01",
+            "summary": {
+              "total": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+              "categories": [
+                {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+              ],
+              "per_day": [],
+              "in_progress": null,
+              "without_usage": 0,
+              "back_filled": 0
+            },
+            "service": {
+              "projects": [],
+              "global_assistant": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}
+            },
+            "project": null
+          }
+        ]
+      },
+      "conversations": {"conversations": []}
+    },
+    "conversation": null
+  }
+}

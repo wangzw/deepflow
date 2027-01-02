@@ -78,7 +78,7 @@ function detail(ctx, unit) {
   const rows = [
     field(ctx, "Task", refLink(unit.task.issue, itemText(unit.task))),
     unit.demand === null ? null : field(ctx, "Demand", unit.demand.title),
-    field(ctx, "Issue", refLink(unit.issue, itemText(unit))),
+    unit.issue === null ? null : field(ctx, "Issue", refLink(unit.issue, itemText(unit))),
     field(ctx, "Priority", vocab(ctx, "priority", unit.priority)),
     field(ctx, "Work items", el("span", { class: "work-items" },
       items.total > 0 ? el("progress", { class: "progress", value: items.done, max: items.total }) : null,
@@ -131,7 +131,7 @@ export function unitCard(unit, env) {
       el("button", { type: "button", class: "work-expand", "aria-expanded": String(isOpen), "data-focus-key": `unit:${unit.id}:expand`, on: { click: toggle } },
         el("span", { class: "work-chevron", "aria-hidden": "true" }, isOpen ? "▾" : "▸"),
         el("span", { class: "work-title" }, unit.title)),
-      refLink(unit.issue, unit.issue === null ? `#${unit.id}` : unit.issue.text, "work-issue"),
+      refLink(unit.issue, unit.issue === null ? `#${unit.id}` : unit.issue.text, "work-issue", `unit:${unit.id}:issue`),
       el("span", { class: ["pill", `stage-${unit.stage}`] }, ended ? vocab(ctx, "end", unit.ended) : vocab(ctx, "status", unit.status)),
       marks(ctx, unit),
       env.tagProject ? el("span", { class: "tag work-project" }, projectName(env.projects, unit.project)) : null,

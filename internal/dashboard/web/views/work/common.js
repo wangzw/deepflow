@@ -134,14 +134,16 @@ export function vocab(ctx, set, value, params) {
 
 /**
  * A link to `ref.url` showing `text` when the URL is an absolute http or https
- * one, else the plain text.
+ * one, else the plain text. `focusKey`, when given, is the link's
+ * `data-focus-key`.
  *
  * @param {{url: string}|null} ref
  * @param {string} text
  * @param {string} [cls]
+ * @param {string} [focusKey]
  * @returns {HTMLElement}
  */
-export function refLink(ref, text, cls) {
+export function refLink(ref, text, cls, focusKey) {
   let href = null;
   try {
     const url = new URL(ref === null ? "" : ref.url);
@@ -151,7 +153,7 @@ export function refLink(ref, text, cls) {
   }
   return href === null
     ? el("span", { class: cls }, text)
-    : el("a", { class: cls, href, rel: "noopener noreferrer" }, text);
+    : el("a", { class: cls, href, rel: "noopener noreferrer", "data-focus-key": focusKey }, text);
 }
 
 /**
@@ -237,7 +239,8 @@ export function showProject(state) {
   return state.params.project === null && state.blocks.projects.projects.length > 1;
 }
 
-function idOrder(a, b) {
+/** Orders ids numerically, then as text. */
+export function idOrder(a, b) {
   return Number(a) - Number(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
