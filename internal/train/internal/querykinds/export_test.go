@@ -1,0 +1,16 @@
+package querykinds
+
+import (
+	"github.com/wangzw/deepflow/internal/base/querykind"
+	"github.com/wangzw/deepflow/internal/train"
+	"github.com/wangzw/deepflow/internal/train/internal/store"
+)
+
+// The external tests, which need the migrated database, reach the kinds
+// and the cursor through these.
+
+func ProjectKind(s store.ReadRepository) querykind.Kind { return projectKind{s: s} }
+
+func ViewKind(s store.ReadRepository, r train.Reader) querykind.Kind { return viewKind{s: s, r: r} }
+
+var EncodeCursor = encodeCursor
