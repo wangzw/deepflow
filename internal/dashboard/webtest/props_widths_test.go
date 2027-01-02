@@ -172,16 +172,50 @@ const propsHeaderSpill = `[...document.querySelectorAll("#header *")].filter((e)
   e.clientWidth > 0 && getComputedStyle(e).overflowX === "visible" && e.scrollWidth > e.clientWidth + 1).map((e) =>
   e.tagName.toLowerCase() + [...e.classList].map((c) => "." + c).join(""))`
 
-// TestBrowserPropertyLongProjectName checks that in windows 1440 and 1024 px
+// propsHeaderCut lists each element of the header that cuts its content and
+// carries no title, as its tag and classes.
+const propsHeaderCut = `[...document.querySelectorAll("#header *")].filter((e) =>
+  e.clientWidth > 0 && getComputedStyle(e).overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 &&
+  (e.getAttribute("title") ?? "") === "").map((e) => e.tagName.toLowerCase() + [...e.classList].map((c) => "." + c).join(""))`
+
+// TestBrowserPropertyHeaderOneRow checks that in windows 1440 and 1024 px
 // wide, with the conversation bar open on the current view, a long project
 // name, as the name of the only project and in the project switch of two,
-// lets the page and every part of the header stay within their width and
-// leaves the top of the bar below the header however far the page scrolls.
-func TestBrowserPropertyLongProjectName(t *testing.T) {
+// and then also the notice of a lost connection, let the page and every part
+// of the header stay within their width, put a title on every part that cuts
+// its text, and leave the top of the bar below the header however far the
+// page scrolls.
+func TestBrowserPropertyHeaderOneRow(t *testing.T) {
 	fixtures := propsFixtures(t)
 	r := openProps(t, "en")
 	busy := propsFixtureAt(t, fixtures, "now/snapshot-busy.json")
 	long := strings.TrimSpace(strings.Repeat("A project with a long name ", 4))
+	measure := func() {
+		t.Helper()
+		for _, w := range []int64{1440, 1024} {
+			r.s.Resize(w, propsHeight)
+			var found propsWidthFound
+			r.s.Eval(propsWidthScan, &found)
+			var spill, cut []string
+			r.s.Eval(propsHeaderSpill, &spill)
+			r.s.Eval(propsHeaderCut, &cut)
+			if found.Page > found.Window {
+				t.Errorf("en, %s, at %d: the page is %d wide in a window of %d", r.at, w, found.Page, found.Window)
+			}
+			if found.Covered >= 1 {
+				t.Errorf("en, %s, at %d: the header, %.2f px high, covers %.2f px of the conversation bar with the page scrolled to its end",
+					r.at, w, found.Header, found.Covered)
+			}
+			if len(spill) > 0 {
+				t.Errorf("en, %s, at %d: content spills out of the header's %s", r.at, w, strings.Join(spill, ", "))
+			}
+			if len(cut) > 0 {
+				t.Errorf("en, %s, at %d: the header's %s cut their text and carry no title", r.at, w, strings.Join(cut, ", "))
+			}
+		}
+		r.s.Resize(propsWidths[0], propsHeight)
+		r.violations()
+	}
 	for _, c := range []struct {
 		what  string
 		count int
@@ -202,24 +236,11 @@ func TestBrowserPropertyLongProjectName(t *testing.T) {
 		r.settle()
 		r.enter(propsEntryNamed(t, "now"))
 		r.openBar()
-		for _, w := range []int64{1440, 1024} {
-			r.s.Resize(w, propsHeight)
-			var found propsWidthFound
-			r.s.Eval(propsWidthScan, &found)
-			var spill []string
-			r.s.Eval(propsHeaderSpill, &spill)
-			if found.Page > found.Window {
-				t.Errorf("en, %s, at %d: the page is %d wide in a window of %d", r.at, w, found.Page, found.Window)
-			}
-			if found.Covered >= 1 {
-				t.Errorf("en, %s, at %d: the header, %.2f px high, covers %.2f px of the conversation bar with the page scrolled to its end",
-					r.at, w, found.Header, found.Covered)
-			}
-			if len(spill) > 0 {
-				t.Errorf("en, %s, at %d: content spills out of the header's %s", r.at, w, strings.Join(spill, ", "))
-			}
-		}
-		r.s.Resize(propsWidths[0], propsHeight)
-		r.violations()
+		measure()
 	}
+	r.at += ", the connection lost"
+	r.s.Stream.Refuse(1000, 503)
+	r.s.Stream.Drop()
+	r.s.Wait(`document.querySelector("body > header .pill-warn") !== null`)
+	measure()
 }

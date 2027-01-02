@@ -1,10 +1,11 @@
-/* The page header: one sticky row, which wraps into more rows when the
-   window is too narrow for it; wider than 860 px, the project switch
-   narrows first and cuts long names. Its parts are told apart by element and
-   ARIA role: the name is a strong, the project switch a group holding links
-   and a select, the view tabs a navigation, the language switch a segmented
-   group, the conversation button the one button with aria-expanded. Every
-   selector starts with `body > header`, so no rule reaches a view. */
+/* The page header: one sticky row. Wider than 860 px it never wraps: the
+   project switch and the connection state narrow and cut their text, which
+   their titles hold whole; narrower, it wraps into more rows. Its parts are
+   told apart by element and ARIA role: the name is a strong, the project
+   switch a group holding links and a select, the view tabs a navigation, the
+   connection state a span or a link, the language switch a segmented group,
+   the conversation button the one button with aria-expanded. Every selector
+   starts with `body > header`, so no rule reaches a view. */
 
 body > header {
   position: sticky;
@@ -30,21 +31,30 @@ body > header {
   }
 }
 
-/* A zero basis keeps the project switch from wrapping the row; it grows to
-   its content as far as the row has room. */
+/* With a zero basis the project switch and the connection state share the
+   room the other parts leave, each growing to its content. */
 @media (width > 860px) {
-  body > header > [role="group"]:not(.segmented) {
+  body > header {
+    flex-wrap: nowrap;
+  }
+
+  body > header > :is([role="group"]:not(.segmented), a, span:not([role])) {
     flex: 1 1 0;
     min-inline-size: 0;
     max-inline-size: max-content;
   }
 }
 
-/* Only the switch without a control clips: clipping would cut a control's
+/* A part holding a control does not clip: clipping would cut the control's
    focus ring. */
-body > header > [role="group"]:not(.segmented, :has(select)) {
+body > header > :is([role="group"]:not(.segmented, :has(select)), a, span:not([role], .pill)),
+body > header > .pill > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+body > header > .pill > svg {
+  flex: none;
 }
 
 body > header > strong {

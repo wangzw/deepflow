@@ -82,18 +82,20 @@ function projects(h, list) {
   const current = h.address.project;
   const label = h.t("Project");
   if (list.length === 1) {
-    return el("span", { role: "group", "aria-label": label }, list[0].name);
+    return el("span", { role: "group", "aria-label": label, title: list[0].name }, list[0].name);
   }
   const all = [{ id: null, name: h.t("All projects") }, ...list];
   const links = list.length > 4 ? null : el("ul", null, all.map((p) => el("li", null,
     el("a", {
       href: href(h.address, { project: p.id }),
       "aria-current": p.id === current ? "true" : null,
+      title: p.name,
       [ATTR.focusKey]: `project:${p.id ?? ""}`,
       on: { click: go(h, { project: p.id }) },
     }, p.name))));
   const select = el("select", {
     "aria-label": label,
+    title: (all.find((p) => p.id === current) ?? all[0]).name,
     [ATTR.focusKey]: "project",
     on: { change: (event) => h.on.navigate({ project: event.target.value === "" ? null : event.target.value }) },
   }, all.map((p) => el("option", { value: p.id ?? "", selected: p.id === current }, p.name)));
@@ -104,14 +106,17 @@ function status(h) {
   const { connection, disconnectedSince, today } = h.state;
   const word = statusWord(h);
   if (connection === "live" && h.stale) {
-    return el("a", { href: "" }, word);
+    return el("a", { href: "", title: word }, word);
   }
   if (connection !== "disconnected" || today === "") {
-    return el("span", null, word);
+    return el("span", { title: word }, word);
   }
   const [before, after] = h.t("Cannot reach the service; the content is from {ago}", { ago: MARK }).split(MARK);
+  const ago = h.ago(el("span"), disconnectedSince);
+  // The ticker rewrites the time's text but not this title, so the title
+  // takes the full time from the time's own title.
   return el("span", { class: ["pill", "pill-warn"] }, icon("warn"),
-    el("span", null, before, h.ago(el("span"), disconnectedSince), after));
+    el("span", { title: before + ago.title + after }, before, ago, after));
 }
 
 /**
