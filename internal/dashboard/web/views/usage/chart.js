@@ -126,7 +126,7 @@ function dataTable(ctx, metric, days, values) {
     el("tbody", null, days.map((day, i) => el("tr", { "data-key": day },
       el("th", { scope: "row" }, ctx.fmt.date(day)),
       CATEGORIES.map((c) => el("td", null, valueText(ctx, metric, values[c][i]))))))),
-    ctx.t("Daily usage"));
+    ctx.t("Daily usage"), "chart");
 }
 
 /**

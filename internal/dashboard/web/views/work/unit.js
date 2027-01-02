@@ -85,8 +85,9 @@ function detail(ctx, unit) {
       ctx.t("{done} / {total}", { done: items.done, total: items.total }))),
     unit.waiting === null ? null : field(ctx, "Waiting", waiting(ctx, unit.waiting)),
     unit.dependencies.length === 0 ? null : field(ctx, "Dependencies", list("work-deps-list", unit.dependencies, (d) => dependency(ctx, d))),
-    unit.holds.length === 0 ? null : field(ctx, "Holds", list("work-holds", unit.holds, (h, i) => hold(ctx, h, `unit:${unit.id}:hold:${i}`))),
-    unit.questions.length === 0 ? null : field(ctx, "Questions", list("work-questions", unit.questions, (q, i) => question(ctx, q, `unit:${unit.id}:question:${i}`))),
+    unit.holds.length === 0 ? null : field(ctx, "Holds", list("work-holds", unit.holds, (h) => hold(ctx, h, `unit:${unit.id}:hold:${h.kind}:${h.since}`))),
+    unit.questions.length === 0 ? null : field(ctx, "Questions", list("work-questions", unit.questions,
+      (q) => question(ctx, q, `unit:${unit.id}:question:${q.by === null ? "" : q.by.id}:${q.asked_at}`))),
     unit.blocks.length === 0 ? null : field(ctx, "Blocks", list("work-blocks", unit.blocks, (b) => el("li", { class: "work-blocked" }, itemText(b)))),
     tokens === null ? null : field(ctx, "Tokens", el("ul", { class: "work-tokens" },
       [["Input", tokens.input], ["Output", tokens.output], ["Cache read", tokens.cache_read], ["Cache write", tokens.cache_write]]

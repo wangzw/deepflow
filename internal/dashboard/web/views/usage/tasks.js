@@ -105,7 +105,7 @@ export function tasksPanel(ctx, tasks) {
           el("th", { scope: "col" }, ctx.t("Tokens")),
           el("th", { scope: "col" }, ctx.t("Estimated cost")),
           el("th", { scope: "col" }, ctx.t("Units ended")))),
-        el("tbody", null, shown.map((t, i) => taskRows(ctx, t, open[i])))), ctx.t("Tasks")),
+        el("tbody", null, shown.map((t, i) => taskRows(ctx, t, open[i])))), ctx.t("Tasks"), "tasks"),
       more === 0 ? null : el("button", {
         type: "button",
         class: "more",

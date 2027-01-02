@@ -96,6 +96,130 @@ func TestBrowserPropertyFocusKeys(t *testing.T) {
 	}
 }
 
+// propsUnitLinks lists the text and data-focus-key of each link in the holds
+// and questions of unit 120's card.
+const propsUnitLinks = `[...document.querySelectorAll('.work-card[data-key="120"] :is(.work-hold, .work-question) a')].map((a) =>
+  [a.textContent, a.getAttribute("data-focus-key")])`
+
+// propsScrollBoxes lists the data-focus-key and label of each scroll box of
+// the main slot.
+const propsScrollBoxes = `[...document.querySelectorAll('#main [role="region"][tabindex="0"]')].map((box) =>
+  [box.getAttribute("data-focus-key"), box.getAttribute("aria-label")])`
+
+// TestBrowserPropertyFocusKeysStable checks that focus keys name the same
+// element across changes, so the focus the skeleton restores after a push is
+// where the user left it. On the work board, with unit 120 holding three
+// holds and three questions, the first hold's reason holding three links,
+// a push without the middle hold, the middle question and the middle link
+// leaves every remaining link with the key it had. On the usage view, every
+// scroll box keeps its key when the language changes.
+func TestBrowserPropertyFocusKeysStable(t *testing.T) {
+	fixtures := propsFixtures(t)
+	r := openProps(t, "en")
+	board := propsFixtureAt(t, fixtures, "work/snapshot-board.json")
+	link := func(name string) string { return fmt.Sprintf(`<a href="https://example.com/%s">%s</a>`, name, name) }
+	holds := []map[string]any{
+		{"kind": "halted", "reason_html": "<p>" + link("h1") + " " + link("h2") + " " + link("h3") + "</p>", "since": "2027-01-01T00:30:00Z", "by_user": false},
+		{"kind": "re-review", "reason_html": "<p>" + link("h4") + "</p>", "since": "2027-01-01T00:40:00Z", "by_user": false},
+		{"kind": "user-pause", "reason_html": "<p>" + link("h5") + "</p>", "since": "2027-01-01T00:50:00Z", "by_user": true},
+	}
+	questions := []map[string]any{
+		{"html": "<p>" + link("q1") + "</p>", "asked_at": "2027-01-01T09:00:00Z", "by": nil},
+		{"html": "<p>" + link("q2") + "</p>", "asked_at": "2027-01-01T09:10:00Z", "by": nil},
+		{"html": "<p>" + link("q3") + "</p>", "asked_at": "2027-01-01T09:20:00Z", "by": nil},
+	}
+	keys := func(holds, questions []map[string]any) map[string]string {
+		t.Helper()
+		data := eventData(t, board.path)
+		unit := propsUnit(t, data, "120")
+		unit["holds"], unit["questions"] = holds, questions
+		r.at = "work board with unit 120's holds and questions"
+		r.follow(board)
+		r.s.Eval(`void (__props.sent = __props.blocks)`, nil)
+		r.s.Stream.SendEvent("snapshot", data)
+		r.settle()
+		r.enter(propsEntryNamed(t, "work board"))
+		r.closeBar()
+		r.expandAll()
+		r.violations()
+		var pairs [][2]string
+		r.s.Eval(propsUnitLinks, &pairs)
+		found := map[string]string{}
+		for _, p := range pairs {
+			found[p[0]] = p[1]
+		}
+		return found
+	}
+	before := keys(holds, questions)
+	holds[0]["reason_html"] = "<p>" + link("h1") + " " + link("h3") + "</p>"
+	after := keys([]map[string]any{holds[0], holds[2]}, []map[string]any{questions[0], questions[2]})
+	if want := []string{"h1", "h3", "h5", "q1", "q3"}; !slices.Equal(slices.Sorted(maps.Keys(after)), want) {
+		t.Fatalf("after the push, unit 120's card holds the links %v, want %v", slices.Sorted(maps.Keys(after)), want)
+	}
+	for _, name := range slices.Sorted(maps.Keys(after)) {
+		if after[name] != before[name] {
+			t.Errorf("the link %s had the data-focus-key %q, after a push that removed the middle hold, question and link it has %q", name, before[name], after[name])
+		}
+	}
+
+	usage := propsEntryNamed(t, "usage 7 days cost")
+	for _, path := range []string{"snapshot.json", "snapshot-all.json"} {
+		r.visit(usage, propsFixtureAt(t, fixtures, path))
+		var en, zh [][2]string
+		r.s.Eval(propsScrollBoxes, &en)
+		r.choose(`body > header [data-focus-key="lang:zh"]`, "aria-pressed", "true")
+		r.s.Eval(propsScrollBoxes, &zh)
+		r.choose(`body > header [data-focus-key="lang:en"]`, "aria-pressed", "true")
+		r.violations()
+		if len(en) == 0 || len(zh) != len(en) {
+			t.Fatalf("%s: the usage view shows the scroll boxes %v in English and %v in Chinese", r.at, en, zh)
+		}
+		for i := range en {
+			if en[i][1] == zh[i][1] {
+				t.Errorf("%s: the scroll box %q keeps its English label in Chinese", r.at, en[i][1])
+			}
+			if en[i][0] != zh[i][0] {
+				t.Errorf("%s: the scroll box %q has the data-focus-key %q in English and %q in Chinese", r.at, en[i][1], en[i][0], zh[i][0])
+			}
+		}
+	}
+}
+
+// propsFixtureAt returns the fixture of fixtures at path.
+func propsFixtureAt(t *testing.T, fixtures []propsFixture, path string) propsFixture {
+	t.Helper()
+	i := slices.IndexFunc(fixtures, func(f propsFixture) bool { return f.path == path })
+	if i < 0 {
+		t.Fatalf("no snapshot fixture %s", path)
+	}
+	return fixtures[i]
+}
+
+// propsEntryNamed returns the entry of propsMatrix named name.
+func propsEntryNamed(t *testing.T, name string) propsEntry {
+	t.Helper()
+	i := slices.IndexFunc(propsMatrix, func(e propsEntry) bool { return e.name == name })
+	if i < 0 {
+		t.Fatalf("no view state %s in the matrix", name)
+	}
+	return propsMatrix[i]
+}
+
+// propsUnit returns the unit with id in the units block of a snapshot's data.
+func propsUnit(t *testing.T, data map[string]any, id string) map[string]any {
+	t.Helper()
+	blocks, _ := data["blocks"].(map[string]any)
+	units, _ := blocks["units"].(map[string]any)
+	list, _ := units["units"].([]any)
+	for _, u := range list {
+		if unit, ok := u.(map[string]any); ok && unit["id"] == id {
+			return unit
+		}
+	}
+	t.Fatalf("the snapshot has no unit %s", id)
+	return nil
+}
+
 func propsPlaces(n int) string {
 	if n == 1 {
 		return "1 place"

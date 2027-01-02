@@ -186,7 +186,7 @@ export function categoriesPanel(ctx, summary, metric) {
                 "aria-label": ctx.t(byCost ? "{category}: share of estimated cost" : "{category}: share of tokens",
                   { category: name }),
               })));
-        }))), ctx.t("Categories"))),
+        }))), ctx.t("Categories"), "categories")),
   };
 }
 

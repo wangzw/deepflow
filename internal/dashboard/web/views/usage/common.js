@@ -104,15 +104,16 @@ export function refLink(ref, focusKey) {
 /**
  * Returns the table in a box that scrolls sideways when the container is
  * narrower than the table; it takes the keyboard focus so the scrolling
- * works without a mouse. Its focus key `usage.scroll.<label>` comes from the
- * name, so each box on the page needs its own name.
+ * works without a mouse. Its focus key is `usage.scroll.<key>`, so each box
+ * on the page needs its own key.
  *
  * @param {HTMLElement} table
  * @param {string} label The name of the region.
+ * @param {string} key The same in every language.
  * @returns {HTMLElement}
  */
-export function scrollBox(table, label) {
-  return el("div", { class: "usage-scroll", role: "region", tabindex: "0", "aria-label": label, [ATTR.focusKey]: `usage.scroll.${label}` }, table);
+export function scrollBox(table, label, key) {
+  return el("div", { class: "usage-scroll", role: "region", tabindex: "0", "aria-label": label, [ATTR.focusKey]: `usage.scroll.${key}` }, table);
 }
 
 /**

@@ -171,8 +171,9 @@ export function refLink(ref, text, cls, focusKey) {
 
 /**
  * A `div` of class `work-reason` holding server HTML through
- * insertServerHTML. Its links get the focus keys `<key>:link:<n>`, so `key`
- * must be unique on the page.
+ * insertServerHTML. Its links get the focus keys `<key>:link:<n>:<href>`,
+ * `<n>` numbering the links with the same address from 1, so `key` must be
+ * unique on the page.
  *
  * @param {string} html
  * @param {string} key
@@ -180,7 +181,12 @@ export function refLink(ref, text, cls, focusKey) {
  */
 export function reasonHTML(html, key) {
   const box = insertServerHTML(el("div", { class: "work-reason" }), html);
-  box.querySelectorAll("a").forEach((a, i) => a.setAttribute("data-focus-key", `${key}:link:${i}`));
+  const seen = new Map();
+  for (const a of box.querySelectorAll("a")) {
+    const href = a.getAttribute("href");
+    seen.set(href, (seen.get(href) ?? 0) + 1);
+    a.setAttribute("data-focus-key", `${key}:link:${seen.get(href)}:${href}`);
+  }
   return box;
 }
 

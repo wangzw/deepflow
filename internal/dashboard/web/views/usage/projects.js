@@ -47,6 +47,6 @@ export function projectsPanel(ctx, service, total) {
             figures(ctx, p.total)))),
         el("tbody", { class: "usage-global" },
           row(ctx, "global", ctx.t("Global assistant sessions"), service.global_assistant)),
-        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))), ctx.t("Projects"))),
+        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))), ctx.t("Projects"), "projects")),
   };
 }

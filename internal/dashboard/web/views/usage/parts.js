@@ -51,7 +51,7 @@ export function partsPanel(ctx, project, total) {
           el("th", { scope: "col" }, ctx.t("Duration")))),
         el("tbody", null, parts.map((p) =>
           row(ctx, p.part, Object.hasOwn(PART_NAMES, p.part) ? ctx.t(PART_NAMES[p.part]) : String(p.part), p.usage))),
-        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))), ctx.t("Parts")),
+        el("tfoot", null, row(ctx, "total", ctx.t("Total"), total))), ctx.t("Parts"), "parts"),
       el("dl", { class: "usage-figures" },
         figure("tasks_ended", ctx.t("Tasks ended"), ctx.fmt.number(tasksEnded), null),
         figure("units_ended", ctx.t("Units ended"), ctx.fmt.number(unitsEnded), null)),
