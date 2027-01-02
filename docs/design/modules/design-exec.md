@@ -387,7 +387,7 @@ stateDiagram-v2
 
 符号链接和用户的条目写在容器自己的文件系统里，沙箱挂起之后不保证还在，所以由沙箱模块以 root 身份在每次启动容器之前写好：首次建立、从挂起恢复和丢失之后重建都写，`exec` 不另外补。镜像里已有这个用户编号的条目的，沙箱模块不改动它。这两项只能在建立沙箱时声明，建立之后补不上，没有它们的沙箱要重建。镜像的 `/usr/local/bin` 下已有同名的其他文件的，或镜像里已有名为 `deepflow` 而用户编号不同的用户的，镜像不能用，沙箱建不成。指明证书的变量放进每条命令的环境，证书是程序目录里的 `etc/ca-certificates.crt`。部署者要让会话和脚本步骤信任的额外证书（例如企业的根证书），加进自带的证书文件。容器里写好这些之后，再写入凭据模块投放的内容，见[投放进沙箱的内容](#投放进沙箱的内容)。
 
-自带程序不能依赖镜像里的库，静态构建。这一点在 arm64 上已经验证，在 amd64 上尚未验证。项目的镜像不需要为它们准备库和证书。自带的 `git` 用的 shell 和它的其他程序放在程序目录的 `libexec` 下，不在 `PATH` 里，镜像里的 `sh` 照常使用。这个 shell 不带 `basename`、`sed`、`uname` 这类基本命令，`git submodule` 和带 `--recurse-submodules` 的克隆要用镜像里的这些命令，镜像里没有的，这些命令失败。脚本步骤不用子模块命令；要用子模块的项目，镜像里要有这些基本命令。
+自带程序不能依赖镜像里的库，静态构建。这一点在 arm64 和 amd64 上都已验证，各在同架构的原生运行器上，由定时工作流的 `scheduled-bundle-build` 和 `scheduled-dist` 两个作业完成。项目的镜像不需要为它们准备库和证书。自带的 `git` 用的 shell 和它的其他程序放在程序目录的 `libexec` 下，不在 `PATH` 里，镜像里的 `sh` 照常使用。这个 shell 不带 `basename`、`sed`、`uname` 这类基本命令，`git submodule` 和带 `--recurse-submodules` 的克隆要用镜像里的这些命令，镜像里没有的，这些命令失败。脚本步骤不用子模块命令；要用子模块的项目，镜像里要有这些基本命令。
 
 ### 启动和防止重复
 
@@ -769,7 +769,7 @@ sequenceDiagram
 | 标准输入 | 已实现 | `internal/exec/internal/command`：同一条命令的写入和关闭逐个进行，结果分写入成功、没有写入和结果未知 |
 | 取消和超时 | 已实现 | `internal/exec/internal/command`：超时随启动请求交给沙箱模块，不带超时的请求沙箱模块不限时；排队的直接结束，启动中和运行中的请沙箱模块终止 |
 | 主克隆的串行 | 已实现 | `internal/exec/internal/command`：按登记的先后逐个启动，结果未知的占着位置，结束或确定没有启动之后启动下一个；`internal/exec/internal/startup`：服务重启之后按登记的先后接上和重发 |
-| 自带程序和它们所需的环境 | 部分实现 | `internal/exec/internal/tools`、`tools/bundle.sh`、`Makefile` 的 `dist`：声明里的用户条目、符号链接和证书的变量，自带程序的静态构建和发布时的程序目录；建立沙箱时带上它们在沙箱生命周期中接上 |
+| 自带程序和它们所需的环境 | 已实现 | `internal/exec/internal/tools`、`tools/bundle.sh`、`Makefile` 的 `dist`：声明里的用户条目、符号链接和证书的变量，自带程序的静态构建和发布时的程序目录；建立沙箱时带上它们在沙箱生命周期中接上 |
 | 脚本步骤的程序入口和 git 调用的安全规矩 | 已实现 | `cmd/deepflow-step` 的 `main`；`internal/stepkit` 的 `Main`、`Git` |
 | 投放计划的准备、应用、同步和撤掉 | 已实现 | `internal/exec/internal/cred` |
 | `git` 和平台的命令行工具使用平台的令牌 | 已实现 | `internal/exec/internal/cred`：`git` 的凭证助手、每家平台给包装用的助手程序和包装的配置；`internal/exec/cliwrap`、`cmd/deepflow-cli-wrapper`：平台的命令行工具的包装 |
