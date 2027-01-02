@@ -48,7 +48,9 @@ func LinkToTaskIssue(s *core.Snapshot, unit ids.ItemID, issue port.IssueRef) (co
 
 // dependencyMet registers a dependency or wait that became met: what it
 // asks of the architect, the holds it releases and the start an implementing
-// unit moves to.
+// unit moves to. A plan-limiting dependency on another project asks for no
+// cross-project change of its own: the plan the architect writes once all of
+// them are met covers it.
 func dependencyMet(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 	plan := applied(row(headingGeneral, textMet))
 	unit := ids.ItemID(object.ID)
@@ -67,8 +69,8 @@ func dependencyMet(s *core.Snapshot, in core.Input, object core.ObjectRef) core.
 	if isWait {
 		blocks = port.BlocksStart
 	}
-	if dv, ok := findConstraint(u, c); ok && dv.CounterpartProject != u.Ledger.Project && !stepPassed(u, state, blocks) &&
-		!queuedFor(s, u, flow.OriginCrossProjectChange, &c) {
+	if dv, ok := findConstraint(u, c); ok && blocks != port.BlocksPlan && dv.CounterpartProject != u.Ledger.Project &&
+		!stepPassed(u, state, blocks) && !queuedFor(s, u, flow.OriginCrossProjectChange, &c) {
 		plan.Flow = append(plan.Flow, queueEntry(s, u, flow.OriginCrossProjectChange, &c))
 	}
 	if !isWait && blocks == port.BlocksPlan && allMet(u.Ledger.Dependencies, port.BlocksPlan) {

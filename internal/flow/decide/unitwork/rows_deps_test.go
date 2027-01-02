@@ -154,6 +154,20 @@ func TestDependencyMetRow(t *testing.T) {
 			t.Errorf("already queued: %+v", qs)
 		}
 	})
+	t.Run("a plan-limiting counterpart in another project queues only the plan", func(t *testing.T) {
+		foreignPlan := constraint(port.ConstraintKindDependency, port.BlocksPlan, foreign, port.ConstraintValueMet)
+		s := snap(unit(flow.UnitAwaitingPlan, withConstraints(foreignPlan)))
+		qs := queueWrites(check(t, s, met(foreignPlan)))
+		if len(qs) != 1 || qs[0].Entry.Origin != flow.OriginWritePlan {
+			t.Fatalf("queue writes %+v", qs)
+		}
+		other := constraint(port.ConstraintKindDependency, port.BlocksPlan, project, port.ConstraintValueNotMet)
+		other.Dependency.Counterpart = unitB
+		s = snap(unit(flow.UnitAwaitingPlan, withConstraints(foreignPlan, other)))
+		if qs := queueWrites(check(t, s, met(foreignPlan))); len(qs) != 0 {
+			t.Errorf("with one still unmet: %+v", qs)
+		}
+	})
 	t.Run("under a halt the new plan is queued", func(t *testing.T) {
 		halt := withHold("h1", flow.HoldHalted, core.HaltAwaiting{AfterPlan: 1}.Change(), false)
 		s := snap(unit(flow.UnitImplementing, withConstraints(planDep), halt))
