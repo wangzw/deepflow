@@ -286,7 +286,7 @@ func TestOtherRowsCarriedUnit(t *testing.T) {
 	delivered.Delivered, delivered.DeliveredRun = true, newRun
 	samePlan(t, registerStart(t, r, open, in, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
 		core.EngineerItemWrite{Unit: unit, Item: item, Removed: true},
-		core.DeliveryWrite{State: delivered},
+		core.DeliveryWrite{State: delivered, Item: unit},
 	}}))
 	gone := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
 		u.Flow.Deliveries = []core.Delivery{delivered}
@@ -328,7 +328,7 @@ func TestOtherRowsCarriedDeliveredRun(t *testing.T) {
 			for _, d := range open {
 				carried = append(carried, core.CarriedItem{Kind: core.CarriedDelivery, Delivery: d.Kind, Ref: d.Ref})
 				d.Delivered, d.DeliveredRun = true, newRun
-				want = append(want, core.DeliveryWrite{State: d})
+				want = append(want, core.DeliveryWrite{State: d, Item: ids.ItemID(c.obj.ID)})
 			}
 			in := result(c.kind, c.obj, doneWith(t, core.SessionStarted{Purpose: c.purpose, Carried: carried}))
 			got := registerStart(t, r, c.in(open), in, c.obj)

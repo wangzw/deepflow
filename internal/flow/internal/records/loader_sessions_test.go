@@ -12,6 +12,8 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/core/coretest"
+	"github.com/wangzw/deepflow/internal/flow/decide"
 	"github.com/wangzw/deepflow/internal/flow/internal/records"
 	"github.com/wangzw/deepflow/internal/flow/internal/store"
 	"github.com/wangzw/deepflow/internal/flow/port"
@@ -322,5 +324,73 @@ func TestLoaderSessionsPlanVersion(t *testing.T) {
 		if got := s.Sessions[id].PlanVersion; got != want {
 			t.Errorf("Sessions[%s].PlanVersion = %d, want %d", id, got, want)
 		}
+	}
+}
+
+// startResults is the name the results of session starts are routed to.
+const startResults core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+
+// TestStartResultKeepsCarriedDeliveries checks, with the assembled rules,
+// the writer and the loader, that the words a done start of a unit's or a
+// task's session carried stay the item's after the start result's writes,
+// marked delivered to the run the start began.
+func TestStartResultKeepsCarriedDeliveries(t *testing.T) {
+	rules, err := decide.Rules()
+	if err != nil {
+		t.Fatalf("decide.Rules: %v", err)
+	}
+	for _, c := range []struct {
+		name    string
+		kind    core.ActionKind
+		purpose core.RunPurpose
+		object  core.ObjectRef
+		run     port.RunInfo
+		scope   core.Scope
+	}{
+		{
+			"unit", core.ActionStartEngineer, core.PurposeEngineerImplement, unitRef("unit-a"),
+			run("run-e1", "session-e", port.SessionKindEngineer, project, "unit-a", 2),
+			core.Scope{Units: []ids.ItemID{"unit-a"}},
+		},
+		{
+			"task", core.ActionStartArchitect, core.PurposeArchitectWork,
+			core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"},
+			run("run-t1", "session-t", port.SessionKindArchitect, project, "task-a", 2),
+			core.Scope{Tasks: []ids.ItemID{"task-a"}},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := open(t)
+			words := core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: c.run.Session}
+			r.apply(at(1), core.DeliveryWrite{State: words, Item: ids.ItemID(c.object.ID)})
+			agent := func() *porttest.Agent {
+				return sessionAgent(map[ids.SessionID]port.SessionState{c.run.Session: port.SessionStateRunning}, c.run)
+			}
+			deliveries := func(s *core.Snapshot) []core.Delivery {
+				if c.object.Kind == core.ObjectUnit {
+					return s.Units["unit-a"].Flow.Deliveries
+				}
+				return s.Tasks["task-a"].Deliveries
+			}
+			s := r.load(oneUnit(), agent(), c.scope)
+			sameJSON(t, "deliveries before the start result", deliveries(s), []core.Delivery{words})
+
+			data, err := core.EncodeSessionStarted(core.SessionStarted{
+				Session: c.run.Session, Run: c.run.ID, Purpose: c.purpose,
+				Carried: []core.CarriedItem{{Kind: core.CarriedDelivery, Delivery: words.Kind, Ref: words.Ref}},
+			})
+			if err != nil {
+				t.Fatalf("EncodeSessionStarted: %v", err)
+			}
+			ref := core.ActionRef{Kind: c.kind, Key: ids.IdempotencyKey(string(c.kind) + ":" + c.object.ID), Object: c.object}
+			in := coretest.ActionResult(project, at(3), ref, core.ActionOutcome{Status: core.StatusDone, Data: data})
+			p, err := rules.Register(s, in, core.Route{Table: core.TableOther, Input: startResults, Object: c.object})
+			if err != nil || p.Verdict != core.VerdictApply {
+				t.Fatalf("Register = %+v, %v; want a plan to apply", p, err)
+			}
+			r.apply(at(3), p.Flow...)
+			words.Delivered, words.DeliveredRun = true, c.run.ID
+			sameJSON(t, "deliveries after the start result", deliveries(r.load(oneUnit(), agent(), c.scope)), []core.Delivery{words})
+		})
 	}
 }
