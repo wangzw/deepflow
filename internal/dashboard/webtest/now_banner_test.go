@@ -134,6 +134,12 @@ func TestNowBannerClearState(t *testing.T) {
 			if class := nowAttr(p, nowBanner, "class"); !strings.Contains(class, "banner-critical") {
 				t.Errorf("banner class after the update = %q, want banner-critical", class)
 			}
+			if got := p.Text(nowBanner + ` [role="status"]`); strings.Contains(got, nowPick(lang, "Nothing needs you", "没有要你处理的事")) {
+				t.Errorf("banner after the update = %q, want no clear sentence", got)
+			}
+			if n := p.Count(nowBanner + " .now-banner-stage, " + nowBanner + " .now-banner-landing"); n != 0 {
+				t.Errorf("%d stage counts and last landing marks after the update, want none", n)
+			}
 			checkNoViolations(t, p)
 
 			q := nowModelPage(t, lang)

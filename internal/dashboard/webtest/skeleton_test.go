@@ -380,12 +380,14 @@ func TestBrowserNoRequestsWhileIdle(t *testing.T) {
 	s := OpenSkeleton(t, SkeletonOptions{Clock: true})
 	s.Stream.Send("snapshot.json")
 	waitText(s, status, "Live")
-	// Mounting the view makes the page load the fonts its text uses; the
-	// idle window starts once they are all in.
+	// Mounting the view makes the page load the two font faces its text
+	// uses, the text face and the mono face of the branch names; the idle
+	// window starts once both are in. A declared face no text uses is never
+	// loaded, so the wait counts loaded faces.
 	s.Wait(`document.querySelector('main [data-key="now-columns"]') !== null &&
 		document.body.offsetHeight > 0 &&
 		document.fonts.status === "loaded" &&
-		[...document.fonts].every((f) => f.status !== "unloaded")`)
+		[...document.fonts].filter((f) => f.status === "loaded").length >= 2`)
 
 	before := s.Requests()
 	streams := 0

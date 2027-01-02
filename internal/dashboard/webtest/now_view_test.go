@@ -404,7 +404,8 @@ func nowTracks(p *Page) []float64 {
 }
 
 // TestNowViewLayoutFollowsWidth checks the two columns and the strip at a
-// wide and a narrow content width, and that the style sheet is loaded.
+// wide and a narrow content width, in a wide window as well as a narrow one,
+// and that the style sheet is loaded.
 func TestNowViewLayoutFollowsWidth(t *testing.T) {
 	for _, lang := range nowLangs {
 		t.Run(lang, func(t *testing.T) {
@@ -425,6 +426,17 @@ func TestNowViewLayoutFollowsWidth(t *testing.T) {
 			if direction != "row" {
 				t.Errorf("wide strip direction = %q, want row", direction)
 			}
+
+			const contentWidth = `(() => { document.getElementById("harness-view").style.inlineSize = %s; return true; })()`
+			p.eval(fmt.Sprintf(contentWidth, `"900px"`), new(bool))
+			if narrow := nowTracks(p); len(narrow) != 1 {
+				t.Errorf("tracks of a 900 px content area in a 1400 px window = %v, want one", narrow)
+			}
+			p.eval(`getComputedStyle(document.querySelector(".now-strip")).flexDirection`, &direction)
+			if direction != "column" {
+				t.Errorf("strip direction in a 900 px content area of a 1400 px window = %q, want column", direction)
+			}
+			p.eval(fmt.Sprintf(contentWidth, `""`), new(bool))
 
 			p.do(chromedp.EmulateViewport(900, 900))
 			if narrow := nowTracks(p); len(narrow) != 1 {
