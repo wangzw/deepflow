@@ -1,0 +1,14 @@
+{
+  "event": "update",
+  "data": {
+    "now": "2027-01-01T10:32:00Z",
+    "today": "2027-01-01",
+    "blocks": {
+      "conversations": {
+        "conversations": [
+          {"id": "conv-7", "project": "project-a", "title": "Resume the export unit", "state": "stopped", "starting": false, "stop": "limit", "created_at": "2027-01-01T07:10:00Z", "active_at": "2027-01-01T10:31:00Z"}
+        ]
+      }
+    }
+  }
+}
