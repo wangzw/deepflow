@@ -1,0 +1,18 @@
+{
+  "event": "update",
+  "data": {
+    "now": "2027-01-01T10:35:00Z",
+    "today": "2027-01-01",
+    "blocks": {
+      "pending": {"items": [
+        {"id": "pd-30", "question_html": "<p>Should the export history keep deleted exports?</p>", "background_html": "<p>Deleted exports free disk space.</p>", "options": [{"html": "<p>Keep them for 7 days</p>"}, {"html": "<p>Drop them at once</p>"}], "recommendation_html": "<p>Keep them for 7 days.</p>", "raised_by": {"engine": false, "session": {"id": "sess-51", "kind": "architect", "item": {"id": "23", "kind": "task", "project": "project-a", "issue": {"text": "#23", "url": "https://github.com/example/project-a/issues/23"}, "title": "Show the export history"}}}, "target": {"kind": "item", "id": "80", "project": "project-a", "item": {"id": "80", "kind": "unit", "project": "project-a", "issue": {"text": "#80", "url": "https://github.com/example/project-a/issues/80"}, "title": "List past exports"}, "session": null, "title": "List past exports"}, "raised_at": "2027-01-01T10:33:00Z", "blocks": [{"id": "80", "kind": "unit", "project": "project-a", "issue": {"text": "#80", "url": "https://github.com/example/project-a/issues/80"}, "title": "List past exports"}]}
+      ]},
+      "recent": {"events": [
+        {"id": "ev-504", "kind": "pending-raised", "at": "2027-01-01T10:33:00Z", "project": "project-a", "subject": {"kind": "pending", "id": "pd-30", "project": "project-a", "item": null, "session": null, "title": "Keep deleted exports"}, "demand": null, "outcome": "", "detail_html": "<p>The architect asks about deleted exports.</p>"},
+        {"id": "ev-503", "kind": "unit-landed", "at": "2027-01-01T08:50:00Z", "project": "project-a", "subject": {"kind": "item", "id": "85", "project": "project-a", "item": {"id": "85", "kind": "unit", "project": "project-a", "issue": {"text": "#85", "url": "https://github.com/example/project-a/issues/85"}, "title": "Store export metadata"}, "session": null, "title": "Store export metadata"}, "demand": null, "outcome": "", "detail_html": ""},
+        {"id": "ev-502", "kind": "pending-answered", "at": "2027-01-01T08:10:00Z", "project": "project-a", "subject": {"kind": "pending", "id": "pd-5", "project": "project-a", "item": null, "session": null, "title": "Choose the date format"}, "demand": null, "outcome": "", "detail_html": "<p>The user chose ISO dates.</p>"},
+        {"id": "ev-501", "kind": "unit-landed", "at": "2026-12-31T16:00:00Z", "project": "project-b", "subject": {"kind": "item", "id": "86", "project": "project-b", "item": {"id": "86", "kind": "unit", "project": "project-b", "issue": {"text": "#86", "url": "https://github.com/example/project-b/issues/86"}, "title": "Pin the build image"}, "session": null, "title": "Pin the build image"}, "demand": null, "outcome": "", "detail_html": ""}
+      ]}
+    }
+  }
+}
