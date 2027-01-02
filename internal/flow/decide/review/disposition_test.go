@@ -255,6 +255,35 @@ func TestIssuesConcludedPlanChange(t *testing.T) {
 	checkItems(t, p, flow.EngineerItemIssueList, flow.EngineerItemArchitectConclusion)
 }
 
+// TestIssuesConcludedPlanChangeFailed checks that a new version answers a
+// plan disposition though the check of the same result marked it failed:
+// the change has not settled, so the hold waits for it; a failed version
+// that the current one replaced answers nothing.
+func TestIssuesConcludedPlanChangeFailed(t *testing.T) {
+	all := []port.ReviewIssue{issuePlan, issueOther}
+	failed := func(u *core.UnitView) {
+		u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateFailed})
+	}
+	p := concluded(t, returnedIssues(all, []port.ReviewIssue{issuePlan}, failed), kinds.OutcomeDisposeIssues, changePlan("p1"), reject("o1"))
+	var updates []port.UpdateHold
+	for _, w := range p.Ledger {
+		if u, ok := w.(port.UpdateHold); ok {
+			updates = append(updates, u)
+		}
+	}
+	if releases(p) || len(updates) != 1 || updates[0].Hold != holdArch || updates[0].Awaiting.Change != core.PlanChanges([]ids.ItemID{unit}) {
+		t.Errorf("ledger writes %+v, want the hold waiting for the unit's plan change", p.Ledger)
+	}
+	checkItems(t, p, flow.EngineerItemIssueList, flow.EngineerItemArchitectConclusion)
+	replaced := func(u *core.UnitView) {
+		u.Ledger.Current = 2
+		u.Ledger.Versions = []port.PlanVersion{{Version: 1, State: port.PlanVersionStateFailed}, {Version: 2, State: port.PlanVersionStateCurrent}}
+	}
+	if m := notConcluded(t, returnedIssues(all, []port.ReviewIssue{issuePlan}, replaced), kinds.OutcomeDisposeIssues, changePlan("p1"), reject("o1")); !strings.Contains(m, "p1") {
+		t.Errorf("text %q does not name the issue", m)
+	}
+}
+
 // TestIssuesConcludedWithoutCommits checks a unit without commits whose
 // engineer has not run since the submission: the approval and the end.
 func TestIssuesConcludedWithoutCommits(t *testing.T) {

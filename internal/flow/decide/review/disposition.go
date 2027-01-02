@@ -90,7 +90,7 @@ func IssuesConcluded(s *core.Snapshot, in core.Input, unit ids.ItemID, c kinds.C
 // of them changes the plan. An issue is missing when it is still in force
 // and has no disposition, when it is rejected and still in force because no
 // decision rejected it, or when it changes the plan and the unit has no new
-// version pending.
+// version that has not settled.
 func dispositions(u *core.UnitView, issues []kinds.IssueDisposition) (planChange bool, missing string) {
 	open := make(map[string]bool, len(u.Ledger.OpenIssues))
 	for _, is := range u.Ledger.OpenIssues {
@@ -121,13 +121,26 @@ func dispositions(u *core.UnitView, issues []kinds.IssueDisposition) (planChange
 		case ok && d == kinds.DispositionReject && open[id]:
 			return false, fmt.Sprintf("the issue %s is rejected but no decision rejected it", id)
 		case ok && d == kinds.DispositionPlan:
-			if !hasPendingVersion(u) {
+			if !hasNewVersion(u) {
 				return false, fmt.Sprintf("the issue %s changes the plan and the unit has no new version", id)
 			}
 			planChange = true
 		}
 	}
 	return planChange, ""
+}
+
+// hasNewVersion reports whether the unit has a plan version that has not
+// settled: a pending one, or one newer than the current version that the
+// check marked failed, such as the version the conclusion's own result
+// registered (design-flow "计划的生效").
+func hasNewVersion(u *core.UnitView) bool {
+	for _, v := range u.Ledger.Versions {
+		if v.State == port.PlanVersionStatePending || v.State == port.PlanVersionStateFailed && v.Version > u.Ledger.Current {
+			return true
+		}
+	}
+	return false
 }
 
 // handToEngineer adds the architect's conclusion for the engineer, and the
