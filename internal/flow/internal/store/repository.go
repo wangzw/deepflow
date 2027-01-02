@@ -61,6 +61,7 @@ type Processing interface {
 	Stalls(ctx context.Context, tx *gorm.DB, f StallFilter) ([]Stall, error)
 	ControlResult(ctx context.Context, tx *gorm.DB, id ids.IdempotencyKey) (ControlResult, error)
 	ControlResultsAfter(ctx context.Context, tx *gorm.DB, after int64, limit int) ([]ControlResult, int64, error)
+	ControlResults(ctx context.Context, tx *gorm.DB, f ControlResultFilter) ([]ControlResult, error)
 	ControlPosition(ctx context.Context, tx *gorm.DB) (int64, error)
 	SetPosition(ctx context.Context, tx *gorm.DB, p Position) error
 	AddInput(ctx context.Context, tx *gorm.DB, in Input) (Input, bool, error)

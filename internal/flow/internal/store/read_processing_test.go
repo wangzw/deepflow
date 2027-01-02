@@ -120,6 +120,37 @@ func checkStream[Rec any](t *testing.T, name string, read func(after int64, limi
 	}
 }
 
+// TestControlResultsFilter checks that control results are selected by
+// project, kind and finality, in position order.
+func TestControlResultsFilter(t *testing.T) {
+	tn := openTenants(t)
+	ctx, s := tn.first, newStore(t, tn.db)
+	seed(t, tn.db.WithContext(ctx),
+		&controlResultRow{ControlResult: ControlResult{ID: "res-d", Project: projectB, Kind: "cancel-unit", Final: true, Position: 4}},
+		&controlResultRow{ControlResult: ControlResult{ID: "res-a", Project: projectA, Kind: "cancel-unit", Final: true, Position: 1}},
+		&controlResultRow{ControlResult: ControlResult{ID: "res-b", Project: projectA, Kind: "cancel-unit", Position: 2}},
+		&controlResultRow{ControlResult: ControlResult{ID: "res-c", Project: projectA, Kind: "tell-session", Final: true, Position: 3}},
+		&controlResultRow{ControlResult: ControlResult{ID: "res-e", Kind: "set-policy", Final: true, Position: 5}},
+	)
+
+	id := func(c ControlResult) string { return string(c.ID) }
+	checkFilters(t, ctx, s.ControlResults, id, []filterCase[ControlResultFilter]{
+		{"every result", ControlResultFilter{}, []string{"res-a", "res-b", "res-c", "res-d", "res-e"}},
+		{"one project", ControlResultFilter{Projects: []ids.ProjectID{projectA}}, []string{"res-a", "res-b", "res-c"}},
+		{"service level", ControlResultFilter{Projects: []ids.ProjectID{""}}, []string{"res-e"}},
+		{"two projects", ControlResultFilter{Projects: []ids.ProjectID{projectB, projectA}}, []string{"res-a", "res-b", "res-c", "res-d"}},
+		{"a kind", ControlResultFilter{Kinds: []string{"cancel-unit"}}, []string{"res-a", "res-b", "res-d"}},
+		{"two kinds", ControlResultFilter{Kinds: []string{"tell-session", "set-policy"}}, []string{"res-c", "res-e"}},
+		{"final only", ControlResultFilter{FinalOnly: true}, []string{"res-a", "res-c", "res-d", "res-e"}},
+		{"project, kind and final", ControlResultFilter{Projects: []ids.ProjectID{projectA}, Kinds: []string{"cancel-unit"}, FinalOnly: true}, []string{"res-a"}},
+		{"empty project list", ControlResultFilter{Projects: []ids.ProjectID{}}, nil},
+		{"empty kind list", ControlResultFilter{Kinds: []string{}}, nil},
+	})
+	if got, err := s.ControlResults(tn.second, nil, ControlResultFilter{}); err != nil || len(got) != 0 {
+		t.Errorf("ControlResults in a tenant without rows = %+v, %v, want none", got, err)
+	}
+}
+
 // TestResultAndReplyStreams checks that control results and replies are read
 // after a position in position order, each as it is now, with the last
 // position returned, and that the largest positions are those of the tenant.

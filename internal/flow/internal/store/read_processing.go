@@ -92,6 +92,28 @@ func (s *Store) ControlResultsAfter(ctx context.Context, tx *gorm.DB, after int6
 	return out, after, nil
 }
 
+// ControlResultFilter selects control results; its lists work as
+// UnitFilter.Projects does.
+type ControlResultFilter struct {
+	Projects []ids.ProjectID
+	// Kinds keeps the results of the controls of these kinds.
+	Kinds []string
+	// FinalOnly keeps only the results whose outcome will not change.
+	FinalOnly bool
+}
+
+// ControlResults returns the control results f selects, in position order.
+func (s *Store) ControlResults(ctx context.Context, tx *gorm.DB, f ControlResultFilter) ([]ControlResult, error) {
+	return list(ctx, s, tx, "control results", func(r controlResultRow) ControlResult { return r.ControlResult },
+		func(q *gorm.DB) *gorm.DB {
+			q = in(in(q, "project_id", f.Projects), "kind", f.Kinds)
+			if f.FinalOnly {
+				q = q.Where("final = ?", true)
+			}
+			return q.Order("position")
+		})
+}
+
 // ControlPosition returns the largest control result position, 0 when there
 // is no control result.
 func (s *Store) ControlPosition(ctx context.Context, tx *gorm.DB) (int64, error) {

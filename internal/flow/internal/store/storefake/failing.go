@@ -315,6 +315,13 @@ func (w *Failing) ClearStall(ctx context.Context, tx *gorm.DB, project ids.Proje
 	return w.next.ClearStall(ctx, tx, project, key, at)
 }
 
+func (w *Failing) ControlResults(ctx context.Context, tx *gorm.DB, f store.ControlResultFilter) (r0 []store.ControlResult, err error) {
+	if err = w.hit("ControlResults"); err != nil {
+		return
+	}
+	return w.next.ControlResults(ctx, tx, f)
+}
+
 func (w *Failing) AddControlResult(ctx context.Context, tx *gorm.DB, c store.ControlResult) (r0 store.ControlResult, r1 bool, err error) {
 	if err = w.hit("AddControlResult"); err != nil {
 		return

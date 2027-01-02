@@ -235,6 +235,7 @@ func everyRead(s *Store, project ids.ProjectID) []storeRead {
 			recs, _, err := s.ControlResultsAfter(ctx, tx, 0, 10)
 			return len(recs), err
 		}},
+		{"ControlResults", func(ctx c, tx *gorm.DB) (int, error) { return count(s.ControlResults(ctx, tx, ControlResultFilter{})) }},
 		{"ControlPosition", func(ctx c, tx *gorm.DB) (int, error) { p, err := s.ControlPosition(ctx, tx); return int(p), err }},
 		{"ControlRecordsAfter", func(ctx c, tx *gorm.DB) (int, error) {
 			recs, _, err := s.ControlRecordsAfter(ctx, tx, 0, 10)

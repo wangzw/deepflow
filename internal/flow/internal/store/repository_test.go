@@ -12,7 +12,7 @@ import (
 var (
 	repositoryReads = []string{
 		"Requirements", "Grants", "Directives", "Reports", "Policies", "Pauses", "DispatchStops",
-		"Positions", "Inputs", "Input", "Stalls", "ControlResult", "ControlResultsAfter", "ControlPosition",
+		"Positions", "Inputs", "Input", "Stalls", "ControlResult", "ControlResultsAfter", "ControlResults", "ControlPosition",
 		"ControlRecordsAfter", "ControlRecordTail", "LastControlRecord",
 		"Action", "Actions", "ActionSequences", "Timers", "NextTimer",
 		"QueueItems", "Deliveries", "RepliesAfter", "ReplyPosition",
