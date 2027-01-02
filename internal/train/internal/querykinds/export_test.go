@@ -18,3 +18,7 @@ var EncodeCursor = encodeCursor
 func EntryKind(s store.ReadRepository) querykind.Kind { return entryKind{s: s} }
 
 func ReportKind(s store.ReadRepository) querykind.Kind { return reportKind{s: s} }
+
+func SegmentKind(s store.ReadRepository, r train.Reader) querykind.Kind {
+	return segmentKind{s: s, r: r}
+}
