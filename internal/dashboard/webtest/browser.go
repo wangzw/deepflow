@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
@@ -132,16 +133,7 @@ func open(t testing.TB, r roots, o Options, viewPath string) *Page {
 	}))
 	t.Cleanup(srv.Close)
 
-	// Chrome's own sandbox needs unprivileged user namespaces, which hosts
-	// such as Ubuntu 24.04 and GitHub's runners restrict; the browser loads
-	// only this server's pages.
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.UserDataDir(t.TempDir()),
-		chromedp.NoSandbox,
-	)
-	if exe := os.Getenv(browserEnv); exe != "" {
-		opts = append(opts, chromedp.ExecPath(exe))
-	}
+	opts := browserOptions(t)
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	p := &Page{t: t}
 	tabCtx, cancelTab := chromedp.NewContext(allocCtx, chromedp.WithListener(p.listen))
@@ -167,6 +159,34 @@ func open(t testing.TB, r roots, o Options, viewPath string) *Page {
 	p.do(chromedp.Navigate(srv.URL + "/harness/?" + q.Encode()))
 	p.waitMounted(viewPath)
 	return p
+}
+
+// browserOptions returns the allocator options every browser of the harness
+// starts with.
+//
+// Chrome's own sandbox needs unprivileged user namespaces, which hosts such as
+// Ubuntu 24.04 and GitHub's runners restrict; the browser loads only the
+// harness's pages.
+//
+// Chrome puts its process singleton socket in a directory under TMPDIR, and a
+// Unix socket path holds about 108 bytes, which a checkout with a deep path
+// exceeds. The browser therefore starts in its profile directory with a
+// relative TMPDIR, so the socket path stays short and every file of the
+// browser stays in the test's own temporary directory.
+func browserOptions(t testing.TB) []chromedp.ExecAllocatorOption {
+	profile := t.TempDir()
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.UserDataDir(profile),
+		chromedp.NoSandbox,
+		chromedp.ModifyCmdFunc(func(cmd *exec.Cmd) {
+			cmd.Dir = profile
+			cmd.Env = append(os.Environ(), "TMPDIR=.")
+		}),
+	)
+	if exe := os.Getenv(browserEnv); exe != "" {
+		opts = append(opts, chromedp.ExecPath(exe))
+	}
+	return opts
 }
 
 func watchViolations(ctx context.Context, tg *chromedp.Target) error {

@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -105,14 +104,7 @@ func serveWithPolicy(t testing.TB, h http.Handler, policy string) *httptest.Serv
 // the browser.
 func startBrowser(t testing.TB, allow bool, scripts ...string) *Page {
 	t.Helper()
-	// NoSandbox for the same reason as in open.
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.UserDataDir(t.TempDir()),
-		chromedp.NoSandbox,
-	)
-	if exe := os.Getenv(browserEnv); exe != "" {
-		opts = append(opts, chromedp.ExecPath(exe))
-	}
+	opts := browserOptions(t)
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	p := &Page{t: t}
 	tabCtx, cancelTab := chromedp.NewContext(allocCtx, chromedp.WithListener(p.listen))
