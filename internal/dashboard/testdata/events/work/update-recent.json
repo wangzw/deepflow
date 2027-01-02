@@ -1,0 +1,10 @@
+{
+  "event": "update",
+  "data": {
+    "now": "2027-01-01T10:31:30Z",
+    "today": "2027-01-01",
+    "blocks": {
+      "recent": {"events": [{"id": "ev-306", "kind": "control-not-applied", "at": "2027-01-01T10:31:00Z", "project": "project-a", "subject": null, "demand": null, "outcome": "resume", "detail_html": "<p>The unit was not held.</p>"}]}
+    }
+  }
+}

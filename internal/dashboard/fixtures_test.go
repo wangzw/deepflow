@@ -283,6 +283,8 @@ var streamSnapshots = map[string]string{
 	"testdata/events/usage/tasks-many.json": "testdata/events/snapshot.json",
 
 	"testdata/events/usage/no-issue-back-filled.json": "testdata/events/snapshot.json",
+
+	"testdata/events/work/update-deps.json": "testdata/events/work/snapshot-deps.json",
 }
 
 // checkStream fails for a block of a fixture that does not fit the stream's
