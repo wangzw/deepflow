@@ -517,7 +517,7 @@ stateDiagram-v2
 
 页面分骨架和视图两层。骨架负责 SSE 连接和重连、推来的状态、地址里的参数、页头、局部更新，以及每秒更新时间文字的那一个计时器；当前、工作和用量三个视图和对话栏只按推来的状态构建各自的面板，不发请求，不设计时器，新建对话、说话、丢弃和取更早的内容都经骨架提供的函数发出。视图之间不互相引用，各自带着自己的文字和样式。
 
-会话写的 Markdown 由服务端渲染成 HTML，页面只经一个函数插入，只留段落、列表、引用、代码、强调和 `http`、`https` 的链接。列表最多两层，引用一层；标题当作段落，段落里的单个换行照样换行；其余写法，包括更深的嵌套、图片、别的协议的链接和原文里的 HTML，照原文作为文字显示。先给地址起名字、再按名字引用的链接和直接写出地址的一样处理，定义名字的那一行或几行不显示。其余来自外部的文字，包括 issue、评论和提交说明，一律作为文本节点插入，只当作文字展示。
+会话写的 Markdown 由服务端渲染成 HTML，页面只经一个函数插入，只留段落、列表、引用、代码、强调和 `http`、`https` 的链接。列表最多两层，引用一层；标题当作段落，段落里的单个换行照样换行；其余写法，包括更深的嵌套、图片、别的协议的链接和原文里的 HTML，照原文作为文字显示。先给地址起名字、再按名字引用的链接和直接写出地址的一样处理，定义名字的那一行或几行不显示。一次渲染写出的链接地址合计不超过原文字节数的 8 倍，超出之后的链接照原文作为文字显示。其余来自外部的文字，包括 issue、评论和提交说明，一律作为文本节点插入，只当作文字展示。
 
 ### 保持的性质和验证
 
@@ -562,14 +562,15 @@ SSE 连接只用 speed 的 SSE 写入，不用它的消息中心，因为消息�
 | 能力 | 状态 | 代码 |
 |---|---|---|
 | 静态文件 | 已实现 | `internal/dashboard/static.go`：页面文件嵌进二进制，入口文档带着页面文件的版本，内容安全策略和响应头的中间件；`internal/host/browserpage.go`：交给 speed 的 `webui`，由它在浏览器的监听上页面所在的端点提供，中间件登记在浏览器的两个端点上 |
-| 页面骨架 | 部分实现 | `internal/dashboard/web/` 的 `index.html`、`css/`、`fonts/` 和 `skeleton/`：推来的状态的合并，按面板的局部更新和回滚，页头，地址里的参数，中英文的词表和时间文字，每秒更新时间文字的计时器，视图模块的装载。三个视图和对话栏由各自的单元提供，挂到监听上由模块装配完成 |
-| SSE 连接和推送 | 部分实现 | `internal/dashboard` |
-| 块的读取 | 部分实现 | `internal/dashboard/block_*.go`：各块的读取，以及把下层的对象换成页面上的名称；由模块装配接上下层模块 |
-| 断线重连 | 部分实现 | `internal/dashboard/web/skeleton/connection.js`：页面自管的 SSE 连接，按 1、2、5、10 秒重试，60 秒没有事件当作已断开，页面隐藏时断开，换项目或换对话时重建；对话各条和正在回复的文字的合并在 `state.js`。服务端的推送由“SSE 连接和推送”提供 |
-| 当前视图 | 部分实现 | `internal/dashboard/web/views/now.js` 和 `internal/dashboard/web/views/now/`：状态横幅、流转条、停止派发、待定事项、异常、需求和报告的进展、已开工和在等的单元、合并列车摘要、最近动态各面板，由页面骨架载入。各块的内容由“块的读取”提供，挂到监听上由模块装配完成 |
-| 工作视图 | 部分实现 | `internal/dashboard/web/views/work.js` |
-| 用量视图 | 部分实现 | `internal/dashboard/web/views/usage.js` 和 `usage/`：合计、类别、项目表、各部分、任务和单元、折线；由骨架载入，用量块由读取它的单元提供，装配在别的单元 |
-| 对话栏 | 部分实现 | `internal/dashboard/web/views/chat.js` 和 `internal/dashboard/web/views/chat/`：列表和新建、各种内容和“更早的”、正在回复和助理会话的状态、输入框和重试、丢弃、从面板带来的文字；由页面骨架挂载，模块装配接上之后可用 |
-| 对话的 HTTP 接口和事件 | 部分实现 | `internal/dashboard` |
-| Markdown 的渲染 | 部分实现 | `internal/dashboard` |
-| 中英文界面 | 部分实现 | `internal/dashboard/web/skeleton/i18n.js` 和 `messages.js`：语言的选择和保存，骨架自己的中英文词表，各视图的词表按视图分开查找；`format.js` 和 `timetext.js`：两种语言里数字和时间的写法。各视图的文字由视图的单元提供 |
+| 页面骨架 | 已实现 | `internal/dashboard/web/` 的 `index.html`、`css/`、`fonts/` 和 `skeleton/`：推来的状态的合并，按面板的局部更新和回滚，页头，地址里的参数，中英文的词表和时间文字，每秒更新时间文字的计时器，视图模块的装载 |
+| SSE 连接和推送 | 已实现 | `internal/dashboard/stream_*.go`：事件流的路由，各 `project` 共用的读出结果，每个连接的推送和写时限 |
+| 块的读取 | 部分实现 | `internal/dashboard/block_*.go`：各块的读取，以及把下层的对象换成页面上的名称；`internal/dashboard/assembly/`：对各下层模块的适配。最近动态里还没有报告有了结论的一条，`flow` 还没有给出报告得出结论的时刻 |
+| 模块装配 | 已实现 | `internal/dashboard/assemble.go`：由对下层模块的适配造出十个块的读取、对话和事件流，给出全部路由；`internal/dashboard/assembly/module.go`：模块的描述，`openapi/dashboard.json` 是这些路由的 OpenAPI 片段；`internal/host/wire_dashboard.go`：路由挂在浏览器的监听上接口所在的端点 |
+| 断线重连 | 已实现 | `internal/dashboard/web/skeleton/connection.js`：页面自管的 SSE 连接，按 1、2、5、10 秒重试，60 秒没有事件当作已断开，页面隐藏时断开，换项目或换对话时重建；对话各条和正在回复的文字的合并在 `state.js` |
+| 当前视图 | 已实现 | `internal/dashboard/web/views/now.js` 和 `internal/dashboard/web/views/now/`：状态横幅、流转条、停止派发、待定事项、异常、需求和报告的进展、已开工和在等的单元、合并列车摘要、最近动态各面板，由页面骨架载入 |
+| 工作视图 | 已实现 | `internal/dashboard/web/views/work.js` 和 `internal/dashboard/web/views/work/`：看板和依赖两种布局，合并列车面板，单元展开后的内容，由页面骨架载入 |
+| 用量视图 | 已实现 | `internal/dashboard/web/views/usage.js` 和 `usage/`：合计、类别、项目表、各部分、任务和单元、折线，由页面骨架载入 |
+| 对话栏 | 已实现 | `internal/dashboard/web/views/chat.js` 和 `internal/dashboard/web/views/chat/`：列表和新建、各种内容和“更早的”、正在回复和助理会话的状态、输入框和重试、丢弃、从面板带来的文字，由页面骨架挂载 |
+| 对话的 HTTP 接口和事件 | 已实现 | `internal/dashboard/conversation_*.go`：新建、取更早的内容、说话和丢弃四个接口，打开着的对话推送的各条和正在回复的文字 |
+| Markdown 的渲染 | 已实现 | `internal/dashboard/markdown.go` |
+| 中英文界面 | 已实现 | `internal/dashboard/web/skeleton/i18n.js` 和 `messages.js`：语言的选择和保存，骨架自己的中英文词表，各视图的词表按视图分开查找；`format.js` 和 `timetext.js`：两种语言里数字和时间的写法 |

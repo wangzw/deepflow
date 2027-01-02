@@ -11,6 +11,7 @@ import (
 	"github.com/vislake/speed/pkg/sandbox/docker"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/dashboard"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/intake"
@@ -42,6 +43,7 @@ type wireInput struct {
 // wiring lists the business modules in the architecture's module order, from
 // top to bottom.
 var wiring = []wiringEntry{
+	{module: dashboard.ModuleName, build: wireDashboard},
 	{module: intake.ModuleName, build: wireIntake},
 	{module: stats.ModuleName, build: wireStats},
 	{module: reconcile.ModuleName, build: wireReconcile},
