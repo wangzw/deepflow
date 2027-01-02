@@ -14,3 +14,7 @@ func ProjectKind(s store.ReadRepository) querykind.Kind { return projectKind{s: 
 func ViewKind(s store.ReadRepository, r train.Reader) querykind.Kind { return viewKind{s: s, r: r} }
 
 var EncodeCursor = encodeCursor
+
+func EntryKind(s store.ReadRepository) querykind.Kind { return entryKind{s: s} }
+
+func ReportKind(s store.ReadRepository) querykind.Kind { return reportKind{s: s} }
