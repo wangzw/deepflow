@@ -3,7 +3,8 @@
    container `main` the views' container queries name; the bar is a flex
    column filling the height below the header with min-height 0. In a window
    too narrow for both, the open bar takes the whole width and the main slot
-   is hidden. */
+   is hidden; the page is then as high as the window, so the bar fills the
+   grid row below the header however many rows the header wraps into. */
 
 body {
   display: grid;
@@ -38,9 +39,14 @@ body > aside {
 }
 
 @media (max-width: 860px) {
+  body:has(> aside:not([hidden])) {
+    block-size: 100vh;
+  }
+
   body > aside {
     grid-column: 1 / -1;
     inline-size: auto;
+    block-size: auto;
     border-inline-start: 0;
   }
 
