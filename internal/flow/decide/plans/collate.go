@@ -274,9 +274,10 @@ func ConcludeMatter(s *core.Snapshot, in core.Input, entry core.QueueEntry) ([]p
 				continue
 			}
 			if i, ok := written[b.Batch.No]; ok {
-				prev := w.flow[i].(core.BatchWrite)
-				prev.Batch = without(prev.Batch, u)
-				w.flow[i] = prev
+				if prev, ok := w.flow[i].(core.BatchWrite); ok {
+					prev.Batch = without(prev.Batch, u)
+					w.flow[i] = prev
+				}
 				continue
 			}
 			written[b.Batch.No] = len(w.flow)

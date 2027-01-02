@@ -628,11 +628,11 @@ func TestConcludeMatter(t *testing.T) {
 			Members: []flow.BatchUnit{member(unitA, 2), member(unitB, 2), member(unitC, 1)},
 			Notes:   []core.MemberNote{depth(unitA, 1), depth(unitB, 1), depth(unitC, 1)},
 		}
-		s := coretest.NewSnapshot(project, now,
+		sharing := coretest.NewSnapshot(project, now,
 			coretest.WithUnit(unitA, flow.UnitImplementing, kept), coretest.WithUnit(unitB, flow.UnitImplementing, kept),
 			coretest.WithUnit(unitC, flow.UnitPlanPending), coretest.WithBatch(b))
-		in := coretest.Run(project, now, run, session, "", &kinds.ArchitectResult{KeepPlans: []ids.ItemID{unitA, unitB}})
-		_, flows, _ := ConcludeMatter(s, in, core.QueueEntry{No: 9, Origin: flow.OriginPlanCheckFailed, Units: []ids.ItemID{unitA, unitB}})
+		keep := coretest.Run(project, now, run, session, "", &kinds.ArchitectResult{KeepPlans: []ids.ItemID{unitA, unitB}})
+		_, flows, _ := ConcludeMatter(sharing, keep, core.QueueEntry{No: 9, Origin: flow.OriginPlanCheckFailed, Units: []ids.ItemID{unitA, unitB}})
 		left := b
 		left.Members, left.Notes = []flow.BatchUnit{member(unitC, 1)}, []core.MemberNote{depth(unitC, 1)}
 		if bs := batchWrites(flows); !reflect.DeepEqual(bs, []core.BatchWrite{{Batch: left}}) {
