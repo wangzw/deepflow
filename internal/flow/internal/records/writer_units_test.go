@@ -135,9 +135,10 @@ func TestWriteDeliveryItem(t *testing.T) {
 	}
 }
 
-// TestWriteEngineRecordRevisit checks that an engine record's revisit is
-// stored with the record, is replaced or dropped by the next write of the
-// record, and goes with the record at the unit's end.
+// TestWriteEngineRecordRevisit checks that an engine record's revisit and
+// concluded review session are stored with the record, are replaced or
+// dropped by the next write of the record, and go with the record at the
+// unit's end.
 func TestWriteEngineRecordRevisit(t *testing.T) {
 	r := open(t)
 	revisit := core.Revisit{
@@ -151,16 +152,17 @@ func TestWriteEngineRecordRevisit(t *testing.T) {
 		}
 		return recs
 	}
-	r.apply(at(1), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2, Revisit: &revisit}})
+	r.apply(at(1), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2, Revisit: &revisit, Concluded: "session-a"}})
 	same(t, "unit records", stored(), nil, store.UnitRecord{
 		Project: project, Unit: "unit-a", HandedPlanVersion: 2, UpdatedAt: at(1),
 		Revisit: &store.Revisit{
 			Key: "revisit/unit-a", At: at(9), Run: "run-a", Submission: "submission-a",
 			Resumes: 2, First: at(5), Pending: "pending-a",
 		},
+		Concluded: "session-a",
 	})
 	r.apply(at(2), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{HandedPlanVersion: 2}})
-	same(t, "unit records without the revisit", stored(), nil,
+	same(t, "unit records without the revisit and the concluded session", stored(), nil,
 		store.UnitRecord{Project: project, Unit: "unit-a", HandedPlanVersion: 2, UpdatedAt: at(2)})
 	r.apply(at(3), core.EngineRecordWrite{Unit: "unit-a", Record: core.EngineRecord{Revisit: &revisit}},
 		core.EngineRecordWrite{Unit: "unit-a", Ended: true})

@@ -50,6 +50,33 @@ func placeHold(s *core.Snapshot, unit ids.ItemID, reason flow.HoldReason, mark c
 	return f
 }
 
+// concluded returns s with the unit's engine record naming session as the
+// review session whose conclusion the engine processed, adopted or
+// discarded, so that no review resumes it (design-flow "启动、恢复和结束会话").
+// A rule processing a conclusion builds its writes from it and ends with
+// keepConcluded.
+func concluded(s *core.Snapshot, unit ids.ItemID, session ids.SessionID) *core.Snapshot {
+	u := *s.Units[unit]
+	u.Flow.Engine.Concluded = session
+	c := *s
+	c.Units = maps.Clone(s.Units)
+	c.Units[unit] = &u
+	return &c
+}
+
+// keepConcluded appends to p the write of the unit's engine record in s,
+// unless a bound write of p writes the record already: the bound flow writes
+// of a conclusion's plan are the marks of the holds it places, each a whole
+// record built from s.
+func keepConcluded(s *core.Snapshot, unit ids.ItemID, p *core.Plan) {
+	for _, b := range p.Bound {
+		if b.Flow != nil {
+			return
+		}
+	}
+	p.Flow = append(p.Flow, core.EngineRecordWrite{Unit: unit, Record: s.Units[unit].Flow.Engine})
+}
+
 func queueEntry(task ids.ItemID, origin flow.QueueOrigin, unit ids.ItemID, at time.Time) core.FlowWrite {
 	return core.QueueWrite{Task: task, Entry: core.QueueEntry{Origin: origin, Units: []ids.ItemID{unit}, Since: at}}
 }

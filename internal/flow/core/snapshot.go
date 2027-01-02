@@ -198,6 +198,10 @@ type EngineRecord struct {
 	// Revisit is the look the engineer last wrote and the count of
 	// scheduled resumes, nil when there is neither (单元的引擎记录).
 	Revisit *Revisit
+	// Concluded is the review session whose conclusion the engine processed
+	// last, empty when none; a review never resumes it, though its end may
+	// not have been done yet (单元的引擎记录).
+	Concluded ids.SessionID
 }
 
 // WithheldCredentials are the credential names of one plan version that were

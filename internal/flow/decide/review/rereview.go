@@ -12,37 +12,39 @@ import (
 // reReviewed is the rule of 重审的结论 for a unit with an approval. The
 // conclusion counts only while the unit holds the re-review and the engineer
 // compared the current plan version; otherwise the session ends and the next
-// step compares or re-reviews again.
+// step compares or re-reviews again, in a new session: either way the
+// session is recorded as concluded.
 func reReviewed(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	run, ok := in.Payload.(core.RunInput)
 	unit := ids.ItemID(o.ID)
-	u := s.Units[unit]
-	if !ok || u == nil {
+	if !ok || s.Units[unit] == nil {
 		return stall(rowReReview, "the input is not the end of a re-review run about a unit the snapshot holds")
 	}
+	s = concluded(s, unit, run.Session)
+	u := s.Units[unit]
 	p := core.Plan{
 		Row:     rowReReview,
 		Verdict: core.VerdictApply,
 		Actions: []core.Action{core.EndSessionAction(s.Project, run.Session)},
 	}
 	hold, held := openHold(u, flow.HoldAwaitingReReview)
-	if !held || u.Flow.Engine.HandedPlanVersion != u.Ledger.Current || run.Submission != u.Ledger.ValidSubmission {
-		return p
+	if held && u.Flow.Engine.HandedPlanVersion == u.Ledger.Current && run.Submission == u.Ledger.ValidSubmission {
+		release := releaseHold(hold, engineBy(run.Run, "the re-review concluded"))
+		switch r := run.Result.(type) {
+		case *kinds.ReviewerRereviewPass:
+			p.Ledger = append(p.Ledger,
+				port.RepointSubmission{
+					Submission: run.Submission, PlanVersion: u.Ledger.Current,
+					By: runBy(run.Run, "the re-review passed the submission for the current plan"),
+				},
+				release)
+		case *kinds.ReviewerRereviewReturn:
+			reReturned(s, u, unit, run, r.Issues, release, &p)
+		default:
+			return stall(rowReReview, "the result of the re-review run is neither a pass nor a return")
+		}
 	}
-	release := releaseHold(hold, engineBy(run.Run, "the re-review concluded"))
-	switch r := run.Result.(type) {
-	case *kinds.ReviewerRereviewPass:
-		p.Ledger = append(p.Ledger,
-			port.RepointSubmission{
-				Submission: run.Submission, PlanVersion: u.Ledger.Current,
-				By: runBy(run.Run, "the re-review passed the submission for the current plan"),
-			},
-			release)
-	case *kinds.ReviewerRereviewReturn:
-		reReturned(s, u, unit, run, r.Issues, release, &p)
-	default:
-		return stall(rowReReview, "the result of the re-review run is neither a pass nor a return")
-	}
+	keepConcluded(s, unit, &p)
 	return p
 }
 

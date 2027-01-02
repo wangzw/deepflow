@@ -179,8 +179,8 @@ func TestUnitRecordAndHoldMarks(t *testing.T) {
 }
 
 // TestUnitRecordRevisitRoundTrip checks that a unit record written with a
-// revisit reads back equal, that one written without reads back without, and
-// that replacing the record replaces the revisit.
+// revisit and a concluded review session reads back equal, that one written
+// without reads back without, and that replacing the record replaces them.
 func TestUnitRecordRevisitRoundTrip(t *testing.T) {
 	tn := openTenants(t)
 	s := newSeqStore(t, tn.db)
@@ -190,9 +190,11 @@ func TestUnitRecordRevisitRoundTrip(t *testing.T) {
 		Key: "revisit/unit-d", At: at(9), Run: "run-a", Submission: "sub-a",
 		Resumes: 2, First: at(5), Pending: "pending-a",
 	}
+	looked.Concluded = "session-a"
 	looked.UpdatedAt = at(2)
 	taken := looked
 	taken.Revisit = &Revisit{Run: "run-a", Submission: "sub-a", Resumes: 3, First: at(5)}
+	taken.Concluded = "session-b"
 	taken.UpdatedAt = at(3)
 	for _, want := range []UnitRecord{plain, looked, taken, plain} {
 		if err := putIn(tn.first, s, s.PutUnitRecord, want); err != nil {

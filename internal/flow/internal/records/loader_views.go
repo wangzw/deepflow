@@ -34,7 +34,7 @@ func (r *reading) unitRecords() error {
 	}
 	for _, rec := range recs {
 		e := &r.s.Units[rec.Unit].Flow.Engine
-		e.HandedPlanVersion, e.UrgentBranch = rec.HandedPlanVersion, rec.UrgentBranch
+		e.HandedPlanVersion, e.UrgentBranch, e.Concluded = rec.HandedPlanVersion, rec.UrgentBranch, rec.Concluded
 		if p := rec.PendingReturn; p != nil {
 			e.PendingReturn = &core.PendingReturn{Kind: kinds.Name(p.Kind), Run: p.Run, At: p.At}
 		}

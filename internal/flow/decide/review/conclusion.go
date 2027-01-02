@@ -10,46 +10,52 @@ import (
 )
 
 // conclude is the rule of 评审的结论 for a unit in review. Whatever the
-// conclusion, the review session ends.
+// conclusion, the review session ends and is recorded as concluded.
 func conclude(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	run, ok := in.Payload.(core.RunInput)
 	unit := ids.ItemID(o.ID)
-	u := s.Units[unit]
-	if !ok || u == nil {
+	if !ok || s.Units[unit] == nil {
 		return stall(rowConclusion, "the input is not the end of a review run about a unit the snapshot holds")
 	}
+	s = concluded(s, unit, run.Session)
+	u := s.Units[unit]
 	p := core.Plan{
 		Row:     rowConclusion,
 		Verdict: core.VerdictApply,
 		Actions: []core.Action{core.EndSessionAction(s.Project, run.Session)},
 	}
-	if run.Submission != u.Ledger.ValidSubmission {
-		return p
+	if run.Submission == u.Ledger.ValidSubmission {
+		switch r := run.Result.(type) {
+		case *kinds.ReviewerApprove:
+			approve(s, u, unit, run, &p)
+		case *kinds.ReviewerReturn:
+			returned(s, u, unit, run, r.Issues, &p)
+		default:
+			return stall(rowConclusion, "the result of the review run is neither an approval nor a return")
+		}
 	}
-	switch r := run.Result.(type) {
-	case *kinds.ReviewerApprove:
-		approve(s, u, unit, run, &p)
-	case *kinds.ReviewerReturn:
-		returned(s, u, unit, run, r.Issues, &p)
-	default:
-		return stall(rowConclusion, "the result of the review run is neither an approval nor a return")
-	}
+	keepConcluded(s, unit, &p)
 	return p
 }
 
 // endSessionOnly is the rule of a conclusion that arrives when the
 // submission is no longer in review: it is discarded, and the session that
-// judged it ends.
-func endSessionOnly(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
+// judged it ends and, while the unit has not ended, is recorded as
+// concluded.
+func endSessionOnly(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	run, ok := in.Payload.(core.RunInput)
 	if !ok {
 		return stall(rowLate, "the input is not the end of a review run")
 	}
-	return core.Plan{
+	p := core.Plan{
 		Row:     rowLate,
 		Verdict: core.VerdictApply,
 		Actions: []core.Action{core.EndSessionAction(s.Project, run.Session)},
 	}
+	if unit := ids.ItemID(o.ID); s.Units[unit] != nil && !s.Units[unit].Ledger.Status.Ended() {
+		keepConcluded(concluded(s, unit, run.Session), unit, &p)
+	}
+	return p
 }
 
 func approve(s *core.Snapshot, u *core.UnitView, unit ids.ItemID, run core.RunInput, p *core.Plan) {

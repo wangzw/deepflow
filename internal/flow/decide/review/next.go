@@ -81,10 +81,11 @@ func waitAt(o core.ObjectRef, row string, why core.WaitReason) core.Next {
 
 // startReview returns the step that starts the review session of purpose for
 // the unit's valid submission, resuming the reviewer session that has not
-// ended.
+// ended unless the engine processed its conclusion: that session is to end,
+// and the review starts a new one.
 func startReview(s *core.Snapshot, o core.ObjectRef, u *core.UnitView, purpose core.RunPurpose, version int, row string) core.Next {
 	brief := core.SessionBrief{Purpose: purpose, Submission: u.Ledger.ValidSubmission, PlanVersion: version}
-	if id, _, ok := s.SessionOf(o, port.SessionKindReviewer); ok {
+	if id, _, ok := s.SessionOf(o, port.SessionKindReviewer); ok && id != u.Flow.Engine.Concluded {
 		brief.Session = id
 	}
 	return startSession(s, o, u, core.ActionStartReview, row, u.Ledger.ValidSubmission, brief)

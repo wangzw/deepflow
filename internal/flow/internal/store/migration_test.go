@@ -233,8 +233,9 @@ func TestMigration0005KeepsRowsWithoutIDs(t *testing.T) {
 }
 
 // TestMigrationUnitRevisit checks that migration 0008, applied to a database
-// holding unit records, leaves each record without a revisit, that a record
-// then stores one, and that the columns are those of a fresh database.
+// holding unit records, leaves each record without a revisit and without a
+// concluded review session, that a record then stores both, and that the
+// columns are those of a fresh database.
 func TestMigrationUnitRevisit(t *testing.T) {
 	const file = "0008_unit_revisit.sql"
 	handle := openBefore(t, file)
@@ -247,16 +248,17 @@ func TestMigrationUnitRevisit(t *testing.T) {
 
 	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))
 	var rows []unitRecordRow
-	if err := h.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Revisit != nil || rows[0].HandedPlanVersion != 2 {
-		t.Fatalf("unit records: %+v, %v; want the one stored before, without a revisit", rows, err)
+	if err := h.Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].Revisit != nil || rows[0].Concluded != "" || rows[0].HandedPlanVersion != 2 {
+		t.Fatalf("unit records: %+v, %v; want the one stored before, without a revisit or a concluded session", rows, err)
 	}
 	rows[0].Revisit = &Revisit{Key: "revisit/unit-a", At: at(2), Resumes: 1}
+	rows[0].Concluded = "session-a"
 	if err := h.Save(&rows[0]).Error; err != nil {
-		t.Fatalf("saving a revisit: %v", err)
+		t.Fatalf("saving a revisit and a concluded session: %v", err)
 	}
 	var again []unitRecordRow
-	if err := h.Find(&again).Error; err != nil || len(again) != 1 || !sameRecord(again[0].Revisit, rows[0].Revisit) {
-		t.Errorf("unit records after: %+v, %v; want the revisit back", again, err)
+	if err := h.Find(&again).Error; err != nil || len(again) != 1 || !sameRecord(again[0].Revisit, rows[0].Revisit) || again[0].Concluded != "session-a" {
+		t.Errorf("unit records after: %+v, %v; want the revisit and the concluded session back", again, err)
 	}
 	if got, want := flowColumns(t, handle), flowColumns(t, storetest.Open(t)); !slices.Equal(got, want) {
 		t.Errorf("columns after the migration:\n%q\nwant those of a fresh database:\n%q", got, want)

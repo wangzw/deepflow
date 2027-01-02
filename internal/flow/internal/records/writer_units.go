@@ -162,7 +162,7 @@ func (a *applier) engineRecord(w core.EngineRecordWrite) error {
 	r := w.Record
 	rec := store.UnitRecord{
 		Project: a.project, Unit: w.Unit, HandedPlanVersion: r.HandedPlanVersion,
-		UrgentBranch: r.UrgentBranch, UpdatedAt: a.at,
+		UrgentBranch: r.UrgentBranch, Concluded: r.Concluded, UpdatedAt: a.at,
 	}
 	if p := r.PendingReturn; p != nil {
 		rec.PendingReturn = &store.PendingReturn{Kind: string(p.Kind), Run: p.Run, At: p.At}

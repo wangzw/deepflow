@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/wangzw/deepflow/internal/agent/results/kinds"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
@@ -125,6 +127,136 @@ func TestNextStartReview(t *testing.T) {
 	if b := checkStart(t, s, n, core.ActionStartReview, rowNextReview, core.PurposeReview, staleVersion); b.Session != reviewer {
 		t.Errorf("session %q, want the reviewer session that has not ended", b.Session)
 	}
+}
+
+// withReviewer adds to s the reviewer session id, not ended, whose run ended
+// at now plus ago with outcome kind.
+func withReviewer(s *core.Snapshot, id ids.SessionID, run ids.RunID, ago time.Duration, kind port.OutcomeKind) *core.Snapshot {
+	coretest.WithSession(id, port.SessionKindReviewer, unitRef)(s)
+	coretest.WithSessionRun(id, run, func(r *core.RunView) {
+		r.StartedAt, r.Ended = now.Add(ago), true
+		r.Outcome = &port.Outcome{Kind: kind}
+	})(s)
+	return s
+}
+
+// judged adds to s the reviewer session of the conclusions, not ended, whose
+// run ended with a valid result.
+func judged(s *core.Snapshot) *core.Snapshot {
+	return withReviewer(s, session, runID, -time.Hour, port.OutcomeValidResult)
+}
+
+// applyRecord puts into s the unit's engine record as the plan leaves it.
+func applyRecord(t *testing.T, s *core.Snapshot, p core.Plan) {
+	t.Helper()
+	_, flows := resolve(t, p)
+	for _, w := range flows {
+		if e, ok := w.(core.EngineRecordWrite); ok && e.Unit == unit {
+			s.Units[unit].Flow.Engine = e.Record
+		}
+	}
+}
+
+// TestNextReviewAfterConclusion checks that once the engine processed a
+// review's conclusion, adopted or discarded, the next review starts a new
+// session instead of resuming the one that judged, whose end may not have
+// been done yet.
+func TestNextReviewAfterConclusion(t *testing.T) {
+	resubmitted := func(u *core.UnitView) {
+		u.Ledger.Submissions = append(u.Ledger.Submissions, port.Submission{
+			ID: other, PlanVersion: planVersion, Commits: &port.CommitRange{Base: "a", Tip: "c"},
+		})
+		u.Ledger.ValidSubmission = other
+	}
+	for _, tc := range []struct {
+		name    string
+		before  *core.Snapshot
+		table   core.TableInput
+		in      core.Input
+		row     string
+		after   func() *core.Snapshot
+		next    string
+		purpose core.RunPurpose
+		version int
+	}{
+		{
+			name:   "discarded for another submission",
+			before: judged(inReview(3, newPlan(planVersion))), table: "评审的结论", row: rowOwn,
+			in:   coretest.Run(project, now, runID, session, other, &kinds.ReviewerApprove{Submission: other}),
+			next: rowNextReview, purpose: core.PurposeReview, version: staleVersion,
+		},
+		{
+			name:   "late",
+			before: judged(onApproval(flow.UnitApproved, 3)), table: "评审的结论", in: approval(), row: rowLate,
+			next: rowNextReReview, purpose: core.PurposeReReview, version: planVersion,
+		},
+		{
+			name:   "re-review of another submission",
+			before: judged(onApproval(flow.UnitApproved, 3, func(u *core.UnitView) { u.Ledger.ValidSubmission = other })),
+			table:  rereviewInput, in: rereviewPass(), row: rowReReview,
+			next: rowNextReReview, purpose: core.PurposeReReview, version: planVersion,
+		},
+		{
+			name:   "approved, then the new plan compared",
+			before: judged(inReview(3, newPlan(staleVersion))), table: "评审的结论", in: approval(), row: rowOwn,
+			after: func() *core.Snapshot { return judged(onApproval(flow.UnitApproved, 3)) },
+			next:  rowNextReReview, purpose: core.PurposeReReview, version: planVersion,
+		},
+		{
+			name:   "returned, then submitted again",
+			before: judged(inReview(3, newPlan(planVersion))), table: "评审的结论", in: returnOf(kinds.IssueOwnerImplementation), row: rowOwn,
+			after: func() *core.Snapshot { return judged(inReview(3, newPlan(planVersion), resubmitted)) },
+			next:  rowNextReview, purpose: core.PurposeReview, version: planVersion,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := decideIn(t, tc.before, tc.table, tc.in, tc.row)
+			s := tc.before
+			if tc.after != nil {
+				s = tc.after()
+			}
+			applyRecord(t, s, p)
+			// The engineer has compared the current plan, after the
+			// conclusion where it had not.
+			s.Units[unit].Flow.Engine.HandedPlanVersion = planVersion
+			n, ok := nextStep(t, s)
+			if !ok {
+				t.Fatal("no step")
+			}
+			if b := checkStart(t, s, n, core.ActionStartReview, tc.next, tc.purpose, tc.version); b.Session != "" {
+				t.Errorf("the review resumes session %q, whose conclusion was processed; want a new session", b.Session)
+			}
+		})
+	}
+}
+
+// TestNextReviewResumesUnconcluded checks that a review resumes the reviewer
+// session while no conclusion of it was processed: its run ended without a
+// valid result, and the conclusion processed was another session's.
+func TestNextReviewResumesUnconcluded(t *testing.T) {
+	const (
+		earlier    ids.SessionID = "0190a0b2-0000-7000-8000-000000000e0a"
+		earlierRun ids.RunID     = "0190a0b2-0000-7000-8000-000000000e0b"
+	)
+	check := func(t *testing.T, s *core.Snapshot) {
+		t.Helper()
+		n, ok := nextStep(t, s)
+		if !ok {
+			t.Fatal("no step")
+		}
+		if b := checkStart(t, s, n, core.ActionStartReview, rowNextReview, core.PurposeReview, staleVersion); b.Session != session {
+			t.Errorf("session %q, want the reviewer session %s whose run gave no conclusion", b.Session, session)
+		}
+	}
+	t.Run("no valid result", func(t *testing.T) {
+		check(t, withReviewer(inReview(3, newPlan(planVersion)), session, runID, -time.Hour, port.OutcomeNoResult))
+	})
+	t.Run("another session concluded", func(t *testing.T) {
+		s := withReviewer(inReview(3, newPlan(planVersion)), earlier, earlierRun, -3*time.Hour, port.OutcomeValidResult)
+		in := coretest.Run(project, now, earlierRun, earlier, other, &kinds.ReviewerApprove{Submission: other})
+		applyRecord(t, s, decideIn(t, s, "评审的结论", in, rowOwn))
+		check(t, withReviewer(s, session, runID, -time.Hour, port.OutcomeNoResult))
+	})
 }
 
 // TestNextNoReviewWithoutHandedPlan checks that no review starts before the

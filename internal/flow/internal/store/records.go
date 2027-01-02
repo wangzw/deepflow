@@ -476,7 +476,10 @@ type UnitRecord struct {
 	WithheldCredentials *WithheldCredentials `gorm:"serializer:flowjson"`
 	// Revisit is the engineer's last look-at time and the count of
 	// scheduled resumes, nil when there is neither.
-	Revisit   *Revisit  `gorm:"serializer:flowjson"`
+	Revisit *Revisit `gorm:"serializer:flowjson"`
+	// Concluded is the review session whose conclusion the engine processed
+	// last, empty when none.
+	Concluded ids.SessionID
 	UpdatedAt time.Time `gorm:"autoUpdateTime:false"`
 }
 

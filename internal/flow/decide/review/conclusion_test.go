@@ -126,12 +126,30 @@ func resolve(t *testing.T, p core.Plan) (ledger []port.LedgerWrite, flows []core
 	return ledger, append(flows, p.Flow...)
 }
 
-// checkEnds checks that the plan's one action ends the review session.
-func checkEnds(t *testing.T, p core.Plan) {
+// checkEndAction checks that the plan's one action ends the review session.
+func checkEndAction(t *testing.T, p core.Plan) {
 	t.Helper()
 	want := core.EndSessionAction(project, session)
 	if len(p.Actions) != 1 || p.Actions[0].Kind != core.ActionEndSession || p.Actions[0].Key != want.Key || p.Actions[0].Object != want.Object {
 		t.Errorf("actions = %+v, want the end of session %s", p.Actions, session)
+	}
+}
+
+// checkEnds checks that the plan's one action ends the review session, and
+// that the plan writes the unit's engine record once, naming the session as
+// the one whose conclusion was processed.
+func checkEnds(t *testing.T, p core.Plan) {
+	t.Helper()
+	checkEndAction(t, p)
+	_, flows := resolve(t, p)
+	var records []core.EngineRecordWrite
+	for _, w := range flows {
+		if e, ok := w.(core.EngineRecordWrite); ok && e.Unit == unit {
+			records = append(records, e)
+		}
+	}
+	if len(records) != 1 || records[0].Record.Concluded != session || records[0].Ended {
+		t.Errorf("engine record writes %+v, want one naming session %s as concluded", records, session)
 	}
 }
 
@@ -188,8 +206,8 @@ func TestReviewApprove(t *testing.T) {
 	if a := event[port.Approved](t, ledger[0]); a.Submission != coretest.Submission {
 		t.Errorf("approved %s, want %s", a.Submission, coretest.Submission)
 	}
-	if len(flows) != 1 {
-		t.Fatalf("%d flow writes, want the mailbox entry only: %+v", len(flows), flows)
+	if len(flows) != 2 {
+		t.Fatalf("%d flow writes, want the mailbox entry and the engine record: %+v", len(flows), flows)
 	}
 	checkMailbox(t, flows[0], flow.MailboxApproved)
 	checkEnds(t, p)
@@ -210,8 +228,8 @@ func TestReviewApproveUncomparedPlan(t *testing.T) {
 	}
 	event[port.Approved](t, ledger[0])
 	checkHold(t, ledger[1], flow.HoldAwaitingReReview)
-	if len(flows) != 1 {
-		t.Fatalf("%d flow writes, want the mailbox entry only: %+v", len(flows), flows)
+	if len(flows) != 2 {
+		t.Fatalf("%d flow writes, want the mailbox entry and the engine record: %+v", len(flows), flows)
 	}
 	checkMailbox(t, flows[0], flow.MailboxApproved)
 	checkEnds(t, p)
@@ -243,9 +261,9 @@ func TestReviewApproveWithoutCommits(t *testing.T) {
 			}
 			event[port.Approved](t, ledger[0])
 			event[port.Completed](t, ledger[1])
-			want := 1
+			want := 2
 			if tc.queue {
-				want = 2
+				want = 3
 			}
 			if len(flows) != want {
 				t.Fatalf("%d flow writes, want %d: %+v", len(flows), want, flows)
@@ -282,8 +300,8 @@ func TestReviewReturnImplementation(t *testing.T) {
 		t.Fatalf("%d ledger writes, want the return only: %+v", len(ledger), ledger)
 	}
 	checkReturned(t, ledger[0], []port.IssueOwner{port.IssueOwnerImplementation, port.IssueOwnerImplementation})
-	if len(flows) != 2 {
-		t.Fatalf("%d flow writes, want the mailbox entry and the issue list: %+v", len(flows), flows)
+	if len(flows) != 3 {
+		t.Fatalf("%d flow writes, want the mailbox entry, the issue list and the engine record: %+v", len(flows), flows)
 	}
 	checkMailbox(t, flows[0], flow.MailboxReturned)
 	it, ok := flows[1].(core.EngineerItemWrite)
@@ -316,8 +334,8 @@ func TestReviewReturnPlanIssues(t *testing.T) {
 			if h := ledger[1].(port.PlaceHold); h.Awaiting != (port.HoldAwaiting{}) {
 				t.Errorf("hold awaits %+v, want nothing yet", h.Awaiting)
 			}
-			if len(flows) != 1 {
-				t.Fatalf("%d flow writes, want the queue entry only: %+v", len(flows), flows)
+			if len(flows) != 2 {
+				t.Fatalf("%d flow writes, want the queue entry and the engine record: %+v", len(flows), flows)
 			}
 			checkQueue(t, flows[0], flow.OriginReviewPlanIssues)
 			checkEnds(t, p)
@@ -409,19 +427,21 @@ func TestReviewReturnAtLimit(t *testing.T) {
 }
 
 // TestReviewVoidSubmission checks that a conclusion about a submission that
-// is no longer the unit's valid one registers nothing and ends the session.
+// is no longer the unit's valid one registers nothing, ends the session and
+// records it as concluded.
 func TestReviewVoidSubmission(t *testing.T) {
 	in := coretest.Run(project, now, runID, session, other, &kinds.ReviewerApprove{Submission: other})
 	p := decideAt(t, inReview(3), in, rowOwn)
-	if len(p.Ledger)+len(p.Flow)+len(p.Bound) != 0 {
-		t.Errorf("plan writes %+v, want none", p)
+	if len(p.Ledger)+len(p.Bound) != 0 || len(p.Flow) != 1 {
+		t.Errorf("plan writes %+v, want the engine record only", p)
 	}
 	checkEnds(t, p)
 }
 
 // TestReviewLateEndsSession checks that a conclusion reaching a unit that is
-// not in review ends the session and changes nothing, and that one reaching
-// a unit that was never submitted is a cell that cannot occur.
+// not in review ends the session and changes nothing but the record of the
+// concluded session, not even that for a unit that has ended, and that one
+// reaching a unit that was never submitted is a cell that cannot occur.
 func TestReviewLateEndsSession(t *testing.T) {
 	for _, state := range []flow.UnitState{
 		flow.UnitImplementing, flow.UnitApproved, flow.UnitOnTrain, flow.UnitHandlingTrainReport, flow.UnitEnded,
@@ -429,10 +449,17 @@ func TestReviewLateEndsSession(t *testing.T) {
 		t.Run(string(state), func(t *testing.T) {
 			s := coretest.NewSnapshot(project, now, coretest.WithTask(task, flow.TaskAwaitingUnits), coretest.WithUnit(unit, state, coretest.OfTask(task)))
 			p := decideAt(t, s, approval(), rowLate)
-			if len(p.Ledger)+len(p.Flow)+len(p.Bound) != 0 {
-				t.Errorf("plan writes %+v, want none", p)
+			if state == flow.UnitEnded {
+				if len(p.Ledger)+len(p.Flow)+len(p.Bound) != 0 {
+					t.Errorf("plan writes %+v, want none", p)
+				}
+				checkEndAction(t, p)
+			} else {
+				if len(p.Ledger)+len(p.Bound) != 0 || len(p.Flow) != 1 {
+					t.Errorf("plan writes %+v, want the engine record only", p)
+				}
+				checkEnds(t, p)
 			}
-			checkEnds(t, p)
 			e, _ := rules(t).Units.Lookup("评审的结论", state)
 			if e.Where != core.WhereLate {
 				t.Errorf("designation %s, want late", e.Where)

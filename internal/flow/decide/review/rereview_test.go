@@ -114,8 +114,8 @@ func TestReReviewPass(t *testing.T) {
 		t.Run(string(state), func(t *testing.T) {
 			p := decideIn(t, onApproval(state, 3), rereviewInput, rereviewPass(), rowReReview)
 			ledger, flows := resolve(t, p)
-			if len(ledger) != 2 || len(flows) != 0 {
-				t.Fatalf("writes %+v and %+v, want the repoint and the release", ledger, flows)
+			if len(ledger) != 2 || len(flows) != 1 {
+				t.Fatalf("writes %+v and %+v, want the repoint and the release, and the engine record", ledger, flows)
 			}
 			if r, ok := ledger[0].(port.RepointSubmission); !ok || r.Submission != coretest.Submission || r.PlanVersion != planVersion {
 				t.Errorf("first write %+v, want the submission pointed at version %d", ledger[0], planVersion)
@@ -145,8 +145,8 @@ func TestReReviewReturnNotHanded(t *testing.T) {
 	checkReReturned(t, ledger[0], 1)
 	event[port.Reworked](t, ledger[1])
 	checkRelease(t, ledger[2])
-	if len(flows) != 2 {
-		t.Fatalf("flow writes %+v, want the reason and the mailbox entry", flows)
+	if len(flows) != 3 {
+		t.Fatalf("flow writes %+v, want the reason, the mailbox entry and the engine record", flows)
 	}
 	checkEngineerItem(t, flows[0], flow.EngineerItemReworkReason)
 	checkMailbox(t, flows[1], flow.MailboxReturned)
@@ -181,8 +181,8 @@ func TestReReviewReturnHanded(t *testing.T) {
 			}
 			checkReReturned(t, ledger[0], 1)
 			checkRelease(t, ledger[1])
-			if len(flows) != 3 {
-				t.Fatalf("flow writes %+v, want the train record, the reason and the mailbox entry", flows)
+			if len(flows) != 4 {
+				t.Fatalf("flow writes %+v, want the train record, the reason, the mailbox entry and the engine record", flows)
 			}
 			rec, ok := flows[0].(core.TrainRecordWrite)
 			want := s.Units[unit].Flow.Train
@@ -194,6 +194,7 @@ func TestReReviewReturnHanded(t *testing.T) {
 			}
 			checkEngineerItem(t, flows[1], flow.EngineerItemReworkReason)
 			checkMailbox(t, flows[2], flow.MailboxReturned)
+			checkEnds(t, p)
 		})
 	}
 }
@@ -225,6 +226,7 @@ func TestReReviewReturnPlanIssues(t *testing.T) {
 	if !marked || !queued || mailed {
 		t.Errorf("flow writes %+v: marked %v, queued %v, mailed %v, want the mark and the queue entry only", flows, marked, queued, mailed)
 	}
+	checkEnds(t, p)
 }
 
 // TestReReviewReturnAtLimit checks that the return that reaches the limit
@@ -253,11 +255,13 @@ func TestReReviewReturnAtLimit(t *testing.T) {
 	if !marked || !queued {
 		t.Errorf("flow writes %+v: marked %v, queued %v, want the limit mark with ReReview and an iteration-limit entry", flows, marked, queued)
 	}
+	checkEnds(t, p)
 }
 
 // TestReReviewStaleVersion checks that a conclusion is dropped, with only the
-// end of the session, when the engineer did not compare the current version,
-// when the unit holds no re-review, or when it judged another submission.
+// end of the session and the record of it as concluded, when the engineer did
+// not compare the current version, when the unit holds no re-review, or when
+// it judged another submission.
 func TestReReviewStaleVersion(t *testing.T) {
 	cases := map[string]*core.Snapshot{
 		"not compared":   onApproval(flow.UnitApproved, 3, newPlan(staleVersion)),
@@ -269,8 +273,8 @@ func TestReReviewStaleVersion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, in := range []core.Input{rereviewPass(), rereviewReturn(kinds.IssueOwnerPlan)} {
 				p := decideIn(t, s, rereviewInput, in, rowReReview)
-				if len(p.Ledger)+len(p.Flow)+len(p.Bound) != 0 {
-					t.Errorf("plan %+v writes, want none", p)
+				if len(p.Ledger)+len(p.Bound) != 0 || len(p.Flow) != 1 {
+					t.Errorf("plan %+v writes, want the engine record only", p)
 				}
 				checkEnds(t, p)
 			}
