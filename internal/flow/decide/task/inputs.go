@@ -63,9 +63,9 @@ func registerInputs(r *core.Rules) error {
 		{inPlanDepMet, [5]core.RegisterRule{unchanged, planDependencyMet, unchanged, unchanged, unchanged}},
 		{inQuestion, [5]core.RegisterRule{queueQuestion, queueQuestion, queueQuestion, answerWithdrawn, recordQuestion}},
 		{inAnswer, live(releaseAnswered, discard(inAnswer))},
-		{inStopped, every(runEnded(inStopped, false))},
+		{inStopped, [5]core.RegisterRule{runEnded(inStopped, false), runEnded(inStopped, false), runEnded(inStopped, false), runEnded(inStopped, false), givenBack(runEnded(inStopped, false))}},
 		{inLimit, [5]core.RegisterRule{nil, limitReached, limitReached, nil, nil}},
-		{inInvalid, [5]core.RegisterRule{runEnded(inInvalid, true), runEnded(inInvalid, true), runEnded(inInvalid, true), runEnded(inInvalid, false), runEnded(inInvalid, true)}},
+		{inInvalid, [5]core.RegisterRule{runEnded(inInvalid, true), runEnded(inInvalid, true), runEnded(inInvalid, true), runEnded(inInvalid, false), givenBack(runEnded(inInvalid, true))}},
 	} {
 		for i, st := range states {
 			where := core.WhereOwn
@@ -394,6 +394,29 @@ func releaseAnswered(s *core.Snapshot, in core.Input, object core.ObjectRef) cor
 	}
 	p.Flow = append(p.Flow, core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryAnswer, Ref: string(q.ID), Session: q.Session}, Item: task})
 	return p
+}
+
+// givenBack adds to rule, for a run of an ended task's architect, which only
+// answers, that the questions and the user's words of the run's session it
+// got and did not answer go back to not delivered, so the next step of the
+// ended task hands them again (design-flow "任务的判定表", rows architect 已经
+// 停下 and architect 没有合法的结果, column 已结束).
+func givenBack(rule core.RegisterRule) core.RegisterRule {
+	return func(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
+		p := rule(s, in, object)
+		r, ok := in.Payload.(core.RunInput)
+		t := s.Tasks[taskOf(object)]
+		if !ok || t == nil || p.Verdict != core.VerdictApply {
+			return p
+		}
+		for _, d := range t.Deliveries {
+			if (d.Kind == core.DeliveryQuestion || d.Kind == core.DeliveryWords) && d.Delivered && !d.Answered && d.Session == r.Session {
+				d.Delivered = false
+				p.Flow = append(p.Flow, core.DeliveryWrite{State: d, Item: taskOf(object)})
+			}
+		}
+		return p
+	}
 }
 
 // runEnded is the rule of the rows architect 已经停下 and architect 没有合法

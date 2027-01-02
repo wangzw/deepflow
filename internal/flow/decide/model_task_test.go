@@ -75,6 +75,9 @@ type taskCase struct {
 	// goal is the end every world must be able to reach, nil for the
 	// default: the task ended and no action unfinished.
 	goal func(*modelcheck.World) bool
+	// startedFirst makes a run of the architect end only after the result
+	// of the start that began it is processed.
+	startedFirst bool
 }
 
 // runTask explores c over decide.Rules with decidetest's stand-ins for the
@@ -91,13 +94,17 @@ func runTask(t *testing.T, c taskCase) modelcheck.Stats {
 	}
 	st := decidetest.Stages(r, decidetest.TaskRecheck(r))
 	w := started(t, st, c.snap)
+	runs := decidetest.SessionRuns(architectResults(c.answers))
+	if c.startedFirst {
+		runs = afterStart(runs)
+	}
 	sc := modelcheck.Scenario{
 		Name:       c.name,
 		World:      w,
 		Rules:      r,
 		Stages:     st,
 		Actions:    decidetest.SessionStarts(),
-		Sources:    append([]modelcheck.Source{decidetest.SessionRuns(architectResults(c.answers))}, c.sources...),
+		Sources:    append([]modelcheck.Source{runs}, c.sources...),
 		Budgets:    c.budgets,
 		Ceiling:    c.ceiling,
 		Rows:       c.rows,
@@ -147,6 +154,20 @@ func quietOnly(src modelcheck.Source) modelcheck.Source {
 	return modelcheck.Source{Name: src.Name, Events: func(w *modelcheck.World) []modelcheck.Event {
 		if len(w.Pending) > 0 || len(w.Changes) > 0 ||
 			slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Phase != modelcheck.PhaseFinished }) {
+			return nil
+		}
+		return src.Events(w)
+	}}
+}
+
+// afterStart makes the runs src ends end only while no start of the task's
+// architect is unfinished, so the result of the start that began a run is
+// processed before its end.
+func afterStart(src modelcheck.Source) modelcheck.Source {
+	return modelcheck.Source{Name: src.Name, Events: func(w *modelcheck.World) []modelcheck.Event {
+		if slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool {
+			return a.Action.Kind == core.ActionStartArchitect && a.Action.Object == taskRef && a.Phase != modelcheck.PhaseFinished
+		}) {
 			return nil
 		}
 		return src.Events(w)
@@ -324,6 +345,21 @@ func takenInOrder(want []int64) modelcheck.Property {
 	}}
 }
 
+// replied reports whether a run of the task's architect returned a result
+// that answers the question asked, which agent records on the question with
+// the run's outcome.
+func replied(w *modelcheck.World) bool {
+	for _, r := range w.Agent.Runs {
+		if w.Sessions[r.Session] != (modelcheck.Session{Role: modelcheck.RoleArchitect, Object: taskRef}) || r.Outcome == nil || r.Outcome.Result == nil {
+			continue
+		}
+		if slices.ContainsFunc(r.Outcome.Result.Replies, func(p port.Reply) bool { return p.To == string(asked) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // idle is the end of a case whose units do not end: the architect's queue
 // is empty, no input is left to process, no action is unfinished and the
 // architect is not running.
@@ -334,7 +370,8 @@ func idle(w *modelcheck.World) bool {
 
 // taskCases are the task's cases of a tier. The gate's units end only in a
 // quiet world, and in the cases of a question and of the order of the queue
-// they do not end at all; it allows one stop of a run in the first case.
+// they do not end at all; it allows one stop of a run in the first case and
+// in the case of a question to the ended task.
 // The deep tier lets the units end at any time, lets them end in every case,
 // and allows a restart of the service in every case and stops of the run in
 // the cases where the architect works. In both tiers the question to the
@@ -459,10 +496,13 @@ func taskCases(deep bool) []taskCase {
 
 	// The task ends on its verification, which ends its architect's
 	// session; the question comes in a quiet world, so after that end, and
-	// reaches the ended session through a run that only answers. A question
-	// read before the end of the session is executed is left out: the run
-	// that answers it may begin first, and agent refuses to end a session
-	// while it runs.
+	// reaches the ended session through a run that only answers, which may
+	// stop; the question is then handed again until a run answers it. A
+	// question read before the end of the session is executed is left out:
+	// the run that answers it may begin first, and agent refuses to end a
+	// session while it runs. So is a run that ends before the result of the
+	// start that began it is processed, whose start result would then mark
+	// the question delivered to a run that has already ended.
 	c = taskCase{
 		name: "任务结束之后别的 architect 提问，恢复 architect 只作答复",
 		snap: snapshot(coretest.WithTask(theTask, flow.TaskVerifying),
@@ -470,17 +510,12 @@ func taskCases(deep bool) []taskCase {
 		answers: replies,
 		sources: []modelcheck.Source{quietOnly(asks(flow.TaskEnded))},
 		goal: func(w *modelcheck.World) bool {
-			t := w.Snapshot.Tasks[theTask]
-			return idle(w) && t.Ledger.Status.Ended() && slices.ContainsFunc(t.Deliveries, func(d core.Delivery) bool {
-				return d.Kind == core.DeliveryQuestion && d.Ref == string(asked) && d.Delivered
-			})
+			return idle(w) && w.Snapshot.Tasks[theTask].Ledger.Status.Ended() && replied(w)
 		},
-		rows: []string{rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded},
+		rows:         []string{rowVerifying, rowTakeOrEnd, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded, rowStopped},
+		startedFirst: true,
 	}
-	c.ceiling, c.budgets = tier(48, 252, nil, restartStop)
-	if deep {
-		c.rows = append(c.rows, rowStopped)
-	}
+	c.ceiling, c.budgets = tier(76, 252, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
 	cases = append(cases, c)
 
 	c = taskCase{

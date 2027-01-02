@@ -468,6 +468,33 @@ func TestTaskArchitectStopped(t *testing.T) {
 	}
 }
 
+// TestTaskReplyOnlyRunEnded checks a run of an ended task's architect, which
+// only answers, that stops or has no valid result: the questions and the
+// user's words of its session that it got and did not answer go back to
+// not delivered, so the next reply-only resume hands them again; answered
+// words, answers and what another session got stay.
+func TestTaskReplyOnlyRunEnded(t *testing.T) {
+	question := core.Delivery{Kind: core.DeliveryQuestion, Ref: "q-1", Session: architect, Delivered: true}
+	words := core.Delivery{Kind: core.DeliveryWords, Ref: "tell-1", Session: architect, Delivered: true}
+	said := core.Delivery{Kind: core.DeliveryWords, Ref: "tell-0", Session: architect, Delivered: true, Answered: true}
+	answer := core.Delivery{Kind: core.DeliveryAnswer, Ref: "q-0", Session: architect, Delivered: true}
+	other := core.Delivery{Kind: core.DeliveryQuestion, Ref: "q-2", Session: engineerSession, Delivered: true}
+	edit := func(tv *core.TaskView) { tv.Deliveries = []core.Delivery{question, words, said, answer, other} }
+	for _, input := range []core.TableInput{"architect 已经停下", "architect 没有合法的结果"} {
+		p := applyCell(t, input, flow.TaskEnded, taskSnap(flow.TaskEnded, []coretest.TaskEdit{edit}, withSession()), runEndedIn(nil))
+		var back []string
+		for _, d := range deliveryWrites(p.Flow) {
+			if d.Item != theTask || d.State.Delivered || d.State.Session != architect {
+				t.Errorf("%s: delivery write %+v, want it not delivered to the session", input, d)
+			}
+			back = append(back, d.State.Ref)
+		}
+		if !slices.Equal(back, []string{"q-1", "tell-1"}) {
+			t.Errorf("%s: given back %v, want the question and the words not answered", input, back)
+		}
+	}
+}
+
 // TestTaskInvalidResults checks that a run without a valid result records
 // the stall of the limit once the session's count reaches it, not before and
 // not again, and that a withdrawing task only clears the run's records.
