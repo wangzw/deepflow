@@ -26,6 +26,7 @@ internal/flow/internal/steprun/stepruntest/*.go devflow-test
 internal/train/internal/store/storetest/*.go devflow-test
 internal/flow/flowtest/*.go devflow-test
 internal/train/internal/store/storefake/*.go devflow-test
+internal/train/port/porttest/*.go devflow-test
 internal/ledger/internal/ledgerdbtest/*.go devflow-test
 internal/ledger/internal/store/storetest/*.go devflow-test
 internal/flow/core/coretest/*.go devflow-test
