@@ -277,10 +277,10 @@ func TestModelStopDuringStart(t *testing.T) {
 	modelcheck.Run(t, sc)
 }
 
-// TestModelTaskPause runs a task awaiting its unit, whose architect runs,
-// with the unit implementing and its engineer running, through the user's
-// hold of the task, once, and its release: the pause stops both runs and the
-// engineer starts again after the release.
+// TestModelTaskPause runs a task awaiting its unit, which has no architect
+// session, with the unit implementing and its engineer running, through the
+// user's hold of the task, once, and its release: the pause stops the
+// engineer's run and the engineer starts again after the release.
 func TestModelTaskPause(t *testing.T) {
 	opts := stopUnits(map[ids.ItemID]flow.UnitState{stopUnit: flow.UnitImplementing})
 	opts = append(opts, running(stopEngineer, stopEngineerRun, port.SessionKindEngineer, stopUnitRef)...)
