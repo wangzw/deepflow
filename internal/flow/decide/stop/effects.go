@@ -3,7 +3,6 @@ package stop
 import (
 	"errors"
 	"maps"
-	"reflect"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -48,7 +47,7 @@ func PlaceHolds(s *core.Snapshot, item ids.ItemID, input Key, by port.By, specs 
 		e := core.HoldEffectOf(sp.Reason, sp.Mark)
 		effect.StopsRun = effect.StopsRun || e.StopsRun
 		effect.HoldsTrain = effect.HoldsTrain || e.HoldsTrain
-		if u != nil && !reflect.DeepEqual(sp.Mark, core.HoldMark{}) {
+		if u != nil && !markEmpty(sp.Mark) {
 			f.Bound = append(f.Bound, core.BoundWrite{After: i, Flow: markWrite(item, u.Flow.Engine, specs[:i+1])})
 		}
 	}
@@ -80,12 +79,18 @@ func markWrite(unit ids.ItemID, rec core.EngineRecord, specs []HoldSpec) func([]
 			out.Holds = map[port.HoldID]core.HoldMark{}
 		}
 		for i, sp := range specs {
-			if !reflect.DeepEqual(sp.Mark, core.HoldMark{}) {
+			if !markEmpty(sp.Mark) {
 				out.Holds[r[i].Hold] = sp.Mark
 			}
 		}
 		return core.EngineRecordWrite{Unit: unit, Record: out}, nil
 	}
+}
+
+// markEmpty reports whether every field of m is zero, a Credentials slice that
+// is empty but not nil counting as zero.
+func markEmpty(m core.HoldMark) bool {
+	return m.Report == 0 && !m.ReReview && m.Loop == "" && len(m.Credentials) == 0
 }
 
 var errNoResult = errors.New("stop: bound write handed too few results")

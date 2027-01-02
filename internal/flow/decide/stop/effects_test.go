@@ -2,6 +2,7 @@ package stop_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/wangzw/deepflow/internal/flow"
@@ -151,6 +152,46 @@ func TestPlaceHolds(t *testing.T) {
 	if len(f.Actions) != 1 {
 		t.Errorf("Actions = %+v, want one stop of the run, asked once for the three holds", f.Actions)
 	}
+}
+
+// TestPlaceHoldsCredentialsMark checks that a mark whose credentials are an
+// empty slice that is not nil, as the records load a stored mark, counts as
+// no mark, and that a mark naming one credential is recorded.
+func TestPlaceHoldsCredentialsMark(t *testing.T) {
+	empty := core.HoldMark{Credentials: []string{}}
+	named := core.HoldMark{Credentials: []string{"gh-token"}}
+	t.Run("empty credentials", func(t *testing.T) {
+		f := stop.PlaceHold(implementingWithRun(), unit, flow.HoldAwaitingPending, empty, inputIdentity, by, "")
+		if len(f.Bound) != 0 {
+			t.Errorf("a hold whose mark has empty credentials has bound writes %+v", f.Bound)
+		}
+	})
+	t.Run("one credential", func(t *testing.T) {
+		f := stop.PlaceHold(implementingWithRun(), unit, flow.HoldAwaitingPending, named, inputIdentity, by, "")
+		ws := boundFlow(t, f, holdResults(1))
+		if len(ws) != 1 {
+			t.Fatalf("bound writes = %d, want the mark", len(ws))
+		}
+		holds := ws[0].(core.EngineRecordWrite).Record.Holds
+		if len(holds) != 1 || !slices.Equal(holds["new-a"].Credentials, named.Credentials) {
+			t.Errorf("Holds = %+v, want the credential mark on new-a only", holds)
+		}
+	})
+	t.Run("empty credentials before a mark", func(t *testing.T) {
+		f := stop.PlaceHolds(implementingWithRun(), unit, inputIdentity, by,
+			stop.HoldSpec{Reason: flow.HoldAwaitingArchitect, Mark: empty},
+			stop.HoldSpec{Reason: flow.HoldAwaitingPending, Mark: named})
+		if len(f.Bound) != 1 || f.Bound[0].After != 1 {
+			t.Fatalf("bound writes = %+v, want one after the second hold", f.Bound)
+		}
+		holds := boundFlow(t, f, holdResults(2))[0].(core.EngineRecordWrite).Record.Holds
+		if _, ok := holds["new-a"]; ok {
+			t.Errorf("Holds = %+v, the first hold's empty mark was recorded", holds)
+		}
+		if !slices.Equal(holds["new-b"].Credentials, named.Credentials) {
+			t.Errorf("Holds = %+v, want the credential mark on new-b", holds)
+		}
+	})
 }
 
 // TestEffectsAppend checks that a fragment of PlaceHold appended to a plan

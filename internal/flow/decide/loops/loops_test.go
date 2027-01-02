@@ -1,7 +1,7 @@
 package loops_test
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +167,12 @@ func checkPendingText(t *testing.T, p port.RaisePending) {
 	}
 }
 
+// sameMark reports whether a and b are equal field by field, a nil and an
+// empty Credentials slice counting as equal.
+func sameMark(a, b core.HoldMark) bool {
+	return a.Report == b.Report && a.ReReview == b.ReReview && a.Loop == b.Loop && slices.Equal(a.Credentials, b.Credentials)
+}
+
 // TestOnLimit checks the writes for a unit reaching a limit the first and the
 // second time, and for a task.
 func TestOnLimit(t *testing.T) {
@@ -190,10 +196,10 @@ func TestOnLimit(t *testing.T) {
 		if !ok || rec.Unit != unit || rec.Ended {
 			t.Fatalf("first flow write = %+v, want the unit's engine record", flows[0])
 		}
-		if got := rec.Record.Holds["hold-0"]; !reflect.DeepEqual(got, core.HoldMark{Report: 4, Loop: core.LoopReviewReturns}) {
+		if got := rec.Record.Holds["hold-0"]; !sameMark(got, core.HoldMark{Report: 4, Loop: core.LoopReviewReturns}) {
 			t.Errorf("mark of the placed hold = %+v", got)
 		}
-		if got := rec.Record.Holds["old"]; !reflect.DeepEqual(got, core.HoldMark{Report: 1}) {
+		if got := rec.Record.Holds["old"]; !sameMark(got, core.HoldMark{Report: 1}) {
 			t.Errorf("mark of the earlier hold = %+v, want it kept", got)
 		}
 		if _, marked := s.Units[unit].Flow.Engine.Holds["hold-0"]; marked {
@@ -225,7 +231,7 @@ func TestOnLimit(t *testing.T) {
 			t.Fatalf("%d flow writes, want the mark only: %v", len(flows), flows)
 		}
 		rec, ok := flows[0].(core.EngineRecordWrite)
-		if !ok || !reflect.DeepEqual(rec.Record.Holds["hold-1"], core.HoldMark{Loop: core.LoopReviewReturns}) {
+		if !ok || !sameMark(rec.Record.Holds["hold-1"], core.HoldMark{Loop: core.LoopReviewReturns}) {
 			t.Errorf("flow write = %+v, want the mark on the hold placed second", flows[0])
 		}
 		if rec.Record.Holds["first"].Loop != core.LoopEngineerStuck {
