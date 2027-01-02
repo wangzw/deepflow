@@ -38,7 +38,8 @@ func StandInRow(name string) string { return "design-flow#decidetest|" + name }
 //     start of an architect that ended done hands the queue entry it carried
 //     to the run it began, takes out the mailbox entries it carried and
 //     records the answers, questions and user's words it carried as
-//     delivered, those still there; any other result registers nothing;
+//     delivered, the questions and words to that run, those still there;
+//     any other result registers nothing;
 //   - in each state of a task, the cell of 用户对 architect 说的话, which the
 //     replies of every result of an architect reach: it registers nothing;
 //   - the matter rules of 用户的话 and of engineer 的提问，别的 architect 的提问,
@@ -120,6 +121,9 @@ func sessionResults(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan
 			if i := slices.IndexFunc(t.Deliveries, func(d core.Delivery) bool { return d.Kind == c.Delivery && d.Ref == c.Ref && !d.Delivered }); i >= 0 {
 				d := t.Deliveries[i]
 				d.Delivered = true
+				if d.Kind != core.DeliveryAnswer {
+					d.DeliveredRun = started.Run
+				}
 				p.Flow = append(p.Flow, core.DeliveryWrite{State: d, Item: task})
 			}
 		}

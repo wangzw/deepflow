@@ -397,10 +397,10 @@ func releaseAnswered(s *core.Snapshot, in core.Input, object core.ObjectRef) cor
 }
 
 // givenBack adds to rule, for a run of an ended task's architect, which only
-// answers, that the questions and the user's words of the run's session it
-// got and did not answer go back to not delivered, so the next step of the
-// ended task hands them again (design-flow "任务的判定表", rows architect 已经
-// 停下 and architect 没有合法的结果, column 已结束).
+// answers, that the questions and the user's words delivered to that run
+// and not answered go back to not delivered, so the next step of the ended
+// task hands them again (design-flow "任务的判定表", rows architect 已经停下
+// and architect 没有合法的结果, column 已结束).
 func givenBack(rule core.RegisterRule) core.RegisterRule {
 	return func(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 		p := rule(s, in, object)
@@ -410,8 +410,8 @@ func givenBack(rule core.RegisterRule) core.RegisterRule {
 			return p
 		}
 		for _, d := range t.Deliveries {
-			if (d.Kind == core.DeliveryQuestion || d.Kind == core.DeliveryWords) && d.Delivered && !d.Answered && d.Session == r.Session {
-				d.Delivered = false
+			if (d.Kind == core.DeliveryQuestion || d.Kind == core.DeliveryWords) && d.Delivered && !d.Answered && d.DeliveredRun == r.Run {
+				d.Delivered, d.DeliveredRun = false, ""
 				p.Flow = append(p.Flow, core.DeliveryWrite{State: d, Item: taskOf(object)})
 			}
 		}
