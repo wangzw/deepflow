@@ -4,11 +4,11 @@ import "github.com/wangzw/deepflow/internal/base/changeseq"
 
 // Queries is everything the upper modules read from flow that is not a
 // stream of control records or replies (design-flow "给 `intake`、
-// `dashboard` 和 `reconcile` 的查询"). It holds the state queries; the
-// queries over the records of requirements, reports, grants, instructions,
-// train blockers and ineffective cancels join it when they are declared.
+// `dashboard` 和 `reconcile` 的查询"): the state queries and the queries over
+// the records.
 type Queries interface {
 	StateQueries
+	RecordQueries
 }
 
 // Service is the whole public contract of flow. The implementation raises

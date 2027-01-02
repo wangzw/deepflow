@@ -187,18 +187,22 @@ type ActionRecord struct {
 	// submission, a plan version or a report; it may be empty.
 	For        string
 	RecordedAt time.Time
-	// Step is the step the action has reached, as the engine names it.
+	// Step names the script step of the action while that step executes; it
+	// is empty before and after, and for an action that runs no script step.
 	Step string
 	// Run is the run the action started, empty when it started none.
 	Run ids.RunID
 	// Attempts is how many times the action has been tried.
 	Attempts int
 	// Retrying is true while the action is retried after failing;
-	// FirstFailureAt is then the first of the consecutive failures and
-	// LastError the latest error.
+	// FirstFailureAt is then the first of the consecutive failures.
 	Retrying       bool
 	FirstFailureAt *time.Time
-	LastError      string
+	// LastError is the detail of the latest outcome as the executor keeps it,
+	// one line of at most 512 bytes. Handlers write it as the class of the
+	// failure, with no host path, no text of speed or the driver and no
+	// credential.
+	LastError string
 	// Cause is the shared marker of design-reconcile "停滞的清单" the failure
 	// falls under, empty when it falls under none.
 	Cause string

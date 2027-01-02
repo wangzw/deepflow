@@ -1,5 +1,19 @@
 // Package flowtest holds the test double of package flow: an in-memory
 // Service for the tests of the modules that call flow.
+//
+// Besides the methods of flow.Service, a Fake has these helpers:
+//   - Calls and FailMethod: the calls made so far, and an error for every
+//     later call of a method;
+//   - SetReply and SetError: the reply or the error of the controls of a kind;
+//   - Result and AddReply: a control's result and a reply on the streams;
+//   - BindRun and ActiveStalls: the session of a run, and the stalls held;
+//   - Bump: a raise of the change sequence;
+//   - the setters of the query results: SetItems, SetActions, SetStalls,
+//     SetProjects, SetPositions, SetQueues, SetSessionWaits,
+//     SetAssistantPolicy, SetRequirements, SetReports, SetGrants,
+//     SetInstructions, SetTrainBlockers and SetIneffectiveCancels.
+//
+// Every result is a copy that shares nothing with what the Fake holds.
 package flowtest
 
 import (
@@ -90,6 +104,13 @@ type Fake struct {
 	queues    map[ids.ProjectID]flow.QueueView
 	waits     []flow.SessionWait
 	assistant map[ids.ProjectID]flow.AssistantPolicy
+
+	requirements []flow.RequirementView
+	reports      []flow.ReportView
+	grants       []flow.GrantView
+	instructions []flow.InstructionView
+	blockers     []flow.TrainBlocker
+	cancels      []flow.IneffectiveCancel
 
 	seq     uint64
 	changed chan struct{}

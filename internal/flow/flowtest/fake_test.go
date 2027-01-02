@@ -3,6 +3,7 @@ package flowtest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -276,12 +277,19 @@ func TestFakeRecordsTx(t *testing.T) {
 	_, _ = f.Replies(ctx, tx, 0, 1)
 	_, _ = f.ReplyTail(ctx, nil)
 	_ = f.ProposeStall(ctx, runA, flow.SituationNoOutput)
+	_, _ = f.Requirements(ctx, nil, flow.RequirementQuery{Limit: 1})
+	_, _ = f.Reports(ctx, tx, flow.ReportQuery{Limit: 1})
+	_, _ = f.Grants(ctx, nil, flow.GrantQuery{Limit: 1})
+	_, _ = f.Instructions(ctx, tx, "")
+	_, _ = f.TrainBlockers(ctx, nil, "")
+	_, _ = f.IneffectiveCancels(ctx, tx, "")
 
 	wantNil := map[string]bool{
 		"Items": false, "Actions": false, "Stalls": true, "Projects": false, "Positions": true,
 		"Queues": false, "SessionWaits": true, "AssistantPolicy": false, "Control": true,
 		"ControlRecords": false, "ControlTail": true, "Replies": false, "ReplyTail": true,
-		"ProposeStall": true,
+		"ProposeStall": true, "Requirements": true, "Reports": false, "Grants": true,
+		"Instructions": false, "TrainBlockers": true, "IneffectiveCancels": false,
 	}
 	seen := map[string]int{}
 	for _, c := range f.Calls() {
@@ -373,6 +381,111 @@ func TestFakeQueries(t *testing.T) {
 	}
 	if _, err := f.AssistantPolicy(ctx, nil, ""); !errors.Is(err, flow.ErrInvalidRequest) {
 		t.Errorf("empty project: err = %v", err)
+	}
+}
+
+const thirdProj = ids.ProjectID("5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c")
+
+func uuid(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
+
+// TestFakeRecordQueries checks the record queries of the Fake: the setters
+// raise the sequence, each query selects by project, a report by either of
+// its projects, the paged ones page with their own cursors, and results are
+// copies.
+func TestFakeRecordQueries(t *testing.T) {
+	ctx := context.Background()
+	f := &flowtest.Fake{}
+	seq := f.ChangeSeq()
+	var reqs []flow.RequirementView
+	for i, p := range []ids.ProjectID{project, otherProj, project, project} {
+		reqs = append(reqs, flow.RequirementView{ID: ids.RequirementID(uuid(i)), Project: p, Tasks: []ids.ItemID{unitA}})
+	}
+	f.SetRequirements(reqs)
+	f.SetReports([]flow.ReportView{
+		{ID: ids.ReportID(uuid(10)), Project: project, From: otherProj},
+		{ID: ids.ReportID(uuid(11)), Project: otherProj, From: project},
+		{ID: ids.ReportID(uuid(12)), Project: otherProj, From: thirdProj},
+	})
+	f.SetGrants([]flow.GrantView{
+		{ID: flow.GrantID(uuid(20)), Project: project},
+		{ID: flow.GrantID(uuid(21)), Project: project},
+		{ID: flow.GrantID(uuid(22)), Project: otherProj},
+	})
+	f.SetInstructions([]flow.InstructionView{{Project: project, Words: "a"}, {Project: otherProj, Words: "b"}})
+	f.SetTrainBlockers([]flow.TrainBlocker{{Unit: unitA, Project: project}, {Unit: unitB, Project: otherProj}})
+	f.SetIneffectiveCancels([]flow.IneffectiveCancel{{Unit: unitB, Project: otherProj, Controls: []ids.IdempotencyKey{key("c")}}})
+	if got := f.ChangeSeq(); got != seq+6 {
+		t.Errorf("sequence after six setters = %d, want %d", got, seq+6)
+	}
+
+	pg, err := f.Requirements(ctx, nil, flow.RequirementQuery{Project: project, Limit: 2})
+	if err != nil || len(pg.Requirements) != 2 || pg.Requirements[1].ID != reqs[2].ID || pg.Next == "" {
+		t.Fatalf("first page of the project's requirements = %+v, %v", pg, err)
+	}
+	first := pg.Next
+	if pg, err = f.Requirements(ctx, nil, flow.RequirementQuery{Project: project, Cursor: first, Limit: 2}); err != nil ||
+		len(pg.Requirements) != 1 || pg.Requirements[0].ID != reqs[3].ID || pg.Next != "" {
+		t.Errorf("last page = %+v, %v", pg, err)
+	}
+	if pg, _ = f.Requirements(ctx, nil, flow.RequirementQuery{Limit: 10}); len(pg.Requirements) != 4 || pg.Next != "" {
+		t.Errorf("every project's requirements = %+v", pg)
+	}
+	pg.Requirements[0].Tasks[0] = unitB
+	if again, _ := f.Requirements(ctx, nil, flow.RequirementQuery{Limit: 1}); again.Requirements[0].Tasks[0] != unitA {
+		t.Error("changing a result changed the Fake")
+	}
+
+	reports, _ := f.Reports(ctx, nil, flow.ReportQuery{Project: project, Limit: 5})
+	if len(reports.Reports) != 2 || reports.Reports[0].ID != ids.ReportID(uuid(10)) || reports.Reports[1].ID != ids.ReportID(uuid(11)) {
+		t.Errorf("reports received or sent by the project = %+v", reports)
+	}
+	grants, _ := f.Grants(ctx, nil, flow.GrantQuery{Project: project, Limit: 1})
+	if len(grants.Grants) != 1 || grants.Next == "" {
+		t.Fatalf("first page of grants = %+v", grants)
+	}
+	if rest, _ := f.Grants(ctx, nil, flow.GrantQuery{Project: project, Cursor: grants.Next, Limit: 1}); len(rest.Grants) != 1 ||
+		rest.Grants[0].ID != flow.GrantID(uuid(21)) || rest.Next != "" {
+		t.Errorf("second page of grants = %+v", rest)
+	}
+	refused := map[string]error{}
+	_, refused["unknown cursor"] = f.Grants(ctx, nil, flow.GrantQuery{Cursor: "junk", Limit: 1})
+	_, refused["another list's cursor"] = f.Grants(ctx, nil, flow.GrantQuery{Project: project, Cursor: first, Limit: 1})
+	more, _ := f.Reports(ctx, nil, flow.ReportQuery{Project: otherProj, Limit: 2})
+	_, refused["offset past the selection"] = f.Reports(ctx, nil, flow.ReportQuery{Project: thirdProj, Cursor: more.Next, Limit: 1})
+	_, refused["no limit"] = f.Requirements(ctx, nil, flow.RequirementQuery{})
+	_, refused["malformed project"] = f.Instructions(ctx, nil, "p1")
+	_, refused["malformed project of blockers"] = f.TrainBlockers(ctx, nil, "p1")
+	_, refused["malformed project of cancels"] = f.IneffectiveCancels(ctx, nil, "p1")
+	for name, err := range refused {
+		if !errors.Is(err, flow.ErrInvalidRequest) {
+			t.Errorf("%s: err = %v, want ErrInvalidRequest", name, err)
+		}
+	}
+
+	if ins, _ := f.Instructions(ctx, nil, otherProj); len(ins) != 1 || ins[0].Words != "b" {
+		t.Errorf("instructions of one project = %+v", ins)
+	}
+	if ins, _ := f.Instructions(ctx, nil, ""); len(ins) != 2 {
+		t.Errorf("instructions of every project = %+v", ins)
+	}
+	if b, _ := f.TrainBlockers(ctx, nil, project); len(b) != 1 || b[0].Unit != unitA {
+		t.Errorf("blockers of one project = %+v", b)
+	}
+	if c, _ := f.IneffectiveCancels(ctx, nil, project); len(c) != 0 {
+		t.Errorf("cancels of a project without any = %+v", c)
+	}
+	if c, _ := f.IneffectiveCancels(ctx, nil, ""); len(c) != 1 || c[0].Controls[0] != key("c") {
+		t.Errorf("cancels of every project = %+v", c)
+	}
+
+	down := errors.New("down")
+	f.FailMethod("Grants", down)
+	if _, err := f.Grants(ctx, nil, flow.GrantQuery{Limit: 1}); !errors.Is(err, down) {
+		t.Errorf("failing Grants: err = %v", err)
+	}
+	calls := f.Calls()
+	if last := calls[len(calls)-1]; last.Method != "Grants" || !last.TxNil || last.Limit != 1 {
+		t.Errorf("failing call recorded as %+v", last)
 	}
 }
 
@@ -505,6 +618,17 @@ func populated(t *testing.T) *flowtest.Fake {
 		Batches:    []flow.PlanBatch{{Project: project, Units: []flow.BatchUnit{{Unit: unitA}}, Failed: []ids.ItemID{unitB}}},
 	})
 	f.SetSessionWaits([]flow.SessionWait{{Session: sessionID, Owner: obj, Waits: []flow.WaitRecord{wait}}})
+	f.SetRequirements([]flow.RequirementView{{Project: project, Tasks: []ids.ItemID{unitA}, WithdrawnAt: &at, EndedAt: &at}})
+	f.SetReports([]flow.ReportView{{
+		Project: project, Existing: []string{"x"}, Basis: []ids.DecisionID{"d"}, Conclusion: []byte(`{}`),
+		UserAnswer: []byte(`""`), Tasks: []ids.ItemID{unitA}, Waits: []flow.WaitRecord{wait},
+	}})
+	f.SetGrants([]flow.GrantView{{
+		Project: project, Terms: flow.GrantTerms{Until: &at, Credentials: []string{"token"}}, RevokedAt: &at,
+	}})
+	f.SetInstructions([]flow.InstructionView{{Project: project, Words: "w"}})
+	f.SetTrainBlockers([]flow.TrainBlocker{{Unit: unitA, Project: project, Holds: []flow.HoldView{{At: at, Counterpart: &other}}}})
+	f.SetIneffectiveCancels([]flow.IneffectiveCancel{{Unit: unitA, Project: project, Controls: []ids.IdempotencyKey{key("c")}}})
 	grant := flow.GiveGrantDetail{Grant: "g", MissingCredentials: []string{"token"}}
 	if err := f.SetReply(flow.ControlGiveGrant, flow.ControlReply{Outcome: flow.OutcomeApplied, Detail: grant}); err != nil {
 		t.Fatal(err)
@@ -537,6 +661,21 @@ func TestFakeResultsAreCopies(t *testing.T) {
 		"Queues":         func(f *flowtest.Fake) any { v, _ := f.Queues(ctx, nil, ""); return v },
 		"QueuesOne":      func(f *flowtest.Fake) any { v, _ := f.Queues(ctx, nil, project); return v },
 		"SessionWaits":   func(f *flowtest.Fake) any { v, _ := f.SessionWaits(ctx, nil, ""); return v },
+		"Requirements": func(f *flowtest.Fake) any {
+			v, _ := f.Requirements(ctx, nil, flow.RequirementQuery{Limit: 5})
+			return v
+		},
+		"Reports":      func(f *flowtest.Fake) any { v, _ := f.Reports(ctx, nil, flow.ReportQuery{Limit: 5}); return v },
+		"Grants":       func(f *flowtest.Fake) any { v, _ := f.Grants(ctx, nil, flow.GrantQuery{Limit: 5}); return v },
+		"Instructions": func(f *flowtest.Fake) any { v, _ := f.Instructions(ctx, nil, ""); return v },
+		"TrainBlockers": func(f *flowtest.Fake) any {
+			v, _ := f.TrainBlockers(ctx, nil, "")
+			return v
+		},
+		"IneffectiveCancels": func(f *flowtest.Fake) any {
+			v, _ := f.IneffectiveCancels(ctx, nil, "")
+			return v
+		},
 	}
 	for name, read := range reads {
 		t.Run(name, func(t *testing.T) {
