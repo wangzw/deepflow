@@ -38,6 +38,7 @@ slow_table='248 internal/archtest
 33 internal/flow/internal/executor
 32 internal/exec/credentialuses
 29 internal/train/internal/line
+28 internal/train/assembly
 24 internal/flow/internal/records
 21 internal/ledger/internal/pipeline
 6 internal/flow/core/modelcheck'
