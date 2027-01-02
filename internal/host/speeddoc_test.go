@@ -17,6 +17,7 @@ import (
 	"github.com/vislake/speed/pkg/authn"
 	"github.com/vislake/speed/pkg/config"
 	"github.com/vislake/speed/pkg/core"
+	"github.com/vislake/speed/pkg/webui"
 )
 
 // asmDocConfig returns a validated-looking Config whose directories and
@@ -213,18 +214,21 @@ func TestSpeedDocument(t *testing.T) {
 					"browser":  listener("127.0.0.1:17401"),
 				},
 				"endpoints": map[string]any{
-					"mcp":       map[string]any{"listener": "sessions", "prefixes": []any{"/mcp"}},
-					"tools":     map[string]any{"listener": "sessions", "prefixes": []any{"/api/tools"}},
-					"telemetry": map[string]any{"listener": "sessions", "prefixes": []any{"/otel"}, "max-body-bytes": 0},
-					"browser":   map[string]any{"listener": "browser", "prefixes": []any{"/"}},
+					"mcp":         map[string]any{"listener": "sessions", "prefixes": []any{"/mcp"}},
+					"tools":       map[string]any{"listener": "sessions", "prefixes": []any{"/api/tools"}},
+					"telemetry":   map[string]any{"listener": "sessions", "prefixes": []any{"/otel"}, "max-body-bytes": 0},
+					"browser":     map[string]any{"listener": "browser", "prefixes": []any{"/"}},
+					"browser-api": map[string]any{"listener": "browser", "prefixes": []any{"/api"}},
 				},
 				"hostguard": map[string]any{"endpoints": map[string]any{
-					"browser": map[string]any{"allow-hosts": []any{"localhost", "127.0.0.1", "::1"}},
+					"browser":     map[string]any{"allow-hosts": []any{"localhost", "127.0.0.1", "::1"}},
+					"browser-api": map[string]any{"allow-hosts": []any{"localhost", "127.0.0.1", "::1"}},
 				}},
 			},
-			"tenant": map[string]any{"resolve": map[string]any{"endpoints": []any{"browser"}, "extractor": "single-tenant"}},
+			"tenant": map[string]any{"resolve": map[string]any{"endpoints": []any{"browser", "browser-api"}, "extractor": "single-tenant"}},
 			"authn":  map[string]any{"gate": map[string]any{"endpoints": []any{"mcp", "tools", "telemetry"}}},
 			"mcp":    map[string]any{"servers": map[string]any{"deepflow": map[string]any{"endpoint": "mcp", "path": "/mcp"}}},
+			"webui":  map[string]any{"endpoint": "browser"},
 			"sandbox": map[string]any{
 				"docker": map[string]any{
 					"host":             "unix:///run/asm-doc/docker.sock",
@@ -320,7 +324,8 @@ func asmDocSelect(t *testing.T, endpoints map[string]any, listener, path string)
 
 // TestSpeedDocumentEndpoints checks the listener, endpoint and prefix table of
 // the document, which endpoints the gate, tenant resolution and hostguard
-// cover, and which endpoint each route of the service lands on.
+// cover, the endpoint webui serves the page on, and which endpoint each route
+// of the service lands on.
 func TestSpeedDocumentEndpoints(t *testing.T) {
 	cfg := asmDocConfig(t)
 	doc := asmDocDocument(t, cfg, true)
@@ -330,6 +335,7 @@ func TestSpeedDocumentEndpoints(t *testing.T) {
 	type row struct{ endpoint, listener, address, prefixes string }
 	want := []row{
 		{"browser", "browser", "127.0.0.1:17401", "/"},
+		{"browser-api", "browser", "127.0.0.1:17401", "/api"},
 		{"mcp", "sessions", "127.0.0.1:17400", "/mcp"},
 		{"telemetry", "sessions", "127.0.0.1:17400", "/otel"},
 		{"tools", "sessions", "127.0.0.1:17400", "/api/tools"},
@@ -363,7 +369,7 @@ func TestSpeedDocumentEndpoints(t *testing.T) {
 		t.Errorf("the gate covers %v, want exactly the sessions endpoints %v", gated, on("sessions"))
 	}
 	if resolved := sorted(asmDocMap(t, doc, "tenant", "resolve")["endpoints"]); !slices.Equal(resolved, on("browser")) ||
-		!slices.Equal(resolved, []string{"browser"}) {
+		!slices.Equal(resolved, []string{"browser", "browser-api"}) {
 		t.Errorf("tenant.resolve covers %v, want exactly the browser endpoints %v", resolved, on("browser"))
 	}
 	if guarded := slices.Sorted(maps.Keys(asmDocMap(t, doc, "http", "hostguard", "endpoints"))); !slices.Equal(guarded, on("browser")) {
@@ -375,6 +381,11 @@ func TestSpeedDocumentEndpoints(t *testing.T) {
 	if server["endpoint"] != "mcp" || asmDocSelect(t, endpoints, "sessions", path) != "mcp" {
 		t.Errorf("MCP server %v does not lie under the mcp endpoint's prefix", server)
 	}
+	page, _ := asmDocMap(t, doc, "webui")["endpoint"].(string)
+	if page != "browser" || asmDocMap(t, endpoints, page)["listener"] != "browser" ||
+		!slices.Equal(asmDocStrings(t, asmDocMap(t, endpoints, page)["prefixes"]), []string{"/"}) {
+		t.Errorf("webui.endpoint is %q, want the browser listener's endpoint claiming /", page)
+	}
 
 	routes := []struct{ listener, path, endpoint string }{
 		{"sessions", "/mcp", "mcp"},
@@ -383,7 +394,11 @@ func TestSpeedDocumentEndpoints(t *testing.T) {
 		{"sessions", "/v1/logs", ""},
 		{"sessions", "/", ""},
 		{"browser", "/", "browser"},
-		{"browser", "/api/v1/projects", "browser"},
+		{"browser", "/views/units", "browser"},
+		{"browser", "/api", "browser-api"},
+		{"browser", "/api/v1/projects", "browser-api"},
+		{"browser", "/api/v1/dashboard/stream", "browser-api"},
+		{"browser", "/apis", "browser"},
 		{"browser", "/mcp", "browser"},
 	}
 	for _, r := range routes {
@@ -415,8 +430,8 @@ func asmDocVerifierModule() core.Module {
 }
 
 // TestSpeedModulesAcceptDocument checks that speed's real modules, the Docker
-// backend included, load the generated document and prepare with every module
-// enabled, and that the load's diagnostics carry no value.
+// backend and webui included, load the generated document and prepare with
+// every module enabled, and that the load's diagnostics carry no value.
 func TestSpeedModulesAcceptDocument(t *testing.T) {
 	cfg := asmDocConfig(t)
 	setup, logFile := asmDocPrepare(t, cfg)
@@ -450,6 +465,11 @@ func TestSpeedModulesAcceptDocument(t *testing.T) {
 	var names []string
 	for _, m := range reg.Modules() {
 		names = append(names, m.Name)
+	}
+	for _, name := range []string{webui.ModuleName, browserPageHeadersModule} {
+		if !slices.Contains(names, name) {
+			t.Errorf("modules %v, want %s among them", names, name)
+		}
 	}
 	err = reg.Drive(ctx, core.Drive{
 		Depth:        core.StagePrepare,

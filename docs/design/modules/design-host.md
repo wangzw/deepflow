@@ -74,7 +74,7 @@
 
 | 监听 | 访问的一方 | 内容 | 提供处理函数的模块 |
 |---|---|---|---|
-| 浏览器 | 浏览器 | 页面、页面用的接口和事件流，挂在根路径上 | [dashboard](design-dashboard.md#http-接口) |
+| 浏览器 | 浏览器 | 页面，挂在根路径上；页面用的接口和事件流，挂在 `/api` 之下 | [dashboard](design-dashboard.md#http-接口) |
 | 会话 | 会话的运行 | MCP 服务，其中有查询、与会话交互和控制的工具 | [intake](design-intake.md#外部接口契约) |
 | 会话 | 会话的运行 | 同一个 MCP 服务里提问、登记和更正决策、报告工作项的工具 | [agent](design-agent.md#给会话的工具) |
 | 会话 | 会话的运行 | 遥测的接收地址 | [telemetry](design-telemetry.md#接收) |
@@ -87,7 +87,7 @@ speed 的 MCP 模块以无状态方式应答，不发会话标识。服务重启
 
 浏览器的监听上的端点不装认证网关，都列进 speed 的租户解析，取法由 `host` 登记：不读请求里的任何内容，总是给出唯一的租户，也不往请求里写租户。speed 的租户解析在一个进程里只用一种取法，工具所在的端点因此由上一段的那一层进入租户。服务有了第二个租户，这种取法就不成立，浏览器这一边要先能认出用户。浏览器的端点另由 speed 的 hostguard 检查请求发给的主机，只放行 `localhost`、`127.0.0.1` 和 `::1`，挡住经 DNS 重绑定从网页发来的请求；从别的机器经 SSH 的端口转发打开页面时，也要用 `localhost` 访问。
 
-两个监听上的路径由 `host` 固定分给端点，不随装配了哪些模块而变。会话的监听上有三个端点：MCP 服务所在的端点接 `/mcp`，工具所在的端点接 `/api/tools` 之下的路径，遥测的接收地址所在的端点接 `/otel` 之下的路径，OTLP 的日志发到 `/otel/v1/logs`。这个端点不限制请求体的大小，也不替遥测解压，大小和压缩都由 `telemetry` 的处理函数自己处理。认证网关守的就是这三个端点。浏览器的监听上只有一个端点，接全部路径，页面和页面用的接口都在上面。各模块在这些端点上挂自己的处理函数，`agent` 由沙箱访问服务用的地址和这些路径拼出会话连 MCP 服务和发遥测的地址。
+两个监听上的路径由 `host` 固定分给端点，不随装配了哪些模块而变。会话的监听上有三个端点：MCP 服务所在的端点接 `/mcp`，工具所在的端点接 `/api/tools` 之下的路径，遥测的接收地址所在的端点接 `/otel` 之下的路径，OTLP 的日志发到 `/otel/v1/logs`。这个端点不限制请求体的大小，也不替遥测解压，大小和压缩都由 `telemetry` 的处理函数自己处理。认证网关守的就是这三个端点。浏览器的监听上有两个端点：页面所在的端点认领根路径，由 speed 的 `webui` 模块在上面提供页面的静态文件，不落在另一个端点之下的路径都归它；接口所在的端点接 `/api` 之下的路径，页面用的接口和事件流挂在这里。speed 不允许覆盖全部路径的静态文件路由与别的路由挂在同一个端点上，所以分成两个。各模块在这些端点上挂自己的处理函数，`agent` 由沙箱访问服务用的地址和这些路径拼出会话连 MCP 服务和发遥测的地址。
 
 ## 依赖
 
@@ -95,7 +95,7 @@ speed 的 MCP 模块以无状态方式应答，不发会话标识。服务重启
 |---|---|
 | 全部业务模块 | 装配、启动和停止；取得要挂在监听上的处理函数，以及 `agent` 的校验后端和进入租户的那一层 |
 | `intake` | 登记启停记录这个可以查询的种类，以及读服务日志的方法 |
-| speed 的配置、日志和 HTTP 模块 | 读取配置，写日志，监听；HTTP 模块的 hostguard 检查浏览器的请求发给的主机 |
+| speed 的配置、日志、HTTP 和 `webui` 模块 | 读取配置，写日志，监听；HTTP 模块的 hostguard 检查浏览器的请求发给的主机；`webui` 模块在页面所在的端点上提供 `dashboard` 的页面文件 |
 | speed 的 MCP 模块 | 把 `intake` 和 `agent` 的工具放进同一个 MCP 服务 |
 | speed 的认证网关和租户解析 | 守卫会话的监听上的端点；在浏览器的端点上按 `host` 登记的取法给出唯一的租户 |
 | speed 的数据库和租户模块 | 打开数据库，施加迁移，存快照；建立租户 |
@@ -466,7 +466,7 @@ R1 没有中断，C2 只执行了一次。如果这时 K 取不到，`exec` 先�
 | 声明挂载源 | 部分实现 | `internal/host/mountsource.go` |
 | 打开数据库、快照和迁移 | 部分实现 | `internal/host/database.go` `PrepareDatabase`，连接设定取自 `internal/base/sqliteconn`；`internal/host/keyfile.go`；`internal/host/migrateguard.go` `CheckMigrationRecords` |
 | 按次序启动各模块 | 部分实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go`；`internal/host/wiring.go`：按架构里的次序列出接入的业务模块，每个模块一个 `internal/host/wire_<模块>.go`；接入了 `intake`、`stats`、`reconcile`、`telemetry`、`agent`、`ledger`、`exec` 和 `external`，其余业务模块还没有接入 |
-| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard；`internal/host/wire_telemetry.go`：`telemetry` 接收遥测的处理函数挂在会话的监听上的遥测端点；`internal/host/wire_agent.go`、`internal/host/wire_intake.go`：`agent` 和 `intake` 的工具挂在会话的监听上的工具端点，`agent` 进入租户的那一层装在工具端点和遥测端点上；其余业务模块没有挂处理函数 |
+| 监听和挂处理函数 | 部分实现 | `internal/host/speeddoc.go`：两个监听、端点、认证网关、租户的取法和 hostguard，浏览器的监听上分页面和接口两个端点；`internal/host/browserpage.go`：speed 的 `webui` 在页面所在的端点上提供 `dashboard` 的页面文件，页面的响应头登记在浏览器的两个端点上；`internal/host/wire_telemetry.go`：`telemetry` 接收遥测的处理函数挂在会话的监听上的遥测端点；`internal/host/wire_agent.go`、`internal/host/wire_intake.go`：`agent` 和 `intake` 的工具挂在会话的监听上的工具端点，`agent` 进入租户的那一层装在工具端点和遥测端点上；其余业务模块没有挂处理函数 |
 | 停止 | 已实现 | `internal/host/serve.go` `runService`；`internal/host/bootstrap.go` 正常停止的记录 |
 | 日志 | 已实现 | `internal/host/servicelog.go`：日志文件的位置和服务日志的读法；`internal/host/speeddoc.go`：speed 的日志写进这个文件；`internal/host/serve.go`、`internal/host/bootstrap.go`：`host` 自己写的记录；`internal/host/phaselog.go`：各模块每个阶段的记录 |
 | 启停记录 | 部分实现 | `internal/host/lifecycle.go` `RecordLifecycle`；`internal/host/migrations/sqlite/0001_host_lifecycle_records.sql`；`internal/host/lifecyclekind.go` 查询种类 `host.lifecycle` |

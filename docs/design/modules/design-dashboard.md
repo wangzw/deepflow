@@ -561,7 +561,7 @@ SSE 连接只用 speed 的 SSE 写入，不用它的消息中心，因为消息�
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 静态文件 | 部分实现 | `internal/dashboard/static.go`：页面文件嵌进二进制，入口文档带着页面文件的版本，内容安全策略和响应头的中间件。由模块装配交给 speed 的 `webui`，并把中间件登记到浏览器监听的端点上 |
+| 静态文件 | 已实现 | `internal/dashboard/static.go`：页面文件嵌进二进制，入口文档带着页面文件的版本，内容安全策略和响应头的中间件；`internal/host/browserpage.go`：交给 speed 的 `webui`，由它在浏览器的监听上页面所在的端点提供，中间件登记在浏览器的两个端点上 |
 | 页面骨架 | 部分实现 | `internal/dashboard/web/` 的 `index.html`、`css/`、`fonts/` 和 `skeleton/`：推来的状态的合并，按面板的局部更新和回滚，页头，地址里的参数，中英文的词表和时间文字，每秒更新时间文字的计时器，视图模块的装载。三个视图和对话栏由各自的单元提供，挂到监听上由模块装配完成 |
 | SSE 连接和推送 | 部分实现 | `internal/dashboard` |
 | 块的读取 | 部分实现 | `internal/dashboard/block_*.go`：各块的读取，以及把下层的对象换成页面上的名称；由模块装配接上下层模块 |

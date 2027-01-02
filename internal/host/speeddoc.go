@@ -27,6 +27,9 @@ import (
 	"github.com/vislake/speed/pkg/settings"
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"github.com/vislake/speed/pkg/tenant/resolve"
+	"github.com/vislake/speed/pkg/webui"
+
+	"github.com/wangzw/deepflow/internal/dashboard"
 )
 
 // The listeners, endpoints and path prefixes of the inner registry's HTTP
@@ -35,15 +38,17 @@ const (
 	listenerSessions = "sessions"
 	listenerBrowser  = "browser"
 
-	endpointMCP       = "mcp"
-	endpointTools     = "tools"
-	endpointTelemetry = "telemetry"
-	endpointBrowser   = "browser"
+	endpointMCP        = "mcp"
+	endpointTools      = "tools"
+	endpointTelemetry  = "telemetry"
+	endpointBrowser    = "browser"
+	endpointBrowserAPI = "browser-api"
 
-	prefixMCP       = "/mcp"
-	prefixTools     = "/api/tools"
-	prefixTelemetry = "/otel"
-	prefixBrowser   = "/"
+	prefixMCP        = "/mcp"
+	prefixTools      = "/api/tools"
+	prefixTelemetry  = "/otel"
+	prefixBrowser    = "/"
+	prefixBrowserAPI = "/api"
 
 	mcpServerName = "deepflow"
 	mcpServerPath = "/mcp"
@@ -64,7 +69,7 @@ const (
 // browserHosts the hosts http.hostguard lets through.
 var (
 	gatedEndpoints    = []string{endpointMCP, endpointTools, endpointTelemetry}
-	resolvedEndpoints = []string{endpointBrowser}
+	resolvedEndpoints = []string{endpointBrowser, endpointBrowserAPI}
 	browserHosts      = []string{"localhost", "127.0.0.1", "::1"}
 )
 
@@ -100,6 +105,7 @@ func speedDocument(cfg Config, setup *DatabaseSetup, logFile string, withDocker 
 		"tenant":     map[string]any{"resolve": map[string]any{"endpoints": resolvedEndpoints, "extractor": singleTenantExtractor}},
 		"authn":      map[string]any{"gate": map[string]any{"endpoints": gatedEndpoints}},
 		"mcp":        map[string]any{"servers": map[string]any{mcpServerName: map[string]any{"endpoint": endpointMCP, "path": mcpServerPath}}},
+		"webui":      map[string]any{"endpoint": endpointBrowser},
 		"sandbox":    sandbox,
 		"credential": speedCredential(cfg),
 		"audit":      map[string]any{"journal": map[string]any{"statements": false}},
@@ -137,10 +143,11 @@ func speedHTTP(n NetworkConfig) map[string]any {
 			listenerBrowser:  listener(n.BrowserListenAddress),
 		},
 		"endpoints": map[string]any{
-			endpointMCP:       endpoint(listenerSessions, prefixMCP),
-			endpointTools:     endpoint(listenerSessions, prefixTools),
-			endpointTelemetry: telemetry,
-			endpointBrowser:   endpoint(listenerBrowser, prefixBrowser),
+			endpointMCP:        endpoint(listenerSessions, prefixMCP),
+			endpointTools:      endpoint(listenerSessions, prefixTools),
+			endpointTelemetry:  telemetry,
+			endpointBrowser:    endpoint(listenerBrowser, prefixBrowser),
+			endpointBrowserAPI: endpoint(listenerBrowser, prefixBrowserAPI),
 		},
 		"hostguard": map[string]any{"endpoints": policies},
 	}
@@ -179,8 +186,9 @@ func speedCredential(cfg Config) map[string]any {
 }
 
 // speedModules returns the speed modules of the inner registry, with backend
-// as the sandbox backend and document, from speedDocument, as the only
-// configuration source.
+// as the sandbox backend, document, from speedDocument, as the only
+// configuration source and webui serving dashboard's page files, together
+// with host's module that registers the page's headers.
 func speedModules(document []byte, backend core.Module) []core.Module {
 	return []core.Module{
 		config.Module(),
@@ -197,6 +205,8 @@ func speedModules(document []byte, backend core.Module) []core.Module {
 		hostguard.Module(),
 		gate.Module(),
 		mcp.Module(),
+		webui.New(dashboard.Assets()),
+		browserPageHeaders(),
 		backend,
 		manager.Module(),
 		credmanager.Module(),

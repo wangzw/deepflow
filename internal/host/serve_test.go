@@ -28,7 +28,7 @@ const (
 	serveTenantHeader = "X-Servetest-Tenant"
 	servePagePath     = "/"
 	serveAPIPath      = "/api/v1/servetest/echo"
-	serveHoldPath     = "/servetest/hold"
+	serveHoldPath     = "/api/v1/servetest/hold"
 )
 
 // issue adds a token of run to v's table and returns it.
@@ -109,10 +109,10 @@ func (w *serveWatch) signalled() bool {
 	}
 }
 
-// serveBrowserEntry returns a wiring entry routing a page and an API call on
-// the browser endpoint; both answer with the tenant the request carries, and
-// with hold, GET /servetest/hold holds the request until it ends, calling
-// held first.
+// serveBrowserEntry returns a wiring entry routing an API call on the browser
+// API endpoint, answering with the tenant the request carries, and with hold,
+// GET serveHoldPath there, which holds the request until it ends, calling held
+// first.
 func serveBrowserEntry(hold bool, held func()) wiringEntry {
 	answer := func(c *gin.Context) string {
 		id, _ := tenant.FromContext(c.Request.Context())
@@ -127,14 +127,10 @@ func serveBrowserEntry(hold bool, held func()) wiringEntry {
 			if err != nil {
 				return err
 			}
-			endpoint, err := router.Endpoint(endpointBrowser)
+			endpoint, err := router.Endpoint(endpointBrowserAPI)
 			if err != nil {
 				return err
 			}
-			endpoint.Route(http.MethodGet, servePagePath, func(c *gin.Context) {
-				answer(c)
-				c.Data(http.StatusOK, "text/html; charset=utf-8", []byte("<!doctype html><title>deepflow</title>\n"))
-			})
 			endpoint.Route(http.MethodPost, serveAPIPath, func(c *gin.Context) {
 				c.JSON(http.StatusOK, map[string]string{"tenant": answer(c)})
 			})
@@ -268,7 +264,7 @@ func serveRPC(t *testing.T, address, token, message string) serveResponse {
 
 // TestServeListeners checks the two listeners of a running service: the
 // gate on the sessions' endpoints, the MCP server and its tool replay, and
-// the tenant and host checks of the browser endpoint.
+// the page and the tenant and host checks of the browser endpoints.
 func TestServeListeners(t *testing.T) {
 	cfg := asmConfig(t)
 	v := newAsmVerifier()
@@ -327,8 +323,8 @@ func TestServeListeners(t *testing.T) {
 
 	t.Run("browser", func(t *testing.T) {
 		page := serveDo(t, http.MethodGet, open.browser, servePagePath, "", nil, "")
-		if page.status != http.StatusOK || page.header.Get(serveTenantHeader) != singleTenantID {
-			t.Errorf("page: status %d, tenant %q; want 200 in tenant %s", page.status, page.header.Get(serveTenantHeader), singleTenantID)
+		if page.status != http.StatusOK || !strings.HasPrefix(page.header.Get("Content-Type"), "text/html") {
+			t.Errorf("page: status %d, content type %q; want 200 with an HTML page", page.status, page.header.Get("Content-Type"))
 		}
 		api := serveDo(t, http.MethodPost, open.browser, serveAPIPath, "", map[string]string{"Content-Type": "application/json"}, "{}")
 		if api.status != http.StatusOK || api.header.Get(serveTenantHeader) != singleTenantID {
@@ -341,8 +337,9 @@ func TestServeListeners(t *testing.T) {
 				t.Errorf("%s %s for evil.example: status %d, body %s; want 403 host-not-allowed", req.method, req.path, r.status, r.body)
 			}
 		}
-		if r := serveRPC(t, open.browser, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`); r.status != http.StatusNotFound {
-			t.Errorf("POST %s on the browser listener: status %d, want 404", mcpServerPath, r.status)
+		if r := serveRPC(t, open.browser, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`); r.status != http.StatusMethodNotAllowed ||
+			strings.Contains(r.body, "jsonrpc") {
+			t.Errorf("POST %s on the browser listener: status %d, body %s; want the page endpoint's 405", mcpServerPath, r.status, r.body)
 		}
 	})
 

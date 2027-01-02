@@ -227,8 +227,8 @@ func TestTelemetryReceiveRoute(t *testing.T) {
 	if r := serveDo(t, http.MethodGet, open.sessions, telemetry.ReceivePath, "", authorized, ""); r.status != http.StatusMethodNotAllowed {
 		t.Errorf("GET %s with a token: status %d, want 405", telemetry.ReceivePath, r.status)
 	}
-	if r := serveDo(t, http.MethodPost, open.browser, telemetry.ReceivePath, "", protobuf, string(body)); r.status != http.StatusNotFound {
-		t.Errorf("POST %s on the browser listener: status %d, want 404", telemetry.ReceivePath, r.status)
+	if r := serveDo(t, http.MethodPost, open.browser, telemetry.ReceivePath, "", protobuf, string(body)); r.status != http.StatusMethodNotAllowed {
+		t.Errorf("POST %s on the browser listener: status %d, want the page endpoint's 405", telemetry.ReceivePath, r.status)
 	}
 
 	ctx := tenanttest.Enter(t, t.Context(), singleTenantID)
