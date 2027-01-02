@@ -60,6 +60,18 @@ func stopRules(t testing.TB) *core.Rules {
 	return r
 }
 
+// TestStopStandInsLeavePlanPendingRows checks that the stand-ins of the stop
+// scenarios leave the next step of a unit whose plan is pending to the rows
+// of 计划待生效 that decide.Rules registers.
+func TestStopStandInsLeavePlanPendingRows(t *testing.T) {
+	opts := append(stopUnits(map[ids.ItemID]flow.UnitState{stopUnit: flow.UnitPlanPending}),
+		coretest.WithBatch(core.Batch{No: 1, Task: stopTask, Stage: flow.BatchValidating, Members: []flow.BatchUnit{{Unit: stopUnit, Version: 1}}}))
+	n, ok, err := stopRules(t).NextStep(coretest.NewSnapshot(stopProject, stopT0, opts...), stopUnitRef)
+	if err != nil || !ok || n.Row != rowQueued {
+		t.Errorf("next step %+v, %v, %v, want one of row %s", n, ok, err, rowQueued)
+	}
+}
+
 // stopUnits adds units of stopTask in the given states, with the task: in
 // decomposition-done and awaiting its units while one has not ended,
 // verifying once all have. Edits change the first unit.

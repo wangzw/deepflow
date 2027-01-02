@@ -155,19 +155,20 @@ const (
 )
 
 // standInStates are the unit states the stand-in next step covers, those
-// before a unit is handed to train.
+// before a unit is handed to train except plan pending, whose rows
+// decide.Rules holds.
 var standInStates = []flow.UnitState{
-	flow.UnitAwaitingPlan, flow.UnitPlanPending, flow.UnitAwaitingStart, flow.UnitImplementing,
-	flow.UnitInReview, flow.UnitApproved,
+	flow.UnitAwaitingPlan, flow.UnitAwaitingStart, flow.UnitImplementing, flow.UnitInReview, flow.UnitApproved,
 }
 
 // StopStandIns registers on r the stand-in rules the scenarios of the stop
 // rules need in place of rows other decision units own:
 //
-//   - a unit's next step from awaiting a plan to approved: implementing, the
-//     unit's engineer, and in review, its reviewer, starts or resumes while
-//     the unit has no unfinished advancing action and shows no run, running
-//     or asked to stop; otherwise the unit waits;
+//   - a unit's next step awaiting a plan, awaiting its start, implementing,
+//     in review and approved: implementing, the unit's engineer, and in
+//     review, its reviewer, starts or resumes while the unit has no
+//     unfinished advancing action and shows no run, running or asked to
+//     stop; otherwise the unit waits;
 //   - an open task's next step, which waits;
 //   - 已经停下 of a unit implementing or in review and architect 已经停下 of
 //     an open task, which change nothing;
