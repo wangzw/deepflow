@@ -338,7 +338,7 @@ stateDiagram-v2
 | 发生的事 | 持久化的内容 |
 |---|---|
 | 合并段 1 的结论：失败 | 合并段 1：已失败；上车项 U：等答复；报告 1：没有答复；事件：需要作者处理 |
-| `flow` 答复报告 1：带着修正再上车，修好的合并段基点是 T0，末端是 U2 | 报告 1：已答复；合并段 1：已作废，原因是答复为带着修正再上车；合并段 2：已作废，原因是受连累；上车项 U：排队，次序号仍是 1，记下修好的合并段；上车项 V：排队，次序号仍是 2；事件：两条作废；动作：取消两个合并段的检查，关闭检查请求，删两个分支。由此算出的下一基点回到 T0 |
+| `flow` 答复报告 1：带着修正再上车，修好的合并段基点是 T0，末端是 U2 | 报告 1：已答复；合并段 1：已作废，原因是答复为带着修正再上车；合并段 2：已作废，原因是受连累；上车项 U：排队，次序号仍是 1，记下修好的合并段；上车项 V：排队，次序号仍是 2；事件：两条作废；动作：取消合并段 2 的检查，关闭两个检查请求，删两个分支。由此算出的下一基点回到 T0 |
 | U 是队首 | 上车项 U：构建中，基点 T0；修好的合并段的基点就是 T0，不重放；动作：抓取，把修好的合并段的提交在 T0 上重新提交一遍 |
 | 重新提交完成，末端为 U3 | 上车项 U 的构建记录：末端 U3，内容与 U2 相同，提交号不同；动作：在 U3 上跑基础检查 |
 | 基础检查通过 | 动作：把 U3 推送到这次构建专用的分支 |
@@ -525,7 +525,7 @@ sequenceDiagram
 
 ### 发起检查和容量
 
-合并段上车后等待检查。`external` 给出容量时，`train` 按项目统一安排，各目标分支共用，容量严格按先后分配。此刻可以发起或重试检查的合并段排成一列：紧急合并段在前，然后按上车项的优先级，再按次序号。`train` 从头依次发起，遇到容量不够的一个就停下，它后面的都等着，用量小、放得下的也不越过它。
+合并段上车后等待检查。`external` 给出容量时，`train` 按项目统一安排，各目标分支共用，容量严格按先后分配。此刻可以发起或重试检查的合并段排成一列：紧急合并段在前，然后按上车项的优先级，再按次序号。`train` 从头依次发起，遇到容量不够的一个就停下，它后面的都等着，用量小、放得下的也不越过它。容量在每次处理开始时按这个次序分给各目标分支。分到容量的合并段在同一次处理里作废的，它的那一份留给同一个目标分支上排在后面的合并段，这一次可能先于别的目标分支上排在前面而没有分到的合并段发起；下一次处理重新分配。
 
 下列合并段此刻不能发起也不能重试，不在这一列里，不挡住别的合并段取得容量：
 
@@ -805,6 +805,8 @@ sequenceDiagram
 
 性质 16 不在模型里，模型把一轮处理当作可以与别的转换任意穿插的一步。它靠处理线把处理一件事和由它引起的各目标分支的一轮放进一个事务来保证，由 `internal/train/internal/line` 的测试 `TestRoundInSameTransaction` 检验：交来单元之后，同一个事务里队首已经开始构建；合并段取到通过的结论之后，同一个事务里车头已经记下落地的意图；依赖在另一个目标分支上落地之后，同一个事务里依赖方已经开始构建。一轮处理本身不留下这样的队首和车头，由上文的 `TestExploreQuick` 在各个场景里核对；别的情形只靠推理。
 
+[走查](#走查)的三张表另由 `internal/train/assembly` 的端到端测试逐行核对。存储、处理线、动作的执行、操作和查询都是实际的实现，对 `exec` 和 `external` 的调用经模块自己的适配器到达这两个模块的替身，脚本步骤的结果和平台的回答由测试给出，所以提交的真实内容、平台上的检查和快进、沙箱都不在核对之内。每一步之后核对持久化的内容、事件、要做的动作和经适配器发出的调用，并在这些步骤上核对：每次快进的起点是当时的末端，快进的合并段当时已通过或已放行，并且在车头，对应性质 1 和 2；同一个构建位置上同一时刻至多有一个脚本步骤在跑，对应性质 9 的一部分；没有结束的上车项和合并段都至少在等一件事；每张表走完之后再过三个取检查结论的间隔，没有新的事件、动作和状态的改动，对应性质 12 在这几个终态上。另外核对了三种情形：两个目标分支在同一个基点上用同一条命令同时跑基础检查而结果不同，基础检查的结果属于基点，由项目在这个提交上的各目标分支共用：先记下的一条起作用，后跑完的目标分支也按它处理，结果不同的后一条不用；检查的容量由两个目标分支共用，分到容量的合并段在同一次处理里作废，结果如[发起检查和容量](#发起检查和容量)所写；构建的脚本步骤在跑的时候模块停下再启动，动作凭命令标识接着等，不重发。这些只是走查里的步骤和这三种情形，不是穷举；服务重启的其余情形在这一项检验之外。
+
 ## 错误与失败语义
 
 - 操作被拒绝时不留下任何改动。拒绝的原因可以区分，只有下列这些：项目没有登记；提交范围为空；单元没有交来过；单元有另一个没结束的上车项；构建位置还没有让出；报告编号不存在，或这条报告已有不同的答复；答复不适用于这条报告，放行没有带理由或没有写明是谁放行的也算；正在落地。
@@ -834,16 +836,17 @@ sequenceDiagram
 
 | 能力 | 状态 | 代码 |
 |---|---|---|
-| 给 `flow` 的操作和事件 | 部分实现 | `internal/train/internal/service`：全部操作，读事件和等变化；`internal/train/internal/line`：每个项目一条处理线；模块还没有装配进 `host` |
-| 只读的状态 | 部分实现 | `internal/train/internal/query`、`internal/train/core.Explain` |
-| 可以查询的种类 | 部分实现 | `internal/train/internal/querykinds`：各种类；`internal/train/internal/store`：按页列出和计数；模块还没有装配进 `host` |
-| 上车队列 | 部分实现 | `internal/train/core.Round` |
-| 构建合并段 | 部分实现 | `internal/train/core.Round`、`internal/train/steps`：构建用的脚本步骤；`internal/train/internal/executor`：执行脚本步骤，写入和删除引用 |
-| 发起检查和容量 | 部分实现 | `internal/train/core.Round`；`internal/train/internal/line`：处理线调用的容量钩子 `Grants`；`internal/train/internal/executor`：发起检查和取结论，跨目标分支分配容量 |
-| 落地 | 部分实现 | `internal/train/core.Round`；`internal/train/internal/executor`：快进目标分支，关闭检查请求和删分支 |
-| 合并段失败、作废和重建 | 部分实现 | `internal/train/core.Apply`；`internal/train/internal/executor`：重试和取消检查 |
-| 紧急合并段 | 部分实现 | `internal/train/core.Round` |
-| 目标分支故障和外部改动 | 部分实现 | `internal/train/core.Round`；`internal/train/internal/executor`：观察目标分支，重试末端的检查，核对退回之后已落地的内容 |
-| 搁置和暂停 | 部分实现 | `internal/train/core.Apply` |
-| 服务重启后的恢复 | 部分实现 | `internal/train/internal/line`：启动时每个项目的处理线先做一次处理；`internal/train/internal/executor`：接上没做完的动作 |
+| 给 `flow` 的操作和事件 | 已实现 | `internal/train/internal/service`：全部操作，读事件和等变化；`internal/train/internal/line`：每个项目一条处理线 |
+| 只读的状态 | 已实现 | `internal/train/internal/query`、`internal/train/core.Explain`；`internal/train/assembly`：两者合成 `train.Reader` |
+| 可以查询的种类 | 已实现 | `internal/train/internal/querykinds`：各种类；`internal/train/internal/store`：按页列出和计数；`internal/train/assembly`：模块把各种类交给 `intake` |
+| 上车队列 | 已实现 | `internal/train/core.Round` |
+| 构建合并段 | 已实现 | `internal/train/core.Round`、`internal/train/steps`：构建用的脚本步骤；`internal/train/internal/executor`：执行脚本步骤，写入和删除引用；`internal/train/assembly`：对 `exec` 的适配器 |
+| 发起检查和容量 | 已实现 | `internal/train/core.Round`；`internal/train/internal/line`：处理线调用的容量钩子 `Grants`；`internal/train/internal/executor`：发起检查和取结论，跨目标分支分配容量；`internal/train/assembly`：对 `external` 的适配器 |
+| 落地 | 已实现 | `internal/train/core.Round`；`internal/train/internal/executor`：快进目标分支，关闭检查请求和删分支 |
+| 合并段失败、作废和重建 | 已实现 | `internal/train/core.Apply`；`internal/train/internal/executor`：重试和取消检查 |
+| 紧急合并段 | 已实现 | `internal/train/core.Round` |
+| 目标分支故障和外部改动 | 已实现 | `internal/train/core.Round`；`internal/train/internal/executor`：观察目标分支，重试末端的检查，核对退回之后已落地的内容 |
+| 搁置和暂停 | 已实现 | `internal/train/core.Apply` |
+| 服务重启后的恢复 | 已实现 | `internal/train/internal/line`：启动时每个项目的处理线先做一次处理；`internal/train/internal/executor`：接上没做完的动作；`internal/train/assembly`：模块启动时先启动处理线，再启动动作的执行，停止时次序相反 |
+| 模块装配 | 已实现 | `internal/train/assembly`：模块的描述和各部分的组装，对 `external` 和 `exec` 的适配器；`internal/host/wire_train.go`：接入 `host` |
 | 表、迁移和存储 | 已实现 | `internal/train/internal/store`、`internal/train/migrations` |
