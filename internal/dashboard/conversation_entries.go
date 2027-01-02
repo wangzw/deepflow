@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 
 	"gorm.io/gorm"
 
@@ -63,10 +64,24 @@ func (c conversationConfig) check() error {
 // Reply and answer entries get their text rendered into HTML; user, control
 // and tell entries keep it as plain text. The sessions of all tell and answer
 // entries are looked up with one call of Labels in tx; a failure of it fails
-// the conversion.
+// the conversion, as does an entry with a member of another kind.
 func (c conversationConfig) convertEntries(ctx context.Context, tx *gorm.DB, entries []Entry) ([]ConversationEntry, error) {
 	var sessions []ids.SessionID
 	for _, e := range entries {
+		for _, m := range []struct {
+			kind EntryKind
+			set  bool
+		}{
+			{EntryUser, e.User != nil},
+			{EntryReply, e.Reply != nil},
+			{EntryControl, e.Control != nil},
+			{EntryTell, e.Tell != nil},
+			{EntryAnswer, e.Answer != nil},
+		} {
+			if m.set && m.kind != e.Kind {
+				return nil, fmt.Errorf("dashboard: entry %d has the %s member of another kind", e.No, m.kind)
+			}
+		}
 		switch {
 		case e.Tell != nil:
 			sessions = append(sessions, e.Tell.Session)

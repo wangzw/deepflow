@@ -133,6 +133,33 @@ func TestConversationEntryLabelLookup(t *testing.T) {
 	}
 }
 
+// TestConversationEntryRefusesOtherMembers checks that an entry with a member
+// besides the one of its kind fails the conversion.
+func TestConversationEntryRefusesOtherMembers(t *testing.T) {
+	ctx := inTenant(t)
+	cfg, _, _ := testConversationConfig()
+	members := map[EntryKind]func(*Entry){
+		EntryUser:    func(e *Entry) { e.User = &UserWords{} },
+		EntryReply:   func(e *Entry) { e.Reply = &ReplyRun{} },
+		EntryControl: func(e *Entry) { e.Control = &Control{} },
+		EntryTell:    func(e *Entry) { e.Tell = &Tell{Session: "s-known"} },
+		EntryAnswer:  func(e *Entry) { e.Answer = &Answer{Session: "s-known"} },
+	}
+	for kind, own := range members {
+		for other, set := range members {
+			if other == kind {
+				continue
+			}
+			e := Entry{No: 7, Kind: kind}
+			own(&e)
+			set(&e)
+			if _, err := cfg.convertEntries(ctx, nil, []Entry{e}); err == nil {
+				t.Errorf("a %s entry with the %s member converted", kind, other)
+			}
+		}
+	}
+}
+
 func TestConversationEntryNoTenant(t *testing.T) {
 	cfg, _, _ := testConversationConfig()
 	in := []Entry{{No: 1, Kind: EntryTell, Tell: &Tell{Session: "s-known"}}}
