@@ -28,6 +28,14 @@ const (
 	inInvalid      core.TableInput = "architect 没有合法的结果"
 )
 
+// The inputs outside the tables this package decides, by their names in
+// design-flow "输入的清单".
+const (
+	inScope        core.TableInput = "改本任务的范围和完成标准"
+	inEngineAnswer core.TableInput = "由引擎答复提问"
+	rowOther                       = "design-flow#输入的清单|"
+)
+
 // AnswerRequirementWithdrawn is the text the engine answers a question of a
 // task whose requirement was withdrawn with.
 const AnswerRequirementWithdrawn = "The requirement was withdrawn."
@@ -70,6 +78,53 @@ func registerInputs(r *core.Rules) error {
 		}
 	}
 	return nil
+}
+
+// registerOther adds the rules of the inputs outside the tables this package
+// decides: the change of the task's scope and done criteria its architect
+// returns, and the result of the engine's answer to a question.
+func registerOther(r *core.Rules) error {
+	if err := r.Other.Add(inScope, rowOther+string(inScope), updateScope); err != nil {
+		return err
+	}
+	return r.Other.Add(inEngineAnswer, rowOther+string(inEngineAnswer), engineAnswered)
+}
+
+// updateScope is 改本任务的范围和完成标准: the ledger's task takes the scope
+// and the done criteria the result gives; a task that has ended or whose
+// requirement is withdrawn does not take them (design-flow "输入的清单").
+func updateScope(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
+	p := core.Plan{Row: rowOther + string(inScope), Verdict: core.VerdictApply}
+	r, a, ok := architectResult(in)
+	if !ok {
+		p.Verdict, p.Stall = core.VerdictStall, &core.StallNote{Detail: fmt.Sprintf("input %s carries no architect result", in.Kind)}
+		return p
+	}
+	task := taskOf(object)
+	if st, err := s.TaskState(task); err != nil || st == flow.TaskEnded || st == flow.TaskWithdrawing {
+		p.Verdict = core.VerdictDiscard
+		return p
+	}
+	u := port.UpdateItem{Item: task, By: byRun(r.Run, "architect changed the task's scope and done criteria")}
+	if a.Task != nil && a.Task.Scope != "" {
+		scope := a.Task.Scope
+		u.Scope = &scope
+	}
+	if a.Task != nil && a.Task.DoneCriteria != "" {
+		criteria := a.Task.DoneCriteria
+		u.DoneCriteria = &criteria
+	}
+	if u.Scope != nil || u.DoneCriteria != nil {
+		p.Ledger = []port.LedgerWrite{u}
+	}
+	return p
+}
+
+// engineAnswered is the result of 由引擎答复提问: done, it only finishes the
+// action; a failure is tried again; at the retry limit the stall of the limit
+// is recorded (design-flow "输入的清单", "错误与失败语义").
+func engineAnswered(_ *core.Snapshot, in core.Input, _ core.ObjectRef) core.Plan {
+	return core.Plan{Row: rowOther + string(inEngineAnswer), Verdict: core.VerdictApply, Flow: core.RetryLimitStall(in)}
 }
 
 func plan(input core.TableInput) core.Plan {

@@ -512,6 +512,79 @@ func TestTaskInvalidResults(t *testing.T) {
 	}
 }
 
+// TestTaskScopeUpdate checks the input 改本任务的范围和完成标准, routed
+// outside the tables: the ledger's task takes what the result gives of its
+// scope and done criteria, and the result of a task that has ended or whose
+// requirement is withdrawn is not taken.
+func TestTaskScopeUpdate(t *testing.T) {
+	r := rules(t, true)
+	route := core.Route{Table: core.TableOther, Input: "改本任务的范围和完成标准", Object: taskObj}
+	both := archResult(func(a *kinds.ArchitectResult) {
+		a.Task = &kinds.TaskUpdate{Scope: "the page and its API", DoneCriteria: "the API answers"}
+	})
+	for _, st := range inputStates {
+		p, err := r.Register(taskSnap(st, nil), both, route)
+		if err != nil {
+			t.Fatalf("%s: %v", st, err)
+		}
+		var updates []port.UpdateItem
+		for _, w := range p.Ledger {
+			if u, ok := w.(port.UpdateItem); ok {
+				updates = append(updates, u)
+			}
+		}
+		if st == flow.TaskWithdrawing || st == flow.TaskEnded {
+			if p.Verdict != core.VerdictDiscard || len(p.Ledger) != 0 {
+				t.Errorf("%s: plan %+v, want the result not taken", st, p)
+			}
+			continue
+		}
+		if len(updates) != 1 || updates[0].Item != theTask || updates[0].Scope == nil || *updates[0].Scope != "the page and its API" ||
+			updates[0].DoneCriteria == nil || *updates[0].DoneCriteria != "the API answers" || updates[0].By.Registrant.Run != archRun {
+			t.Errorf("%s: updates %+v, want the task's scope and done criteria by the run", st, updates)
+		}
+	}
+	scope := archResult(func(a *kinds.ArchitectResult) { a.Task = &kinds.TaskUpdate{Scope: "only the page"} })
+	p, err := r.Register(taskSnap(flow.TaskDecomposing, nil), scope, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Ledger) != 1 || p.Ledger[0].(port.UpdateItem).DoneCriteria != nil {
+		t.Errorf("plan %+v, want the scope alone", p)
+	}
+}
+
+// TestTaskEngineAnswerResult checks the result of the engine's answer to a
+// question, routed outside the tables by the action's name: done and a
+// failure that is retried change nothing; the retry limit records its stall.
+func TestTaskEngineAnswerResult(t *testing.T) {
+	r := rules(t, true)
+	route := core.Route{Table: core.TableOther, Input: "由引擎答复提问", Object: taskObj}
+	a := core.ActionRef{Kind: core.ActionAnswerQuestion, Key: "answer-question/q-1", Object: taskObj}
+	for _, c := range []struct {
+		status core.ActionStatus
+		stall  bool
+	}{{core.StatusDone, false}, {core.StatusFailed, false}, {core.StatusRetryLimit, true}} {
+		in := coretest.ActionResult(project, at(1001), a, core.ActionOutcome{Status: c.status})
+		p, err := r.Register(taskSnap(flow.TaskWithdrawing, nil), in, route)
+		if err != nil {
+			t.Fatalf("%s: %v", c.status, err)
+		}
+		var stalls []core.StallWrite
+		for _, w := range p.Flow {
+			if sw, ok := w.(core.StallWrite); ok {
+				stalls = append(stalls, sw)
+			}
+		}
+		if p.Verdict != core.VerdictApply || len(p.Ledger)+len(p.Actions) != 0 || len(stalls) != len(p.Flow) {
+			t.Errorf("%s: plan %+v, want nothing but a stall record", c.status, p)
+		}
+		if got := len(stalls) == 1 && stalls[0].Kind == flow.StallRetryLimit && stalls[0].Object == taskObj; got != c.stall {
+			t.Errorf("%s: stalls %+v, want the retry-limit stall %v", c.status, stalls, c.stall)
+		}
+	}
+}
+
 func TestTaskRulesRegisterOnce(t *testing.T) {
 	r := &core.Rules{}
 	if err := task.Register(r); err != nil {
