@@ -18,6 +18,7 @@ import (
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
+	"github.com/wangzw/deepflow/internal/train"
 )
 
 // wiringEntry brings one business module into the inner registry.
@@ -47,6 +48,7 @@ var wiring = []wiringEntry{
 	{module: telemetry.ModuleName, build: wireTelemetry},
 	{module: agent.ModuleName, build: wireAgent},
 	{module: ledger.ModuleName, build: wireLedger},
+	{module: train.ModuleName, build: wireTrain},
 	{module: exec.ModuleName, build: wireExec},
 	{module: external.ModuleName, build: wireExternal},
 }

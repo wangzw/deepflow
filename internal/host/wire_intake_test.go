@@ -145,7 +145,7 @@ func TestIntakeWired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{lifecycleKindName, "intake.conversations", "stats.usage", "telemetry.run", "exec.credential_fetch"} {
+	for _, want := range []string{lifecycleKindName, "intake.conversations", "stats.usage", "telemetry.run", "train.view", "exec.credential_fetch"} {
 		if !slices.Contains(kinds, want) {
 			t.Errorf("intake's kinds %v, want %s among them", kinds, want)
 		}

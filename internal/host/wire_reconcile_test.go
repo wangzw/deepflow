@@ -23,6 +23,7 @@ import (
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
+	"github.com/wangzw/deepflow/internal/train"
 )
 
 // reconcileEntry returns the production wiring entry of reconcile and its
@@ -124,7 +125,7 @@ func TestReconcileStartOrder(t *testing.T) {
 	asmHealthy(t, cfg)
 	lower := []string{
 		"exec", "external",
-		asmStubPrefix + "flow", ledger.ModuleName, asmStubPrefix + "agent", asmStubPrefix + "train",
+		asmStubPrefix + "flow", ledger.ModuleName, asmStubPrefix + "agent", train.ModuleName,
 	}
 	for _, module := range lower {
 		ok, seen := tr.before(module, reconcile.ModuleName)

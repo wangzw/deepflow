@@ -18,10 +18,10 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/base/querykind"
-	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/ledger"
 	ledgerassembly "github.com/wangzw/deepflow/internal/ledger/assembly"
+	"github.com/wangzw/deepflow/internal/train"
 )
 
 // ledgerKinds are the query kinds the ledger provides.
@@ -31,7 +31,7 @@ var ledgerKinds = []string{
 }
 
 // TestLedgerWiringEntry checks the ledger's wiring entry: its place between
-// agent's and exec's in the list, and that it builds exactly the ledger's
+// agent's and train's in the list, and that it builds exactly the ledger's
 // module descriptor.
 func TestLedgerWiringEntry(t *testing.T) {
 	index := func(module string) int {
@@ -41,8 +41,8 @@ func TestLedgerWiringEntry(t *testing.T) {
 	if at < 0 {
 		t.Fatalf("no wiring entry is for module %s", ledger.ModuleName)
 	}
-	if a, x := index(agent.ModuleName), index(exec.ModuleName); at != a+1 || at != x-1 {
-		t.Errorf("the ledger's entry is at %d, agent's at %d, exec's at %d; want it right after agent and right before exec", at, a, x)
+	if a, x := index(agent.ModuleName), index(train.ModuleName); at != a+1 || at != x-1 {
+		t.Errorf("the ledger's entry is at %d, agent's at %d, train's at %d; want it right after agent and right before train", at, a, x)
 	}
 	modules, err := wiring[at].build(wireInput{cfg: asmConfig(t)})
 	if err != nil || len(modules) != 1 {

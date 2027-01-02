@@ -20,6 +20,7 @@ import (
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/telemetry"
+	"github.com/wangzw/deepflow/internal/train"
 )
 
 // statsRuns answers the run reads of stats with one finished run and every
@@ -66,7 +67,7 @@ func TestStatsWired(t *testing.T) {
 	for _, e := range wiring {
 		names = append(names, e.module)
 	}
-	if want := []string{intake.ModuleName, stats.ModuleName, reconcile.ModuleName, telemetry.ModuleName, agent.ModuleName, ledger.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
+	if want := []string{intake.ModuleName, stats.ModuleName, reconcile.ModuleName, telemetry.ModuleName, agent.ModuleName, ledger.ModuleName, train.ModuleName, exec.ModuleName, external.ModuleName}; !slices.Equal(names, want) {
 		t.Errorf("wiring entries %v, want %v", names, want)
 	}
 	modules, err := wiring[at].build(wireInput{cfg: asmConfig(t)})
