@@ -152,11 +152,28 @@
   font-weight: 700;
 }
 
-.usage-project-link {
+.usage-average {
+  margin-block-start: var(--space-1);
+  color: var(--ink-2);
+}
+
+.usage-project-link,
+.usage-toggle {
   padding: 0;
   border: 0;
   background: none;
   color: var(--accent);
+  text-align: start;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.usage-table .usage-unit th:first-child {
+  padding-inline-start: var(--space-4);
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.usage-table .usage-unit td {
+  color: var(--ink-2);
 }

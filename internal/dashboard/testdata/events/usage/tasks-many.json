@@ -1,0 +1,335 @@
+{
+  "event": "update",
+  "data": {
+    "now": "2027-01-01T10:40:00Z",
+    "today": "2027-01-01",
+    "blocks": {
+      "usage": {
+        "ranges": [
+          {
+            "days": 1,
+            "from": "2027-01-01",
+            "to": "2027-01-01",
+            "summary": {
+              "total": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+              "categories": [
+                {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+              ],
+              "per_day": [],
+              "in_progress": null,
+              "without_usage": 0,
+              "back_filled": 0
+            },
+            "service": null,
+            "project": {
+              "parts": [
+                {
+                  "part": "tasks",
+                  "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+                  ]
+                },
+                {
+                  "part": "judgement",
+                  "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+                  ]
+                },
+                {
+                  "part": "assistant",
+                  "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+                  ]
+                }
+              ],
+              "tasks_ended": 0,
+              "units_ended": 0,
+              "average_per_ended_unit": null,
+              "tasks": []
+            }
+          },
+          {
+            "days": 7,
+            "from": "2026-12-26",
+            "to": "2027-01-01",
+            "summary": {
+              "total": {"tokens": {"input": 60000, "output": 15000, "cache_read": 450000, "cache_write": 30000}, "cost_micro_usd": 2400000, "runs": 60, "duration_ms": 3600000},
+              "categories": [
+                {"category": "implementation", "usage": {"tokens": {"input": 30000, "output": 7500, "cache_read": 225000, "cache_write": 15000}, "cost_micro_usd": 1200000, "runs": 30, "duration_ms": 1800000}, "share": {"tokens": 0.5, "cost": 0.5}},
+                {"category": "review", "usage": {"tokens": {"input": 15000, "output": 3750, "cache_read": 112500, "cache_write": 7500}, "cost_micro_usd": 600000, "runs": 15, "duration_ms": 900000}, "share": {"tokens": 0.25, "cost": 0.25}},
+                {"category": "architect", "usage": {"tokens": {"input": 10002, "output": 2500, "cache_read": 75015, "cache_write": 5001}, "cost_micro_usd": 400079, "runs": 10, "duration_ms": 600120}, "share": {"tokens": 0.1667, "cost": 0.1667}},
+                {"category": "coordination", "usage": {"tokens": {"input": 4998, "output": 1249, "cache_read": 37485, "cache_write": 2499}, "cost_micro_usd": 199920, "runs": 4, "duration_ms": 299880}, "share": {"tokens": 0.0833, "cost": 0.0833}}
+              ],
+              "per_day": [
+                {
+                  "date": "2027-01-01",
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 30000, "output": 7500, "cache_read": 225000, "cache_write": 15000}, "cost_micro_usd": 1200000, "runs": 30, "duration_ms": 1800000}, "share": {"tokens": 0.5, "cost": 0.5}},
+                    {"category": "review", "usage": {"tokens": {"input": 15000, "output": 3750, "cache_read": 112500, "cache_write": 7500}, "cost_micro_usd": 600000, "runs": 15, "duration_ms": 900000}, "share": {"tokens": 0.25, "cost": 0.25}},
+                    {"category": "architect", "usage": {"tokens": {"input": 10002, "output": 2500, "cache_read": 75015, "cache_write": 5001}, "cost_micro_usd": 400079, "runs": 10, "duration_ms": 600120}, "share": {"tokens": 0.1667, "cost": 0.1667}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 4998, "output": 1249, "cache_read": 37485, "cache_write": 2499}, "cost_micro_usd": 199920, "runs": 4, "duration_ms": 299880}, "share": {"tokens": 0.0833, "cost": 0.0833}}
+                  ]
+                }
+              ],
+              "in_progress": null,
+              "without_usage": 0,
+              "back_filled": 0
+            },
+            "service": null,
+            "project": {
+              "parts": [
+                {
+                  "part": "tasks",
+                  "usage": {"tokens": {"input": 55000, "output": 13750, "cache_read": 412500, "cache_write": 27500}, "cost_micro_usd": 2200000, "runs": 55, "duration_ms": 3300000},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 27500, "output": 6875, "cache_read": 206250, "cache_write": 13750}, "cost_micro_usd": 1100000, "runs": 27, "duration_ms": 1650000}, "share": {"tokens": 0.5, "cost": 0.5}},
+                    {"category": "review", "usage": {"tokens": {"input": 13750, "output": 3437, "cache_read": 103125, "cache_write": 6875}, "cost_micro_usd": 550000, "runs": 13, "duration_ms": 825000}, "share": {"tokens": 0.25, "cost": 0.25}},
+                    {"category": "architect", "usage": {"tokens": {"input": 9168, "output": 2292, "cache_read": 68763, "cache_write": 4584}, "cost_micro_usd": 366740, "runs": 9, "duration_ms": 550110}, "share": {"tokens": 0.1667, "cost": 0.1667}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 4581, "output": 1145, "cache_read": 34361, "cache_write": 2290}, "cost_micro_usd": 183260, "runs": 4, "duration_ms": 274890}, "share": {"tokens": 0.0833, "cost": 0.0833}}
+                  ]
+                },
+                {
+                  "part": "judgement",
+                  "usage": {"tokens": {"input": 3000, "output": 750, "cache_read": 22500, "cache_write": 1500}, "cost_micro_usd": 120000, "runs": 3, "duration_ms": 180000},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 1500, "output": 375, "cache_read": 11250, "cache_write": 750}, "cost_micro_usd": 60000, "runs": 1, "duration_ms": 90000}, "share": {"tokens": 0.5, "cost": 0.5}},
+                    {"category": "review", "usage": {"tokens": {"input": 750, "output": 187, "cache_read": 5625, "cache_write": 375}, "cost_micro_usd": 30000, "runs": 0, "duration_ms": 45000}, "share": {"tokens": 0.25, "cost": 0.25}},
+                    {"category": "architect", "usage": {"tokens": {"input": 500, "output": 125, "cache_read": 3750, "cache_write": 250}, "cost_micro_usd": 20004, "runs": 0, "duration_ms": 30005}, "share": {"tokens": 0.1667, "cost": 0.1667}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 249, "output": 62, "cache_read": 1874, "cache_write": 124}, "cost_micro_usd": 9996, "runs": 0, "duration_ms": 14994}, "share": {"tokens": 0.0833, "cost": 0.0833}}
+                  ]
+                },
+                {
+                  "part": "assistant",
+                  "usage": {"tokens": {"input": 2000, "output": 500, "cache_read": 15000, "cache_write": 1000}, "cost_micro_usd": 80000, "runs": 2, "duration_ms": 120000},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 1000, "output": 250, "cache_read": 7500, "cache_write": 500}, "cost_micro_usd": 40000, "runs": 1, "duration_ms": 60000}, "share": {"tokens": 0.5, "cost": 0.5}},
+                    {"category": "review", "usage": {"tokens": {"input": 500, "output": 125, "cache_read": 3750, "cache_write": 250}, "cost_micro_usd": 20000, "runs": 0, "duration_ms": 30000}, "share": {"tokens": 0.25, "cost": 0.25}},
+                    {"category": "architect", "usage": {"tokens": {"input": 333, "output": 83, "cache_read": 2500, "cache_write": 166}, "cost_micro_usd": 13335, "runs": 0, "duration_ms": 20004}, "share": {"tokens": 0.1667, "cost": 0.1667}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 166, "output": 41, "cache_read": 1249, "cache_write": 83}, "cost_micro_usd": 6664, "runs": 0, "duration_ms": 9996}, "share": {"tokens": 0.0833, "cost": 0.0833}}
+                  ]
+                }
+              ],
+              "tasks_ended": 0,
+              "units_ended": 0,
+              "average_per_ended_unit": null,
+              "tasks": [
+                {
+                  "task": {"id": "21", "kind": "task", "project": "project-a", "issue": {"text": "#21", "url": "https://github.com/example/project-a/issues/21"}, "title": "Task number 1"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 10000, "output": 2500, "cache_read": 75000, "cache_write": 5000}, "cost_micro_usd": 400000, "runs": 10, "duration_ms": 600000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "41", "kind": "unit", "project": "project-a", "issue": {"text": "#41", "url": "https://github.com/example/project-a/issues/41"}, "title": "Unit of task 1"},
+                      "status": "implementing",
+                      "total": {"tokens": {"input": 10000, "output": 2500, "cache_read": 75000, "cache_write": 5000}, "cost_micro_usd": 400000, "runs": 10, "duration_ms": 600000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "22", "kind": "task", "project": "project-a", "issue": {"text": "#22", "url": "https://github.com/example/project-a/issues/22"}, "title": "Task number 2"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 9000, "output": 2250, "cache_read": 67500, "cache_write": 4500}, "cost_micro_usd": 360000, "runs": 9, "duration_ms": 540000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "42", "kind": "unit", "project": "project-a", "issue": {"text": "#42", "url": "https://github.com/example/project-a/issues/42"}, "title": "Unit of task 2"},
+                      "status": "in-review",
+                      "total": {"tokens": {"input": 9000, "output": 2250, "cache_read": 67500, "cache_write": 4500}, "cost_micro_usd": 360000, "runs": 9, "duration_ms": 540000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "23", "kind": "task", "project": "project-a", "issue": {"text": "#23", "url": "https://github.com/example/project-a/issues/23"}, "title": "<img src=x onerror=alert(1)>"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 8000, "output": 2000, "cache_read": 60000, "cache_write": 4000}, "cost_micro_usd": 320000, "runs": 8, "duration_ms": 480000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "43", "kind": "unit", "project": "project-a", "issue": {"text": "#43", "url": "https://github.com/example/project-a/issues/43"}, "title": "Unit of task 3"},
+                      "status": "on-train",
+                      "total": {"tokens": {"input": 8000, "output": 2000, "cache_read": 60000, "cache_write": 4000}, "cost_micro_usd": 320000, "runs": 8, "duration_ms": 480000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "24", "kind": "task", "project": "project-a", "issue": {"text": "#24", "url": "https://github.com/example/project-a/issues/24"}, "title": "Task number 4"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 7000, "output": 1750, "cache_read": 52500, "cache_write": 3500}, "cost_micro_usd": 280000, "runs": 7, "duration_ms": 420000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "44", "kind": "unit", "project": "project-a", "issue": {"text": "#44", "url": "https://github.com/example/project-a/issues/44"}, "title": "Unit of task 4"},
+                      "status": "planning",
+                      "total": {"tokens": {"input": 7000, "output": 1750, "cache_read": 52500, "cache_write": 3500}, "cost_micro_usd": 280000, "runs": 7, "duration_ms": 420000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "25", "kind": "task", "project": "project-a", "issue": {"text": "#25", "url": "javascript:alert(1)"}, "title": "Task number 5"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 6000, "output": 1500, "cache_read": 45000, "cache_write": 3000}, "cost_micro_usd": 240000, "runs": 6, "duration_ms": 360000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "45", "kind": "unit", "project": "project-a", "issue": {"text": "#45", "url": "https://github.com/example/project-a/issues/45"}, "title": "Unit of task 5"},
+                      "status": "approved",
+                      "total": {"tokens": {"input": 6000, "output": 1500, "cache_read": 45000, "cache_write": 3000}, "cost_micro_usd": 240000, "runs": 6, "duration_ms": 360000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "26", "kind": "task", "project": "project-a", "issue": {"text": "#26", "url": "https://github.com/example/project-a/issues/26"}, "title": "Task number 6"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 5000, "output": 1250, "cache_read": 37500, "cache_write": 2500}, "cost_micro_usd": 200000, "runs": 5, "duration_ms": 300000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "46", "kind": "unit", "project": "project-a", "issue": {"text": "#46", "url": "https://github.com/example/project-a/issues/46"}, "title": "Unit of task 6"},
+                      "status": "paused",
+                      "total": {"tokens": {"input": 5000, "output": 1250, "cache_read": 37500, "cache_write": 2500}, "cost_micro_usd": 200000, "runs": 5, "duration_ms": 300000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "27", "kind": "task", "project": "project-a", "issue": {"text": "#27", "url": "https://github.com/example/project-a/issues/27"}, "title": "Task number 7"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 4000, "output": 1000, "cache_read": 30000, "cache_write": 2000}, "cost_micro_usd": 160000, "runs": 4, "duration_ms": 240000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "47", "kind": "unit", "project": "project-a", "issue": {"text": "#47", "url": "https://github.com/example/project-a/issues/47"}, "title": "Unit of task 7"},
+                      "status": "implementing",
+                      "total": {"tokens": {"input": 4000, "output": 1000, "cache_read": 30000, "cache_write": 2000}, "cost_micro_usd": 160000, "runs": 4, "duration_ms": 240000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "28", "kind": "task", "project": "project-a", "issue": {"text": "#28", "url": "https://github.com/example/project-a/issues/28"}, "title": "Task number 8"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 3000, "output": 750, "cache_read": 22500, "cache_write": 1500}, "cost_micro_usd": 120000, "runs": 3, "duration_ms": 180000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "48", "kind": "unit", "project": "project-a", "issue": {"text": "#48", "url": "https://github.com/example/project-a/issues/48"}, "title": "Unit of task 8"},
+                      "status": "in-review",
+                      "total": {"tokens": {"input": 3000, "output": 750, "cache_read": 22500, "cache_write": 1500}, "cost_micro_usd": 120000, "runs": 3, "duration_ms": 180000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "29", "kind": "task", "project": "project-a", "issue": {"text": "#29", "url": "https://github.com/example/project-a/issues/29"}, "title": "Task number 9"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 2000, "output": 500, "cache_read": 15000, "cache_write": 1000}, "cost_micro_usd": 80000, "runs": 2, "duration_ms": 120000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "49", "kind": "unit", "project": "project-a", "issue": {"text": "#49", "url": "https://github.com/example/project-a/issues/49"}, "title": "Unit of task 9"},
+                      "status": "on-train",
+                      "total": {"tokens": {"input": 2000, "output": 500, "cache_read": 15000, "cache_write": 1000}, "cost_micro_usd": 80000, "runs": 2, "duration_ms": 120000}
+                    }
+                  ]
+                },
+                {
+                  "task": {"id": "30", "kind": "task", "project": "project-a", "issue": {"text": "#30", "url": "https://github.com/example/project-a/issues/30"}, "title": "Task number 10"},
+                  "status": "open",
+                  "total": {"tokens": {"input": 1000, "output": 250, "cache_read": 7500, "cache_write": 500}, "cost_micro_usd": 40000, "runs": 1, "duration_ms": 60000},
+                  "units_total": 1,
+                  "units_ended": 0,
+                  "units": [
+                    {
+                      "unit": {"id": "50", "kind": "unit", "project": "project-a", "issue": {"text": "#50", "url": "https://github.com/example/project-a/issues/50"}, "title": "Unit of task 10"},
+                      "status": "planning",
+                      "total": {"tokens": {"input": 1000, "output": 250, "cache_read": 7500, "cache_write": 500}, "cost_micro_usd": 40000, "runs": 1, "duration_ms": 60000}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "days": 30,
+            "from": "2026-12-03",
+            "to": "2027-01-01",
+            "summary": {
+              "total": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+              "categories": [
+                {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+              ],
+              "per_day": [],
+              "in_progress": null,
+              "without_usage": 0,
+              "back_filled": 0
+            },
+            "service": null,
+            "project": {
+              "parts": [
+                {
+                  "part": "tasks",
+                  "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+                  ]
+                },
+                {
+                  "part": "judgement",
+                  "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+                  ]
+                },
+                {
+                  "part": "assistant",
+                  "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0},
+                  "categories": [
+                    {"category": "implementation", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "review", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "architect", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}},
+                    {"category": "coordination", "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}, "cost_micro_usd": 0, "runs": 0, "duration_ms": 0}, "share": {"tokens": 0, "cost": 0}}
+                  ]
+                }
+              ],
+              "tasks_ended": 0,
+              "units_ended": 0,
+              "average_per_ended_unit": null,
+              "tasks": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

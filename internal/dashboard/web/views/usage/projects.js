@@ -3,7 +3,7 @@
 
 import { signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { tokenSum } from "./common.js";
+import { figures, row } from "./common.js";
 import { panel } from "./totals.js";
 
 /** Chinese texts of this module. */
@@ -12,20 +12,6 @@ export const MESSAGES = Object.freeze({
   "Project": "项目",
   "Global assistant sessions": "全局的助理会话",
 });
-
-function figures(ctx, usage) {
-  const sum = tokenSum(usage.tokens);
-  return [
-    el("td", null, el("span", { title: ctx.fmt.number(sum) }, ctx.fmt.tokens(sum))),
-    el("td", null, ctx.fmt.cost(usage.cost_micro_usd)),
-    el("td", null, ctx.fmt.number(usage.runs)),
-    el("td", null, ctx.fmt.duration(usage.duration_ms)),
-  ];
-}
-
-function row(ctx, key, name, usage) {
-  return el("tr", { "data-key": key }, el("th", { scope: "row" }, name), figures(ctx, usage));
-}
 
 /**
  * The panel `projects`: one row per project in the block's order, the global

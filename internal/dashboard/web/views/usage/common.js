@@ -94,3 +94,34 @@ export function refLink(ref) {
     ? el("a", { href: url.href, rel: "noopener noreferrer" }, ref.text)
     : ref.text;
 }
+
+/**
+ * Returns the four figure cells of a usage: tokens with the exact number in
+ * the title, cost, runs and duration.
+ *
+ * @param {import("../../lib/contract.js").Ctx} ctx
+ * @param {object} usage
+ * @returns {HTMLElement[]}
+ */
+export function figures(ctx, usage) {
+  const sum = tokenSum(usage.tokens);
+  return [
+    el("td", null, el("span", { title: ctx.fmt.number(sum) }, ctx.fmt.tokens(sum))),
+    el("td", null, ctx.fmt.cost(usage.cost_micro_usd)),
+    el("td", null, ctx.fmt.number(usage.runs)),
+    el("td", null, ctx.fmt.duration(usage.duration_ms)),
+  ];
+}
+
+/**
+ * Returns a table row of a name and the figure cells of a usage.
+ *
+ * @param {import("../../lib/contract.js").Ctx} ctx
+ * @param {string} key
+ * @param {string} name
+ * @param {object} usage
+ * @returns {HTMLElement}
+ */
+export function row(ctx, key, name, usage) {
+  return el("tr", { "data-key": key }, el("th", { scope: "row" }, name), figures(ctx, usage));
+}

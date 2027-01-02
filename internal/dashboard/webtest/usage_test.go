@@ -272,3 +272,110 @@ func TestBrowserUsageProjectsTable(t *testing.T) {
 		usageNoViolations(t, p)
 	})
 }
+
+// usageListRow checks the name and the four figures of a row of the parts
+// table.
+func usageListRow(t *testing.T, p *Page, key, name string, figures [4]string) {
+	t.Helper()
+	row := fmt.Sprintf(`section[data-key="parts"] tr[data-key=%q]`, key)
+	usageText(t, p, row+" th", name)
+	for i, want := range figures {
+		usageText(t, p, fmt.Sprintf("%s td:nth-child(%d)", row, i+2), want)
+	}
+}
+
+// usageTaskRow checks the cells of a task or unit row: the title, the issue
+// reference, the status, the tokens, the cost and the units ended.
+func usageTaskRow(t *testing.T, p *Page, key string, cells [6]string) {
+	t.Helper()
+	row := fmt.Sprintf(`section[data-key="tasks"] tr[data-key=%q]`, key)
+	usageText(t, p, row+" th", cells[0])
+	for i, want := range cells[1:] {
+		usageText(t, p, fmt.Sprintf("%s td:nth-child(%d)", row, i+2), want)
+	}
+}
+
+// TestBrowserUsagePartsAndTasks checks the parts and the task list of one
+// project: the part rows and the facts of the period, the task toggles and
+// their units, the list limit, and that references and titles from the
+// block are never turned into markup, in English and Chinese.
+func TestBrowserUsagePartsAndTasks(t *testing.T) {
+	const issue = "https://github.com/example/project-a/issues/"
+
+	t.Run("en", func(t *testing.T) {
+		all := openUsage(t, "snapshot-all.json", "en")
+		usageCount(t, all, `section[data-key="parts"], section[data-key="tasks"]`, 0)
+
+		p := openUsage(t, "snapshot.json", "en")
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		usageCount(t, p, `section[data-key="projects"]`, 0)
+		usageCount(t, p, `section[data-key="parts"] tr[data-key]`, 4)
+		usageListRow(t, p, "tasks", "Tasks", [4]string{"226K", "$0.82", "20", "30m"})
+		usageListRow(t, p, "judgement", "Judgement sessions", [4]string{"90.4K", "$0.33", "8", "12m"})
+		usageListRow(t, p, "assistant", "Assistant sessions", [4]string{"45.2K", "$0.16", "4", "6m"})
+		usageListRow(t, p, "total", "Total", [4]string{"542.4K", "$1.97", "48", "1h 12m"})
+		usageCount(t, p, `section[data-key="parts"] tfoot tr[data-key="total"]`, 1)
+		usageText(t, p, `section[data-key="parts"] [data-key="tasks_ended"] dd`, "1")
+		usageText(t, p, `section[data-key="parts"] [data-key="units_ended"] dd`, "1")
+		usageText(t, p, ".usage-average", "Average per ended unit: 45.2K tokens and $0.16")
+
+		usageCount(t, p, `section[data-key="tasks"] tr.usage-task`, 2)
+		usageCount(t, p, `section[data-key="tasks"] tbody tr:nth-child(1)[data-key="10"]`, 1)
+		usageCount(t, p, `section[data-key="tasks"] tr[data-key="9"]`, 1)
+		usageTaskRow(t, p, "10", [6]string{"Export the audit log", "#10", "Open", "180.8K", "$0.66", "0 of 3"})
+		usageTaskRow(t, p, "9", [6]string{"Repair the date filter", "#9", "Ended", "45.2K", "$0.16", "1 of 1"})
+		usageCount(t, p, `tr[data-key="10"] a[href="`+issue+`10"][rel="noopener noreferrer"]`, 1)
+		usageCount(t, p, `section[data-key="tasks"] tr.usage-unit`, 0)
+		usageCount(t, p, `tr[data-key="10"] button[aria-expanded="false"]`, 1)
+
+		p.Click(`tr[data-key="10"] button`)
+		usageHasCall(t, p, "ui.set", `["usage.open.10",true]`)
+		usageCount(t, p, `tr[data-key="10"] button[aria-expanded="true"]`, 1)
+		usageCount(t, p, `section[data-key="tasks"] tr.usage-unit`, 2)
+		usageTaskRow(t, p, "12", [6]string{"Write the export endpoint", "#12", "On the train", "90.4K", "$0.33", ""})
+		usageText(t, p, `tr[data-key="13"] .tag`, "Implementing")
+
+		p.Apply("usage/tasks-many.json")
+		usagePressed(t, p, "usage.days", []string{"1", "7", "30"}, "7")
+		usageCount(t, p, `section[data-key="tasks"] tr.usage-task`, 8)
+		usageText(t, p, `section[data-key="tasks"] button.more`, "Show 2 more")
+		usageCount(t, p, `section[data-key="tasks"] tr[data-key="29"]`, 0)
+		usageCount(t, p, `tr[data-key="25"] a`, 0)
+		usageText(t, p, `tr[data-key="25"] td:nth-child(2)`, "#25")
+		usageText(t, p, `tr[data-key="23"] th button`, "<img src=x onerror=alert(1)>")
+		usageCount(t, p, "img", 0)
+		usageText(t, p, ".usage-average", "No unit ended in this period")
+		usageCount(t, p, `section[data-key="tasks"] a`, 7)
+		usageCount(t, p, `section[data-key="tasks"] a:not([rel="noopener noreferrer"])`, 0)
+
+		p.Click(`section[data-key="tasks"] button.more`)
+		usageHasCall(t, p, "ui.set", `["usage.tasks.limit",10]`)
+		usageCount(t, p, `section[data-key="tasks"] tr.usage-task`, 10)
+		usageCount(t, p, `section[data-key="tasks"] button.more`, 0)
+
+		p.Click(`tr[data-key="26"] button`)
+		usageText(t, p, `tr[data-key="46"] .tag`, "paused")
+		usageNoViolations(t, p)
+	})
+
+	t.Run("zh", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "zh")
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		usageListRow(t, p, "tasks", "任务", [4]string{"22.6万", "US$0.82", "20", "30m"})
+		usageText(t, p, `section[data-key="parts"] tr[data-key="judgement"] th`, "判断会话")
+		usageText(t, p, `section[data-key="parts"] tr[data-key="assistant"] th`, "助理会话")
+		usageText(t, p, `section[data-key="parts"] tr[data-key="total"] th`, "合计")
+		usageText(t, p, `tr[data-key="10"] td:nth-child(3)`, "进行中")
+		usageText(t, p, `tr[data-key="9"] td:nth-child(3)`, "已结束")
+		p.Click(`tr[data-key="10"] button`)
+		usageText(t, p, `tr[data-key="12"] .tag`, "在合并列车上")
+		usageText(t, p, `tr[data-key="13"] .tag`, "实施中")
+		p.Apply("usage/tasks-many.json")
+		usageText(t, p, ".usage-average", "这段时间没有结束的单元")
+		usageText(t, p, `section[data-key="tasks"] button.more`, "再显示 2 个")
+		p.Click(`section[data-key="tasks"] button.more`)
+		p.Click(`tr[data-key="26"] button`)
+		usageText(t, p, `tr[data-key="46"] .tag`, "paused")
+		usageNoViolations(t, p)
+	})
+}

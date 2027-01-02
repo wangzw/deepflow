@@ -67,7 +67,7 @@ function exactTokens(ctx, n) {
   return el("span", { title: ctx.fmt.number(n) }, ctx.fmt.tokens(n));
 }
 
-function figure(key, label, value, exact) {
+export function figure(key, label, value, exact) {
   return el("div", { "data-key": key }, el("dt", null, label), el("dd", { title: exact }, value));
 }
 
