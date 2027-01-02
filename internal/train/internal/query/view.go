@@ -74,13 +74,14 @@ func (v view) entry(e store.EntryRecord) train.EntryView {
 	return ev
 }
 
-// segment converts g with, while it has not ended, its waits and its place
-// in the capacity order.
+// segment converts g with, while it has not ended, its position on the train,
+// waits and its place in the capacity order.
 func (v view) segment(g store.SegmentRecord) train.SegmentView {
 	sv := v.records.segment(g)
 	if ended(g.State) {
 		return sv
 	}
+	sv.Position = v.x.place[core.SegmentID(g.Number)]
 	sv.Waits = v.x.waits(g.Target, v.x.segments[core.SegmentID(g.Number)])
 	if w, n := v.x.capacity(g); n > 0 {
 		sv.Waits, sv.CheckQueuePosition = append(sv.Waits, w), n

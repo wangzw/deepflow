@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -77,7 +78,10 @@ type explained struct {
 	// CompareClaims gives, and position the 1-based place of each.
 	claims   []core.CapacityClaim
 	position map[core.SegmentID]int
-	actions  map[ids.IdempotencyKey]store.ActionRecord
+	// place holds the place from 1 of each segment on the train among its
+	// target branch's segments on the train, in the core's order.
+	place   map[core.SegmentID]int
+	actions map[ids.IdempotencyKey]store.ActionRecord
 	// failing holds the unfinished actions that fail, oldest first failure
 	// first.
 	failing []store.ActionRecord
@@ -103,7 +107,7 @@ func (q *Queries) explain(ctx context.Context, tx *gorm.DB, project ids.ProjectI
 	x := &explained{
 		branches: map[string]core.Explanation{}, entries: map[core.SequenceNumber]core.EntryExplanation{},
 		queue: map[core.SequenceNumber]int{}, segments: map[core.SegmentID][]core.Wait{},
-		position: map[core.SegmentID]int{}, actions: map[ids.IdempotencyKey]store.ActionRecord{},
+		position: map[core.SegmentID]int{}, place: map[core.SegmentID]int{}, actions: map[ids.IdempotencyKey]store.ActionRecord{},
 		opened: map[periodKey]time.Time{},
 	}
 	for _, s := range states {
@@ -119,6 +123,13 @@ func (q *Queries) explain(ctx context.Context, tx *gorm.DB, project ids.ProjectI
 			x.segments[id] = ws
 		}
 		x.claims = append(x.claims, e.Claims...)
+		onTrain := slices.DeleteFunc(slices.Clone(s.Segments), func(g core.Segment) bool {
+			return g.Status == core.SegmentLanded || g.Status == core.SegmentVoided
+		})
+		slices.SortStableFunc(onTrain, func(a, b core.Segment) int { return cmp.Compare(a.Position, b.Position) })
+		for i, g := range onTrain {
+			x.place[g.ID] = i + 1
+		}
 	}
 	slices.SortStableFunc(x.claims, core.CompareClaims)
 	for i, c := range x.claims {

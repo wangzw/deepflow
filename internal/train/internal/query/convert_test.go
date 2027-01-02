@@ -126,7 +126,7 @@ func TestRecordConversions(t *testing.T) {
 		}
 	}
 	w1 := segView(1)
-	w1.Position, w1.BranchLink, w1.State, w1.Urgent, w1.Retries = 1, s1.BranchLink, train.SegmentPassed, true, 1
+	w1.BranchLink, w1.State, w1.Urgent, w1.Retries = s1.BranchLink, train.SegmentPassed, true, 1
 	w1.CheckRequest = &train.CheckRequestRef{Ref: "cr-1", Link: "https://git/cr/1"}
 	w1.Checks = s1.Checks
 	w1.Waiver = &train.Waiver{Reason: "flaky", By: by, Report: 1, Evidence: failed}
@@ -138,7 +138,7 @@ func TestRecordConversions(t *testing.T) {
 		{State: train.SegmentPassed, At: minutes(8)},
 	}
 	w2 := segView(2)
-	w2.Position, w2.State, w2.WaitingForAhead = 2, train.SegmentFailed, true
+	w2.State, w2.WaitingForAhead = train.SegmentFailed, true
 	w3 := segView(3)
 	w3.State, w3.VoidReason = train.SegmentVoided, train.VoidAnswered
 	w3.States = []train.StateTime{{State: train.SegmentAwaitingCheck, At: minutes(1)}, {State: train.SegmentVoided, At: minutes(1)}}

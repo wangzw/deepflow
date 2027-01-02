@@ -62,18 +62,16 @@ func (rs records) entry(e store.EntryRecord) train.EntryView {
 	return v
 }
 
-// segment converts s without its waits and check queue position.
+// segment converts s without its position on the train, waits and check
+// queue position.
 func (rs records) segment(s store.SegmentRecord) train.SegmentView {
 	e := rs.entries[s.Entry]
 	v := train.SegmentView{
 		ID: store.SegmentIDOf(s.Number), Entry: store.EntryIDOf(s.Entry), Unit: e.Unit, Approval: e.Approval,
-		Target: s.Target, Position: s.Position, Base: s.Base, Tip: s.Tip, Branch: s.Branch,
+		Target: s.Target, Base: s.Base, Tip: s.Tip, Branch: s.Branch,
 		BranchLink: s.BranchLink, State: s.State, Urgent: s.Urgent, Checks: s.Checks, Retries: s.Retries,
 		WaitingForAhead: s.WaitingForAhead, LandingIntent: s.LandingKey != "", VoidReason: s.VoidReason,
 		States: stateTimes(s.StateTimes), BuildStartedAt: s.BuildStartedAt,
-	}
-	if ended(s.State) {
-		v.Position = 0
 	}
 	if s.CheckRequestRef != "" {
 		v.CheckRequest = &train.CheckRequestRef{Ref: s.CheckRequestRef, Link: s.CheckRequestLink}

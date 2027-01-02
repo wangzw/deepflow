@@ -177,10 +177,33 @@ func (k segmentKind) Get(ctx context.Context, tx *gorm.DB, id string) (querykind
 				check = durationRecord(c.Start, c.End)
 			}
 		}
-		rec, readErr = segmentRecord(sg, waiver, build, check)
+		position, readErr := k.trainPosition(ctx, tx, sg)
+		if readErr != nil {
+			return readErr
+		}
+		rec, readErr = segmentRecord(sg, position, waiver, build, check)
 		return readErr
 	})
 	return rec, err
+}
+
+// trainPosition counts sg from 1 among the segments on the train of its
+// target branch in the core's order, and is 0 once sg ended.
+func (k segmentKind) trainPosition(ctx context.Context, tx *gorm.DB, sg store.SegmentRecord) (int, error) {
+	if sg.State == train.SegmentLanded || sg.State == train.SegmentVoided {
+		return 0, nil
+	}
+	onTrain, err := k.s.Segments(ctx, tx, store.SegmentFilter{Projects: []ids.ProjectID{sg.Project}, Targets: []string{sg.Target}, OnTrain: true})
+	if err != nil {
+		return 0, fmt.Errorf("train: reading the segments on the train: %w", err)
+	}
+	position := 1
+	for _, g := range onTrain {
+		if g.Position < sg.Position {
+			position++
+		}
+	}
+	return position, nil
 }
 
 // waiverRecord is the record of a segment's waiver with the evidence of the
@@ -206,7 +229,7 @@ func durationRecord(start, end time.Time) map[string]any {
 	return map[string]any{"started_at": timeText(start), "ended_at": timeText(end), "duration": end.Sub(start).String()}
 }
 
-func segmentRecord(sg store.SegmentRecord, waiver, build, check any) (querykind.Record, error) {
+func segmentRecord(sg store.SegmentRecord, position int, waiver, build, check any) (querykind.Record, error) {
 	times := make(map[string]any, len(sg.StateTimes))
 	for state, at := range sg.StateTimes {
 		times[string(state)] = timeText(at)
@@ -220,7 +243,7 @@ func segmentRecord(sg store.SegmentRecord, waiver, build, check any) (querykind.
 	}
 	rec := querykind.Record{
 		"project": string(sg.Project), "id": string(store.SegmentIDOf(sg.Number)), "entry": string(store.EntryIDOf(sg.Entry)),
-		"target": cutText(sg.Target, entryTextLimit), "position": sg.Position, "base": string(sg.Base), "tip": string(sg.Tip),
+		"target": cutText(sg.Target, entryTextLimit), "position": position, "base": string(sg.Base), "tip": string(sg.Tip),
 		"branch": cutText(sg.Branch, entryTextLimit), "branch_link": cutText(sg.BranchLink, entryTextLimit), "state": string(sg.State),
 		"state_times": times, "urgent": sg.Urgent, "check_request_ref": cutText(sg.CheckRequestRef, entryTextLimit),
 		"check_request_link": cutText(sg.CheckRequestLink, entryTextLimit), "retries": sg.Retries, "waiver": waiver,

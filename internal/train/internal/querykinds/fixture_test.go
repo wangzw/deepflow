@@ -206,7 +206,7 @@ func fullSeed() seed {
 		PolledAt: at(3), FailedChecks: []string{"unit"},
 	}
 	s2 := store.SegmentRecord{
-		Project: p, Number: 2, Entry: 2, Target: "main", Position: 1, Base: commit('2'), Tip: commit('3'),
+		Project: p, Number: 2, Entry: 2, Target: "main", Position: 3, Base: commit('2'), Tip: commit('3'),
 		Branch: "train/main/2", State: train.SegmentChecking, Urgent: true, WaitingForAhead: true,
 		LandingUnknown: true, CheckKey: "check/2", RetryDue: true, BuildStartedAt: at(8),
 		StateTimes: store.StateTimes{train.SegmentChecking: at(10)},
