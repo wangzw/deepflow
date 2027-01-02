@@ -31,8 +31,9 @@ type StartHook interface {
 }
 
 // Prepared is what a StartHook returns: a non-nil Outcome ends the execution
-// with it and no session starts; otherwise Start and StartCommit go into the
-// start's data and Lines into the message.
+// with it and no session starts, a failure saying itself whether anything
+// started under the key; otherwise Start and StartCommit go into the start's
+// data and Lines into the message. A hook's error means it started nothing.
 type Prepared struct {
 	Outcome     *core.ActionOutcome
 	Start       *core.BranchStart
@@ -116,19 +117,20 @@ type halt struct{ o *core.ActionOutcome }
 
 func (h *halt) Error() string { return "sessions: " + h.o.Detail }
 
-// failed halts with a counted failure whose Detail is what and err's class.
+// failed halts with a counted failure that started nothing, whose Detail is
+// what and err's class.
 func failed(what string, err error) error {
-	return &halt{classified(core.StatusFailed, what, err)}
+	return &halt{startedNothing(classified(core.StatusFailed, what, err))}
 }
 
 func failedText(detail string) error {
-	return &halt{&core.ActionOutcome{Status: core.StatusFailed, Detail: detail}}
+	return &halt{&core.ActionOutcome{Status: core.StatusFailed, Detail: detail, NothingStarted: true}}
 }
 
 func copyMismatch() error {
 	return &halt{&core.ActionOutcome{
 		Status: core.StatusFailed, Detail: "the plan copy does not match the ledger",
-		Cause: planprep.CauseCopyMismatch, Uncounted: true,
+		Cause: planprep.CauseCopyMismatch, Uncounted: true, NothingStarted: true,
 	}}
 }
 
@@ -262,7 +264,8 @@ func (g *gatherer) checkout() error {
 			Step: steps.CheckoutRequest{Repo: info.Root, URL: url, Target: target, Checkout: path.Join(info.Root, checkoutsRoot, target)},
 		})
 		if err != nil {
-			return failed("the checkout step failed", err)
+			// The step may have started: it is redone under a new key.
+			return &halt{classified(core.StatusFailed, "the checkout step failed", err)}
 		}
 		if o := stepOutcome(res); o != nil {
 			return &halt{o}
@@ -281,7 +284,9 @@ func (g *gatherer) checkout() error {
 }
 
 // stepOutcome returns the outcome of a start whose checkout step did not give
-// its result, with the step's cause, and nil when it did.
+// its result, with the step's cause, and nil when it did. Only a step that
+// did not start leaves the key to the next execution: one that ran is redone
+// under a new key (design-flow "执行和结局").
 func stepOutcome(res steprun.Result) *core.ActionOutcome {
 	if res.Done() && res.Document.Checkout != nil {
 		return nil
@@ -289,6 +294,7 @@ func stepOutcome(res steprun.Result) *core.ActionOutcome {
 	o := &core.ActionOutcome{
 		Status: core.StatusFailed, Detail: "the checkout step ended: " + string(res.Ending),
 		Cause: res.Cause(), Uncounted: !res.Counted(),
+		NothingStarted: res.Ending == steprun.EndSandboxUnusable || res.Ending == steprun.EndNotStarted,
 	}
 	switch res.Ending {
 	case steprun.EndResult:

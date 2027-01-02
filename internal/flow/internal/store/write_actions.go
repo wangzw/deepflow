@@ -61,12 +61,12 @@ func prepareAction(tx *gorm.DB, row *actionRow) error {
 	return err
 }
 
-// PutAction replaces Status, Tries, Failures, Counted, StartedAt, NextTryAt,
-// FirstFailureAt, FinishedAt, LastError, Cause and Result of the action with
-// a's Key by a's and returns the action as stored; its other fields keep their
-// stored values. It returns ErrNotFound when there is no such action,
-// ErrConflict when it is finished, and ErrInvalid when a has no Key or Status
-// or Result is not JSON.
+// PutAction replaces Status, Tries, Failures, StartedFailures, Counted,
+// StartedAt, NextTryAt, FirstFailureAt, FinishedAt, LastError, Cause and
+// Result of the action with a's Key by a's and returns the action as stored;
+// its other fields keep their stored values. It returns ErrNotFound when
+// there is no such action, ErrConflict when it is finished, and ErrInvalid
+// when a has no Key or Status or Result is not JSON.
 func (s *Store) PutAction(ctx context.Context, tx *gorm.DB, a Action) (Action, error) {
 	var row actionRow
 	err := s.write(ctx, tx, "action", func(tx *gorm.DB) error {
@@ -80,7 +80,7 @@ func (s *Store) PutAction(ctx context.Context, tx *gorm.DB, a Action) (Action, e
 			return fmt.Errorf("%w: action %q is finished", ErrConflict, a.Key)
 		}
 		st := &row.Action
-		st.Status, st.Tries, st.Failures, st.Counted = a.Status, a.Tries, a.Failures, a.Counted
+		st.Status, st.Tries, st.Failures, st.StartedFailures, st.Counted = a.Status, a.Tries, a.Failures, a.StartedFailures, a.Counted
 		st.LastError, st.Cause, st.Result = a.LastError, a.Cause, a.Result
 		st.StartedAt, st.NextTryAt, st.FirstFailureAt, st.FinishedAt = a.StartedAt, a.NextTryAt, a.FirstFailureAt, a.FinishedAt
 		return put(tx, &row)

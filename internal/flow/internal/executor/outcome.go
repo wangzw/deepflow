@@ -39,8 +39,9 @@ func defectOutcome(class string) core.ActionOutcome {
 // is handler-error. An outcome is invalid-outcome when its status is not one
 // a handler may return (retry-limit and not-executed are the executor's),
 // when Uncounted is set on a status other than failed or for a kind whose
-// count does not depend on the cause, when Data is set and is not JSON, or
-// when Cause is set and is not valid key text.
+// count does not depend on the cause, when NothingStarted is set on a status
+// other than failed, when Data is set and is not JSON, or when Cause is set
+// and is not valid key text.
 func checkOutcome(kind core.ActionKind, o core.ActionOutcome, err error) (core.ActionOutcome, string) {
 	if err != nil {
 		return defectOutcome(defectHandlerError), defectHandlerError
@@ -49,7 +50,8 @@ func checkOutcome(kind core.ActionKind, o core.ActionOutcome, err error) (core.A
 	switch o.Status {
 	case core.StatusDone, core.StatusFailed, core.StatusNoSandboxPlace,
 		core.StatusSandboxBackendUnreachable, core.StatusCredentialsMissing, core.StatusStartUnknown:
-		valid = !o.Uncounted || (o.Status == core.StatusFailed && kind.Props().RetriesByCause)
+		valid = (!o.Uncounted || (o.Status == core.StatusFailed && kind.Props().RetriesByCause)) &&
+			(!o.NothingStarted || o.Status == core.StatusFailed)
 	}
 	if valid && len(o.Data) > 0 {
 		valid = json.Valid(o.Data)
@@ -92,15 +94,18 @@ func (b backoff) after(steps int) time.Duration {
 
 // applyOutcome records the outcome o of r's execution at now, limit being the
 // project's retry limit, and returns the record and the outcome as recorded
-// (design-flow "错误与失败语义"). A failure adds to Failures, and to Counted
-// unless uncounted; a counted failure that takes Counted over limit is
-// recorded as retry-limit. The waits change neither count. FinishedAt stays
-// unset: the record is finished when the engine reads the result
-// (design-flow "处理一条输入").
+// (design-flow "错误与失败语义"). A failure adds to Failures, to
+// StartedFailures unless it started nothing, and to Counted unless
+// uncounted; a counted failure that takes Counted over limit is recorded as
+// retry-limit. The waits change no count. FinishedAt stays unset: the record
+// is finished when the engine reads the result (design-flow "处理一条输入").
 func applyOutcome(r store.Action, o core.ActionOutcome, now time.Time, limit int, b backoff) (store.Action, core.ActionOutcome) {
 	r.Tries++
 	if o.Status == core.StatusFailed {
 		r.Failures++
+		if !o.NothingStarted {
+			r.StartedFailures++
+		}
 		if !o.Uncounted {
 			r.Counted++
 			if r.Counted > limit {

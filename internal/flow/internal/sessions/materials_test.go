@@ -297,28 +297,31 @@ func TestCheckout(t *testing.T) {
 }
 
 // TestCheckoutStepEndings checks the outcome of a start whose checkout did
-// not give its result: one case per ending, the step's cause copied.
+// not give its result: one case per ending, the step's cause copied, and
+// nothing started only for a step that did not start, a step that ran being
+// redone under a new key.
 func TestCheckoutStepEndings(t *testing.T) {
 	const secret = "/var/lib/deepflow/secret"
 	errorDoc := &steps.Document{
 		Schema: 1, Step: steps.Checkout, Outcome: steps.OutcomeError, Reason: steps.ReasonTargetMissing, Detail: secret,
 	}
 	for _, tc := range []struct {
-		ending    steprun.Ending
-		doc       *steps.Document
-		status    core.ActionStatus
-		uncounted bool
+		ending         steprun.Ending
+		doc            *steps.Document
+		status         core.ActionStatus
+		uncounted      bool
+		nothingStarted bool
 	}{
-		{steprun.EndResult, errorDoc, core.StatusFailed, false},
-		{steprun.EndNoResult, nil, core.StatusFailed, false},
-		{steprun.EndTimeout, nil, core.StatusFailed, false},
-		{steprun.EndLost, nil, core.StatusFailed, false},
-		{steprun.EndLostNeverStarted, nil, core.StatusFailed, true},
-		{steprun.EndNoSandboxPlace, nil, core.StatusNoSandboxPlace, false},
-		{steprun.EndBackendUnreachable, nil, core.StatusSandboxBackendUnreachable, false},
-		{steprun.EndStartUnknown, nil, core.StatusFailed, true},
-		{steprun.EndSandboxUnusable, nil, core.StatusFailed, false},
-		{steprun.EndNotStarted, nil, core.StatusFailed, false},
+		{steprun.EndResult, errorDoc, core.StatusFailed, false, false},
+		{steprun.EndNoResult, nil, core.StatusFailed, false, false},
+		{steprun.EndTimeout, nil, core.StatusFailed, false, false},
+		{steprun.EndLost, nil, core.StatusFailed, false, false},
+		{steprun.EndLostNeverStarted, nil, core.StatusFailed, true, false},
+		{steprun.EndNoSandboxPlace, nil, core.StatusNoSandboxPlace, false, false},
+		{steprun.EndBackendUnreachable, nil, core.StatusSandboxBackendUnreachable, false, false},
+		{steprun.EndStartUnknown, nil, core.StatusFailed, true, false},
+		{steprun.EndSandboxUnusable, nil, core.StatusFailed, false, true},
+		{steprun.EndNotStarted, nil, core.StatusFailed, false, true},
 	} {
 		t.Run(string(tc.ending), func(t *testing.T) {
 			e := newEnv(t)
@@ -328,6 +331,9 @@ func TestCheckoutStepEndings(t *testing.T) {
 			if strings.Contains(o.Detail, secret) || (tc.doc != nil && !strings.Contains(o.Detail, string(steps.ReasonTargetMissing))) {
 				t.Errorf("Detail %q", o.Detail)
 			}
+			if o.NothingStarted != tc.nothingStarted {
+				t.Errorf("NothingStarted %v, want %v", o.NothingStarted, tc.nothingStarted)
+			}
 		})
 	}
 	t.Run("runner error", func(t *testing.T) {
@@ -336,8 +342,8 @@ func TestCheckoutStepEndings(t *testing.T) {
 			return steprun.Result{}, errors.New("exec: " + secret)
 		}
 		o := notStarted(t, e, core.SessionBrief{Purpose: core.PurposeArchitectWork, Checkout: true}, core.StatusFailed, false, "")
-		if strings.Contains(o.Detail, secret) || !strings.HasSuffix(o.Detail, ": failed") {
-			t.Errorf("Detail %q, want the error's class", o.Detail)
+		if strings.Contains(o.Detail, secret) || !strings.HasSuffix(o.Detail, ": failed") || o.NothingStarted {
+			t.Errorf("outcome %+v, want the error's class in the Detail and the step possibly started", o)
 		}
 	})
 }
@@ -493,8 +499,8 @@ func TestStartHook(t *testing.T) {
 			},
 		)}
 		o := notStarted(t, e, brief, core.StatusFailed, false, "")
-		if strings.Contains(o.Detail, "/var/lib") {
-			t.Errorf("Detail %q", o.Detail)
+		if strings.Contains(o.Detail, "/var/lib") || !o.NothingStarted {
+			t.Errorf("outcome %+v, want a Detail without the path and nothing started", o)
 		}
 	})
 }

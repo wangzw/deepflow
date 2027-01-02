@@ -50,6 +50,13 @@ func classified(status core.ActionStatus, what string, err error) *core.ActionOu
 	return &core.ActionOutcome{Status: status, Detail: what + ": " + errclass.Of(err)}
 }
 
+// startedNothing marks the failure o as one that started nothing under the
+// execution's key and returns it.
+func startedNothing(o *core.ActionOutcome) *core.ActionOutcome {
+	o.NothingStarted = true
+	return o
+}
+
 // answer turns what agent's Start or Resume returned for b into the start's
 // data, data with the session, the run and the brief's echo added; the
 // outcome of a start that did not happen or whose result is unknown; or a
@@ -75,9 +82,9 @@ func answer(b core.SessionBrief, data core.SessionStarted, got port.SessionStart
 	}
 }
 
-// notStartedOutcome returns the outcome of a start agent did not make, or a
-// defect for a reason agent does not give or credentials missing without
-// names.
+// notStartedOutcome returns the outcome of a start agent did not make, a
+// failure of one saying nothing started, or a defect for a reason agent does
+// not give or credentials missing without names.
 func notStartedOutcome(e *port.NotStartedError) (*core.ActionOutcome, error) {
 	o := &core.ActionOutcome{Detail: "not started: " + string(e.Reason)}
 	switch e.Reason {
@@ -93,7 +100,7 @@ func notStartedOutcome(e *port.NotStartedError) (*core.ActionOutcome, error) {
 		}
 		o.Status, o.Data, o.Cause = core.StatusCredentialsMissing, data, causeMissingPrefix+names[0]
 	case port.NotStartedImageUnusable, port.NotStartedSandboxUnavailable:
-		o.Status = core.StatusFailed
+		o.Status, o.NothingStarted = core.StatusFailed, true
 	default:
 		return nil, &defect{what: "agent gave a reason it does not define", cause: e}
 	}

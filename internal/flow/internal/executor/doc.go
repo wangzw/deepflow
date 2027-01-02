@@ -13,8 +13,10 @@
 // Executor.Finish or Executor.Update, when it reads the result.
 //
 // A handler gets the execution key ExecKey derives from the action's key and
-// the failures recorded on it. A handler whose steps are redone after a
-// failure, such as a script step or a session start, works under it; one
+// the failures recorded on it after which something had started; a failure
+// the handler marks as having started nothing keeps the key. A handler whose
+// steps are redone after a failure, such as a script step or a session
+// start, works under it; one
 // that must keep a key across failures, such as a platform write whose
 // result is unknown, uses the action's own key (design-flow "错误与失败语义").
 // A failure counts toward the project's retry limit unless the handler marks

@@ -183,6 +183,69 @@ func TestExecKeyAcrossCrashAndFailure(t *testing.T) {
 	})
 }
 
+// TestFailureThatStartedNothingKeepsKey checks that a session start whose
+// failures started nothing, such as a material read that fails, is executed
+// again under the same key, each failure counted, until the stall at the
+// limit, and that a failure after something started moves to a new key.
+func TestFailureThatStartedNothingKeepsKey(t *testing.T) {
+	readFailed := core.ActionOutcome{Status: core.StatusFailed, Detail: "reading the grants failed", NothingStarted: true}
+	execKeys := func(h *rigHandler) []string {
+		var got []string
+		for _, c := range h.called() {
+			got = append(got, c.execKey)
+		}
+		return got
+	}
+	t.Run("stall at the limit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newRig(t)
+			err := r.store.Transact(r.ctx, func(ctx context.Context, tx *gorm.DB) error {
+				return r.store.PutPolicy(ctx, tx, store.Policy{Project: rigProject, Document: json.RawMessage(`{"Loops":{"ActionRetries":2}}`)})
+			})
+			if err != nil {
+				t.Fatalf("PutPolicy: %v", err)
+			}
+			h := r.handler(core.ActionStartEngineer)
+			h.outcomes = []core.ActionOutcome{readFailed}
+			a := rigAction(core.ActionStartEngineer, "unit-1")
+			r.record(r.ctx, a)
+			r.start()
+			r.at(a.Key)
+			r.at(a.Key)
+
+			k := string(executor.ExecKey(a.Key, 0))
+			if got, want := execKeys(h), []string{k, k, k}; !slices.Equal(got, want) {
+				t.Errorf("execution keys %q, want %q", got, want)
+			}
+			if s := r.get(a.Key); s.Status != "retry-limit" || s.Failures != 3 || s.Counted != 3 || s.NextTryAt != nil {
+				t.Errorf("record: %+v; want retry-limit, Failures 3, Counted 3, no retry", s)
+			}
+			key := string(a.Key)
+			r.wantResults(key+"#1 failed "+readFailed.Detail, key+"#2 failed "+readFailed.Detail, key+"#3 retry-limit "+readFailed.Detail)
+		})
+	})
+	t.Run("started", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newRig(t)
+			h := r.handler(core.ActionStartEngineer)
+			h.outcomes = []core.ActionOutcome{readFailed, {Status: core.StatusFailed, Detail: "the run failed"}, rigDone}
+			a := rigAction(core.ActionStartEngineer, "unit-1")
+			r.record(r.ctx, a)
+			r.start()
+			r.at(a.Key)
+			r.at(a.Key)
+
+			k := func(started int) string { return string(executor.ExecKey(a.Key, started)) }
+			if got, want := execKeys(h), []string{k(0), k(0), k(1)}; !slices.Equal(got, want) {
+				t.Errorf("execution keys %q, want %q", got, want)
+			}
+			if s := r.get(a.Key); s.Failures != 2 || s.StartedFailures != 1 || s.Counted != 2 {
+				t.Errorf("Failures %d, StartedFailures %d, Counted %d; want 2, 1 and 2", s.Failures, s.StartedFailures, s.Counted)
+			}
+		})
+	})
+}
+
 // TestResendMarkedForHandler checks that the handler is told of a resend:
 // an execution under way at a crash and one whose start is unknown are
 // marked, a first execution and a retry after a failure are not.

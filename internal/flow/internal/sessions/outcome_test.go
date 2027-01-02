@@ -62,8 +62,14 @@ func TestAgentAnswers(t *testing.T) {
 			want: core.ActionOutcome{Status: core.StatusCredentialsMissing, Data: missing, Cause: "credential:DEPLOY_KEY"},
 		},
 		{name: "credentials missing without names", err: notStarted(port.NotStartedCredentialsMissing), defect: core.ErrInvalid},
-		{name: "image unusable", err: notStarted(port.NotStartedImageUnusable), want: core.ActionOutcome{Status: core.StatusFailed}},
-		{name: "sandbox unavailable", err: notStarted(port.NotStartedSandboxUnavailable), want: core.ActionOutcome{Status: core.StatusFailed}},
+		{
+			name: "image unusable", err: notStarted(port.NotStartedImageUnusable),
+			want: core.ActionOutcome{Status: core.StatusFailed, NothingStarted: true},
+		},
+		{
+			name: "sandbox unavailable", err: notStarted(port.NotStartedSandboxUnavailable),
+			want: core.ActionOutcome{Status: core.StatusFailed, NothingStarted: true},
+		},
 		{name: "unknown reason", err: notStarted("other"), defect: port.ErrNotStarted},
 		{name: "key conflict", err: fmt.Errorf("x: %w", port.ErrKeyConflict), defect: port.ErrKeyConflict},
 		{name: "invalid request", err: fmt.Errorf("x: %w", port.ErrInvalidRequest), defect: port.ErrInvalidRequest},

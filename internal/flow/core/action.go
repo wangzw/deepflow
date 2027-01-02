@@ -392,6 +392,13 @@ type ActionOutcome struct {
 	// redone under a new execution key (design-flow "错误与失败语义"); false
 	// for every other status.
 	Uncounted bool
+	// NothingStarted says a StatusFailed execution ended before anything
+	// started under its key, as a start whose materials could not be taken
+	// or that agent did not start, so the next execution keeps the key
+	// (design-flow "错误与失败语义"). It is false for every other status a
+	// handler returns; the executor keeps it on a failure it records as
+	// StatusRetryLimit.
+	NothingStarted bool
 }
 
 // Handler executes the actions of one kind.
@@ -405,11 +412,12 @@ type Handler interface {
 	// of another kind returns true. It is pure; an error is a defect.
 	Recheck(s *Snapshot, a Action) (bool, error)
 	// Execute carries out a once under ex.Key, the key of this execution:
-	// it is unchanged when the executor executes a again after a crash, and
-	// replaced once a failure of a is recorded (design-flow "错误与失败语义"),
-	// so the handler's steps resume after a crash and run afresh after a
-	// failure. ctx carries the tenant. An action failure is reported in the
-	// outcome's Status; a returned error is a defect of the handler.
+	// it is unchanged when the executor executes a again after a crash or a
+	// failure that started nothing, and replaced once any other failure of a
+	// is recorded (design-flow "错误与失败语义"), so the handler's steps
+	// resume after a crash and run afresh after a failure. ctx carries the
+	// tenant. An action failure is reported in the outcome's Status; a
+	// returned error is a defect of the handler.
 	Execute(ctx context.Context, a Action, ex Execution) (ActionOutcome, error)
 }
 

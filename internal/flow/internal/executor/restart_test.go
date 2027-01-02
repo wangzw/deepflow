@@ -34,7 +34,7 @@ func TestRestartResendsUnfinished(t *testing.T) {
 		earlier, later := now.Add(-time.Minute), now.Add(time.Hour)
 		failed := string(core.StatusFailed)
 		r.put(crashed.Key, func(s *store.Action) {
-			s.Status, s.Tries, s.Failures, s.Counted, s.StartedAt = failed, 1, 1, 1, &earlier
+			s.Status, s.Tries, s.Failures, s.StartedFailures, s.Counted, s.StartedAt = failed, 1, 1, 1, 1, &earlier
 		})
 		r.put(waiting.Key, func(s *store.Action) { s.Status, s.Tries, s.Failures, s.Counted, s.NextTryAt = failed, 1, 1, 1, &later })
 		r.put(finished.Key, func(s *store.Action) { s.Status, s.Tries, s.FinishedAt = string(core.StatusDone), 1, &earlier })

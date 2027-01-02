@@ -51,7 +51,7 @@ func (e *Executor) executeOnce(ctx context.Context, id tenant.ID, key ids.Idempo
 	if err != nil || h == nil {
 		return idle, err
 	}
-	o, class := call(ctx, h, actionOf(r), core.Execution{Key: string(ExecKey(r.Key, r.Failures)), Resend: resend})
+	o, class := call(ctx, h, actionOf(r), core.Execution{Key: string(ExecKey(r.Key, r.StartedFailures)), Resend: resend})
 	if ctx.Err() != nil {
 		return false, nil
 	}

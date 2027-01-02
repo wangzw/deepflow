@@ -56,17 +56,20 @@ type outcomeCounts struct{ tries, failures, counted int }
 func countsOf(r store.Action) outcomeCounts { return outcomeCounts{r.Tries, r.Failures, r.Counted} }
 
 // TestApplyCountedAndUncounted checks that a failure adds to Failures, and to
-// Counted only when it is counted, and that each gives a new execution key.
+// Counted only when it is counted, and that each gives a new execution key
+// except one that started nothing, which keeps the key and still counts.
 func TestApplyCountedAndUncounted(t *testing.T) {
 	r := outcomeRecord(core.ActionStartEngineer)
-	keys := map[ids.IdempotencyKey]bool{ExecKey(r.Key, r.Failures): true}
+	key := ExecKey(r.Key, r.StartedFailures)
+	keys := map[ids.IdempotencyKey]bool{key: true}
 	seq := []struct {
 		out  core.ActionOutcome
 		want outcomeCounts
 	}{
 		{outcomeOf(core.StatusFailed, "boom"), outcomeCounts{1, 1, 1}},
 		{core.ActionOutcome{Status: core.StatusFailed, Detail: "lost", Uncounted: true}, outcomeCounts{2, 2, 1}},
-		{outcomeOf(core.StatusFailed, "boom"), outcomeCounts{3, 3, 2}},
+		{core.ActionOutcome{Status: core.StatusFailed, Detail: "read failed", NothingStarted: true}, outcomeCounts{3, 3, 2}},
+		{outcomeOf(core.StatusFailed, "boom"), outcomeCounts{4, 4, 3}},
 	}
 	for i, s := range seq {
 		var rec core.ActionOutcome
@@ -77,11 +80,14 @@ func TestApplyCountedAndUncounted(t *testing.T) {
 		if r.Status != string(core.StatusFailed) || rec.Status != core.StatusFailed || rec.Uncounted != s.out.Uncounted {
 			t.Errorf("outcome %d: status %q, recorded %+v, want failed as returned", i+1, r.Status, rec)
 		}
-		if k := ExecKey(r.Key, r.Failures); keys[k] {
+		k := ExecKey(r.Key, r.StartedFailures)
+		switch {
+		case s.out.NothingStarted && k != key:
+			t.Errorf("outcome %d: execution key %q, want %q kept", i+1, k, key)
+		case !s.out.NothingStarted && keys[k]:
 			t.Errorf("outcome %d: execution key %q seen before", i+1, k)
-		} else {
-			keys[k] = true
 		}
+		key, keys[k] = k, true
 	}
 }
 
@@ -126,7 +132,7 @@ func TestApplyWaitsKeepGeneration(t *testing.T) {
 		if r.Status != string(s) || rec.Status != s || r.NextTryAt == nil {
 			t.Errorf("%s: status %q, recorded %q, next %v; want the wait, a next try", s, r.Status, rec.Status, r.NextTryAt)
 		}
-		if a, b := ExecKey(base.Key, base.Failures), ExecKey(r.Key, r.Failures); a != b {
+		if a, b := ExecKey(base.Key, base.StartedFailures), ExecKey(r.Key, r.StartedFailures); a != b {
 			t.Errorf("%s: execution key %q became %q", s, a, b)
 		}
 	}
@@ -260,6 +266,7 @@ func TestOutcomeContract(t *testing.T) {
 	handlerErr := errors.New(secret)
 	in := func(s core.ActionStatus) core.ActionOutcome { return core.ActionOutcome{Status: s, Detail: secret} }
 	withUncounted := func(o core.ActionOutcome) core.ActionOutcome { o.Uncounted = true; return o }
+	withNothingStarted := func(o core.ActionOutcome) core.ActionOutcome { o.NothingStarted = true; return o }
 	withData := func(o core.ActionOutcome, d string) core.ActionOutcome { o.Data = json.RawMessage(d); return o }
 	withCause := func(o core.ActionOutcome, c string) core.ActionOutcome { o.Cause = c; return o }
 
@@ -284,6 +291,8 @@ func TestOutcomeContract(t *testing.T) {
 		{"uncounted done", core.ActionStartEngineer, withUncounted(in(core.StatusDone)), nil, defectInvalidOutcome},
 		{"uncounted wait", core.ActionStartEngineer, withUncounted(in(core.StatusNoSandboxPlace)), nil, defectInvalidOutcome},
 		{"uncounted without cause rule", core.ActionHoldOnTrain, withUncounted(in(core.StatusFailed)), nil, defectInvalidOutcome},
+		{"nothing started done", core.ActionStartEngineer, withNothingStarted(in(core.StatusDone)), nil, defectInvalidOutcome},
+		{"nothing started wait", core.ActionStartEngineer, withNothingStarted(in(core.StatusStartUnknown)), nil, defectInvalidOutcome},
 		{"data not JSON", core.ActionStartEngineer, withData(in(core.StatusDone), `{"path": "/home/someone`), nil, defectInvalidOutcome},
 		{"cause not key", core.ActionStartEngineer, withCause(in(core.StatusFailed), "bad cause /home/someone"), nil, defectInvalidOutcome},
 	} {
@@ -314,6 +323,8 @@ func TestOutcomeContract(t *testing.T) {
 		withData(outcomeOf(core.StatusDone, ""), `{"run":"r1"}`),
 		withCause(outcomeOf(core.StatusFailed, "exit 3"), "sandbox-backend"),
 		withUncounted(outcomeOf(core.StatusFailed, "never confirmed")),
+		withNothingStarted(outcomeOf(core.StatusFailed, "read failed")),
+		withNothingStarted(withUncounted(outcomeOf(core.StatusFailed, "waiting"))),
 	}
 	for _, s := range outcomeWaits {
 		valid = append(valid, core.ActionOutcome{Status: s, RetryAt: outcomeNow.Add(time.Minute)})
@@ -321,7 +332,7 @@ func TestOutcomeContract(t *testing.T) {
 	for _, o := range valid {
 		got, class := checkOutcome(core.ActionStartEngineer, o, nil)
 		if class != "" || got.Status != o.Status || got.Detail != o.Detail || string(got.Data) != string(o.Data) ||
-			got.Cause != o.Cause || got.Uncounted != o.Uncounted || !got.RetryAt.Equal(o.RetryAt) {
+			got.Cause != o.Cause || got.Uncounted != o.Uncounted || got.NothingStarted != o.NothingStarted || !got.RetryAt.Equal(o.RetryAt) {
 			t.Errorf("valid %s: got %+v class %q, want it unchanged", o.Status, got, class)
 		}
 	}

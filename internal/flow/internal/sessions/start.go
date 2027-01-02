@@ -106,16 +106,17 @@ func New(cfg Config) (*Starter, error) {
 // the key of this execution. With no outcome it returns the data of the done
 // start; a non-nil outcome means no session run began under this call and is
 // the outcome of the execution. A resume whose session has ended starts a new
-// session under ex.Key followed by "/new". On a resend (ex.Resend) a failure
-// before agent is called, counted or not, is returned as start-unknown with
-// its Detail and RetryAt, so the start is retried under the same key. An
-// error is a defect: b does not fit a (wrapping ErrInvalid), a material has
-// no plain file name of its own, a credential name is empty or repeated, or
-// agent answered port.ErrKeyConflict, port.ErrInvalidRequest or
-// port.ErrUnknownSession. Before agent, Start reads a resumed session's runs
-// and takes the materials in this order: the hook, the plan copy, the
-// checkouts, the reads and material files, the credentials. It opens no
-// transaction and calls everything with none.
+// session under ex.Key followed by "/new". A failure before agent is called,
+// resent or not, and one agent did not start say nothing started, so the
+// start is retried under the same key; a checkout step that ran and failed,
+// or whose runner erred, is redone under a new key. An error is a defect: b
+// does not fit a (wrapping ErrInvalid), a material has no plain file name of
+// its own, a credential name is empty or repeated, or agent answered
+// port.ErrKeyConflict, port.ErrInvalidRequest or port.ErrUnknownSession.
+// Before agent, Start reads a resumed session's runs and takes the materials
+// in this order: the hook, the plan copy, the checkouts, the reads and
+// material files, the credentials. It opens no transaction and calls
+// everything with none.
 func (s *Starter) Start(ctx context.Context, a core.Action, ex core.Execution, b core.SessionBrief) (core.SessionStarted, *core.ActionOutcome, error) {
 	owner, err := ownerOf(a, b)
 	if err != nil {
@@ -127,7 +128,7 @@ func (s *Starter) Start(ctx context.Context, a core.Action, ex core.Execution, b
 	case err != nil:
 		return core.SessionStarted{}, nil, err
 	case o != nil:
-		return core.SessionStarted{}, unknownOnResend(ex, o), nil
+		return core.SessionStarted{}, o, nil
 	}
 	if b.Session == "" {
 		return s.startNew(ctx, execKey, owner, b, situation{}, g)
@@ -158,7 +159,7 @@ func (s *Starter) prepare(ctx context.Context, a core.Action, execKey string, b 
 	if b.Session != "" {
 		runs, err := s.cfg.Agent.Runs(ctx, nil, port.RunQuery{Sessions: []ids.SessionID{b.Session}})
 		if err != nil {
-			return nil, gathered{}, classified(core.StatusFailed, "reading the session's runs failed", err), nil
+			return nil, gathered{}, startedNothing(classified(core.StatusFailed, "reading the session's runs failed", err)), nil
 		}
 		runs = endedNewestFirst(runs)
 		if o := s.serverErrorWait(runs); o != nil {
@@ -170,16 +171,6 @@ func (s *Starter) prepare(ctx context.Context, a core.Action, execKey string, b 
 	}
 	g, o, err := s.gather(ctx, a, execKey, b)
 	return last, g, o, err
-}
-
-// unknownOnResend returns the outcome o of a start that ended before agent
-// was called, a failure of a resend turned into start-unknown: the resent
-// execution may have called agent under the key, which a failure replaces.
-func unknownOnResend(ex core.Execution, o *core.ActionOutcome) *core.ActionOutcome {
-	if !ex.Resend || o.Status != core.StatusFailed {
-		return o
-	}
-	return &core.ActionOutcome{Status: core.StatusStartUnknown, Detail: "start result unknown: " + o.Detail, RetryAt: o.RetryAt}
 }
 
 // ownerOf returns the owner of the session a starts, or an error wrapping
@@ -253,7 +244,7 @@ func (s *Starter) serverErrorWait(runs []port.RunInfo) *core.ActionOutcome {
 	}
 	return &core.ActionOutcome{
 		Status: core.StatusFailed, Detail: "waiting after a model server error", RetryAt: due,
-		Cause: causeModelServerError, Uncounted: true,
+		Cause: causeModelServerError, Uncounted: true, NothingStarted: true,
 	}
 }
 
