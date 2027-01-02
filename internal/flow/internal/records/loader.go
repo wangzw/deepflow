@@ -130,6 +130,7 @@ func (r *reading) load(scope core.Scope) error {
 		if err != nil {
 			return err
 		}
+		scope.Units = slices.Clone(scope.Units)
 		for _, in := range open {
 			if in.Kind == port.ItemKindUnit {
 				scope.Units = append(scope.Units, in.ID)

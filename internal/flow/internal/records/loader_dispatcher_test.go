@@ -41,6 +41,17 @@ func TestLoadDispatcherScopeHoldsOpenUnits(t *testing.T) {
 	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)), []ids.ItemID{"unit-a", "unit-b"})
 }
 
+// TestLoadDispatcherScopeLeavesCallerUnits checks that a load whose scope
+// includes the dispatcher adds the open units to a copy of the scope's
+// units, not into spare room of the caller's array.
+func TestLoadDispatcherScopeLeavesCallerUnits(t *testing.T) {
+	r := open(t)
+	units := make([]ids.ItemID, 1, 4)
+	units[0] = "unit-a"
+	r.load(dispatcherLedger(), agentRuns(), core.Scope{Dispatcher: true, Units: units})
+	sameJSON(t, "the caller's array", units[:cap(units)], []ids.ItemID{"unit-a", "", "", ""})
+}
+
 // TestDispatcherScopeSnapshotCollates checks that with the snapshot of a
 // dispatcher scope, the queue sends the batch of a unit to collation when the
 // project has an in-flight unit in another task, and does not apply it
