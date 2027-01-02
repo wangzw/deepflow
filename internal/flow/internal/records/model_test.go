@@ -94,11 +94,13 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.PauseWrite{At: at(50)},
 		core.DispatchStopWrite{Stop: core.DispatchStop{Reason: flow.DispatchStopUsageLimit, Since: at(50), RetryAt: ptr(at(60))}},
 		core.QueueWrite{Task: "task-a", Entry: entry},
-		core.QueueWrite{Task: "task-a", Entry: core.QueueEntry{Origin: flow.OriginNeverMet, Units: units, Dependency: &dependsOn, Since: at(50)}},
 		core.MailboxWrite{Task: "task-a", Entry: mail, Removed: true},
 		core.MailboxWrite{Task: "task-a", Entry: core.MailboxEntry{Kind: flow.MailboxLanded, Units: units, Since: at(50)}},
 		core.EngineerItemWrite{Unit: "unit-a", Item: item, Removed: true},
 		core.EngineerItemWrite{Unit: "unit-a", Item: core.EngineerItem{Kind: flow.EngineerItemScheduledLook, Since: at(50)}},
+		// Added after the mailbox entry and the thing for the engineer, the
+		// new queue entry's number shows that both took numbers of its scope.
+		core.QueueWrite{Task: "task-a", Entry: core.QueueEntry{Origin: flow.OriginNeverMet, Units: units, Dependency: &dependsOn, Since: at(50)}},
 		core.DeliveryWrite{State: question, Item: "unit-a"},
 		core.DeliveryWrite{State: held, Item: "unit-a"},
 		core.DeliveryWrite{State: core.Delivery{Kind: core.DeliveryWords, Ref: "conv-a:tell", Session: "session-a"}, Item: "unit-a"},
