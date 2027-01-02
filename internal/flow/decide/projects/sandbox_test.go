@@ -127,7 +127,8 @@ func ownFailure(kind core.ActionKind, key ids.IdempotencyKey) core.Input {
 // TestSandboxUnusable checks the rule of 专用沙箱不能用: the missing build
 // credentials go to the credential rules; a mount refused by train or by the
 // engine's own step records one rebuild unless a resume or a rebuild is
-// unfinished; every input records an action of its own key.
+// unfinished or the user has paused the project; every input records an
+// action of its own key.
 func TestSandboxUnusable(t *testing.T) {
 	t.Run("credentials cause gives the credential writes", func(t *testing.T) {
 		s := unfinished()
@@ -166,6 +167,20 @@ func TestSandboxUnusable(t *testing.T) {
 					t.Errorf("%s unfinished, %s: plan %+v, want nothing", k, in.Kind, p)
 				}
 			}
+		}
+	})
+	t.Run("no rebuild while the user has paused the project", func(t *testing.T) {
+		for _, in := range []core.Input{unusable(8, port.SandboxCauseMountRejected), ownFailure(core.ActionFetchTargetBranch, "fetch/1")} {
+			s := unfinished()
+			coretest.PausedProject(now.Add(-time.Hour))(s)
+			if p := run(t, s, nameSandboxUnusable, in); len(p.Actions)+len(p.Flow)+len(p.Ledger) > 0 {
+				t.Errorf("paused, %s: plan %+v, want nothing", in.Kind, p)
+			}
+		}
+		s := unfinished()
+		coretest.PausedProject(now.Add(-time.Hour))(s)
+		if p := run(t, s, nameSandboxUnusable, unusable(9, port.SandboxCauseCredentialsMissing, "NPM_TOKEN")); len(p.Ledger) != 1 {
+			t.Errorf("paused, credentials cause: ledger %+v, want the pending item raised", p.Ledger)
 		}
 	})
 	t.Run("a create or suspend unfinished does not hold it", func(t *testing.T) {

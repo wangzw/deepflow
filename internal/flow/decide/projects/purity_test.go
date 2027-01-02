@@ -15,7 +15,7 @@ import (
 // pureImports are the packages the package's non-test code may import:
 // standard packages that do no I/O, start no goroutine and read no clock, the
 // name-based UUIDs, the flow contracts the rules are built on, and the pure
-// credential rules.
+// credential and stop rules.
 var pureImports = []string{
 	"bytes", "cmp", "crypto/sha256", "encoding/hex", "encoding/json", "errors", "fmt", "maps", "reflect",
 	"slices", "sort", "strconv", "strings", "time",
@@ -24,6 +24,7 @@ var pureImports = []string{
 	"github.com/wangzw/deepflow/internal/flow",
 	"github.com/wangzw/deepflow/internal/flow/core",
 	"github.com/wangzw/deepflow/internal/flow/decide/credentials",
+	"github.com/wangzw/deepflow/internal/flow/decide/stop",
 	"github.com/wangzw/deepflow/internal/flow/port",
 }
 

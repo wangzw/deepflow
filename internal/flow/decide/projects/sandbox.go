@@ -5,6 +5,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/decide/credentials"
+	"github.com/wangzw/deepflow/internal/flow/decide/stop"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -59,8 +60,11 @@ func sandboxUnusable(s *core.Snapshot, in core.Input, _ core.ObjectRef) core.Pla
 	default:
 		return unexpected(nameSandboxUnusable, in)
 	}
-	if !hasUnfinished(s, core.ActionResumeProjectSandbox, core.ActionRebuildProjectSandbox) {
-		p.Actions = append(p.Actions, projectAction(s, in, core.ActionRebuildProjectSandbox, nil))
+	if hasUnfinished(s, core.ActionResumeProjectSandbox, core.ActionRebuildProjectSandbox) {
+		return p
+	}
+	if a := projectAction(s, in, core.ActionRebuildProjectSandbox, nil); stop.Gate(s, a, stop.PurposeDefault) == stop.VerdictIssue {
+		p.Actions = append(p.Actions, a)
 	}
 	return p
 }
