@@ -397,6 +397,58 @@ func TestOtherRowsCarriedTask(t *testing.T) {
 	}}, taskObj, port.SessionKindArchitect))
 }
 
+// TestOtherRowsCarriedTaskRunProcessed checks that a done architect start
+// whose run's outcome, without a valid result, was processed before its
+// result, as the task's run record shows, leaves the queue entry it carried
+// untaken and the mailbox entry in place for the next run, while one whose
+// run still runs, has ended with its outcome not processed yet, or gave a
+// valid result processed first takes them.
+func TestOtherRowsCarriedTaskRunProcessed(t *testing.T) {
+	r := registered(t)
+	entry := core.QueueEntry{No: 7, Origin: flow.OriginQuestion, Since: earlier}
+	mail := core.MailboxEntry{Kind: flow.MailboxLanded, Units: []ids.ItemID{unit}, Since: earlier}
+	carried := []core.CarriedItem{
+		{Kind: core.CarriedQueueEntry, No: entry.No},
+		{Kind: core.CarriedMailboxEntry, Mailbox: mail.Kind, Since: mail.Since},
+	}
+	in := result(core.ActionStartArchitect, taskObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeArchitectWork, Carried: carried}))
+	handed := entry
+	handed.Taken = newRun
+	takenLate := core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+		core.QueueWrite{Task: task, Entry: handed},
+		core.MailboxWrite{Task: task, Entry: mail, Removed: true},
+	}}
+	taken := withRun(takenLate, taskObj, port.SessionKindArchitect)
+	left := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+	endedWith := func(o port.Outcome) func(*core.RunView) {
+		return func(v *core.RunView) { v.Ended, v.Outcome = true, &o }
+	}
+	valid := port.Outcome{Kind: port.OutcomeValidResult, Result: &port.Result{Kind: "architect.result"}}
+	for _, c := range []struct {
+		name      string
+		processed bool
+		run       func(*core.RunView)
+		want      core.Plan
+	}{
+		{"running", false, func(*core.RunView) {}, taken},
+		{"ended, outcome not processed", false, endedWith(port.Outcome{Kind: port.OutcomeNoResult}), taken},
+		{"processed without a result", true, endedWith(port.Outcome{Kind: port.OutcomeNoResult}), left},
+		{"processed stopped", true, endedWith(port.Outcome{Kind: port.OutcomeStopped}), left},
+		{"processed lost", true, endedWith(port.Outcome{Kind: port.OutcomeLost}), left},
+		{"processed with a valid result", true, endedWith(valid), takenLate},
+	} {
+		s := coretest.NewSnapshot(project, now,
+			coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) {
+				v.Queue, v.Mailbox = []core.QueueEntry{entry}, []core.MailboxEntry{mail}
+				if c.processed {
+					v.RunRecords = map[port.SessionKind]core.RunRecord{port.SessionKindArchitect: {Processed: newRun}}
+				}
+			}),
+			coretest.WithSession(newSession, port.SessionKindArchitect, taskObj), coretest.WithSessionRun(newSession, newRun, c.run))
+		t.Run(c.name, func(t *testing.T) { samePlan(t, registerStart(t, r, s, in, taskObj), c.want) })
+	}
+}
+
 // dispatcherQueue returns the snapshot of the project whose dispatcher queue
 // holds entries and whose last dispatcher run processed is processed.
 func dispatcherQueue(processed ids.RunID, entries ...core.DispatcherEntry) *core.Snapshot {
