@@ -107,11 +107,14 @@ func running(s *core.Snapshot, o core.ObjectRef, state flow.RunState, roles ...p
 // design-flow "单元的下一步", "任务的判定表" and "跨项目的报告的判定表", the
 // paragraph of the dispatcher's queue and "搁置和暂停的判定表" state them; a
 // start or resume of a session whose session reached the limit of runs
-// without a valid result is held back too. It is the rule set's precondition.
+// without a valid result is held back too. Of an ended task only the start
+// of its architect, the reply-only resume of row 已结束, goes ahead, without
+// regard to the task's pause. It is the rule set's precondition.
 func Precondition(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
 	b := Conditions(s, object)
+	replyOnly := k == core.ActionStartArchitect && endedTask(s, object)
 	switch {
-	case b.Advancing || b.Ended:
+	case b.Advancing || b.Ended && !replyOnly:
 		return false
 	case withdrawing(s, object):
 		return true
@@ -120,6 +123,9 @@ func Precondition(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bo
 	}
 	if role, ok := startRoles[k]; ok && core.SessionAtLimit(s, object, role) {
 		return false
+	}
+	if replyOnly {
+		b.TaskPaused = false
 	}
 	if object.Kind != core.ObjectUnit {
 		return allows(object, b)
@@ -170,11 +176,21 @@ func allows(object core.ObjectRef, b Blockers) bool {
 }
 
 func withdrawing(s *core.Snapshot, object core.ObjectRef) bool {
+	return taskIn(s, object, flow.TaskWithdrawing)
+}
+
+func endedTask(s *core.Snapshot, object core.ObjectRef) bool {
+	return taskIn(s, object, flow.TaskEnded)
+}
+
+// taskIn reports whether object is a task the snapshot derives to be in
+// state.
+func taskIn(s *core.Snapshot, object core.ObjectRef, state flow.TaskState) bool {
 	if object.Kind != core.ObjectTask {
 		return false
 	}
-	state, err := s.TaskState(ids.ItemID(object.ID))
-	return err == nil && state == flow.TaskWithdrawing
+	got, err := s.TaskState(ids.ItemID(object.ID))
+	return err == nil && got == state
 }
 
 // holdsRework reports whether h holds back an unboarding for rework.

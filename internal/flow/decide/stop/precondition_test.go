@@ -31,6 +31,8 @@ var (
 	pausedProject = coretest.PausedProject(now.Add(-time.Hour))
 	dispatchStop  = coretest.WithDispatchStop(flow.DispatchStopLoginExpired)
 	pausedTask    = coretest.WithTask(task, flow.TaskAwaitingUnits, coretest.TaskHoldOf(flow.HoldUserPause))
+
+	pausedEndedTask = coretest.WithTask(task, flow.TaskEnded, coretest.TaskHoldOf(flow.HoldUserPause))
 )
 
 // opts joins option lists.
@@ -287,7 +289,19 @@ var otherCases = []preCase{
 		[]coretest.Option{coretest.WithTask(task, flow.TaskDecomposing), dispatchStop},
 		taskRef, core.ActionStartArchitect, false,
 	},
-	{"task ended", []coretest.Option{coretest.WithTask(task, flow.TaskEnded)}, taskRef, core.ActionStartArchitect, false},
+	{"task ended, reply-only start", endedTask, taskRef, core.ActionStartArchitect, true},
+	{"task ended and paused, reply-only start", []coretest.Option{pausedEndedTask}, taskRef, core.ActionStartArchitect, true},
+	{"task ended, architect running", opts(endedTask,
+		running("s-a", port.SessionKindArchitect, taskRef)), taskRef, core.ActionStartArchitect, false},
+	{
+		"task ended, unfinished start",
+		[]coretest.Option{coretest.WithTask(task, flow.TaskEnded, taskAdvancing)},
+		taskRef, core.ActionStartArchitect, false,
+	},
+	{"task ended, project paused", opts(endedTask, []coretest.Option{pausedProject}), taskRef, core.ActionStartArchitect, false},
+	{"task ended, dispatch stopped", opts(endedTask, []coretest.Option{dispatchStop}), taskRef, core.ActionStartArchitect, false},
+	{"task ended, architect at its limit", opts(endedTask,
+		atLimit("s-a", port.SessionKindArchitect, taskRef)), taskRef, core.ActionStartArchitect, false},
 	{"task the snapshot lacks", nil, taskRef, core.ActionStartArchitect, false},
 	{
 		"task's unfinished start",
@@ -380,6 +394,22 @@ func TestPrecondition(t *testing.T) {
 				t.Errorf("Precondition(%s %s, %s) = %v, want %v", tc.object.Kind, tc.object.ID, tc.kind, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestPreconditionEndedTaskOtherKinds checks that an ended task, paused by
+// the user or not, holds back every advancing action but the start of its
+// architect (design-flow "任务的判定表").
+func TestPreconditionEndedTaskOtherKinds(t *testing.T) {
+	for _, k := range core.ActionKind("").Values() {
+		if !k.Props().Advancing || k == core.ActionStartArchitect {
+			continue
+		}
+		for i, o := range [][]coretest.Option{endedTask, {pausedEndedTask}} {
+			if stop.Precondition(coretest.NewSnapshot(project, now, o...), taskRef, k) {
+				t.Errorf("Precondition(ended task %d, %s) = true, want false", i, k)
+			}
+		}
 	}
 }
 
