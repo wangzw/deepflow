@@ -21,13 +21,15 @@ const (
 // haltUnit is the row 叫停单元 of the general table, for the architect's
 // result and the user's control. The hold waits for a plan registered after
 // the versions that exist before the input; a plan returned in the same
-// result is not one of them.
+// result is not one of them. Only a unit that has a registered plan gets
+// the entry that asks the architect for a new one.
 func haltUnit(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 	p := core.Plan{Row: rowHalt, Verdict: core.VerdictApply}
 	unit := ids.ItemID(object.ID)
 	if u := s.Units[unit]; u != nil {
 		Halt(s, unit, planBefore(u, in.At), byOf(in, "halt the unit until a new plan")).AppendTo(&p)
-		if !planReturned(in, unit) && !planLimited(u) && !newPlanQueued(s.Tasks[u.Ledger.Task], unit) {
+		if len(u.Ledger.Versions) > 0 && !planReturned(in, unit) && !planLimited(u) &&
+			!newPlanQueued(s.Tasks[u.Ledger.Task], unit) {
 			entry := core.QueueEntry{Origin: flow.OriginNewPlanAfterHalt, Units: []ids.ItemID{unit}, Since: s.Now}
 			p.Flow = append(p.Flow, core.QueueWrite{Task: u.Ledger.Task, Entry: entry})
 		}

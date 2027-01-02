@@ -115,7 +115,8 @@ func halted0(p core.Plan) bool {
 // TestHaltUnit checks the row 叫停单元 of the general table in each state
 // that has not ended: the halted hold, the stop of the runs and the train
 // hold that design-flow "停下来的办法" asks for the unit's state, the entry
-// that asks the architect for a new plan, and the control's result.
+// that asks the architect for a new plan once the unit has a registered
+// plan, and the control's result.
 func TestHaltUnit(t *testing.T) {
 	engineer := running("s-eng", port.SessionKindEngineer, unitRef)
 	reviewer := running("s-rev", port.SessionKindReviewer, unitRef)
@@ -155,7 +156,12 @@ func TestHaltUnit(t *testing.T) {
 			if got := kindsOf(p.Actions); !slices.Equal(got, c.want) {
 				t.Errorf("actions = %v, want %v", got, c.want)
 			}
-			if qs := queueWrites(p); len(qs) != 1 || qs[0].Task != task || qs[0].Entry.Origin != flow.OriginNewPlanAfterHalt ||
+			qs := queueWrites(p)
+			if c.state == flow.UnitAwaitingPlan {
+				if len(qs) != 0 {
+					t.Errorf("queue writes = %+v, want none for a unit with no registered plan", qs)
+				}
+			} else if len(qs) != 1 || qs[0].Task != task || qs[0].Entry.Origin != flow.OriginNewPlanAfterHalt ||
 				!slices.Equal(qs[0].Entry.Units, []ids.ItemID{unit}) {
 				t.Errorf("queue writes = %+v, want the new-plan-after-halt entry of the unit in the task's queue", qs)
 			}
@@ -204,6 +210,16 @@ func TestHaltUnitAfterPlan(t *testing.T) {
 		}
 		if by := p.Ledger[0].(port.PlaceHold).By; by.Registrant.Kind != port.RegistrantKindRun || by.Registrant.Run != "run-a" {
 			t.Errorf("registrant = %+v, want the run", by.Registrant)
+		}
+	})
+	t.Run("a unit awaiting its plan after its registered plan was invalidated queues the entry", func(t *testing.T) {
+		invalidated := versions(port.PlanVersion{Version: 1, State: port.PlanVersionStateInvalidated, RegisteredAt: now.Add(-time.Hour)})
+		s := coretest.NewSnapshot(project, now, unitIn(flow.UnitAwaitingPlan, invalidated)...)
+		if state, err := s.UnitState(unit); err != nil || state != flow.UnitAwaitingPlan {
+			t.Fatalf("UnitState = %s, %v, want %s", state, err, flow.UnitAwaitingPlan)
+		}
+		if p := unitPlan(t, s, haltControl(), "叫停单元"); len(queueWrites(p)) != 1 {
+			t.Errorf("queue writes = %+v, want one", queueWrites(p))
 		}
 	})
 	t.Run("a plan returned for another unit does not count", func(t *testing.T) {
