@@ -51,9 +51,10 @@ func TestLoadTaskReadsEndedUnits(t *testing.T) {
 	scope := core.Scope{Tasks: []ids.ItemID{"task-a"}}
 
 	r := open(t)
-	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+	err = r.tx(func(ctx context.Context, tx *gorm.DB) error {
 		return r.w.Write(ctx, tx, proj, core.TaskRecordWrite{Task: "task-a", ArchitectReturned: true}, at(1))
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	s := r.loadIn(proj, ledger(func(*port.UnitValues) {}, func(*port.TaskValues) {}), agentRuns(), branches(), scope)
