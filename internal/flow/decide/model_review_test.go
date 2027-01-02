@@ -72,6 +72,7 @@ const (
 	inDecisions core.TableInput = "新的决策"
 	inTrainHold core.TableInput = "搁置和解除的结果"
 	inStart     core.TableInput = "启动、恢复和结束会话，其中启动和恢复另有没有名额、沙箱后端连不上和凭证取不到这几种没有启动，以及启动的结果未知"
+	inSend      core.TableInput = "停下的消息，中断和终止，投递"
 )
 
 var (
@@ -172,8 +173,9 @@ func (f *fixtures) taskNext(name string, rule core.NextRule) {
 }
 
 // register adds the fixture rules: an action result of a session action,
-// the words of a result or of the user, a released hold, the result of
-// asking train to hold or release a unit and a unit's end change nothing,
+// the result of sending a run the message to stop, the words of a result or
+// of the user, a released hold, the result of asking train to hold or
+// release a unit and a unit's end change nothing,
 // except that a done start takes the engineer items it carried and a user's
 // words to a unit's engineer become an engineer item; an engineer's
 // submission registers a submission with its commits; the
@@ -188,6 +190,7 @@ func (f *fixtures) taskNext(name string, rule core.NextRule) {
 // so does the task.
 func (f *fixtures) register() {
 	f.other(inStart, startResult(fixtureRow(string(inStart))))
+	f.other(inSend, discard(fixtureRow(string(inSend))))
 	f.unit(inReply, userWords(fixtureRow(string(inReply))))
 	f.task(inTaskReply, discard(fixtureRow(string(inTaskReply))))
 	f.unit(inReleased, discard(fixtureRow(string(inReleased))))
