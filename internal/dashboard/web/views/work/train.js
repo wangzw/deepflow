@@ -63,9 +63,9 @@ function blocker(ctx, b, scope) {
     el("span", { class: "work-train-unit" }, el("span", { class: "work-blocked-by" }, ctx.t("Blocked by"), " "), unitLine(b.unit, `${scope}:blocker`)),
     ctx.time(el("span", { class: "work-time" }), b.since, "since"),
     el("span", { class: "work-segments-waiting" }, ctx.t("Segments waiting: {n}", { n: b.segments_waiting })),
-    el("ul", { class: "work-holds" }, b.holds.map((h, i) => el("li", { class: "work-hold" },
+    el("ul", { class: "work-holds" }, b.holds.map((h) => el("li", { class: "work-hold" },
       el("span", { class: "pill pill-warn" }, vocab(ctx, "hold", h.kind)),
-      reasonHTML(h.reason_html, `${scope}:blocker:${b.unit.id}:hold:${i}`)))));
+      reasonHTML(h.reason_html, `${scope}:blocker:${b.unit.id}:hold:${h.kind}:${h.since}`)))));
 }
 
 function stateText(ctx, branch) {

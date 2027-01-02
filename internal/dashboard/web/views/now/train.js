@@ -56,7 +56,7 @@ function branchRow(ctx, project, branch) {
         branch.last_landed === null
           ? ctx.t("No landing yet")
           : [ctx.t("Last landed"), " ", itemLabel(branch.last_landed.unit, `train.${project}.${branch.target}.landed`), " ", timeMark(ctx, branch.last_landed.at)])),
-    branch.blockers.length === 0 ? null : el("ul", { class: "now-blockers" }, branch.blockers.map((b, i) => blockerLine(ctx, b, `train.${project}.${branch.target}.blocker.${i}`))));
+    branch.blockers.length === 0 ? null : el("ul", { class: "now-blockers" }, branch.blockers.map((b) => blockerLine(ctx, b, `train.${project}.${branch.target}.blocker`))));
 }
 
 function projectBlock(ctx, state, entry, named) {

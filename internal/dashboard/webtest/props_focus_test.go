@@ -94,16 +94,43 @@ func TestBrowserPropertyFocusKeys(t *testing.T) {
 }
 
 // propsUnitLinks lists the text and data-focus-key of each link in the holds
-// and questions of unit 120's card.
-const propsUnitLinks = `[...document.querySelectorAll('.work-card[data-key="120"] :is(.work-hold, .work-question) a')].map((a) =>
+// and questions of unit 120's card and in the holds of unit 134 as a train
+// blocker.
+const propsUnitLinks = `[...document.querySelectorAll('.work-card[data-key="120"] :is(.work-hold, .work-question) a, .work-train-blocker[data-key="134"] .work-hold a')].map((a) =>
   [a.textContent, a.getAttribute("data-focus-key")])`
 
 // propsNowUnitLinks lists the place and text and the data-focus-key of each
-// link in the hold marks and the detail lists of unit 120's row in the
-// current view; the place is "hold marks" or the label of the detail's field.
+// link in the hold marks and the detail lists of unit 120's row, in the
+// affected objects of an anomaly, in the blocked actions of a dispatch stop
+// and in the train blockers of the current view; the place is "hold marks",
+// the label of the detail's field or the class of the list without "now-".
 const propsNowUnitLinks = `[...document.querySelectorAll('.now-unit[data-key="unit.project-a.120"] :is(.now-wait-holds, .now-detail-list) a')].map((a) =>
   [(a.closest(".now-wait-holds") ? "hold marks" : a.closest("dd").previousElementSibling.textContent) + " " + a.textContent,
-    a.getAttribute("data-focus-key")])`
+    a.getAttribute("data-focus-key")]).concat([...document.querySelectorAll("#main :is(.now-anomaly-detail, .now-blocked, .now-blockers) a")].map((a) =>
+  [a.closest(".now-anomaly-detail, .now-blocked, .now-blockers").className.replace("now-", "") + " " + a.textContent, a.getAttribute("data-focus-key")]))`
+
+// propsItem is an item label of project-a whose issue links to an address.
+func propsItem(id string) map[string]any {
+	return map[string]any{
+		"id": id, "kind": "unit", "project": "project-a", "title": "Unit " + id,
+		"issue": map[string]any{"text": "#" + id, "url": "https://example.com/issues/" + id},
+	}
+}
+
+// propsAffected is one affected object of kind for each item of ids, each
+// object named by its kind and the item.
+func propsAffected(kind string, ids ...string) []any {
+	var list []any
+	for _, id := range ids {
+		list = append(list, map[string]any{
+			"object":     map[string]any{"kind": kind, "id": kind + "-" + id, "project": "project-a", "item": propsItem(id), "session": nil, "title": ""},
+			"since":      "2027-01-01T09:40:00Z",
+			"waiting":    []any{},
+			"last_error": "",
+		})
+	}
+	return list
+}
 
 // propsScrollBoxes lists the data-focus-key and label of each scroll box of
 // the main slot.
@@ -113,20 +140,70 @@ const propsScrollBoxes = `[...document.querySelectorAll('#main [role="region"][t
 // TestBrowserPropertyFocusKeysStable checks that focus keys name the same
 // element across changes, so the focus the skeleton restores after a push is
 // where the user left it. On the work board and in the current view, with
-// unit 120 holding three holds, three questions and three dependencies, the
-// first hold's reason holding three links, a push without the middle hold,
-// question, dependency and link leaves every remaining link with the key it
-// had. On the usage view, every scroll box keeps its key when the language
-// changes.
+// unit 120 holding three holds, three questions, three dependencies and three
+// blocked units, the first hold's reason holding three links, the first of
+// three train blockers holding three holds, and an open anomaly and one under
+// a dispatch stop each affecting three objects, a push without the middle
+// hold, question, dependency, blocked unit, link, blocker, blocker's hold and
+// affected objects leaves every remaining link with the key it had. On the
+// usage view, every scroll box keeps its key when the language changes.
 func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 	fixtures := propsFixtures(t)
 	r := openProps(t, "en")
 	board := propsFixtureAt(t, fixtures, "work/snapshot-board.json")
+	busy := propsFixtureAt(t, fixtures, "now/snapshot-busy.json")
 	link := func(name string) string { return fmt.Sprintf(`<a href="https://example.com/%s">%s</a>`, name, name) }
 	keys := func(entry, links string, middle bool) map[string]string {
 		t.Helper()
+		drop := func(list []any) []any {
+			if middle {
+				return list
+			}
+			return slices.Delete(list, 1, 2)
+		}
 		data := eventData(t, board.path)
+		blocks, _ := data["blocks"].(map[string]any)
+		var anomalies, stops []any
+		busyBlocks, _ := eventData(t, busy.path)["blocks"].(map[string]any)
+		for _, a := range busyBlocks["anomalies"].(map[string]any)["anomalies"].([]any) {
+			switch a := a.(map[string]any); a["key"] {
+			case "run-silent:run-301":
+				a["affected"] = drop(propsAffected("run", "46", "47", "48"))
+				anomalies = append(anomalies, a)
+			case "usage-limit":
+				a["affected"] = drop(propsAffected("action", "40", "41", "42"))
+				anomalies = append(anomalies, a)
+			}
+		}
+		for _, s := range busyBlocks["dispatch_stop"].(map[string]any)["reasons"].([]any) {
+			if s.(map[string]any)["reason"] == "usage-limit" {
+				stops = append(stops, s)
+			}
+		}
+		if len(anomalies) != 2 || len(stops) != 1 {
+			t.Fatalf("%s: %d of the anomalies run-silent:run-301 and usage-limit and %d usage-limit dispatch stops", busy.path, len(anomalies), len(stops))
+		}
+		blocks["anomalies"] = map[string]any{"anomalies": anomalies}
+		blocks["dispatch_stop"] = map[string]any{"reasons": stops}
+		branch := blocks["train"].(map[string]any)["projects"].([]any)[0].(map[string]any)["branches"].([]any)[0].(map[string]any)
+		first := branch["blockers"].([]any)[0].(map[string]any)
+		if unit := first["unit"].(map[string]any)["id"]; unit != "134" {
+			t.Fatalf("%s: the first blocker of the first branch is unit %v, want 134", board.path, unit)
+		}
+		first["holds"] = drop([]any{
+			map[string]any{"kind": "architect", "reason_html": "<p>" + link("t1") + "</p>", "since": "2026-12-31T23:50:00Z", "by_user": false},
+			map[string]any{"kind": "conflict", "reason_html": "<p>" + link("t2") + "</p>", "since": "2027-01-01T00:10:00Z", "by_user": false},
+			map[string]any{"kind": "halted", "reason_html": "<p>" + link("t3") + "</p>", "since": "2027-01-01T00:20:00Z", "by_user": false},
+		})
+		blocker := func(id string) map[string]any {
+			return map[string]any{
+				"unit": propsItem(id), "since": "2027-01-01T00:30:00Z", "segments_waiting": 1,
+				"holds": []any{map[string]any{"kind": "conflict", "reason_html": "<p>A conflict.</p>", "since": "2027-01-01T00:30:00Z", "by_user": false}},
+			}
+		}
+		branch["blockers"] = drop([]any{first, blocker("135"), blocker("136")})
 		unit := propsUnit(t, data, "120")
+		unit["blocks"] = drop([]any{propsItem("123"), propsItem("124"), propsItem("125")})
 		holds := []any{
 			map[string]any{"kind": "halted", "reason_html": "<p>" + link("h1") + " " + link("h2") + " " + link("h3") + "</p>", "since": "2027-01-01T00:30:00Z", "by_user": false},
 			map[string]any{"kind": "re-review", "reason_html": "<p>" + link("h4") + "</p>", "since": "2027-01-01T00:40:00Z", "by_user": false},
@@ -146,7 +223,7 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 			holds, questions, dependencies = slices.Delete(holds, 1, 2), slices.Delete(questions, 1, 2), slices.Delete(dependencies, 1, 2)
 		}
 		unit["holds"], unit["questions"], unit["dependencies"] = holds, questions, dependencies
-		r.at = entry + " with unit 120's holds, questions and dependencies"
+		r.at = entry + " with unit 120's lists, the train blockers and the affected objects"
 		r.follow(board)
 		r.s.Eval(`void (__props.sent = __props.blocks)`, nil)
 		r.s.Stream.SendEvent("snapshot", data)
@@ -167,20 +244,21 @@ func TestBrowserPropertyFocusKeysStable(t *testing.T) {
 		entry, links string
 		want         []string
 	}{
-		{"work board", propsUnitLinks, []string{"h1", "h3", "h5", "q1", "q3"}},
+		{"work board", propsUnitLinks, []string{"h1", "h3", "h5", "q1", "q3", "t1", "t3"}},
 		{"now", propsNowUnitLinks, []string{
 			"hold marks h1", "hold marks h3", "hold marks h5", "Holds h1", "Holds h3", "Holds h5",
-			"Dependencies and waits #121", "Dependencies and waits #11", "Unanswered questions q1", "Unanswered questions q3", "Blocks #123", "Blocks #124",
+			"Dependencies and waits #121", "Dependencies and waits #11", "Unanswered questions q1", "Unanswered questions q3", "Blocks #123", "Blocks #125",
+			"anomaly-detail #46", "anomaly-detail #48", "blocked #40", "blocked #42", "blockers #134", "blockers #136",
 		}},
 	} {
 		before := keys(view.entry, view.links, true)
 		after := keys(view.entry, view.links, false)
 		if got, want := slices.Sorted(maps.Keys(after)), slices.Sorted(slices.Values(view.want)); !slices.Equal(got, want) {
-			t.Fatalf("%s: after the push, unit 120 holds the links %q, want %q", view.entry, got, want)
+			t.Fatalf("%s: after the push, the page holds the links %q, want %q", view.entry, got, want)
 		}
 		for _, name := range slices.Sorted(maps.Keys(after)) {
 			if after[name] != before[name] {
-				t.Errorf("%s: the link %s had the data-focus-key %q, after a push that removed the middle hold, question, dependency and link it has %q",
+				t.Errorf("%s: the link %s had the data-focus-key %q, after a push that removed the middle entry of each list it has %q",
 					view.entry, name, before[name], after[name])
 			}
 		}

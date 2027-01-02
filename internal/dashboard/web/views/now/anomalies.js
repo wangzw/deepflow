@@ -28,12 +28,15 @@ export const messages = Object.freeze({
  * @param {import("../../lib/contract.js").Ctx} ctx
  * @param {object} f An AffectedObject.
  * @param {boolean} withWaiting
- * @param {string} scope Where the line sits, for its links' focus keys.
+ * @param {string} scope Where the list sits. Its links' focus keys add the
+ *   object's kind, project and identifier, or for a sandbox, which has no
+ *   identifier, its session's.
  * @returns {HTMLElement}
  */
 export function affectedItem(ctx, f, withWaiting, scope) {
+  const o = f.object;
   return el("li", { class: "now-affected" },
-    objectLabel(ctx, f.object, scope), " ",
+    objectLabel(ctx, o, `${scope}.${o.kind}.${o.project}.${o.id || (o.session?.id ?? "")}`), " ",
     el("span", { class: CLASS.tag }, term(ctx, OBJECT_KINDS, f.object.kind)),
     f.since === null ? null : [" ", timeMark(ctx, f.since, "since")],
     withWaiting ? f.waiting.map((w) => [" ", el("span", { class: "now-wait-text" }, waitText(ctx, w))]) : null,
@@ -63,7 +66,7 @@ function openEntry(ctx, a) {
       talkButton(ctx, "anomaly", a)),
     isOpen(ctx, key) && a.affected.length > 0
       ? el("div", { class: "now-anomaly-detail" }, el("h3", null, ctx.t("Affected objects")),
-        el("ul", { class: "now-detail-list" }, a.affected.map((f, i) => affectedItem(ctx, f, true, `${key}.${i}`))))
+        el("ul", { class: "now-detail-list" }, a.affected.map((f) => affectedItem(ctx, f, true, key))))
       : null);
 }
 

@@ -37,7 +37,7 @@ function reasonEntry(ctx, state, r, blocked) {
       : null,
     blocked.length === 0 ? null : el("div", { class: "now-blocked" },
       el("h4", null, ctx.t("Blocked actions")),
-      el("ul", { class: "now-detail-list" }, blocked.flatMap((a) => a.affected.map((f, i) => affectedItem(ctx, f, false, `stop.${r.reason}.${a.key}.${i}`))))));
+      el("ul", { class: "now-detail-list" }, blocked.flatMap((a) => a.affected.map((f) => affectedItem(ctx, f, false, `stop.${r.reason}.${a.key}`))))));
 }
 
 /**

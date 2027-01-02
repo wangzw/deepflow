@@ -123,6 +123,6 @@ export function unitDetail(ctx, u) {
     u.holds.length === 0 ? null : field(ctx.t("Holds"), list(u.holds.map((h) => hold(ctx, h, `${scope}.hold.${h.kind}.${h.since}`)))),
     u.questions.length === 0 ? null :
       field(ctx.t("Unanswered questions"), list(u.questions.map((q) => question(ctx, q, `${scope}.question.${q.by === null ? "" : q.by.id}.${q.asked_at}`)))),
-    u.blocks.length === 0 ? null : field(ctx.t("Blocks"), list(u.blocks.map((b, i) => itemLabel(b, `${scope}.blocks.${i}`)))),
+    u.blocks.length === 0 ? null : field(ctx.t("Blocks"), list(u.blocks.map((b) => itemLabel(b, `${scope}.blocks`)))),
     u.tokens === null ? null : field(ctx.t("Tokens"), tokens(ctx, u.tokens)));
 }
