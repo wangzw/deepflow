@@ -455,3 +455,82 @@ func TestTaskUnitAwaitingPlan(t *testing.T) {
 		t.Errorf("Validate: %v", err)
 	}
 }
+
+func stallWrites(ws []core.FlowWrite) []core.StallWrite {
+	var out []core.StallWrite
+	for _, w := range ws {
+		if sw, ok := w.(core.StallWrite); ok {
+			out = append(out, sw)
+		}
+	}
+	return out
+}
+
+// TestTaskNextStallsAtLimit checks each row that resumes the architect: when
+// the session's runs without a valid result, counted with the runs marked as
+// not concluding, have reached the limit and no no-valid-result stall about
+// the task is open, the step records that stall about the session's latest
+// run and waits instead of resuming; below the limit and with no limit set it
+// resumes; with the stall open it records no second one (design-flow "启动、
+// 恢复和结束会话", "交给 architect 的事和它的结论").
+func TestTaskNextStallsAtLimit(t *testing.T) {
+	handed := entry(7, flow.OriginQuestion, 1, unitA)
+	handed.Taken = archRun
+	question := func(tv *core.TaskView) {
+		tv.Deliveries = []core.Delivery{{Kind: core.DeliveryQuestion, Ref: "q1", Session: architect}}
+	}
+	rows := []struct {
+		name  string
+		state flow.TaskState
+		edits []coretest.TaskEdit
+		ended bool
+	}{
+		{"row 3", flow.TaskAwaitingUnits, []coretest.TaskEdit{withQueue(handed)}, false},
+		{"row 4", flow.TaskDecomposing, nil, false},
+		{"row 9", flow.TaskVerifying, nil, false},
+		{"row 10", flow.TaskEnded, []coretest.TaskEdit{question}, true},
+	}
+	open := coretest.WithStall(core.StallView{Kind: flow.StallNoValidResult, Object: taskObj, Run: otherRun, Session: architect})
+	cases := []struct {
+		name           string
+		limit, invalid int
+		opts           []coretest.Option
+		stalls         bool
+	}{
+		{"at the limit", 2, 2, nil, true},
+		{"below the limit", 2, 1, nil, false},
+		{"no limit", 0, 3, nil, false},
+		{"stall open", 2, 2, []coretest.Option{open}, false},
+	}
+	for _, row := range rows {
+		for _, tc := range cases {
+			t.Run(row.name+"/"+tc.name, func(t *testing.T) {
+				opts := append([]coretest.Option{
+					limits(0, tc.limit),
+					coretest.WithSession(architect, port.SessionKindArchitect, taskObj, func(v *core.SessionView) { v.InvalidRuns, v.Ended = tc.invalid, row.ended }),
+					coretest.WithSessionRun(architect, archRun, func(r *core.RunView) { r.Ended = true }),
+				}, tc.opts...)
+				n, ok, err := rules(t, true).NextStep(taskSnap(row.state, row.edits, opts...), taskObj)
+				if err != nil || !ok {
+					t.Fatalf("NextStep: %+v %v %v", n, ok, err)
+				}
+				got := stallWrites(n.Flow)
+				if !tc.stalls {
+					if len(got) != 0 {
+						t.Errorf("stalls %+v, want none", got)
+					}
+					if tc.opts == nil && n.Action == nil {
+						t.Errorf("wait %q, want the resume", n.Wait)
+					}
+					return
+				}
+				if n.Action != nil || n.Wait != task.WaitArchitectAtLimit {
+					t.Errorf("action %v, wait %q, want the wait at the limit", n.Action, n.Wait)
+				}
+				if len(got) != 1 || got[0].Kind != flow.StallNoValidResult || got[0].Object != taskObj || got[0].Run != archRun || got[0].Cleared {
+					t.Errorf("stalls %+v, want one no-valid-result about the latest run", got)
+				}
+			})
+		}
+	}
+}

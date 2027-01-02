@@ -469,39 +469,33 @@ func TestTaskRehand(t *testing.T) {
 }
 
 // TestTaskRehandAtLimit checks that a re-hand whose mark brings the runs of
-// the architect marked as not concluding to the limit of runs without a
-// valid result records the stall that stops resuming the session, not short
-// of the limit and not again, and that the dispatcher's re-hand does so too.
+// the architect without a valid result to the limit only marks the run and
+// gives the matter back, the dispatcher's re-hand too: the stall is recorded
+// by the task's next step, which reads the count with the mark
+// (TestTaskNextStallsAtLimit).
 func TestTaskRehandAtLimit(t *testing.T) {
 	q := []core.QueueEntry{entry(3, flow.OriginWritePlan, 1, unitA)}
-	marked := func(runs ...ids.RunID) coretest.Option {
-		return coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(q...), func(tv *core.TaskView) { tv.Unconcluded = runs })
+	atLimit := []coretest.Option{
+		limits(0, 2),
+		coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(q...), func(tv *core.TaskView) { tv.Unconcluded = []ids.RunID{otherRun} }),
+		coretest.WithSession(architect, port.SessionKindArchitect, taskObj, func(v *core.SessionView) { v.InvalidRuns = 2 }),
+		coretest.WithSessionRun(architect, archRun),
 	}
-	stalls := func(ws []core.FlowWrite) []core.StallWrite {
-		var out []core.StallWrite
-		for _, w := range ws {
-			if sw, ok := w.(core.StallWrite); ok {
-				out = append(out, sw)
-			}
-		}
-		return out
+	f := task.Rehand(conclusionSnap(q, atLimit...), theTask, q[0], archRun)
+	if got := stallWrites(f.Flow); len(got) != 0 {
+		t.Errorf("stalls %+v at the limit, want none", got)
 	}
-	if got := stalls(task.Rehand(conclusionSnap(q, limits(0, 2)), theTask, q[0], archRun).Flow); len(got) != 0 {
-		t.Errorf("stalls %+v short of the limit, want none", got)
-	}
-	got := stalls(task.Rehand(conclusionSnap(q, limits(0, 2), marked(otherRun)), theTask, q[0], archRun).Flow)
-	if len(got) != 1 || got[0].Kind != flow.StallNoValidResult || got[0].Object != taskObj || got[0].Run != archRun || got[0].Cleared {
-		t.Errorf("stalls %+v at the limit, want one no-valid-result about the run", got)
-	}
-	already := coretest.WithStall(core.StallView{Kind: flow.StallNoValidResult, Object: taskObj, Run: otherRun, Session: architect})
-	if got := stalls(task.Rehand(conclusionSnap(q, limits(0, 2), marked(otherRun), already), theTask, q[0], archRun).Flow); len(got) != 0 {
-		t.Errorf("stalls %+v again, want none", got)
+	if rec, ok := recordOf(core.Plan{Flow: f.Flow}); !ok || !slices.Equal(rec.Unconcluded, []ids.RunID{otherRun, archRun}) {
+		t.Errorf("record %+v, want the run marked after the earlier one", rec)
 	}
 
 	took := []core.QueueEntry{taken(3, flow.OriginWritePlan, archRun, unitA)}
-	s := conclusionSnap(took, limits(0, 2), coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(took...), func(tv *core.TaskView) { tv.Unconcluded = []ids.RunID{otherRun} }))
-	p := conclude(t, rules(t, true), s, conclusionIn("3", kinds.OutcomeVerify, nil), unitA, flow.UnitAwaitingPlan)
-	if got := stalls(p.Flow); len(got) != 1 || got[0].Kind != flow.StallNoValidResult || got[0].Run != archRun {
-		t.Errorf("dispatcher's re-hand: stalls %+v, want one no-valid-result about the run", got)
+	atLimit[1] = coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(took...), func(tv *core.TaskView) { tv.Unconcluded = []ids.RunID{otherRun} })
+	p := conclude(t, rules(t, true), conclusionSnap(took, atLimit...), conclusionIn("3", kinds.OutcomeVerify, nil), unitA, flow.UnitAwaitingPlan)
+	if got := stallWrites(p.Flow); len(got) != 0 {
+		t.Errorf("dispatcher's re-hand: stalls %+v, want none", got)
+	}
+	if rec, ok := recordOf(p); !ok || !slices.Equal(rec.Unconcluded, []ids.RunID{otherRun, archRun}) {
+		t.Errorf("dispatcher's re-hand: record %+v, want the run marked after the earlier one", rec)
 	}
 }

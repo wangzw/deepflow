@@ -38,16 +38,8 @@ func MatterID(e core.QueueEntry) string {
 // the architect counts as having returned. An entry that is not in the queue,
 // such as the matter of 拆解 or 验收, is queued by this write. The caller
 // passes the run that returned the result; a run marked twice is marked once.
-// The mark that brings the runs marked to the limit of runs without a valid
-// result records the stall that stops resuming the session, as returned
-// says.
-//
-// The count differs from the design's, which counts the session's runs in a
-// row and starts again after a retry (design-flow "上限和策略参数",
-// "错误与失败语义"): the marks belong to the task and only a conclusion
-// clears them. After a retry the count does not start again, and the limit
-// here counts only the marks, not the runs without a valid result between
-// them, so a row that mixes both kinds is undercounted.
+// The stall at the limit of runs without a valid result is recorded by the
+// task's next step, which reads the session's count with this mark.
 func Rehand(s *core.Snapshot, task ids.ItemID, e core.QueueEntry, run ids.RunID) core.Fragment {
 	e.Taken, e.HeldBack = run, nil
 	return core.Fragment{Flow: append([]core.FlowWrite{core.QueueWrite{Task: task, Entry: e}}, returned(s, task, run)...)}
@@ -58,11 +50,7 @@ func Rehand(s *core.Snapshot, task ids.ItemID, e core.QueueEntry, run ids.RunID)
 // and without any mark when it is zero, the marks of the runs before it
 // cleared. The runs marked, which are those since the last run that
 // concluded, count as runs without a valid result (design-flow "核心数据结构",
-// row 任务的引擎记录); when they reach the limit of such runs and the
-// session is not at it yet, the no-valid-result stall about the run is
-// recorded too (design-flow "启动、恢复和结束会话"). The runs without a
-// result between them are not counted here: the rows of those runs count
-// them with the session's count, which takes the marks.
+// row 任务的引擎记录) in the session's count, which takes the marks.
 func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) []core.FlowWrite {
 	w := core.TaskRecordWrite{Task: task, ArchitectReturned: true}
 	if run == "" {
@@ -73,10 +61,6 @@ func returned(s *core.Snapshot, task ids.ItemID, run ids.RunID) []core.FlowWrite
 	}
 	if !slices.Contains(w.Unconcluded, run) {
 		w.Unconcluded = append(w.Unconcluded, run)
-	}
-	o := taskObject(task)
-	if limit := s.ProjectView.Policy.Loops.InvalidResults; limit > 0 && len(w.Unconcluded) >= limit && !core.SessionAtLimit(s, o, port.SessionKindArchitect) {
-		return []core.FlowWrite{w, core.StallWrite{Kind: flow.StallNoValidResult, Object: o, Run: run}}
 	}
 	return []core.FlowWrite{w}
 }

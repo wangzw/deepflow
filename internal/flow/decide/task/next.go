@@ -20,6 +20,9 @@ const (
 	WaitEndNotAllowed  core.WaitReason = "end-not-allowed"
 	WaitPlanDependency core.WaitReason = "plan-dependency"
 	WaitPlanQueued     core.WaitReason = "write-plan-queued"
+	// WaitArchitectAtLimit: the architect's session reached the limit of
+	// runs without a valid result (design-flow "启动、恢复和结束会话").
+	WaitArchitectAtLimit core.WaitReason = "architect-at-limit"
 )
 
 // The ledger's reasons for closing a task's issue, in the action's For.
@@ -185,13 +188,33 @@ func takeFirst(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 		return core.Next{}, false
 	}
 	e := v.takeable[0].Entry
-	a, ok := startAction(s, task, brief(s, task, e.Origin, &e), entryFor(e))
+	b := brief(s, task, e.Origin, &e)
+	a, ok := startAction(s, task, b, entryFor(e))
 	if !ok {
 		return core.Next{}, false
 	}
-	n := next(task, "拆解中、等单元、验收中")
+	return v.withStale(s, task, resume(s, task, "拆解中、等单元、验收中", a, b.Session)), true
+}
+
+// resume returns the step of row that records a, the start of task's
+// architect for session. When the session's runs without a valid result in
+// a row have reached the limit and no no-valid-result stall about the task
+// is open, the step records that stall about the session's latest run and
+// waits instead (design-flow "启动、恢复和结束会话"). The line reads the
+// snapshot of a next step after the input's writes, so the count takes in
+// the run a conclusion has just marked as not concluding (design-flow "交给
+// architect 的事和它的结论").
+func resume(s *core.Snapshot, task ids.ItemID, row string, a core.Action, session ids.SessionID) core.Next {
+	n, o := next(task, row), taskObject(task)
+	if v := s.Sessions[session]; v != nil {
+		if limit := s.ProjectView.Policy.Loops.InvalidResults; limit > 0 && v.InvalidRuns >= limit && !core.SessionAtLimit(s, o, port.SessionKindArchitect) {
+			n.Wait = WaitArchitectAtLimit
+			n.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: o, Run: v.Latest}}
+			return n
+		}
+	}
 	n.Action = &a
-	return v.withStale(s, task, n), true
+	return n
 }
 
 // startDecompose is row 4: a task still to be decomposed has its architect
@@ -207,13 +230,12 @@ func resumeVerify(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 
 func startFor(s *core.Snapshot, object core.ObjectRef, origin flow.QueueOrigin, row string) (core.Next, bool) {
 	task := taskOf(object)
-	a, ok := startAction(s, task, brief(s, task, origin, nil), string(origin))
+	b := brief(s, task, origin, nil)
+	a, ok := startAction(s, task, b, string(origin))
 	if !ok {
 		return core.Next{}, false
 	}
-	n := next(task, row)
-	n.Action = &a
-	return viewOf(s, task).withStale(s, task, n), true
+	return viewOf(s, task).withStale(s, task, resume(s, task, row, a, b.Session)), true
 }
 
 // awaitUnits is row 5: a task awaiting its units waits for them to change.
@@ -357,9 +379,7 @@ func replyOnly(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	if !ok {
 		return core.Next{}, false
 	}
-	n := next(task, "已结束")
-	n.Action = &a
-	return n, true
+	return resume(s, task, "已结束", a, session), true
 }
 
 // awaitPlanDependency is row 1 of a unit awaiting its plan: a dependency that
