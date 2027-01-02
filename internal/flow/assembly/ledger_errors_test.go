@@ -24,10 +24,23 @@ func asPort[E error](t *testing.T, err error) E {
 	return got
 }
 
+// keepsLedgerError reports got unless its text is that of the port error pe
+// it carries and it unwraps to the ledger's error cause as well.
+func keepsLedgerError(t *testing.T, got, pe, cause error) {
+	t.Helper()
+	if got.Error() != pe.Error() {
+		t.Errorf("error text %q, want the port error's %q", got, pe)
+	}
+	if !errors.Is(got, cause) {
+		t.Errorf("error %v does not unwrap to the ledger's error %v", got, cause)
+	}
+}
+
 // TestLedgerErrorsMap checks that each ledger error comes back as the port's
-// error of the same class, that only the ledger's recoverable refusals are
-// recoverable on the port, and that an unclassified error keeps its cause
-// without its text.
+// error of the same class with a text of the adapter's own, unwrapping to
+// both the port's error and the ledger's, that only the ledger's recoverable
+// refusals are recoverable on the port, and that an unclassified error keeps
+// its cause without its text.
 func TestLedgerErrorsMap(t *testing.T) {
 	t.Parallel()
 	t.Run("nil", func(t *testing.T) {
@@ -47,36 +60,44 @@ func TestLedgerErrorsMap(t *testing.T) {
 			if *nf != (port.NotFoundError{Kind: port.RecordKindEvent, ID: "e-7"}) || !errors.Is(got, port.ErrNotFound) || port.IsRecoverable(got) {
 				t.Errorf("portError(%v) = %#v", err, nf)
 			}
+			keepsLedgerError(t, got, nf, err)
 		}
-		if got := portError("read event", fmt.Errorf("x: %w", ledger.ErrNotFound)); !errors.Is(got, port.ErrNotFound) {
-			t.Errorf("portError(ErrNotFound) = %v, want port.ErrNotFound", got)
+		cause := fmt.Errorf("x: %w", ledger.ErrNotFound)
+		if got := portError("read event", cause); !errors.Is(got, port.ErrNotFound) || !errors.Is(got, cause) {
+			t.Errorf("portError(ErrNotFound) = %v, want port.ErrNotFound and the ledger's error", got)
 		}
 	})
 	t.Run("target not found", func(t *testing.T) {
 		t.Parallel()
-		got := portError("write", &ledger.TargetNotFoundError{Role: ledger.TargetRoleBasis, Kind: ledger.RecordKindPending, ID: "p-1"})
+		cause := &ledger.TargetNotFoundError{Role: ledger.TargetRoleBasis, Kind: ledger.RecordKindPending, ID: "p-1"}
+		got := portError("write", cause)
 		target := asPort[*port.TargetNotFoundError](t, got)
 		want := port.TargetNotFoundError{Role: port.TargetRoleBasis, Kind: port.RecordKindPending, ID: "p-1"}
 		if *target != want || !port.IsRecoverable(got) {
 			t.Errorf("portError(target) = %#v, recoverable %v", target, port.IsRecoverable(got))
 		}
+		keepsLedgerError(t, got, target, cause)
 	})
 	t.Run("cycle", func(t *testing.T) {
 		t.Parallel()
-		got := portError("write", &ledger.CycleError{Items: []ids.ItemID{"u-1", "u-2", "u-1"}})
+		cause := &ledger.CycleError{Items: []ids.ItemID{"u-1", "u-2", "u-1"}}
+		got := portError("write", cause)
 		cycle := asPort[*port.CycleError](t, got)
 		if !reflect.DeepEqual(cycle.Items, []ids.ItemID{"u-1", "u-2", "u-1"}) || !port.IsRecoverable(got) {
 			t.Errorf("portError(cycle) = %#v", cycle)
 		}
+		keepsLedgerError(t, got, cycle, cause)
 	})
 	t.Run("text", func(t *testing.T) {
 		t.Parallel()
-		got := portError("write", &ledger.TextError{
+		cause := &ledger.TextError{
 			Field: "DecisionInput.Options[1]", Line: 2, Part: "item 3 of list 1", Problem: ledger.TextProblemTooLong,
 			Got: 301, Limit: 300, Element: "list item", Escaped: "secret words",
 			Message: "DecisionInput.Options[1]: secret words",
-		})
+		}
+		got := portError("write", cause)
 		text := asPort[*port.TextError](t, got)
+		keepsLedgerError(t, got, text, cause)
 		if text.Field != "DecisionInput.Options[1]" || text.Line != 2 || text.Part != "item 3 of list 1" ||
 			text.Problem != port.TextProblemTooLong || text.Got != 301 || text.Limit != 300 || !port.IsRecoverable(got) {
 			t.Errorf("portError(text) = %#v", text)
@@ -86,23 +107,29 @@ func TestLedgerErrorsMap(t *testing.T) {
 				t.Errorf("TextError.Message %q does not name %q", text.Message, want)
 			}
 		}
-		if strings.Contains(text.Message, "secret") {
-			t.Errorf("TextError.Message %q carries the request's text", text.Message)
+		if strings.Contains(got.Error(), "secret") {
+			t.Errorf("error %q carries the request's text", got)
 		}
 	})
 	t.Run("answered", func(t *testing.T) {
 		t.Parallel()
-		got := portError("write", &ledger.AnsweredError{Existing: ledger.PendingAnswer{Text: "go ahead"}})
-		if answered := asPort[*port.AnsweredError](t, got); answered.Existing != "go ahead" || !port.IsRecoverable(got) {
+		cause := &ledger.AnsweredError{Existing: ledger.PendingAnswer{Text: "go ahead"}}
+		got := portError("write", cause)
+		answered := asPort[*port.AnsweredError](t, got)
+		if answered.Existing != "go ahead" || !port.IsRecoverable(got) {
 			t.Errorf("portError(answered) = %#v", answered)
 		}
+		keepsLedgerError(t, got, answered, cause)
 	})
 	t.Run("delete refused", func(t *testing.T) {
 		t.Parallel()
-		got := portError("write", &ledger.DeleteRefusedError{Refusal: ledger.DeleteRefusalLanding})
-		if refused := asPort[*port.DeleteRefusedError](t, got); refused.Refusal != port.DeleteRefusalLanding || !port.IsRecoverable(got) {
+		cause := &ledger.DeleteRefusedError{Refusal: ledger.DeleteRefusalLanding}
+		got := portError("write", cause)
+		refused := asPort[*port.DeleteRefusedError](t, got)
+		if refused.Refusal != port.DeleteRefusalLanding || !port.IsRecoverable(got) {
 			t.Errorf("portError(refused) = %#v", refused)
 		}
+		keepsLedgerError(t, got, refused, cause)
 	})
 	t.Run("sentinels", func(t *testing.T) {
 		t.Parallel()
@@ -113,9 +140,13 @@ func TestLedgerErrorsMap(t *testing.T) {
 			{ledger.ErrForm, port.ErrForm},
 			{ledger.ErrInvalidQuery, port.ErrInvalid},
 		} {
-			got := portError("write", fmt.Errorf("%w: By.Reason: secret words", c.ledger))
+			cause := fmt.Errorf("%w: By.Reason: secret words", c.ledger)
+			got := portError("write", cause)
 			if !errors.Is(got, c.port) || port.IsRecoverable(got) || strings.Contains(got.Error(), "secret") {
 				t.Errorf("portError(%v) = %v, want %v, not recoverable, without the ledger's text", c.ledger, got, c.port)
+			}
+			if !errors.Is(got, cause) || !errors.Is(got, c.ledger) {
+				t.Errorf("portError(%v) = %v, want it to unwrap to the ledger's error", c.ledger, got)
 			}
 		}
 	})

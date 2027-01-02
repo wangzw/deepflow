@@ -235,7 +235,7 @@ func (a *ledgerAdapter) LatestChange(ctx context.Context, tx *gorm.DB, project i
 // unmappedResult is the error of a read whose answer holds a value the
 // tables lack; its text names the read and the value.
 func unmappedResult(op string, err error) error {
-	return &ledgerFailure{text: "ledger " + op + ": " + err.Error(), cause: err}
+	return &ledgerFailure{text: "ledger " + op + ": " + err.Error(), errs: []error{err}}
 }
 
 func convertAll[L, P any](in []L, conv func(L) (P, error)) ([]P, error) {

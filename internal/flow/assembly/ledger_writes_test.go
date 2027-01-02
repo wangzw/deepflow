@@ -634,7 +634,7 @@ func TestLedgerWriteErrors(t *testing.T) {
 
 // TestLedgerWriteRecoverable checks, for every write operation, that
 // port.IsRecoverable holds exactly for the ledger's refusals that write
-// nothing, and that an error the port has no class for keeps its cause.
+// nothing, and that every error keeps the ledger's error as its cause.
 func TestLedgerWriteRecoverable(t *testing.T) {
 	t.Parallel()
 	storage := errors.New("database is locked at /srv/ledger.db")
@@ -642,20 +642,19 @@ func TestLedgerWriteRecoverable(t *testing.T) {
 		name        string
 		err         error
 		recoverable bool
-		keepsCause  bool
 	}{
-		{"target not found", &ledger.TargetNotFoundError{Role: ledger.TargetRoleCause, Kind: ledger.RecordKindEvent, ID: "ev-1"}, true, false},
-		{"cycle", &ledger.CycleError{Items: []ids.ItemID{"unit-1", "unit-1"}}, true, false},
-		{"text", &ledger.TextError{Field: "By.Reason", Problem: ledger.TextProblemTooLong, Got: 201, Limit: 200}, true, false},
-		{"answered", &ledger.AnsweredError{Existing: ledger.PendingAnswer{Text: "yes"}}, true, false},
-		{"delete refused", &ledger.DeleteRefusedError{Refusal: ledger.DeleteRefusalCreation}, true, false},
-		{"not found", &ledger.NotFoundError{Kind: ledger.RecordKindItem, ID: "unit-1"}, false, false},
-		{"ended", ledger.ErrEnded, false, false},
-		{"form", fmt.Errorf("%w: By.Registrant", ledger.ErrForm), false, false},
-		{"storage failure", storage, false, true},
-		{"not a transaction", fmt.Errorf("pipeline: run: %w", dbtx.ErrNotTransaction), false, true},
-		{"cancelled", context.Canceled, false, true},
-		{"text problem without a port value", &ledger.TextError{Field: "By.Reason", Problem: "no-such-problem"}, false, true},
+		{"target not found", &ledger.TargetNotFoundError{Role: ledger.TargetRoleCause, Kind: ledger.RecordKindEvent, ID: "ev-1"}, true},
+		{"cycle", &ledger.CycleError{Items: []ids.ItemID{"unit-1", "unit-1"}}, true},
+		{"text", &ledger.TextError{Field: "By.Reason", Problem: ledger.TextProblemTooLong, Got: 201, Limit: 200}, true},
+		{"answered", &ledger.AnsweredError{Existing: ledger.PendingAnswer{Text: "yes"}}, true},
+		{"delete refused", &ledger.DeleteRefusedError{Refusal: ledger.DeleteRefusalCreation}, true},
+		{"not found", &ledger.NotFoundError{Kind: ledger.RecordKindItem, ID: "unit-1"}, false},
+		{"ended", ledger.ErrEnded, false},
+		{"form", fmt.Errorf("%w: By.Registrant", ledger.ErrForm), false},
+		{"storage failure", storage, false},
+		{"not a transaction", fmt.Errorf("pipeline: run: %w", dbtx.ErrNotTransaction), false},
+		{"cancelled", context.Canceled, false},
+		{"text problem without a port value", &ledger.TextError{Field: "By.Reason", Problem: "no-such-problem"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -669,7 +668,7 @@ func TestLedgerWriteRecoverable(t *testing.T) {
 				if got := port.IsRecoverable(err); got != c.recoverable {
 					t.Errorf("%s: IsRecoverable(%v) = %v, want %v", w.name, err, got, c.recoverable)
 				}
-				if c.keepsCause && !errors.Is(err, c.err) {
+				if !errors.Is(err, c.err) {
 					t.Errorf("%s: error %v does not keep its cause", w.name, err)
 				}
 				if strings.Contains(err.Error(), "/srv/") {
