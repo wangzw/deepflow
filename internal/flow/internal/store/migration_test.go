@@ -15,6 +15,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/internal/store/storetest"
 	"github.com/wangzw/deepflow/internal/flow/migrations"
@@ -41,7 +42,7 @@ func openBefore(t *testing.T, file string) *gorm.DB {
 		earlier["sqlite/"+e.Name()] = &fstest.MapFile{Data: body}
 	}
 	tables := core.Module{Name: "flow-tables", Resources: []any{db.Migrations{FS: earlier}}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{
+	return dbtest.OpenWith(t, sqlitetest.Options{
 		Query:            url.Values{"_pragma": {"foreign_keys(1)"}},
 		DeclarationsOnly: true,
 		Log:              t,

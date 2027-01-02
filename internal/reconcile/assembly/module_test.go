@@ -24,6 +24,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/agenttest"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/exec/exectest"
@@ -129,7 +130,7 @@ func newModuleRig(t *testing.T) *moduleRig {
 		reg:    core.New(),
 	}
 	module := Module(moduleOptions)
-	database := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(),
+	database := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(),
 		core.Module{Name: reconcile.ModuleName, Resources: module.Resources})
 	for _, m := range []core.Module{
 		provide("test-db", database, (*db.Database)(nil)),
@@ -328,7 +329,7 @@ func TestAdaptersCarryTenant(t *testing.T) {
 	flowRec := &tenantRecorder{Fake: &flowtest.Fake{}}
 	agentRec := &agentRecords{}
 	sandboxes := &spySandboxes{Sandboxes: exectest.New().Sandboxes()}
-	database := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(),
+	database := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(),
 		core.Module{Name: reconcile.ModuleName, Resources: Module(moduleOptions).Resources})
 
 	m, err := build(moduleOptions, database.DB(), clocktest.New(t0), lower{

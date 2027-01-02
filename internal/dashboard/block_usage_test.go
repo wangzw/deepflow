@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/db"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/money"
 )
@@ -79,7 +79,7 @@ func (p *usagePorts) options(handle *gorm.DB, loc *time.Location) UsageOptions {
 
 func (p *usagePorts) reader(t *testing.T, loc *time.Location) BlockReader {
 	t.Helper()
-	r, err := NewUsageReader(p.options(sqlitetest.Open(t).DB(), loc))
+	r, err := NewUsageReader(p.options(dbtest.Open(t).DB(), loc))
 	if err != nil {
 		t.Fatalf("NewUsageReader: %v", err)
 	}
@@ -424,7 +424,7 @@ func TestUsageReaderJoinsSources(t *testing.T) {
 	t.Run("caller transaction", func(t *testing.T) {
 		p := newUsagePorts(usageFacts)
 		p.flow.statuses = usageStatuses()
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		r, err := NewUsageReader(p.options(handle, nil))
 		if err != nil {
 			t.Fatal(err)
@@ -512,7 +512,7 @@ func TestUsageReaderJoinsSources(t *testing.T) {
 	})
 
 	t.Run("constructor", func(t *testing.T) {
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		for name, change := range map[string]func(*UsageOptions){
 			"DB":    func(o *UsageOptions) { o.DB = nil },
 			"Stats": func(o *UsageOptions) { o.Stats = nil },

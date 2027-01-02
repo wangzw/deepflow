@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -47,7 +47,7 @@ func stopFacts() []DispatchStopFact {
 func TestDispatchStopGroupsByReason(t *testing.T) {
 	ctx := inTenant(t)
 	port := &fakeDispatchStops{facts: stopFacts()}
-	r, err := newDispatchStopReader(sqlitetest.Open(t).DB(), port)
+	r, err := newDispatchStopReader(dbtest.Open(t).DB(), port)
 	if err != nil {
 		t.Fatalf("newDispatchStopReader: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestDispatchStopGroupsByReason(t *testing.T) {
 func TestDispatchStopNarrowsToProject(t *testing.T) {
 	ctx := inTenant(t)
 	port := &fakeDispatchStops{facts: stopFacts()}
-	r, err := newDispatchStopReader(sqlitetest.Open(t).DB(), port)
+	r, err := newDispatchStopReader(dbtest.Open(t).DB(), port)
 	if err != nil {
 		t.Fatalf("newDispatchStopReader: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestDispatchStopRefusesUnknownReason(t *testing.T) {
 		{Project: "p1", Reason: DispatchStopUsageLimit, Since: time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)},
 		{Project: "p1", Reason: "mystery-stop", Since: time.Date(2026, 5, 1, 8, 0, 0, 0, time.UTC)},
 	}}
-	r, err := newDispatchStopReader(sqlitetest.Open(t).DB(), port)
+	r, err := newDispatchStopReader(dbtest.Open(t).DB(), port)
 	if err != nil {
 		t.Fatalf("newDispatchStopReader: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestDispatchStopReaderRequiresParts(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "nil db") || !strings.Contains(err.Error(), "nil stops") {
 		t.Errorf("newDispatchStopReader(nil, nil) error = %v, want both nil arguments named", err)
 	}
-	if _, err := newDispatchStopReader(sqlitetest.Open(t).DB(), &fakeDispatchStops{}); err != nil {
+	if _, err := newDispatchStopReader(dbtest.Open(t).DB(), &fakeDispatchStops{}); err != nil {
 		t.Errorf("newDispatchStopReader with parts: %v", err)
 	}
 }

@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
 func TestProjectsReaderListsAllSortedByName(t *testing.T) {
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := inTenant(t)
 	port := &fakeLabelProjects{projects: []Project{
 		{ID: "p3", Name: "Beta"}, {ID: "p2", Name: "Alpha"}, {ID: "p1", Name: "Alpha"}, {ID: "p4", Name: "Cedar"},

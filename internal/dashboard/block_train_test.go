@@ -11,10 +11,10 @@ import (
 	"testing"
 
 	"github.com/vislake/speed/pkg/db"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -78,7 +78,7 @@ func (p *trainPorts) options(db *gorm.DB) TrainOptions {
 
 func (p *trainPorts) reader(t *testing.T) BlockReader {
 	t.Helper()
-	r, err := NewTrainReader(p.options(sqlitetest.Open(t).DB()))
+	r, err := NewTrainReader(p.options(dbtest.Open(t).DB()))
 	if err != nil {
 		t.Fatalf("NewTrainReader: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestTrainReaderJoinsSources(t *testing.T) {
 		}
 		p := newTrainPorts()
 		trainScenario(p)
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		r, err := NewTrainReader(p.options(handle))
 		if err != nil {
 			t.Fatal(err)
@@ -451,7 +451,7 @@ func TestTrainReaderJoinsSources(t *testing.T) {
 			}
 		}
 
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		for name, change := range map[string]func(*TrainOptions){
 			"DB":       func(o *TrainOptions) { o.DB = nil },
 			"Markdown": func(o *TrainOptions) { o.Markdown = nil },

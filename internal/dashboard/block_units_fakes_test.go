@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -117,7 +117,7 @@ func (p *unitsPorts) options(db *gorm.DB, loc *time.Location) UnitsOptions {
 
 func (p *unitsPorts) reader(t *testing.T, loc *time.Location) BlockReader {
 	t.Helper()
-	r, err := NewUnitsReader(p.options(sqlitetest.Open(t).DB(), loc))
+	r, err := NewUnitsReader(p.options(dbtest.Open(t).DB(), loc))
 	if err != nil {
 		t.Fatalf("NewUnitsReader: %v", err)
 	}

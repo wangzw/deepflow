@@ -9,8 +9,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
-
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/stats"
 	"github.com/wangzw/deepflow/internal/stats/port"
@@ -55,7 +54,7 @@ func TestRangeInstants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	utc := func(s string) time.Time {
 		v, perr := time.Parse(time.RFC3339, s)
@@ -106,7 +105,7 @@ func TestRangeInstants(t *testing.T) {
 // details are read only for no range or a range that includes today.
 func TestRunningOnlyWhenRangeIncludesToday(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	todayDate := date(2026, 3, 12)
 	cases := []struct {
@@ -161,7 +160,7 @@ func TestRunningOnlyWhenRangeIncludesToday(t *testing.T) {
 // detail gives a run its subagent usage.
 func TestDetailsOnlyWhereNeeded(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	script := func(f *porttest.Fake) {
 		f.AddProject(tally.ProjectFact{ID: "p1", Name: "one"})
@@ -219,7 +218,7 @@ func TestDetailsOnlyWhereNeeded(t *testing.T) {
 // with the split complete and incomplete and a run without a detail.
 func TestUnitScope(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	base := func(f *porttest.Fake) {
 		f.AddProject(tally.ProjectFact{ID: "p1", Name: "one"})
@@ -396,7 +395,7 @@ func batchFixture(f *porttest.Fake, n int) {
 // does not grow with the number of units and runs.
 func TestReadsAreBatched(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	counts := func(scope stats.Scope, n int) map[string]int {
 		r := newRigOn(t, today, db)

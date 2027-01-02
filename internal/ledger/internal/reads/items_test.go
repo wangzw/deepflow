@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/ledger/internal/reads"
@@ -45,7 +45,7 @@ func tenantContext(t *testing.T) context.Context {
 func newMemReader(t *testing.T) (*reads.Reader, *recorder) {
 	t.Helper()
 	rec := &recorder{Mem: NewMem(Fixture())}
-	r, err := reads.New(reads.Config{DB: sqlitetest.Open(t).DB(), Store: rec, Lookup: rec})
+	r, err := reads.New(reads.Config{DB: dbtest.Open(t).DB(), Store: rec, Lookup: rec})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/ledger/migrations"
 )
 
@@ -23,7 +24,7 @@ import (
 func Open(t *testing.T) *gorm.DB {
 	t.Helper()
 	tables := core.Module{Name: "ledger-tables", Resources: []any{db.Migrations{FS: migrations.FS}}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{
+	return dbtest.OpenWith(t, sqlitetest.Options{
 		Query:            url.Values{"_pragma": {"foreign_keys(1)"}},
 		DeclarationsOnly: true,
 		Log:              t,

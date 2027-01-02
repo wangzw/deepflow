@@ -28,6 +28,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
@@ -149,7 +150,7 @@ func newHarness(t *testing.T) *harness {
 	modules := append([]core.Module{catalog.Module()}, assembly.Modules(o)...)
 	return &harness{
 		o:        o,
-		db:       sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, modules...),
+		db:       dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, modules...),
 		roster:   &roster{t: t, tenants: []tenant.Tenant{{ID: tenantGone, Status: tenant.StatusDeleted}, {ID: tenantOne, Status: tenant.StatusActive}}},
 		sandbox:  sandboxfake.New(),
 		creds:    credfake.New(),

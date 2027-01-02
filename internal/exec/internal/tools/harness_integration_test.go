@@ -48,6 +48,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/exec/internal/tools"
 )
@@ -218,10 +219,10 @@ func (h *harness) removeLeftovers(t *testing.T) {
 func (h *harness) open(t *testing.T, dir, arch, supervisor, programs string) {
 	t.Helper()
 	logFile, locator := filepath.Join(dir, "log.json"), filepath.Join(dir, "config.json")
+	sqliteSettings := dbtest.Settings(filepath.Join(dir, "sandbox.db") + "?_busy_timeout=30000")
+	sqliteSettings["encryption-key"] = "deepflow-e2e-bundled-tools-root-key"
 	body := must(json.Marshal(map[string]any{
-		"db": map[string]any{"sqlite": map[string]any{
-			"dsn": filepath.Join(dir, "sandbox.db") + "?_busy_timeout=30000", "encryption-key": "deepflow-e2e-bundled-tools-root-key",
-		}},
+		"db":  map[string]any{"sqlite": sqliteSettings},
 		"log": map[string]any{"outputs": []any{map[string]any{"to": "file", "format": "json", "path": logFile}}},
 		"sandbox": map[string]any{
 			"manager": map[string]any{

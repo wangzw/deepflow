@@ -21,6 +21,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/port"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -286,7 +287,7 @@ func newRig(w world, c agent.Caller) *rig {
 // newDBRig builds the tools on an empty SQLite database of the test.
 func newDBRig(t *testing.T, w world, c agent.Caller) *rig {
 	t.Helper()
-	return buildRig(w, c, sqlitetest.OpenWith(t, sqlitetest.Options{Log: t}).DB())
+	return buildRig(w, c, dbtest.OpenWith(t, sqlitetest.Options{Log: t}).DB())
 }
 
 func buildRig(w world, c agent.Caller, handle *gorm.DB) *rig {

@@ -13,6 +13,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/ledger/model"
@@ -70,7 +71,7 @@ func tenantContext(t *testing.T) context.Context {
 // a test writes in a read-only transaction on purpose.
 func newProbeReader(t *testing.T) (*Reader, *probe, *gorm.DB) {
 	t.Helper()
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{Log: t}).DB()
+	handle := dbtest.OpenWith(t, sqlitetest.Options{Log: t}).DB()
 	if err := handle.Exec("CREATE TABLE reads_probe (id INTEGER PRIMARY KEY)").Error; err != nil {
 		t.Fatalf("create table: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestReadRefusesNonTransaction(t *testing.T) {
 // TestNewRejectsMissingParts checks that New refuses a Config without a
 // database, a loader or a lookup and names what is missing.
 func TestNewRejectsMissingParts(t *testing.T) {
-	handle := sqlitetest.Open(t).DB()
+	handle := dbtest.Open(t).DB()
 	p := &probe{book: newBook()}
 	cases := []struct {
 		name string

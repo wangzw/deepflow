@@ -20,6 +20,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/reconcile"
@@ -81,7 +82,7 @@ func newFixture(t *testing.T) *fixture {
 		Name:      reconcile.ModuleName,
 		Resources: []any{db.Migrations{FS: migrations.FS}},
 	}
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), module).DB()
+	handle := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), module).DB()
 	stalls := &reconciletest.FakeStallSource{}
 	s, err := New(Config{DB: handle, Seq: newCounter(), Stalls: stalls, Clock: clocktest.New(t0)})
 	if err != nil {

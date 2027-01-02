@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -98,7 +98,7 @@ func TestAnomalyBlockCauseSourceAndKnown(t *testing.T) {
 		return p, lp
 	}
 	port, lp := build(false)
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	r := newAnomalyTestReader(t, db, port, lp)
 	got := readAnomalies(t, r, ReadRequest{})
 
@@ -145,7 +145,7 @@ func TestAnomalyBlockCauseSourceAndKnown(t *testing.T) {
 }
 
 func TestAnomalyBlockDispatchStopMarker(t *testing.T) {
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	for _, reason := range []DispatchStopReason{
 		DispatchStopPlatformToken, DispatchStopLoginExpired, DispatchStopUsageLimit, DispatchStopSandboxBackend,
 	} {
@@ -187,7 +187,7 @@ func TestAnomalyBlockNarrowsToProject(t *testing.T) {
 			Affected: []AffectedFact{obj("i1", "p1"), obj("i2", "p2")},
 		},
 	}}}
-	r := newAnomalyTestReader(t, sqlitetest.Open(t).DB(), port, anomalyLabelPorts())
+	r := newAnomalyTestReader(t, dbtest.Open(t).DB(), port, anomalyLabelPorts())
 
 	got := readAnomalies(t, r, ReadRequest{Project: "p1"})
 	if want := []string{"own", "service", "empty", "cross"}; !slices.Equal(anomalyKeys(got), want) {
@@ -229,7 +229,7 @@ func TestAnomalyBlockLabelsObjectsAndWaits(t *testing.T) {
 		},
 	}}}}
 	lp := anomalyLabelPorts()
-	r := newAnomalyTestReader(t, sqlitetest.Open(t).DB(), port, lp)
+	r := newAnomalyTestReader(t, dbtest.Open(t).DB(), port, lp)
 	got := readAnomalies(t, r, ReadRequest{})
 
 	aff := got.Anomalies[0].Affected
@@ -281,7 +281,7 @@ func TestAnomalyBlockHidesSandboxIdentifier(t *testing.T) {
 		Affected: []AffectedFact{{Object: sb, LastError: long, Waiting: []WaitFact{{Kind: WaitOther, Object: &sb}}}},
 	}}}}
 	lp := anomalyLabelPorts()
-	r := newAnomalyTestReader(t, sqlitetest.Open(t).DB(), port, lp)
+	r := newAnomalyTestReader(t, dbtest.Open(t).DB(), port, lp)
 	got := readAnomalies(t, r, ReadRequest{})
 
 	a := got.Anomalies[0].Affected[0]
@@ -306,14 +306,14 @@ func TestAnomaliesReaderRequiresParts(t *testing.T) {
 			t.Errorf("error %q does not name %q", err, want)
 		}
 	}
-	if _, err := newAnomaliesReader(sqlitetest.Open(t).DB(), &fakeAnomalies{}, newFakeLabelPorts().labeler(t)); err != nil {
+	if _, err := newAnomaliesReader(dbtest.Open(t).DB(), &fakeAnomalies{}, newFakeLabelPorts().labeler(t)); err != nil {
 		t.Errorf("newAnomaliesReader with parts: %v", err)
 	}
 
 	boom := errors.New("boom")
 	port := &fakeAnomalies{}
 	port.fail = boom
-	r := newAnomalyTestReader(t, sqlitetest.Open(t).DB(), port, newFakeLabelPorts())
+	r := newAnomalyTestReader(t, dbtest.Open(t).DB(), port, newFakeLabelPorts())
 	if _, err := r.Read(inTenant(t), nil, ReadRequest{}); !errors.Is(err, boom) || !strings.Contains(err.Error(), "anomalies") {
 		t.Errorf("failed port: error %v, want one wrapping boom and naming the block", err)
 	}

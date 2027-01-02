@@ -19,6 +19,8 @@ import (
 	"github.com/vislake/speed/pkg/db/sqlite"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant/catalog"
+
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 )
 
 // auditFixture is speed's audit journal driven to its start stage on a SQLite database of its own,
@@ -39,9 +41,7 @@ func openAudit(t *testing.T) auditFixture {
 			"level":   "info",
 			"outputs": []any{map[string]any{"to": "file", "format": "json", "path": filepath.Join(dir, "speed.log")}},
 		},
-		"db": map[string]any{"sqlite": map[string]any{
-			"dsn": (&url.URL{Scheme: "file", Path: filepath.Join(dir, "audit.db")}).String(),
-		}},
+		"db": map[string]any{"sqlite": dbtest.Settings((&url.URL{Scheme: "file", Path: filepath.Join(dir, "audit.db")}).String())},
 	})
 	if err != nil {
 		t.Fatal(err)

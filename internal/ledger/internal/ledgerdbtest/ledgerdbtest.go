@@ -22,6 +22,7 @@ import (
 	"github.com/vislake/speed/pkg/log"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/sqliteconn"
 )
 
@@ -110,7 +111,7 @@ func writeDocument(dir string) (string, error) {
 			"level":   "info",
 			"outputs": []any{map[string]any{"to": "file", "format": "json", "path": filepath.Join(dir, "speed.log")}},
 		},
-		"db": map[string]any{"sqlite": map[string]any{"dsn": filepath.Join(dir, "ledger.db") + sqliteconn.Options}},
+		"db": map[string]any{"sqlite": dbtest.Settings(filepath.Join(dir, "ledger.db") + sqliteconn.Options)},
 	}
 	raw, err := json.Marshal(doc)
 	if err != nil {

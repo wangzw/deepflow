@@ -17,6 +17,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/intake/migrations"
@@ -251,7 +252,7 @@ func TestDigestSourceFailureNamesModule(t *testing.T) {
 // tenant's only and that a read without a tenant fails.
 func TestDigestCollectTenantScoped(t *testing.T) {
 	declared := core.Module{Name: intake.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	h := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared).DB()
+	h := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared).DB()
 	ctxA, ctxB := inTenant(t, tenantA), inTenant(t, tenantB)
 	r := newDigestTailRig(t)
 	const conv ids.ConversationID = "c_same"

@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/reconcile"
@@ -75,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 		Name:      reconcile.ModuleName,
 		Resources: []any{db.Migrations{FS: migrations.FS}},
 	}
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), module).DB()
+	handle := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), module).DB()
 	clock := clocktest.New(t0)
 	stalls := &reconciletest.FakeStallSource{}
 	s, err := store.New(store.Config{DB: handle, Seq: changeseq.New(), Stalls: stalls, Clock: clock})

@@ -25,6 +25,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/external"
@@ -233,7 +234,7 @@ func (r *rig) nextRun() recordRun {
 func open(t *testing.T) db.Database {
 	t.Helper()
 	opts := sqlitetest.Options{DeclarationsOnly: true, Log: t}
-	return sqlitetest.OpenWith(t, opts, catalog.Module(), assembly.Module(validOptions))
+	return dbtest.OpenWith(t, opts, catalog.Module(), assembly.Module(validOptions))
 }
 
 func enter(t *testing.T, id tenant.ID) context.Context {
@@ -410,7 +411,7 @@ func TestNewRegistersTokenPatterns(t *testing.T) {
 // TestModuleMigrates checks that the migrations the descriptor declares
 // create external's ten tables.
 func TestModuleMigrates(t *testing.T) {
-	d := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, assembly.Module(validOptions))
+	d := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, assembly.Module(validOptions))
 	var tables []string
 	err := d.DB().Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'external\_%' ESCAPE '\' ORDER BY name`).
 		Scan(&tables).Error

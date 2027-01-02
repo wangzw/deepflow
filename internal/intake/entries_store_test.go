@@ -16,6 +16,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/intake/migrations"
@@ -40,7 +41,7 @@ func openIntakeDB(t *testing.T) *gorm.DB {
 func openIntakeDBWith(t *testing.T, opts sqlitetest.Options) *gorm.DB {
 	t.Helper()
 	declared := core.Module{Name: intake.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	return sqlitetest.OpenWith(t, opts, catalog.Module(), declared).DB()
+	return dbtest.OpenWith(t, opts, catalog.Module(), declared).DB()
 }
 
 func inTenant(t *testing.T, id tenant.ID) context.Context {

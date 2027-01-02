@@ -45,3 +45,6 @@ internal/dashboard/webtest/** devflow-test
 
 # Third-party fonts of the dashboard page.
 internal/dashboard/web/fonts/** linguist-generated
+
+# Test databases with the one slow-statement threshold of the tests.
+internal/base/dbtest/*.go devflow-test

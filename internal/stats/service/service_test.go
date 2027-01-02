@@ -16,6 +16,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/money"
@@ -87,7 +88,7 @@ type rig struct {
 
 func newRig(tb testing.TB, now time.Time) *rig {
 	tb.Helper()
-	return newRigOn(tb, now, sqlitetest.Open(tb).DB())
+	return newRigOn(tb, now, dbtest.Open(tb).DB())
 }
 
 func newRigOn(tb testing.TB, now time.Time, db *gorm.DB) *rig {
@@ -265,7 +266,7 @@ func (w *writeProbe) Projects(ctx context.Context, tx *gorm.DB) ([]tally.Project
 // port call of one Usage receives the same read-only transaction.
 func TestUsageOpensReadOnlyTx(t *testing.T) {
 	t.Parallel()
-	r := newRigOn(t, today, sqlitetest.OpenWith(t, sqlitetest.Options{Log: t}).DB())
+	r := newRigOn(t, today, dbtest.OpenWith(t, sqlitetest.Options{Log: t}).DB())
 	addSmall(r.Fake)
 	probe := &writeProbe{next: r.recorder}
 	cfg := r.config()
@@ -303,7 +304,7 @@ func TestUsageOpensReadOnlyTx(t *testing.T) {
 // other kind and a work item give stats.ErrNotFound and stop the call.
 func TestUsageNotFound(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	workItem := fmt.Errorf("item w1 is a work item: %w", port.ErrNotFound)
 	cases := []struct {
@@ -343,7 +344,7 @@ func TestUsageNotFound(t *testing.T) {
 // the whole call with an error that is neither not found nor invalid.
 func TestUsageReadFailure(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	reads := map[stats.ScopeKind][]string{
 		stats.ScopeService: {"Projects", "Runs", "RunDetails"},
@@ -380,7 +381,7 @@ func TestUsageReadFailure(t *testing.T) {
 // the whole call as a failed read.
 func TestInconsistentFactsFail(t *testing.T) {
 	t.Parallel()
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := tenantCtx(t)
 	cases := []struct {
 		name  string

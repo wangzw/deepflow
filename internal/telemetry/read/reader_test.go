@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -36,7 +37,7 @@ var t0 = time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	tables := core.Module{Name: telemetry.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), tables).DB()
+	return dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), tables).DB()
 }
 
 // counter is a changeseq.Waiter whose sequence the test advances with bump.

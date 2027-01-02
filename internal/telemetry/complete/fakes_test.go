@@ -22,6 +22,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/money"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -523,7 +524,7 @@ func newRig(t *testing.T) *rig {
 	tables := core.Module{Name: telemetry.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
 	r := &rig{
 		t:       t,
-		db:      sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), tables).DB(),
+		db:      dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), tables).DB(),
 		seq:     changeseq.New(),
 		clk:     clocktest.New(t0),
 		calls:   &callLog{},

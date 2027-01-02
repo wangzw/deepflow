@@ -11,6 +11,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/migrations"
 )
@@ -32,7 +33,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	declared := core.Module{Name: external.ModuleName, Resources: []any{migrations.Migrations()}}
-	d := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared)
+	d := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared)
 	return fixture{db: d, ctx: enter(t, tenantA)}
 }
 

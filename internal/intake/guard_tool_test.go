@@ -10,10 +10,11 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/log"
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
+
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 )
 
 // guardServe serves one request in ctx to tl.
@@ -48,7 +49,7 @@ func guardRecords(t *testing.T, buf *bytes.Buffer) []map[string]any {
 func TestGuardBehindNewTool(t *testing.T) {
 	const id tenant.ID = "t_acme"
 	src := &fakeCallerSource{}
-	g, err := newGuard(guardConfig{DB: sqlitetest.Open(t).DB(), Callers: src})
+	g, err := newGuard(guardConfig{DB: dbtest.Open(t).DB(), Callers: src})
 	if err != nil {
 		t.Fatal(err)
 	}

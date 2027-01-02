@@ -9,6 +9,8 @@ import (
 	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
+
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 )
 
 func blockReaderRows(t *testing.T, h *gorm.DB) int64 {
@@ -22,7 +24,7 @@ func blockReaderRows(t *testing.T, h *gorm.DB) int64 {
 
 func blockReaderTable(t *testing.T, opts sqlitetest.Options) *gorm.DB {
 	t.Helper()
-	handle := sqlitetest.OpenWith(t, opts).DB()
+	handle := dbtest.OpenWith(t, opts).DB()
 	if err := handle.Exec("CREATE TABLE block_reader_rows (id INTEGER PRIMARY KEY)").Error; err != nil {
 		t.Fatalf("create table: %v", err)
 	}

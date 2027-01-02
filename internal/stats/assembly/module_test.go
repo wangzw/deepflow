@@ -10,10 +10,10 @@ import (
 	"github.com/vislake/speed/pkg/clock/clocktest"
 	"github.com/vislake/speed/pkg/core"
 	"github.com/vislake/speed/pkg/db"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/external"
@@ -85,7 +85,7 @@ func TestModuleNewBuildsService(t *testing.T) {
 		Name:     "stats-test-db",
 		Provides: []core.Provision{{Token: (*db.Database)(nil)}},
 		New: func(context.Context, *core.Registry) (any, error) {
-			return sqlitetest.Open(t), nil
+			return dbtest.Open(t), nil
 		},
 	})
 	reg.Register(core.Module{
@@ -159,7 +159,7 @@ func TestTenantReachesEveryPort(t *testing.T) {
 	}}}
 	tel := &telemetryStub{}
 
-	database := sqlitetest.Open(t)
+	database := dbtest.Open(t)
 	inst, err := build(database.DB(), clocktest.New(ended.Add(48*time.Hour)), time.UTC, lower{
 		projects: projects, reader: reader, runs: runs, telemetry: tel,
 	})
@@ -197,7 +197,7 @@ func TestModuleMissingCapabilityRefusesStart(t *testing.T) {
 		Name:     "stats-test-db",
 		Provides: []core.Provision{{Token: (*db.Database)(nil)}},
 		New: func(context.Context, *core.Registry) (any, error) {
-			return sqlitetest.Open(t), nil
+			return dbtest.Open(t), nil
 		},
 	})
 	reg.Register(provider("stats-test-external", &projectsStub{}, (*external.Projects)(nil)))

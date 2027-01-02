@@ -22,6 +22,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/train"
 	"github.com/wangzw/deepflow/internal/train/internal/store/storetest"
@@ -334,7 +335,7 @@ func TestMigration0003KeepsRows(t *testing.T) {
 		}
 		earlier["sqlite/"+name] = &fstest.MapFile{Data: body}
 	}
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{
+	handle := dbtest.OpenWith(t, sqlitetest.Options{
 		Query: url.Values{"_pragma": {"foreign_keys(1)"}}, DeclarationsOnly: true, Log: t,
 	}, catalog.Module(), core.Module{Name: "train-tables", Resources: []any{db.Migrations{FS: earlier}}}).DB()
 	h := handle.WithContext(tenanttest.Enter(t, t.Context(), "tenant-one"))

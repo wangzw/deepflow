@@ -33,6 +33,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/agenttest"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/exec/exectest"
@@ -195,7 +196,7 @@ type doubles struct {
 func newRegistry(t *testing.T, o Options, extra ...core.Module) (*core.Registry, *doubles, []string) {
 	t.Helper()
 	m := Module(o)
-	database := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), m)
+	database := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), m)
 	pool, err := database.DB().DB()
 	if err != nil {
 		t.Fatalf("connection pool: %v", err)

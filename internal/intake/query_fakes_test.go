@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 )
 
@@ -108,7 +108,7 @@ func queryTestContext(t *testing.T) context.Context {
 // queryTestDB opens a database without any migration.
 func queryTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return sqlitetest.Open(t).DB()
+	return dbtest.Open(t).DB()
 }
 
 // queryPost sends body as JSON to tl, whose handler runs in ctx.

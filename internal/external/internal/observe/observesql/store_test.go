@@ -16,6 +16,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/external"
@@ -40,7 +41,7 @@ var t0 = time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
 func open(t *testing.T) *gorm.DB {
 	t.Helper()
 	declared := core.Module{Name: external.ModuleName, Resources: []any{migrations.Migrations()}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared).DB()
+	return dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared).DB()
 }
 
 func enter(t *testing.T, id tenant.ID) context.Context {

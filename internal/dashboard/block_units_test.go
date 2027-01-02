@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/db"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -463,7 +463,7 @@ func TestUnitsReaderNarrowing(t *testing.T) {
 	t.Run("caller transaction", func(t *testing.T) {
 		p := setup()
 		unitsLabelItems(p)
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		r, err := NewUnitsReader(p.options(handle, unitsZone))
 		if err != nil {
 			t.Fatal(err)
@@ -568,7 +568,7 @@ func TestUnitsReaderFailures(t *testing.T) {
 
 	t.Run("constructor", func(t *testing.T) {
 		p := ready()
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		for name, change := range map[string]func(*UnitsOptions){
 			"DB":        func(o *UnitsOptions) { o.DB = nil },
 			"Markdown":  func(o *UnitsOptions) { o.Markdown = nil },

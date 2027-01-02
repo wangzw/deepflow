@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 )
 
@@ -34,7 +34,7 @@ func checkReaderContract(t *testing.T, name BlockName, req ReadRequest,
 	build func(t *testing.T, db *gorm.DB, reversed bool) (BlockReader, func() []*gorm.DB),
 ) {
 	t.Helper()
-	handle := sqlitetest.Open(t).DB()
+	handle := dbtest.Open(t).DB()
 	ctx := inTenant(t)
 	r, seen := build(t, handle, false)
 

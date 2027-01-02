@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/agent/migrations"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 )
 
 const (
@@ -26,7 +27,7 @@ const (
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	tables := core.Module{Name: "agent-tables", Resources: []any{db.Migrations{FS: migrations.FS}}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{
+	return dbtest.OpenWith(t, sqlitetest.Options{
 		Query:            url.Values{"_pragma": {"foreign_keys(1)"}},
 		DeclarationsOnly: true,
 	}, catalog.Module(), tables).DB()

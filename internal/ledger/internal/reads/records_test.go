@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/vislake/speed/pkg/db"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/ledger"
 	"github.com/wangzw/deepflow/internal/ledger/internal/reads"
@@ -46,7 +46,7 @@ func (m *recordRecorder) Pendings(ctx context.Context, tx *gorm.DB, q model.Pend
 func newRecordReader(t *testing.T, book *model.Book) (*reads.Reader, *recordRecorder) {
 	t.Helper()
 	rec := &recordRecorder{Mem: NewMem(book)}
-	r, err := reads.New(reads.Config{DB: sqlitetest.Open(t).DB(), Store: rec, Lookup: rec})
+	r, err := reads.New(reads.Config{DB: dbtest.Open(t).DB(), Store: rec, Lookup: rec})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -401,7 +401,7 @@ func TestReaderEvent(t *testing.T) {
 		}
 	})
 	t.Run("caller's transaction", func(t *testing.T) {
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		rec := &eventTxRecorder{Mem: NewMem(Fixture())}
 		r, err := reads.New(reads.Config{DB: handle, Store: rec, Lookup: rec})
 		if err != nil {

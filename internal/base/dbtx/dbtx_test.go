@@ -5,15 +5,15 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/dbtx"
 )
 
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	handle := sqlitetest.Open(t).DB()
+	handle := dbtest.Open(t).DB()
 	if err := handle.Exec("CREATE TABLE dbtx_items (id INTEGER PRIMARY KEY, name TEXT)").Error; err != nil {
 		t.Fatalf("create table: %v", err)
 	}

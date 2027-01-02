@@ -22,6 +22,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/reconcile/internal/check"
@@ -168,7 +169,7 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	module := core.Module{Name: reconcile.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), module).DB()
+	handle := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), module).DB()
 	logs := &bytes.Buffer{}
 	ctx := log.WithLogger(tenanttest.Enter(t, context.Background(), "tenant-a"), slog.New(slog.NewJSONHandler(logs, nil)))
 	r := &rig{ctx: ctx, logs: logs, clock: clocktest.New(t0)}

@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/telemetry"
 	"github.com/wangzw/deepflow/internal/telemetry/internal/store"
 	"github.com/wangzw/deepflow/internal/telemetry/migrations"
@@ -23,7 +24,7 @@ import (
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	tables := core.Module{Name: telemetry.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), tables).DB()
+	return dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), tables).DB()
 }
 
 func query(t *testing.T, handle *gorm.DB, dest any, sql string, args ...any) {

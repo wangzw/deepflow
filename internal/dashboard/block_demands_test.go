@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/db"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"github.com/vislake/speed/pkg/tenant"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -40,7 +40,7 @@ func (f *demandsFlowFake) Demands(ctx context.Context, tx *gorm.DB, project ids.
 
 func demandsReaderOf(t *testing.T, flow *demandsFlowFake, items *fakeLabelItems, loc *time.Location) BlockReader {
 	t.Helper()
-	r, err := NewDemandsReader(DemandsOptions{DB: sqlitetest.Open(t).DB(), Location: loc, Flow: flow, Items: items})
+	r, err := NewDemandsReader(DemandsOptions{DB: dbtest.Open(t).DB(), Location: loc, Flow: flow, Items: items})
 	if err != nil {
 		t.Fatalf("NewDemandsReader: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestDemandsReaderJoinsSources(t *testing.T) {
 	t.Run("caller transaction", func(t *testing.T) {
 		flow := &demandsFlowFake{demands: demandsJoinFacts()}
 		items := &fakeLabelItems{}
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		r, err := NewDemandsReader(DemandsOptions{DB: handle, Flow: flow, Items: items})
 		if err != nil {
 			t.Fatal(err)
@@ -338,7 +338,7 @@ func TestDemandsReaderJoinsSources(t *testing.T) {
 	})
 
 	t.Run("constructor", func(t *testing.T) {
-		handle := sqlitetest.Open(t).DB()
+		handle := dbtest.Open(t).DB()
 		for name, change := range map[string]func(*DemandsOptions){
 			"DB":    func(o *DemandsOptions) { o.DB = nil },
 			"Flow":  func(o *DemandsOptions) { o.Flow = nil },

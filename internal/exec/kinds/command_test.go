@@ -17,6 +17,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
@@ -37,7 +38,7 @@ type commandFixture struct {
 func openCommandFixture(t *testing.T) *commandFixture {
 	t.Helper()
 	tables := core.Module{Name: "exec-tables", Resources: []any{db.Migrations{FS: migrations.FS}}}
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{
+	handle := dbtest.OpenWith(t, sqlitetest.Options{
 		Query:            url.Values{"_pragma": {"foreign_keys(1)"}},
 		DeclarationsOnly: true,
 		Log:              t,

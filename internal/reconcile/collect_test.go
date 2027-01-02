@@ -14,6 +14,7 @@ import (
 	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/reconcile/reconciletest"
@@ -186,7 +187,7 @@ func (p storeProbe) Periods(_ context.Context, tx *gorm.DB, endedAfter time.Time
 
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return sqlitetest.Open(t).DB()
+	return dbtest.Open(t).DB()
 }
 
 func ptr(t time.Time) *time.Time { return &t }
@@ -195,7 +196,7 @@ func ptr(t time.Time) *time.Time { return &t }
 // one read-only transaction that is finished when Collect returns, and that
 // the sandboxes are listed before it.
 func TestCollectSingleReadOnlyTx(t *testing.T) {
-	db := sqlitetest.OpenWith(t, sqlitetest.Options{Log: t}).DB()
+	db := dbtest.OpenWith(t, sqlitetest.Options{Log: t}).DB()
 	if err := db.Exec("CREATE TABLE reconcile_scratch (id INTEGER PRIMARY KEY)").Error; err != nil {
 		t.Fatalf("create table: %v", err)
 	}

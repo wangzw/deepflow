@@ -10,6 +10,7 @@ import (
 	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/external"
 	"github.com/wangzw/deepflow/internal/external/migrations"
 )
@@ -27,9 +28,9 @@ func tableNames(t *testing.T, h *gorm.DB) []string {
 // migration set and that it creates exactly the ten tables, each keyed by
 // tenant first, with the unique keys the registrations and issues rely on.
 func TestMigrationsCreateTables(t *testing.T) {
-	baseline := tableNames(t, sqlitetest.Open(t).DB())
+	baseline := tableNames(t, dbtest.Open(t).DB())
 	declared := core.Module{Name: external.ModuleName, Resources: []any{migrations.Migrations()}}
-	h := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, declared).DB()
+	h := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, declared).DB()
 
 	keys := map[string][]string{
 		"external_changes":               {"tenant_id", "number"},

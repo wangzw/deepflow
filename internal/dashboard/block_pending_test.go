@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -94,7 +94,7 @@ func TestPendingBlockTextsAndOrder(t *testing.T) {
 		},
 		{ID: "pd1", Question: "First?", Recommendation: "take yes", Project: "p1", RaisedAt: pendingT0},
 	}}
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	r := newPendingTestReader(t, db, port, pendingLabelPorts(), md)
 	got := readPending(t, r, ReadRequest{})
 
@@ -187,7 +187,7 @@ func TestPendingBlockBlocksWhat(t *testing.T) {
 		},
 	}
 	lp := pendingLabelPorts()
-	r := newPendingTestReader(t, sqlitetest.Open(t).DB(), port, lp, &fakeMarkdown{})
+	r := newPendingTestReader(t, dbtest.Open(t).DB(), port, lp, &fakeMarkdown{})
 	got := readPending(t, r, ReadRequest{Project: "p1"})
 
 	wantFirst := []ItemLabel{
@@ -222,7 +222,7 @@ func TestPendingBlockTargetAndRaiser(t *testing.T) {
 		{ID: "pd4", Question: "q", Project: "p1", RaisedAt: pendingT0.Add(3 * time.Minute)},
 		{ID: "pd5", Question: "q", Report: "rp1", Project: "p1", RaisedAt: pendingT0.Add(4 * time.Minute)},
 	}}
-	r := newPendingTestReader(t, sqlitetest.Open(t).DB(), port, pendingLabelPorts(), &fakeMarkdown{})
+	r := newPendingTestReader(t, dbtest.Open(t).DB(), port, pendingLabelPorts(), &fakeMarkdown{})
 	got := readPending(t, r, ReadRequest{})
 
 	unit := ItemLabel{ID: "i1", Kind: ItemUnit, Project: "p1", Title: "Unit one"}
@@ -262,7 +262,7 @@ func TestPendingReaderRequiresParts(t *testing.T) {
 		}
 	}
 	lp := newFakeLabelPorts()
-	if _, err := newPendingReader(sqlitetest.Open(t).DB(), &fakePendings{}, lp.labeler(t), &fakeMarkdown{}); err != nil {
+	if _, err := newPendingReader(dbtest.Open(t).DB(), &fakePendings{}, lp.labeler(t), &fakeMarkdown{}); err != nil {
 		t.Errorf("newPendingReader with parts: %v", err)
 	}
 }

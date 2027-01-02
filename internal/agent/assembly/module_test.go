@@ -41,6 +41,7 @@ import (
 	"github.com/wangzw/deepflow/internal/agent/runtoken"
 	"github.com/wangzw/deepflow/internal/agent/tools"
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/exec"
@@ -299,7 +300,7 @@ func newHarness(t *testing.T) *harness {
 	modules := append([]core.Module{catalog.Module()}, assembly.Modules(options())...)
 	return &harness{
 		o:       options(),
-		db:      sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, modules...),
+		db:      dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, modules...),
 		journal: j,
 		roster: &roster{t: t, tenants: []tenant.Tenant{
 			{ID: tenantGone, Status: tenant.StatusDeleted},

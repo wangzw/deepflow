@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 
 	"github.com/wangzw/deepflow/internal/base/changeseq"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 )
 
 // testGuard bounds every wait of the stream tests in real time; reaching it
@@ -54,7 +54,7 @@ func newStreamRig(t *testing.T) *streamRig {
 		rig.seqs[s] = w.(*fakeSeq)
 	}
 	cfg, err := streamConfig{
-		DB: sqlitetest.Open(t).DB(), Readers: readers, Waiters: rig.waits.wrap(waiters),
+		DB: dbtest.Open(t).DB(), Readers: readers, Waiters: rig.waits.wrap(waiters),
 		Feeds: rig.feeds, Clock: rig.clock, Location: time.UTC, PageVersion: "page-test",
 	}.validate()
 	if err != nil {

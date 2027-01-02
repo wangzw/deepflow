@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -59,7 +59,7 @@ func scriptConversation(t *testing.T, ctx context.Context, f *fakeConversations,
 }
 
 func TestConversationsReaderFollowsList(t *testing.T) {
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	ctx := inTenant(t)
 	f := newFakeConversations()
 	zone := time.FixedZone("cst", 8*3600)
@@ -172,7 +172,7 @@ func TestConversationsReaderFollowsList(t *testing.T) {
 }
 
 func TestProjectsAndConversationsReadersRequireParts(t *testing.T) {
-	db := sqlitetest.Open(t).DB()
+	db := dbtest.Open(t).DB()
 	cases := []struct {
 		name  string
 		build func() (BlockReader, error)

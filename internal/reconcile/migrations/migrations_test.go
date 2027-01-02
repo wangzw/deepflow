@@ -12,6 +12,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/reconcile"
 	"github.com/wangzw/deepflow/internal/reconcile/internal/store"
 	"github.com/wangzw/deepflow/internal/reconcile/migrations"
@@ -23,7 +24,7 @@ func open(t *testing.T) *gorm.DB {
 		Name:      reconcile.ModuleName,
 		Resources: []any{db.Migrations{FS: migrations.FS}},
 	}
-	return sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), module).DB()
+	return dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), module).DB()
 }
 
 type column struct {

@@ -32,6 +32,7 @@ import (
 
 	"github.com/wangzw/deepflow/internal/agent"
 	"github.com/wangzw/deepflow/internal/agent/agenttest"
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/base/querykind"
 	"github.com/wangzw/deepflow/internal/telemetry"
@@ -117,7 +118,7 @@ func newRig(t *testing.T) *rig {
 	m := Module(Options{Settings: settings(), Endpoint: endpoint})
 	r := &rig{
 		t:       t,
-		db:      sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), m).DB(),
+		db:      dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true}, catalog.Module(), m).DB(),
 		clk:     clocktest.New(t0),
 		agent:   agenttest.New(),
 		tenants: &fakeTenants{t: t},

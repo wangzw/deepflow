@@ -23,6 +23,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/exec"
 	"github.com/wangzw/deepflow/internal/exec/internal/store"
@@ -43,7 +44,7 @@ type listFixture struct {
 func openList(t *testing.T, knownHosts string) listFixture {
 	t.Helper()
 	tables := core.Module{Name: "exec-tables", Resources: []any{db.Migrations{FS: migrations.FS}}}
-	handle := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), tables).DB()
+	handle := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), tables).DB()
 	f := listFixture{db: handle, audit: openAudit(t)}
 	uses, err := New(Config{DB: handle, Audit: f.audit.reader, KnownHosts: knownHosts})
 	if err != nil {

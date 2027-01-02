@@ -20,6 +20,7 @@ import (
 	"github.com/vislake/speed/pkg/tenant/catalog"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/intake"
 	"github.com/wangzw/deepflow/internal/intake/migrations"
@@ -42,7 +43,7 @@ type controlResultsRig struct {
 func newControlResultsRig(t *testing.T, tenants ...tenant.Tenant) *controlResultsRig {
 	t.Helper()
 	declared := core.Module{Name: intake.ModuleName, Resources: []any{db.Migrations{FS: migrations.FS}}}
-	h := sqlitetest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared).DB()
+	h := dbtest.OpenWith(t, sqlitetest.Options{DeclarationsOnly: true, Log: t}, catalog.Module(), declared).DB()
 	rig := &controlResultsRig{
 		h: h, feed: &intake.ControlFeed{}, roster: intake.NewControlRoster(t, tenants...),
 		seq: &intake.ControlSeq{}, clk: clocktest.New(controlNow),

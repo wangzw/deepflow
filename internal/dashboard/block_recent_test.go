@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vislake/speed/pkg/db/sqlite/sqlitetest"
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/dbtest"
 	"github.com/wangzw/deepflow/internal/base/ids"
 )
 
@@ -130,7 +130,7 @@ func TestRecentBlockMergesNewestFirst(t *testing.T) {
 		return f, lp
 	}
 	f, lp := build(false)
-	r := newRecentTestReader(t, sqlitetest.Open(t).DB(), f, lp, &fakeMarkdown{})
+	r := newRecentTestReader(t, dbtest.Open(t).DB(), f, lp, &fakeMarkdown{})
 	got := readRecent(t, r, ReadRequest{Project: "p1"})
 	if len(got) != 12 {
 		t.Fatalf("got %d events, want 12", len(got))
@@ -194,7 +194,7 @@ func TestRecentBlockKindsAndOutcomes(t *testing.T) {
 		{ID: "8", Kind: RecentAnomalyAppeared, At: at(8), Project: "p1", Key: "platform-token:gh", First: &ObjectRef{Kind: ObjectItem, ID: "i1", Project: "p1"}},
 		{ID: "9", Kind: RecentAnomalyCleared, At: at(9), Project: "p1", Key: "stall"},
 	}
-	r := newRecentTestReader(t, sqlitetest.Open(t).DB(), f, recentLabelPorts(), &fakeMarkdown{})
+	r := newRecentTestReader(t, dbtest.Open(t).DB(), f, recentLabelPorts(), &fakeMarkdown{})
 	got := readRecent(t, r, ReadRequest{})
 	if len(got) != 9 {
 		t.Fatalf("got %d events, want 9", len(got))
@@ -246,7 +246,7 @@ func TestRecentBlockDetailText(t *testing.T) {
 	}
 	f.flow.facts = []FlowEventFact{{ID: "3", Kind: RecentControlNotApplied, At: recentT0.Add(2 * time.Minute), Outcome: "pause", Detail: long}}
 	f.anomalies.facts = []AnomalyEventFact{{ID: "4", Kind: RecentAnomalyCleared, At: recentT0.Add(3 * time.Minute), Key: "stall"}}
-	r := newRecentTestReader(t, sqlitetest.Open(t).DB(), f, recentLabelPorts(), md)
+	r := newRecentTestReader(t, dbtest.Open(t).DB(), f, recentLabelPorts(), md)
 	got := readRecent(t, r, ReadRequest{})
 
 	byID := map[string]RecentEvent{}
@@ -285,7 +285,7 @@ func TestRecentReaderRequiresParts(t *testing.T) {
 		}
 	}
 	f := newRecentFakes()
-	if _, err := newRecentReader(sqlitetest.Open(t).DB(), f.sources(), newFakeLabelPorts().labeler(t), &fakeMarkdown{}); err != nil {
+	if _, err := newRecentReader(dbtest.Open(t).DB(), f.sources(), newFakeLabelPorts().labeler(t), &fakeMarkdown{}); err != nil {
 		t.Errorf("newRecentReader with parts: %v", err)
 	}
 }
