@@ -108,15 +108,7 @@ func controlKind() querykind.Kind {
 }
 
 func controlKinds() []string {
-	kinds := []flow.ControlKind{
-		flow.ControlRegisterProject, flow.ControlSubmitRequirement, flow.ControlWithdrawRequirement,
-		flow.ControlAnswerPending, flow.ControlGiveGrant, flow.ControlRevokeGrant, flow.ControlAddInstruction,
-		flow.ControlDeleteInstruction, flow.ControlTellSession, flow.ControlHoldItem, flow.ControlReleaseHold,
-		flow.ControlPauseProject, flow.ControlResumeProject, flow.ControlHaltUnit, flow.ControlAlightUnit,
-		flow.ControlSetPriority, flow.ControlChangeDependency, flow.ControlCancelUnit, flow.ControlReopenTask,
-		flow.ControlRetry, flow.ControlDiscardSession, flow.ControlInterruptRun, flow.ControlTerminateRun,
-		flow.ControlDiscardConversation, flow.ControlSetPolicy, flow.ControlCorrectLedger, flow.ControlDeleteEvent,
-	}
+	kinds := flow.ControlKinds()
 	texts := make([]string, len(kinds))
 	for i, k := range kinds {
 		texts[i] = string(k)

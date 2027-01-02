@@ -56,6 +56,9 @@ var controlKinds = []ControlKind{
 	ControlDiscardConversation, ControlSetPolicy, ControlCorrectLedger, ControlDeleteEvent,
 }
 
+// ControlKinds returns every control kind, in the order of the constants.
+func ControlKinds() []ControlKind { return slices.Clone(controlKinds) }
+
 // Valid reports whether k is one of the constants.
 func (k ControlKind) Valid() bool { return slices.Contains(controlKinds, k) }
 

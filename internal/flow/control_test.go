@@ -514,3 +514,23 @@ func TestControlReplyDetails(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) { wantInvalid(t, c.reply.Validate(c.kind), c.field) })
 	}
 }
+
+// TestControlKindsReturnsACopy checks that ControlKinds lists the valid kinds
+// without repeats and that changing the result leaves the next one as it was.
+func TestControlKindsReturnsACopy(t *testing.T) {
+	kinds := flow.ControlKinds()
+	seen := map[flow.ControlKind]bool{}
+	for _, k := range kinds {
+		if !k.Valid() || seen[k] {
+			t.Errorf("ControlKinds has %q, which is not valid or repeated", k)
+		}
+		seen[k] = true
+	}
+	if len(kinds) == 0 {
+		t.Fatal("ControlKinds is empty")
+	}
+	kinds[0] = "changed"
+	if again := flow.ControlKinds(); again[0] == "changed" {
+		t.Error("changing the result of ControlKinds changed the next result")
+	}
+}

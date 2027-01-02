@@ -120,7 +120,7 @@ func dispatchEntryKind() querykind.Kind {
 		filters: []filter{
 			idFilter("project", "project_id", "project"),
 			textFilter("kind", "kind", "kind of the entry", nil),
-			idFilter("target_branch", "target_branch", "target branch the entry is about"),
+			textFilter("target_branch", "target_branch", "target branch the entry is about", nil),
 			idFilter("session", "session_id", "the session running the entry"),
 			setFilter("started", "started_at", "whether the entry has started"),
 			unsetFilter("open", "settled_at", "whether the entry is not settled"),

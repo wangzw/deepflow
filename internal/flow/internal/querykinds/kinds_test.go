@@ -1,6 +1,7 @@
 package querykinds_test
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -94,4 +95,82 @@ func TestKindsCoverFlowTables(t *testing.T) {
 	if err := querykind.Coverage(stored, querykinds.Kinds()); err != nil {
 		t.Error(err)
 	}
+	if dup := doubleClaims(querykinds.Kinds()); len(dup) != 0 {
+		t.Errorf("tables claimed by more than one kind: %v", dup)
+	}
+}
+
+// TestDoubleClaimsFindsATableClaimedTwice checks the check above: a table a
+// second kind claims is reported with both kinds, a table claimed once is not.
+func TestDoubleClaimsFindsATableClaimedTwice(t *testing.T) {
+	kinds := querykinds.Kinds()
+	if dup := doubleClaims(kinds); len(dup) != 0 {
+		t.Fatalf("Kinds() claims %v twice", dup)
+	}
+	first := kinds[0].Descriptor()
+	doubled := append(slices.Clone(kinds), kinds[0])
+	want := map[string][]string{first.Tables[0]: {first.Name, first.Name}}
+	for _, table := range first.Tables[1:] {
+		want[table] = []string{first.Name, first.Name}
+	}
+	if got := doubleClaims(doubled); !reflect.DeepEqual(got, want) {
+		t.Errorf("doubleClaims = %v, want %v", got, want)
+	}
+}
+
+// doubleClaims returns, for each table that more than one kind lists in its
+// descriptor, the names of the kinds that list it.
+func doubleClaims(kinds []querykind.Kind) map[string][]string {
+	claims := map[string][]string{}
+	for _, k := range kinds {
+		d := k.Descriptor()
+		for _, table := range d.Tables {
+			claims[table] = append(claims[table], d.Name)
+		}
+	}
+	for table, names := range claims {
+		if len(names) < 2 {
+			delete(claims, table)
+		}
+	}
+	return claims
+}
+
+// TestTargetBranchFiltersAreTexts checks that a filter on a target branch is
+// a text filter: a branch name is no identifier.
+func TestTargetBranchFiltersAreTexts(t *testing.T) {
+	found := 0
+	for _, k := range querykinds.Kinds() {
+		for _, flt := range k.Descriptor().Filters {
+			if flt.Name != "target_branch" {
+				continue
+			}
+			found++
+			if flt.Type != querykind.FieldString || !flt.Multiple {
+				t.Errorf("%s: filter target_branch has type %q (multiple %v), want a multiple string filter",
+					k.Descriptor().Name, flt.Type, flt.Multiple)
+			}
+		}
+	}
+	if found != 2 {
+		t.Errorf("found %d target_branch filters, want 2 (flow.branch_fault and flow.dispatch_entry)", found)
+	}
+}
+
+// TestControlFilterListsFlowsControlKinds checks that the values of the
+// filter kind of flow.control are the control kinds flow defines.
+func TestControlFilterListsFlowsControlKinds(t *testing.T) {
+	var want []string
+	for _, k := range flow.ControlKinds() {
+		want = append(want, string(k))
+	}
+	for _, flt := range kindNamed(t, "flow.control").Descriptor().Filters {
+		if flt.Name == "kind" {
+			if !slices.Equal(flt.Values, want) {
+				t.Errorf("filter kind values = %v, want %v", flt.Values, want)
+			}
+			return
+		}
+	}
+	t.Error("flow.control has no filter kind")
 }

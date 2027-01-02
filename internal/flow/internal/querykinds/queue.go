@@ -138,6 +138,7 @@ func deliveryKind() querykind.Kind {
 		},
 		filters: []filter{
 			idFilter("project", "project_id", "project"),
+			serviceLevelFilter(),
 			textFilter("kind", "kind", "question, answer or words", nil),
 			idFilter("session", "session_id", "the session it is delivered to"),
 			idFilter("item", "item_id", "the queue item that carries it"),

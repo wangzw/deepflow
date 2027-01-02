@@ -43,7 +43,7 @@ func branchFaultKind() querykind.Kind {
 		},
 		filters: []filter{
 			idFilter("project", "project_id", "project"),
-			idFilter("target_branch", "target_branch", "the faulty target branch"),
+			textFilter("target_branch", "target_branch", "the faulty target branch", nil),
 			textFilter("step", "step", "step the handling of the fault has reached", nil),
 			idFilter("task", "task_id", "the task that repairs the fault"),
 		},

@@ -87,6 +87,7 @@ func TestDeliveryKind(t *testing.T) {
 			},
 			{Project: "p1", Kind: "question", Ref: "q-1", Session: "s-2", Status: "pending", CreatedAt: t0, UpdatedAt: t0},
 			{Project: "p2", Kind: "words", Ref: "c-2", Session: "s-1", Status: "held", CreatedAt: t0, UpdatedAt: t0},
+			{Kind: "question", Ref: "q-3", Session: "s-3", Status: "waiting", CreatedAt: t0, UpdatedAt: t0},
 		} {
 			if _, err := f.store.PutDelivery(ctx, tx, d); err != nil {
 				return err
@@ -101,14 +102,16 @@ func TestDeliveryKind(t *testing.T) {
 		return err
 	})
 
-	wantIDs(t, f, f.ctxA, k, nil, "p1:question:q-1", "p1:words:c:1", "p2:words:c-2")
+	wantIDs(t, f, f.ctxA, k, nil, ":question:q-3", "p1:question:q-1", "p1:words:c:1", "p2:words:c-2")
 	wantIDs(t, f, f.ctxA, k, map[string]any{"project": "p1"}, "p1:question:q-1", "p1:words:c:1")
+	wantIDs(t, f, f.ctxA, k, map[string]any{"service_level": true}, ":question:q-3")
+	wantIDs(t, f, f.ctxA, k, map[string]any{"service_level": false}, "p1:question:q-1", "p1:words:c:1", "p2:words:c-2")
 	wantIDs(t, f, f.ctxA, k, map[string]any{"kind": "words"}, "p1:words:c:1", "p2:words:c-2")
 	wantIDs(t, f, f.ctxA, k, map[string]any{"session": "s-2"}, "p1:question:q-1")
 	wantIDs(t, f, f.ctxA, k, map[string]any{"item": "i-1"}, "p1:words:c:1")
 	wantIDs(t, f, f.ctxA, k, map[string]any{"status": "held"}, "p2:words:c-2")
 	wantIDs(t, f, f.ctxA, k, map[string]any{"replied": true}, "p1:words:c:1")
-	wantIDs(t, f, f.ctxA, k, map[string]any{"replied": false}, "p1:question:q-1", "p2:words:c-2")
+	wantIDs(t, f, f.ctxA, k, map[string]any{"replied": false}, ":question:q-3", "p1:question:q-1", "p2:words:c-2")
 	wantIDs(t, f, f.ctxB, k, nil, "p1:words:c-9")
 	wantSummary(t, f, f.ctxA, k, map[string]any{"replied": true},
 		querykind.Summary{ID: "p1:words:c:1", Title: "words c:1", Status: "delivered", Time: t0.Add(2 * time.Minute)})
