@@ -1,0 +1,84 @@
+/* The merge train panel of the work view. */
+
+.work-train .panel-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.work-train-project-name {
+  font-size: var(--text-14);
+  font-weight: 600;
+}
+
+.work-train-branch {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.work-train-branch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.work-train-target {
+  font-size: var(--text-14);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.work-train-segments,
+.work-train-queue {
+  margin-block-start: var(--space-2);
+}
+
+.work-train-items,
+.work-train-blockers,
+.work-train-blockers .work-holds {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-train-item,
+.work-train-blocker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-inline-size: 0;
+}
+
+.work-train-unit {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-train-blocker {
+  margin-block-start: var(--space-2);
+  border-inline-start: 3px solid var(--warn);
+  padding-inline-start: var(--space-2);
+}
+
+.work-train-blocker .work-holds {
+  inline-size: 100%;
+}
+
+.work-train-blocker .work-reason {
+  overflow-wrap: anywhere;
+}
+
+.work-urgent {
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .work-train-branch,
+  .work-train-blocker {
+    border-color: CanvasText;
+  }
+}
