@@ -147,7 +147,8 @@ func (SubmitRequirementDetail) controlDetail() {}
 
 // AnswerPendingDetail answers an answer to a pending item. EarlierAnswer is the
 // answer the item already had when this one did not apply because the item
-// was answered or withdrawn before; Grant is the grant stored with the answer;
+// was answered before; an answer to an item withdrawn before applies, and is
+// only registered. Grant is the grant stored with the answer;
 // MissingCredentials are that grant's credential names the credential
 // directory lacks.
 type AnswerPendingDetail struct {
