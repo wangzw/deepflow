@@ -6,8 +6,12 @@ GATE_JOBS ?= 4
 SCHEDULED_TAGS := integration,browser,deepcheck,ledgerdeep,flowagree
 comma := ,
 SCHEDULED_TAG_LIST := $(subst $(comma), ,$(SCHEDULED_TAGS))
-# The package whose deep checks ci-scheduled PART=train runs alone; PART=rest runs the others.
+# The package whose deep checks ci-scheduled PART=train1 and PART=train2 run alone; PART=rest runs
+# the others. train1 runs the tests matching SCHEDULED_TRAIN1_RUN, train2 all the others of the
+# package; scheduled-parts-check, part of deps-check, fails unless every test is in exactly one.
 SCHEDULED_PART_PKG := ./internal/train/core
+SCHEDULED_TRAIN1_RUN := ^TestExploreDeep$$
+SCHEDULED_TRAIN2_SKIP := ^TestExploreDeep$$
 
 ACTIONLINT ?= actionlint
 SHELLCHECK ?= shellcheck
@@ -17,7 +21,7 @@ GO_ENV := GOMAXPROCS=$(GATE_JOBS)
 GO_BUILD_FLAGS := -p=$(GATE_JOBS)
 GO_TEST_FLAGS := -p=$(GATE_JOBS) -parallel=$(GATE_JOBS)
 
-.PHONY: help fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check \
+.PHONY: help fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check scheduled-parts-check \
         actionlint shellcheck test ci-unit-tests ci-unit-shard ci-scheduled tools-test
 
 help: ## List the entry points
@@ -25,7 +29,7 @@ help: ## List the entry points
 
 # Every recipe line of these targets runs through tools/with-tmpdir.sh, so Go commands write
 # temporary files under .workflow/tmp/ of the checkout and not under TMPDIR.
-GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check \
+GO_SHELL_TARGETS := fmt fmt-check lint vet build build-step build-check-result dist dist-check tidy-check deps-check scheduled-parts-check \
                     test ci-unit-tests ci-unit-shard ci-scheduled
 $(GO_SHELL_TARGETS): SHELL := tools/with-tmpdir.sh
 
@@ -107,8 +111,25 @@ build-check-result: ## Build the static result-check program: [GOARCH=<arch>] [C
 tidy-check: ## Fail when go mod tidy would change go.mod or go.sum
 	@go mod tidy -diff
 
-deps-check: ## Check the module dependency order and the transaction rule (reads the import graph and type-checks, runs no behaviour test)
+deps-check: scheduled-parts-check ## Check the module dependency order and the transaction rule (reads the import graph and type-checks, runs no behaviour test)
 	@$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -run '^(TestModuleDependencies|TestModuleDependencyViolations|TestNoDirectTransactions|TestNoDirectTransactionsFixture)$$' ./internal/archtest
+
+scheduled-parts-check:
+	@all=$$($(GO_ENV) go test -list . -tags=deepcheck $(SCHEDULED_PART_PKG) | grep -E '^Test[A-Za-z0-9_]*$$'); \
+	in1=$$($(GO_ENV) go test -list '$(SCHEDULED_TRAIN1_RUN)' -tags=deepcheck $(SCHEDULED_PART_PKG) | grep -E '^Test[A-Za-z0-9_]*$$'); \
+	skip2=$$($(GO_ENV) go test -list '$(SCHEDULED_TRAIN2_SKIP)' -tags=deepcheck $(SCHEDULED_PART_PKG) | grep -E '^Test[A-Za-z0-9_]*$$'); \
+	if [ -z "$$all" ]; then echo "scheduled-parts-check: no deepcheck test listed in $(SCHEDULED_PART_PKG)" >&2; exit 1; fi; \
+	bad=; \
+	for t in $$all; do \
+	  n=0; \
+	  if printf '%s\n' "$$in1" | grep -Fxq "$$t"; then n=$$((n + 1)); fi; \
+	  if ! printf '%s\n' "$$skip2" | grep -Fxq "$$t"; then n=$$((n + 1)); fi; \
+	  if [ "$$n" -ne 1 ]; then bad="$$bad $$t=$$n"; fi; \
+	done; \
+	if [ -n "$$bad" ]; then \
+	  echo "scheduled-parts-check: each deepcheck test of $(SCHEDULED_PART_PKG) must be in exactly one of train1 and train2; parts selecting it:$$bad" >&2; \
+	  exit 1; \
+	fi
 
 actionlint: ## Lint every workflow with actionlint and shellcheck
 	@if [ -z "$(strip $(WORKFLOWS))" ]; then \
@@ -160,25 +181,26 @@ ci-unit-shard: ## Run one shard of ci-unit-tests: SHARD=<1..OF> OF=<shards> [DRY
 	$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 $$pkgs
 
 # ci-scheduled runs the tests of the packages that have a _test.go file whose //go:build line names the tag.
-ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|flowagree> [PART=<train|rest>]
+ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|flowagree> [PART=<train1|train2|rest>]
 ifeq ($(and $(filter 1,$(words $(TAG))),$(filter $(SCHEDULED_TAG_LIST),$(TAG))),)
 	@echo "ci-scheduled: TAG must be one of $(SCHEDULED_TAG_LIST): got '$(TAG)'" >&2; exit 2
 endif
-ifneq ($(filter-out train rest,$(PART)),)
-	@echo "ci-scheduled: PART must be train or rest: got '$(PART)'" >&2; exit 2
+ifneq ($(filter-out train1 train2 rest,$(PART)),)
+	@echo "ci-scheduled: PART must be train1, train2 or rest: got '$(PART)'" >&2; exit 2
 endif
 	@pkgs=$$(find . -mindepth 1 \( -name '.*' -o -name '_*' -o -name testdata \) -prune -o -name '*_test.go' -print \
 	  | xargs -r grep -lE '^//go:build (.*[^!A-Za-z0-9_])?$(TAG)([^A-Za-z0-9_]|$$)' \
 	  | xargs -r -n1 dirname | sort -u); \
 	case '$(PART)' in \
-	  train) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)');; \
+	  train1) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)'); sel="-run $(SCHEDULED_TRAIN1_RUN)";; \
+	  train2) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)'); sel="-skip $(SCHEDULED_TRAIN2_SKIP)";; \
 	  rest) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fxv '$(SCHEDULED_PART_PKG)');; \
 	esac; \
 	if [ -z "$$pkgs" ]; then \
 	  echo "ci-scheduled: no package has tests under the tag $(TAG)$(if $(PART), in part $(PART))"; \
 	  exit 0; \
 	fi; \
-	$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -tags=$(TAG) $$pkgs
+	$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -tags=$(TAG) $$sel $$pkgs
 
 tools-test: ## Run every tools/*-test.sh
 	@failed=; \

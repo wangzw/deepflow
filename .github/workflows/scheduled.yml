@@ -34,7 +34,9 @@ jobs:
         suite: [integration, browser, ledgerdeep, flowagree]
         include:
           - suite: deepcheck
-            part: train
+            part: train1
+          - suite: deepcheck
+            part: train2
           - suite: deepcheck
             part: rest
     steps:
