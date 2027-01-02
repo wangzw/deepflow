@@ -59,8 +59,19 @@ type Instance struct {
 	*query.Queries
 
 	store   *store.Store
-	lines   *line.Lines
-	actions *executor.Executor
+	lines   processingLines
+	actions actionExecution
+}
+
+type processingLines interface {
+	executor.Line
+	Start(ctx context.Context) error
+	Stop(ctx context.Context) error
+}
+
+type actionExecution interface {
+	Start(ctx context.Context, line executor.Line) error
+	Stop(ctx context.Context) error
 }
 
 // Assemble builds the module from c without starting anything or writing to the database. It returns an error
