@@ -13,16 +13,9 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
-const (
-	stopOtherUnit    ids.ItemID    = "0190a0b2-0000-7000-8000-000000000f03"
-	stopArchitect    ids.SessionID = "0190a0b2-0000-7000-8000-000000000f09"
-	stopArchitectRun ids.RunID     = "0190a0b2-0000-7000-8000-000000000f0a"
-)
+const stopOtherUnit ids.ItemID = "0190a0b2-0000-7000-8000-000000000f03"
 
-var (
-	stopOtherUnitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(stopOtherUnit)}
-	stopTaskRef      = core.ObjectRef{Kind: core.ObjectTask, ID: string(stopTask)}
-)
+var stopOtherUnitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(stopOtherUnit)}
 
 // TestModelStopDeep runs the stop scenarios with wider bounds than the gate,
 // each with its ceiling, at most 1.2 times the worlds measured: two units of
@@ -41,7 +34,7 @@ func TestModelStopDeep(t *testing.T) {
 		opts = append(opts, running(stopReviewer, stopReviewerRun, port.SessionKindReviewer, stopOtherUnitRef)...)
 		sc := stopScenario("stop two units", stopRules(t), stopWorld(t, opts...),
 			decidetest.StopControls{Halt: []ids.ItemID{stopUnit, stopOtherUnit}, Hold: []ids.ItemID{stopUnit, stopOtherUnit, stopTask}, When: quiet},
-			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 2}, 7872, all, engineerOf(stopUnit), reviewerOf(stopOtherUnit))
+			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 2}, 16036, all, engineerOf(stopUnit), reviewerOf(stopOtherUnit))
 		sc.Order = &modelcheck.Order{}
 		modelcheck.Run(t, sc)
 	})
@@ -58,7 +51,7 @@ func TestModelStopDeep(t *testing.T) {
 	t.Run("start with a halt and a restart", func(t *testing.T) {
 		sc := stopScenario("halt and hold during a start, with a restart", stopRules(t), startRecorded(t),
 			decidetest.StopControls{Halt: []ids.ItemID{stopUnit}, Hold: []ids.ItemID{stopUnit}, When: releaseSettled},
-			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 1, modelcheck.ClassRestart: 1}, 1861,
+			map[string]int{decidetest.ClassHalt: 1, decidetest.ClassHold: 1, modelcheck.ClassRestart: 1}, 7898,
 			[]string{rowHalt, rowHold, rowHoldReleased, rowReleaseUnit}, engineerOf(stopUnit))
 		modelcheck.Run(t, sc)
 	})

@@ -164,36 +164,41 @@ var standInStates = []flow.UnitState{
 // StopStandIns registers on r the stand-in rules the scenarios of the stop
 // rules need in place of rows other decision units own:
 //
-//   - a unit's next step awaiting a plan, awaiting its start, implementing,
-//     in review and approved: implementing, the unit's engineer, and in
-//     review, its reviewer, starts or resumes while the unit has no
-//     unfinished advancing action and shows no run, running or asked to
-//     stop; otherwise the unit waits. A reviewer whose latest run stopped
-//     is not resumed: its session is ending (已经停下), so a new review
-//     starts;
+//   - a unit's next step in the states of standInStates: implementing, the
+//     unit's engineer, and in review, its reviewer, starts or resumes while
+//     the unit has no unfinished advancing action and shows no run, running
+//     or asked to stop; otherwise the unit waits. A reviewer whose latest
+//     run stopped is not resumed: its session is ending (已经停下), so a new
+//     review starts;
 //   - an open task's next step, which waits;
 //   - architect 已经停下 of an open task, which changes nothing;
 //   - the results of the messages to stop, which change nothing.
 //
-// An error is what a registry returns, core.ErrDuplicate once a decision
-// unit registers one of these cells: its rule then replaces the stand-in.
+// Each stand-in takes a cell only while r has no rule for it, and a state of
+// a next-step table only while r has no row for that state, so it steps
+// aside once the owning rules are registered. It returns the error of the
+// first registration r refuses.
 func StopStandIns(r *core.Rules) error {
+	var err error
 	for _, st := range standInStates {
-		if err := r.UnitNext.Add(st, 1, RowStandInUnitNext, unitNext); err != nil {
-			return err
+		if len(r.UnitNext.Rows(st)) == 0 && err == nil {
+			err = r.UnitNext.Add(st, 1, RowStandInUnitNext, unitNext)
 		}
 	}
 	for _, st := range []flow.TaskState{flow.TaskDecomposing, flow.TaskAwaitingUnits, flow.TaskVerifying} {
-		if err := r.TaskNext.Add(st, 1, RowStandInTaskNext, func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
-			return core.Next{Object: o, Wait: "task", Row: RowStandInTaskNext}, true
-		}); err != nil {
-			return err
+		if len(r.TaskNext.Rows(st)) == 0 && err == nil {
+			err = r.TaskNext.Add(st, 1, RowStandInTaskNext, func(_ *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+				return core.Next{Object: o, Wait: "task", Row: RowStandInTaskNext}, true
+			})
 		}
-		if err := r.Tasks.Add("architect 已经停下", st, core.WhereOwn, RowStandInStopped, discard(RowStandInStopped)); err != nil {
-			return err
+		if _, ok := r.Tasks.Lookup("architect 已经停下", st); !ok && err == nil {
+			err = r.Tasks.Add("architect 已经停下", st, core.WhereOwn, RowStandInStopped, discard(RowStandInStopped))
 		}
 	}
-	return r.Other.Add("停下的消息，中断和终止，投递", RowStandInResults, discard(RowStandInResults))
+	if _, ok := r.Other.Lookup("停下的消息，中断和终止，投递"); !ok && err == nil {
+		err = r.Other.Add("停下的消息，中断和终止，投递", RowStandInResults, discard(RowStandInResults))
+	}
+	return err
 }
 
 func discard(row string) core.RegisterRule {

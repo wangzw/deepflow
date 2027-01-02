@@ -25,11 +25,15 @@ const (
 	stopEngineerRun ids.RunID     = "0190a0b2-0000-7000-8000-000000000f06"
 	stopReviewer    ids.SessionID = "0190a0b2-0000-7000-8000-000000000f07"
 	stopReviewerRun ids.RunID     = "0190a0b2-0000-7000-8000-000000000f08"
+
+	stopArchitect    ids.SessionID = "0190a0b2-0000-7000-8000-000000000f09"
+	stopArchitectRun ids.RunID     = "0190a0b2-0000-7000-8000-000000000f0a"
 )
 
 var (
 	stopT0      = time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC)
 	stopUnitRef = core.ObjectRef{Kind: core.ObjectUnit, ID: string(stopUnit)}
+	stopTaskRef = core.ObjectRef{Kind: core.ObjectTask, ID: string(stopTask)}
 )
 
 // The rows of the rules that halt, hold and release items.
@@ -42,6 +46,7 @@ const (
 	rowReleaseTask  = "design-flow#任务的判定表|解除条目"
 	rowReleaseUnit  = "design-flow#停下来的办法|解除条目"
 	rowTaskHold     = "design-flow#停下来的办法|一条搁置解除"
+	rowAwaitingPlan = "design-flow#单元的下一步|待计划"
 )
 
 var stopRows = []string{rowHalt, rowHold, rowHoldReleased, rowLateStop, rowHoldTask, rowReleaseTask, rowReleaseUnit, rowTaskHold}
@@ -206,21 +211,34 @@ type stopCase struct {
 // and release it: the stopped run ends the reviewer's session and, after the
 // release, the stand-in next step starts a new review; in the other states
 // the user may do both. An ended unit meets the halt,
-// the hold and the request to leave the train, the late row.
+// the hold and the request to leave the train, the late row. The task's
+// architect runs where the task's own rows would start it: awaiting a plan,
+// the unit's plan is handed to it to write, and with the unit ended, the
+// task verifies. The halt of a unit that has a plan queues the request for
+// a new one, which the task's row 3 hands to its architect.
 func TestModelStopUnit(t *testing.T) {
 	for _, c := range []stopCase{
 		{flow.UnitAwaitingPlan, 1, 1, 28},
-		{flow.UnitPlanPending, 1, 1, 28},
-		{flow.UnitAwaitingStart, 1, 1, 28},
-		{flow.UnitImplementing, 1, 0, 21},
+		{flow.UnitPlanPending, 1, 1, 46},
+		{flow.UnitAwaitingStart, 1, 1, 46},
+		{flow.UnitImplementing, 1, 0, 79},
 		{flow.UnitInReview, 0, 1, 86},
-		{flow.UnitApproved, 1, 1, 28},
+		{flow.UnitApproved, 1, 1, 46},
 		{flow.UnitEnded, 1, 1, 24},
 	} {
 		t.Run(string(c.state), func(t *testing.T) {
 			opts := stopUnits(map[ids.ItemID]flow.UnitState{stopUnit: c.state})
 			var workers []worker
 			switch c.state {
+			case flow.UnitAwaitingPlan:
+				opts = append(opts, running(stopArchitect, stopArchitectRun, port.SessionKindArchitect, stopTaskRef)...)
+				opts = append(opts, func(s *core.Snapshot) {
+					s.Tasks[stopTask].Queue = []core.QueueEntry{
+						{No: 1, Origin: flow.OriginWritePlan, Units: []ids.ItemID{stopUnit}, Since: stopT0, Taken: stopArchitectRun},
+					}
+				})
+			case flow.UnitEnded:
+				opts = append(opts, running(stopArchitect, stopArchitectRun, port.SessionKindArchitect, stopTaskRef)...)
 			case flow.UnitImplementing:
 				opts = append(opts, running(stopEngineer, stopEngineerRun, port.SessionKindEngineer, stopUnitRef)...)
 				workers = []worker{engineerOf(stopUnit)}
@@ -241,6 +259,14 @@ func TestModelStopUnit(t *testing.T) {
 				controls.Alight = []ids.ItemID{stopUnit}
 				budgets[decidetest.ClassAlight] = 1
 				rows = []string{rowLateStop}
+			}
+			switch {
+			case c.state == flow.UnitAwaitingPlan:
+				rows = append(rows, rowAwaitingPlan)
+			case c.state == flow.UnitEnded:
+				rows = append(rows, rowVerifying)
+			case c.halt > 0:
+				rows = append(rows, rowTake)
 			}
 			sc := stopScenario(fmt.Sprintf("stop a unit %s", c.state), stopRules(t), stopWorld(t, opts...), controls, budgets, c.ceiling, rows, workers...)
 			modelcheck.Run(t, sc)
