@@ -3,6 +3,7 @@ package dispatch_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -54,9 +55,11 @@ func snapshot(stops []core.DispatchStop, opts ...coretest.Option) *core.Snapshot
 	return coretest.NewSnapshot(project, now, append([]coretest.Option{coretest.WithProjectView(setup)}, opts...)...)
 }
 
-// rules holds one start row for units awaiting their start, and a
-// precondition that asks core.DispatchAllows and refuses an object that has
-// an unfinished advancing action.
+// rules holds one start row for units awaiting their start, one for tasks
+// awaiting their units that starts the architect while the queue holds an
+// entry neither held back nor taken, and a precondition that asks
+// core.DispatchAllows and refuses an object that has an unfinished advancing
+// action.
 func rules(t *testing.T) *core.Rules {
 	t.Helper()
 	var r core.Rules
@@ -64,6 +67,15 @@ func rules(t *testing.T) *core.Rules {
 	must(t, r.UnitNext.Add(flow.UnitAwaitingStart, 1, row, func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
 		a := core.Action{Kind: core.ActionStartEngineer, Project: s.Project, Object: o, Key: s.NextAdvanceKey(core.ActionStartEngineer, o)}
 		return core.Next{Object: o, Action: &a, Row: row}, true
+	}))
+	const taskRow = "design-flow#任务的下一步|等单元/队列里有事"
+	must(t, r.TaskNext.Add(flow.TaskAwaitingUnits, 1, taskRow, func(s *core.Snapshot, o core.ObjectRef) (core.Next, bool) {
+		open := func(e core.QueueEntry) bool { return e.HeldBack == nil && e.Taken == "" }
+		if tv := s.Tasks[ids.ItemID(o.ID)]; tv == nil || !slices.ContainsFunc(tv.Queue, open) {
+			return core.Next{Object: o, Row: taskRow}, true
+		}
+		a := core.Action{Kind: core.ActionStartArchitect, Project: s.Project, Object: o, Key: s.NextAdvanceKey(core.ActionStartArchitect, o)}
+		return core.Next{Object: o, Action: &a, Row: taskRow}, true
 	}))
 	must(t, r.SetPrecondition(func(s *core.Snapshot, o core.ObjectRef, k core.ActionKind) bool {
 		if u := s.Units[ids.ItemID(o.ID)]; u != nil && u.Flow.Advancing != nil {

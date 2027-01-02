@@ -9,6 +9,7 @@ import (
 
 	"github.com/vislake/speed/pkg/tenant/tenanttest"
 
+	"github.com/wangzw/deepflow/internal/base/errclass"
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/decide/credentials"
@@ -57,15 +58,19 @@ func TestCheckHandler(t *testing.T) {
 		t.Errorf("nothing missing: %+v, %v, %v", out, err, derr)
 	}
 
+	refused := errors.New("open /home/user/.credentials/SSH_KEY: permission denied")
 	failing := &porttest.Exec{CheckCredentialsFunc: func(context.Context, []string) ([]port.MissingCredential, error) {
-		return nil, errors.New("open /home/user/.credentials/SSH_KEY: permission denied")
+		return nil, refused
 	}}
 	out, err = handlers.NewCheckHandler(failing).Execute(ctx, a, core.Execution{Key: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Status != core.StatusFailed || out.Detail == "" || out.Uncounted {
+	if out.Status != core.StatusFailed || out.Uncounted || len(out.Data) != 0 {
 		t.Fatalf("outcome %+v", out)
+	}
+	if want := "reading the credential directory: " + errclass.Of(refused); out.Detail != want {
+		t.Errorf("detail %q, want %q", out.Detail, want)
 	}
 	for _, leak := range []string{"/home", "permission", "SSH_KEY"} {
 		if strings.Contains(out.Detail, leak) {

@@ -184,8 +184,9 @@ func TestCheckResult(t *testing.T) {
 	t.Run("no record of the action", func(t *testing.T) {
 		s, in := checkResult(t, "p-unit", core.StatusDone, nil, held)
 		delete(s.Actions, checkRef("p-unit").Key)
-		if p := otherRule(t, r, reread, s, in, projObj); p.Verdict != core.VerdictStall {
-			t.Errorf("plan %+v", p)
+		p := otherRule(t, r, reread, s, in, projObj)
+		if p.Verdict != core.VerdictStall || p.Stall == nil || p.Stall.Detail != "the check names no pending item, or its data does not decode" {
+			t.Errorf("plan %+v, stall %+v", p, p.Stall)
 		}
 	})
 }
