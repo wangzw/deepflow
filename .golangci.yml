@@ -10,6 +10,7 @@ run:
     - deepcheck
     - ledgerdeep
     - flowagree
+    - flowbench
 
 linters:
   default: standard

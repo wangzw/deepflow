@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, browser, ledgerdeep, flowagree]
+        suite: [integration, browser, ledgerdeep, flowagree, flowbench]
         include:
           - suite: deepcheck
             part: train1

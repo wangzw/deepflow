@@ -55,16 +55,19 @@ type rigOption func(*rigSettings)
 type rigSettings struct {
 	// modules are registered and driven with the rig's own.
 	modules []core.Module
+	// database is the SQLite file the rig opens; empty means a new one in
+	// the rig's directory.
+	database string
 }
 
 // newRig assembles speed's configuration, log, db.sqlite, changelog.db,
 // clock and tenant catalog modules, the production ledger module and a
 // module providing external.Projects that holds every project registered,
-// over a SQLite file in t.TempDir() opened with the service's connection
-// settings, and drives them to the start stage. The clock is a manual one
-// reading rigStart. newRig calls t.Fatalf on failure, so it runs on the
-// test's goroutine; the test's cleanup shuts the assembly down and calls
-// t.Errorf when that fails.
+// over a new SQLite file in t.TempDir(), or the one the options name, opened
+// with the service's connection settings, and drives them to the start
+// stage. The clock is a manual one reading rigStart. newRig calls t.Fatalf
+// on failure, so it runs on the test's goroutine; the test's cleanup shuts
+// the assembly down and calls t.Errorf when that fails.
 func newRig(t testing.TB, opts ...rigOption) rig {
 	t.Helper()
 	var settings rigSettings
@@ -72,7 +75,11 @@ func newRig(t testing.TB, opts ...rigOption) rig {
 		o(&settings)
 	}
 	dir := t.TempDir()
-	path, err := writeRigConfig(dir)
+	database := settings.database
+	if database == "" {
+		database = filepath.Join(dir, "deepflow.db")
+	}
+	path, err := writeRigConfig(dir, database)
 	if err != nil {
 		t.Fatalf("rig: writing the configuration: %v", err)
 	}
@@ -133,14 +140,14 @@ func newRig(t testing.TB, opts ...rigOption) rig {
 }
 
 // writeRigConfig writes the configuration document into dir: speed's log
-// goes to a file there, the database is a SQLite file there.
-func writeRigConfig(dir string) (string, error) {
+// goes to a file there, the database is the SQLite file database.
+func writeRigConfig(dir, database string) (string, error) {
 	doc := map[string]any{
 		"log": map[string]any{
 			"level":   "info",
 			"outputs": []any{map[string]any{"to": "file", "format": "json", "path": filepath.Join(dir, "speed.log")}},
 		},
-		"db": map[string]any{"sqlite": map[string]any{"dsn": filepath.Join(dir, "deepflow.db") + sqliteconn.Options}},
+		"db": map[string]any{"sqlite": map[string]any{"dsn": database + sqliteconn.Options}},
 	}
 	raw, err := json.Marshal(doc)
 	if err != nil {

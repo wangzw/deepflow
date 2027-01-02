@@ -3,7 +3,7 @@
 # Concurrency of the gates: go -p and -parallel, GOMAXPROCS, golangci-lint --concurrency.
 GATE_JOBS ?= 4
 # Build tags of the suites that run outside the gate, in .github/workflows/scheduled.yml.
-SCHEDULED_TAGS := integration,browser,deepcheck,ledgerdeep,flowagree
+SCHEDULED_TAGS := integration,browser,deepcheck,ledgerdeep,flowagree,flowbench
 comma := ,
 SCHEDULED_TAG_LIST := $(subst $(comma), ,$(SCHEDULED_TAGS))
 # The package whose deep checks ci-scheduled PART=train1 and PART=train2 run alone; PART=rest runs
@@ -163,7 +163,7 @@ ci-unit-shard: ## Run one shard of ci-unit-tests: SHARD=<1..OF> OF=<shards> [DRY
 	$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 $$pkgs
 
 # ci-scheduled runs the tests of the packages that have a _test.go file whose //go:build line names the tag.
-ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|flowagree> [PART=<train1|train2|rest>]
+ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|flowagree|flowbench> [PART=<train1|train2|rest>]
 ifeq ($(and $(filter 1,$(words $(TAG))),$(filter $(SCHEDULED_TAG_LIST),$(TAG))),)
 	@echo "ci-scheduled: TAG must be one of $(SCHEDULED_TAG_LIST): got '$(TAG)'" >&2; exit 2
 endif
