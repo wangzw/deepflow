@@ -311,9 +311,10 @@ func (w *World) sameSessions(s *core.Snapshot) error {
 // shows and fills the snapshot's Sessions and Runs from agent's records, as
 // the loader fills them (IF-0351-3). A run is kept while it runs, until its
 // result is processed, while it is its session's newest run, which the
-// start that began it may still name, while it is the session's latest run
-// or the newest ended one that confirmed its start, and while its session's
-// count adds it up. Sessions show their latest run, the newest that
+// start that began it may still name and which orders the sessions of its
+// object whatever its outcome (core.SessionOf), while it is the session's
+// latest run or the newest ended one that confirmed its start, and while its
+// session's count adds it up. Sessions show their latest run, the newest that
 // confirmed its start, a run in progress included, their count and their plan
 // version. A run shows as asked to stop once a stop-run action of it is
 // recorded, and the run on the object of a run in progress as stop-requested

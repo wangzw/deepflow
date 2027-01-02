@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -483,6 +484,15 @@ func (sc sessionsScenario) run(t *testing.T) checks {
 // runTo is run reporting the exploration's failures to tb.
 func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 	t.Helper()
+	s, c := sc.scenario(t)
+	modelcheck.Run(tb, s)
+	return *c
+}
+
+// scenario returns sc's exploration, as run explores it, and the checks its
+// properties count their cases in.
+func (sc sessionsScenario) scenario(t *testing.T) (modelcheck.Scenario, *checks) {
+	t.Helper()
 	r := sessionRules(t)
 	st := decidetest.Stages(r, func(s *core.Snapshot, a core.Action) (bool, error) { return sessions.Recheck(r, s, a) })
 	if sc.plant != nil {
@@ -514,8 +524,8 @@ func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 	for _, k := range []core.ActionKind{core.ActionPauseProjectOnTrain, core.ActionResumeProjectOnTrain} {
 		actions[k] = modelcheck.ActionModel{Outcomes: done}
 	}
-	c := checks{allowed: allowed}
-	modelcheck.Run(tb, modelcheck.Scenario{
+	c := &checks{allowed: allowed}
+	return modelcheck.Scenario{
 		Name: sc.name, World: w, Rules: r, Stages: st, Actions: actions, Sources: sources,
 		Budgets: sc.budgets, Ceiling: sc.ceiling, Goal: settled(sc.role), Rows: sc.rows,
 		Properties: []modelcheck.Property{
@@ -523,8 +533,7 @@ func (sc sessionsScenario) runTo(t *testing.T, tb testing.TB) checks {
 			{Name: "the re-check", Step: c.begunAllowed},
 			{Name: "stop after a start", Step: c.stopAfterStart},
 		},
-	})
-	return c
+	}, c
 }
 
 // The gate scenarios, 125, 232, 195 and 58 worlds measured; each ceiling is
@@ -618,6 +627,69 @@ func TestModelSessionsPauseDuringStart(t *testing.T) {
 func TestModelSessionsRestartDuringStart(t *testing.T) {
 	if c := restartDuringStart.run(t); c.resends == 0 {
 		t.Error("no start was sent again")
+	}
+}
+
+// sessionsFollow returns the world reached from w by taking in turn the one
+// move of m whose label matches each pattern, and fails when none or more
+// than one matches.
+func sessionsFollow(t *testing.T, m *modelcheck.Model, w *modelcheck.World, patterns ...string) *modelcheck.World {
+	t.Helper()
+	for i, p := range patterns {
+		re := regexp.MustCompile(p)
+		var found []modelcheck.Move
+		var seen []string
+		sessionsMust(t, m.Moves(w, func(mv modelcheck.Move) {
+			seen = append(seen, mv.Label)
+			if re.MatchString(mv.Label) {
+				found = append(found, mv)
+			}
+		}))
+		if len(found) != 1 {
+			t.Fatalf("step %d: %d moves match %q among %q", i+1, len(found), p, seen)
+		}
+		w = found[0].To
+	}
+	return w
+}
+
+// TestModelSessionsReviewResumesLostSession follows a review, on the review
+// rules, whose first session stops, its end recorded and not executed, and
+// whose second session's only run is lost before confirming its start: the
+// review then resumes the second session, not a third one (design-flow
+// "启动、恢复和结束会话", a lost run resumes the same session).
+func TestModelSessionsReviewResumesLostSession(t *testing.T) {
+	sc, _ := sessionsScenario{
+		state: flow.UnitInReview, role: port.SessionKindReviewer, limit: 2, ledgered: true,
+		budgets: map[string]int{decidetest.ClassRunStopped: 1, decidetest.ClassRunLostUnconfirmed: 1},
+	}.scenario(t)
+	sc.World.Budgets = maps.Clone(sc.Budgets)
+	m := &modelcheck.Model{Stages: sc.Stages, Actions: sc.Actions, Sources: sc.Sources}
+	review := modelcheck.Session{Role: modelcheck.RoleReview, Object: sessionsUnitRef}
+	sessionOf := func(w *modelcheck.World) ids.SessionID { return w.Agent.Runs[w.Runs[review]].Session }
+	startRuns := []string{`^begin start-review `, `^end start-review .* done$`, `^action-result `}
+	w := sessionsFollow(t, m, sc.World, startRuns[0])
+	s1 := sessionOf(w)
+	w = sessionsFollow(t, m, w, append(startRuns[1:], `^session runs: run \S+ stopped$`, `^run-outcome `, startRuns[0])...)
+	s2 := sessionOf(w)
+	w = sessionsFollow(t, m, w, append(startRuns[1:], `^session runs: run \S+ lost unconfirmed$`, `^run-outcome `)...)
+	if s1 == s2 {
+		t.Fatalf("the review after a stop resumed %s", s1)
+	}
+	var ends, resumes []ids.SessionID
+	for _, r := range w.Actions {
+		switch {
+		case r.Phase == modelcheck.PhaseFinished:
+		case r.Action.Kind == core.ActionEndSession:
+			ends = append(ends, ids.SessionID(r.Action.Object.ID))
+		case r.Action.Kind == core.ActionStartReview:
+			b, err := core.DecodeSessionBrief(r.Action)
+			sessionsMust(t, err)
+			resumes = append(resumes, b.Session)
+		}
+	}
+	if !slices.Equal(ends, []ids.SessionID{s1}) || !slices.Equal(resumes, []ids.SessionID{s2}) {
+		t.Errorf("unfinished ends of %q and review starts in %q, want the end of %s and a resume of %s", ends, resumes, s1, s2)
 	}
 }
 

@@ -11,9 +11,10 @@ import (
 )
 
 // SessionOf returns the newest session of role on o that has not ended. The
-// newest is the one whose latest run started last; a session without a known
-// latest run is older than every session with one, and equal starts go to the
-// greater identifier.
+// newest is the one whose newest run in the snapshot began last, whether or
+// not that run confirmed its start; a session without a run is older than
+// every session with one, and equal starts go to the greater identifier,
+// which for sessions without a run is the one created last.
 func (s *Snapshot) SessionOf(o ObjectRef, role port.SessionKind) (ids.SessionID, *SessionView, bool) {
 	var (
 		bestID ids.SessionID
@@ -21,11 +22,20 @@ func (s *Snapshot) SessionOf(o ObjectRef, role port.SessionKind) (ids.SessionID,
 		bestAt time.Time
 		bestOK bool
 	)
+	began := map[ids.SessionID]time.Time{}
+	for _, r := range s.Runs {
+		if r == nil {
+			continue
+		}
+		if at, ok := began[r.Session]; !ok || r.StartedAt.After(at) {
+			began[r.Session] = r.StartedAt
+		}
+	}
 	for id, v := range s.Sessions {
 		if v == nil || v.Ended || v.Role != role || v.Object != o {
 			continue
 		}
-		at, known := s.latestStart(v)
+		at, known := began[id]
 		switch {
 		case best == nil:
 		case known != bestOK:
@@ -42,13 +52,6 @@ func (s *Snapshot) SessionOf(o ObjectRef, role port.SessionKind) (ids.SessionID,
 		bestID, best, bestAt, bestOK = id, v, at, known
 	}
 	return bestID, best, best != nil
-}
-
-func (s *Snapshot) latestStart(v *SessionView) (time.Time, bool) {
-	if r := s.Runs[v.Latest]; r != nil {
-		return r.StartedAt, true
-	}
-	return time.Time{}, false
 }
 
 // RunsOf returns the runs not ended of o's sessions, whatever their role,

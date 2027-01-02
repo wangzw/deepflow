@@ -38,15 +38,22 @@ func startedAt(d time.Duration) func(*core.RunView) {
 func ended(r *core.RunView) { r.Ended = true }
 
 // TestSessionOf checks that the newest session of the role on the object is
-// the one whose latest run started last, that ended sessions, other roles and
-// other objects are skipped, that a session without a known latest run is the
-// oldest, and that ties go to the greater identifier.
+// the one whose newest run began last, a run lost before confirming its
+// start included, that ended sessions, other roles and other objects are
+// skipped, that a session without a run is the oldest and among those the
+// one created last wins, and that ties go to the greater identifier.
 func TestSessionOf(t *testing.T) {
 	endSession := func(v *core.SessionView) { v.Ended = true }
 	snap := func(opts ...coretest.Option) *core.Snapshot {
 		return coretest.NewSnapshot(ssProject, ssNow, opts...)
 	}
 	eng := port.SessionKindEngineer
+	lostUnconfirmed := func(r *core.RunView) {
+		r.Ended, r.Outcome = true, &port.Outcome{Kind: port.OutcomeLost, NeverConfirmedStarted: true}
+	}
+	latest := func(session ids.SessionID, run ids.RunID) coretest.Option {
+		return func(s *core.Snapshot) { s.Sessions[session].Latest = run }
+	}
 	for _, tc := range []struct {
 		name string
 		s    *core.Snapshot
@@ -66,11 +73,21 @@ func TestSessionOf(t *testing.T) {
 			coretest.WithSession(ssS1, port.SessionKindReviewer, ssUnitRef),
 			coretest.WithSession(ssS2, eng, ssOthRef),
 		), eng, ""},
-		{"no latest run is oldest", snap(
+		{"a run lost before confirming its start counts", snap(
+			coretest.WithSession(ssS1, eng, ssUnitRef), coretest.WithSessionRun(ssS1, ssR1, startedAt(time.Hour), ended),
+			coretest.WithSession(ssS2, eng, ssUnitRef), coretest.WithSessionRun(ssS2, ssR2, startedAt(2*time.Hour), lostUnconfirmed),
+			latest(ssS2, ""),
+		), eng, ssS2},
+		{"the newest run begun, not the latest confirmed", snap(
+			coretest.WithSession(ssS1, eng, ssUnitRef), coretest.WithSessionRun(ssS1, ssR1, startedAt(time.Hour)),
+			coretest.WithSession(ssS2, eng, ssUnitRef), coretest.WithSessionRun(ssS2, ssR2, ended),
+			coretest.WithSessionRun(ssS2, ssR3, startedAt(2*time.Hour), lostUnconfirmed), latest(ssS2, ssR2),
+		), eng, ssS2},
+		{"a session without a run is oldest", snap(
 			coretest.WithSession(ssS3, eng, ssUnitRef),
 			coretest.WithSession(ssS1, eng, ssUnitRef), coretest.WithSessionRun(ssS1, ssR1, startedAt(-time.Hour)),
 		), eng, ssS1},
-		{"only sessions without a run: greater id", snap(
+		{"only sessions without a run: the one created last", snap(
 			coretest.WithSession(ssS1, eng, ssUnitRef), coretest.WithSession(ssS2, eng, ssUnitRef),
 		), eng, ssS2},
 		{"tie on start: greater id", snap(
