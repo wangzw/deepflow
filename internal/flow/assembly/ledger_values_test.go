@@ -298,7 +298,7 @@ func newValuesWorld() *valuesWorld {
 				{ID: "unit-1", Kind: port.ItemKindUnit, Project: "proj-a", Parent: "task-1", Task: "task-1", Unit: "unit-1", Status: port.StatusStarted},
 				{ID: "unit-4", Kind: port.ItemKindUnit, Project: "proj-a", Parent: "task-1", Task: "task-1", Unit: "unit-4", Status: port.StatusCompleted},
 			},
-			Versions: []port.PlanVersion{planVersion}, Current: 1, NoMoreUnits: true,
+			Versions: []port.PlanVersion{planVersion}, Current: 1, NoMoreUnits: true, Verification: ptr(true),
 			Verifications: []port.Verification{
 				{Event: "ev-v1", At: hour(6), Grounds: "bad"},
 				{Event: "ev-v2", At: hour(7), Passed: true, Grounds: "good"},

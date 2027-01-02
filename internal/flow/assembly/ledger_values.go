@@ -528,6 +528,7 @@ func fillTask(v *port.TaskValues, id ids.ItemID, plans []ledger.ItemPlans, verdi
 		return err
 	}
 	v.Current, v.NoMoreUnits, v.UnitsEnded = plans[i].Current, verdicts[j].NoMoreUnits, verdicts[j].UnitsEnded
+	v.Verification = verdicts[j].Verification
 	for _, e := range events {
 		switch p := e.Payload.(type) {
 		case ledger.VerificationPassed:
