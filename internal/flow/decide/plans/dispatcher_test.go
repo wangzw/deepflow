@@ -491,6 +491,92 @@ func TestDispatcherQueueStartsFront(t *testing.T) {
 	})
 }
 
+// TestDispatcherQueueDropsEmptiedBatch checks a collation whose batch holds
+// no unit and no interface list any more, the only member's plan withdrawn:
+// the queue's next step starts no session for it and drops the batch and its
+// entry, whether the entry waits or its start was not executed, but not while
+// that start is in flight. An entry left with another batch, or another
+// entry, is started instead.
+func TestDispatcherQueueDropsEmptiedBatch(t *testing.T) {
+	emptied := core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Since: hour(1)}
+	other := core.Batch{No: 3, Task: task, Stage: flow.BatchCollating, Since: hour(3), Members: []flow.BatchUnit{member(unitB, 1)}}
+	entry := func(no int64, batches ...int64) core.DispatcherEntry {
+		return core.DispatcherEntry{No: no, Kind: flow.DispatcherCollation, Batches: batches, Since: hour(int(no))}
+	}
+	started := func(s *core.Snapshot, carried int64, batches ...int64) *core.Action {
+		raw, err := core.EncodeSessionBrief(core.SessionBrief{
+			Purpose: core.PurposeDispatcherCollate, DispatcherKind: flow.DispatcherCollation, Batches: batches,
+			Carried: []core.CarriedItem{{Kind: core.CarriedDispatcherEntry, No: carried}},
+		})
+		if err != nil {
+			t.Fatalf("EncodeSessionBrief: %v", err)
+		}
+		return &core.Action{
+			Kind: core.ActionStartDispatcher, Project: project, Object: projectObject,
+			Key: s.NextAdvanceKey(core.ActionStartDispatcher, projectObject), For: fmt.Sprintf("entry/%d", carried), Payload: raw,
+		}
+	}
+	notExecuted := entry(1, 1)
+	notExecuted.Running = true
+	for _, c := range []struct {
+		name  string
+		entry core.DispatcherEntry
+	}{
+		{"waiting", entry(1, 1)},
+		{"start not executed", notExecuted},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := coretest.NewSnapshot(project, now, coretest.WithBatch(emptied), coretest.WithDispatcherEntry(c.entry))
+			n := queueNext(t, s)
+			if n.Action != nil || n.Wait != "" {
+				t.Errorf("action %+v, wait %q; want neither", n.Action, n.Wait)
+			}
+			wantWrites(t, n.Ledger, n.Flow, nil, []core.FlowWrite{
+				core.BatchWrite{Batch: emptied, Settled: true},
+				core.DispatcherWrite{Entry: c.entry, Settled: true},
+			})
+		})
+	}
+	t.Run("start in flight", func(t *testing.T) {
+		s := coretest.NewSnapshot(project, now, coretest.WithBatch(emptied), coretest.WithDispatcherEntry(notExecuted),
+			coretest.WithProjectView(func(p *core.ProjectView) {
+				p.Advancing = &core.ActionRef{Kind: core.ActionStartDispatcher, Key: "k", Object: projectObject}
+			}))
+		n := queueNext(t, s)
+		if n.Action != nil || len(n.Ledger)+len(n.Flow) > 0 || n.Wait != "dispatcher-starting" {
+			t.Errorf("%+v, want no writes and the wait dispatcher-starting", n)
+		}
+	})
+	t.Run("another batch in the entry", func(t *testing.T) {
+		s := coretest.NewSnapshot(project, now, coretest.WithBatch(emptied), coretest.WithBatch(other), coretest.WithDispatcherEntry(entry(1, 1, 3)))
+		n := queueNext(t, s)
+		if want := started(s, 1, 3); !reflect.DeepEqual(n.Action, want) {
+			t.Errorf("action\n got  %+v\n want %+v", n.Action, want)
+		}
+		left := entry(1, 3)
+		left.Running = true
+		wantWrites(t, n.Ledger, n.Flow, nil, []core.FlowWrite{
+			core.BatchWrite{Batch: emptied, Settled: true},
+			core.DispatcherWrite{Entry: left},
+		})
+	})
+	t.Run("another entry", func(t *testing.T) {
+		s := coretest.NewSnapshot(project, now, coretest.WithBatch(emptied), coretest.WithBatch(other),
+			coretest.WithDispatcherEntry(entry(1, 1)), coretest.WithDispatcherEntry(entry(3, 3)))
+		n := queueNext(t, s)
+		if want := started(s, 3, 3); !reflect.DeepEqual(n.Action, want) {
+			t.Errorf("action\n got  %+v\n want %+v", n.Action, want)
+		}
+		next := entry(3, 3)
+		next.Running = true
+		wantWrites(t, n.Ledger, n.Flow, nil, []core.FlowWrite{
+			core.BatchWrite{Batch: emptied, Settled: true},
+			core.DispatcherWrite{Entry: entry(1, 1), Settled: true},
+			core.DispatcherWrite{Entry: next},
+		})
+	})
+}
+
 func carriedNo(b core.SessionBrief) int64 { return b.Carried[0].No }
 
 // TestDispatcherQueueStartsEntryItForms replays the model's trace in which

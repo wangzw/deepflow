@@ -17,10 +17,10 @@ var projectRef = core.ObjectRef{Kind: core.ObjectProject}
 
 // dispatcherNext is the next step of the project's dispatcher queue: it
 // validates the batches waiting for it, forms again each failed batch whose
-// reasons are all handled or moot, settles the plan changes that are, and
-// then starts a dispatcher session on the front entry or resumes the one
-// working on it. The writes of the batches stand whether or not allowed lets
-// the start go ahead.
+// reasons are all handled or moot, settles the plan changes that are, drops
+// the emptied batches waiting for collation, and then starts a dispatcher
+// session on the front entry or resumes the one working on it. The writes of
+// the batches stand whether or not allowed lets the start go ahead.
 func dispatcherNext(s *core.Snapshot, allowed func(core.ActionKind) bool) (core.Next, bool) {
 	q := &queue{entries: slices.Clone(s.ProjectView.DispatcherQueue)}
 	var w writes
@@ -33,6 +33,7 @@ func dispatcherNext(s *core.Snapshot, allowed func(core.ActionKind) bool) (core.
 		}
 	}
 	settle(s, "", &w)
+	q.dropEmptied(s, &w)
 	n := core.Next{Object: projectRef, Row: rowQueue, Ledger: w.ledger, Flow: w.flow}
 	start, started, wait := q.start(s)
 	switch {
@@ -307,14 +308,55 @@ func (q *queue) collate(no int64, now time.Time) {
 	q.mark(i, false)
 }
 
-// front returns the index of the entry the dispatcher works on next: the
-// running one, else the earliest fault investigation, else the earliest
-// collation; an entry this step adds has no number yet and comes after the
-// numbered entries of its kind.
+// dropEmptied drops each batch of a collation no session works on that holds
+// no unit and no interface list any more, its members having left it, and
+// the entry left with no batch: there is nothing to collate, so no session
+// is started for it (design-flow "计划的生效"). An entry whose start or run
+// is in flight keeps its batches.
+func (q *queue) dropEmptied(s *core.Snapshot, w *writes) {
+	inFlight := s.ProjectView.Advancing != nil || dispatcherRunning(s)
+	for i, e := range q.entries {
+		if e.Kind != flow.DispatcherCollation || e.Session != "" || (e.Running && inFlight) {
+			continue
+		}
+		var left []int64
+		for _, no := range e.Batches {
+			j := slices.IndexFunc(s.ProjectView.Batches, func(b core.Batch) bool { return b.No == no })
+			if b := s.ProjectView.Batches; j >= 0 && len(b[j].Members) == 0 && b[j].Interfaces == 0 {
+				w.flow = append(w.flow, core.BatchWrite{Batch: b[j], Settled: true})
+				continue
+			}
+			left = append(left, no)
+		}
+		switch {
+		case len(left) == len(e.Batches):
+		case len(left) == 0:
+			q.mark(i, true)
+		default:
+			q.entries[i].Batches = left
+			q.mark(i, false)
+		}
+	}
+}
+
+// dispatcherRunning reports whether a dispatcher run is in flight: agent
+// shows it running or its outcome is still to be processed.
+func dispatcherRunning(s *core.Snapshot) bool {
+	return s.ProjectView.DispatcherRun != "" || slices.ContainsFunc(s.RunsOf(projectRef), func(r core.RunView) bool {
+		v := s.Sessions[r.Session]
+		return v != nil && v.Role == port.SessionKindDispatcher
+	})
+}
+
+// front returns the index of the entry the dispatcher works on next, among
+// those this step does not settle: the running one, else the earliest fault
+// investigation, else the earliest collation; an entry this step adds has no
+// number yet and comes after the numbered entries of its kind.
 func (q *queue) front() int {
 	best := -1
 	for i, e := range q.entries {
 		switch {
+		case q.changed[i]:
 		case e.Running:
 			return i
 		case best < 0, e.Kind != q.entries[best].Kind && e.Kind == flow.DispatcherFaultInvestigation,
@@ -329,9 +371,7 @@ func (q *queue) front() int {
 // entry, merging the waiting collations into a collation, or resumes the
 // session working on it, with the queue as the start leaves it; or, with no
 // action, why the queue waits. The front entry may be one this step formed,
-// which the start names by its batches, as it has no number yet. A
-// dispatcher run is in flight while agent shows it running or its outcome is
-// still to be processed.
+// which the start names by its batches, as it has no number yet.
 func (q *queue) start(s *core.Snapshot) (*core.Action, *queue, core.WaitReason) {
 	i := q.front()
 	switch {
@@ -339,10 +379,7 @@ func (q *queue) start(s *core.Snapshot) (*core.Action, *queue, core.WaitReason) 
 		return nil, nil, ""
 	case s.ProjectView.Advancing != nil:
 		return nil, nil, "dispatcher-starting"
-	case s.ProjectView.DispatcherRun != "" || slices.ContainsFunc(s.RunsOf(projectRef), func(r core.RunView) bool {
-		v := s.Sessions[r.Session]
-		return v != nil && v.Role == port.SessionKindDispatcher
-	}):
+	case dispatcherRunning(s):
 		return nil, nil, "dispatcher-running"
 	}
 	c := q.clone()
@@ -356,7 +393,7 @@ func (q *queue) start(s *core.Snapshot) (*core.Action, *queue, core.WaitReason) 
 	} else {
 		if e.Kind == flow.DispatcherCollation {
 			for j, o := range c.entries {
-				if j != i && o.No != 0 && o.Kind == flow.DispatcherCollation && !o.Running && o.Session == "" {
+				if j != i && !c.changed[j] && o.No != 0 && o.Kind == flow.DispatcherCollation && !o.Running && o.Session == "" {
 					e.Batches = append(slices.Clone(e.Batches), o.Batches...)
 					c.mark(j, true)
 				}

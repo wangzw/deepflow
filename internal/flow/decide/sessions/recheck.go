@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -14,10 +15,13 @@ import (
 // state, before it runs (design-flow "处理一条输入"). It is false when the
 // object is gone or ended; when the precondition registered in r refuses
 // a.Kind with a's own unfinished record taken out of the object's Advancing;
-// and, for a unit, task or report, when r.NextStep on that state gives no
-// action or one of another kind or For. A project, or any other object, is
-// judged by the first two checks. An error is what r.NextStep or the state
-// functions return, or ErrInvalid for rules without a precondition.
+// for a unit, task or report, when r.NextStep on that state gives no action
+// or one of another kind or For; and for a project, when a starts a session
+// for a collation none of whose batches holds a unit or an interface list
+// any more (design-flow "计划的生效"). Any other object is judged by the
+// first two checks. An error is what r.NextStep or the state functions
+// return, the error of a dispatcher start's brief, or ErrInvalid for rules
+// without a precondition.
 func Recheck(r *core.Rules, s *core.Snapshot, a core.Action) (bool, error) {
 	live, err := exists(s, a.Object)
 	if err != nil || !live {
@@ -33,6 +37,8 @@ func Recheck(r *core.Rules, s *core.Snapshot, a core.Action) (bool, error) {
 	}
 	switch a.Object.Kind {
 	case core.ObjectUnit, core.ObjectTask, core.ObjectReport:
+	case core.ObjectProject:
+		return collates(now, a)
 	default:
 		return true, nil
 	}
@@ -41,6 +47,19 @@ func Recheck(r *core.Rules, s *core.Snapshot, a core.Action) (bool, error) {
 		return false, err
 	}
 	return next.Action.Kind == a.Kind && next.Action.For == a.For, nil
+}
+
+// collates reports whether the dispatcher start a has something to work on
+// in s: a fault investigation and a resume do; a new collation does while
+// one of its batches holds a unit or an interface list.
+func collates(s *core.Snapshot, a core.Action) (bool, error) {
+	b, err := core.DecodeSessionBrief(a)
+	if err != nil || b.Purpose != core.PurposeDispatcherCollate || b.Session != "" {
+		return err == nil, err
+	}
+	return slices.ContainsFunc(s.ProjectView.Batches, func(x core.Batch) bool {
+		return slices.Contains(b.Batches, x.No) && (len(x.Members) > 0 || x.Interfaces > 0)
+	}), nil
 }
 
 // exists reports whether o is in s and, for a unit or a task, not ended.

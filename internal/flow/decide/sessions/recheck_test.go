@@ -268,12 +268,26 @@ func TestRecheckReportComparesNextStep(t *testing.T) {
 	})
 }
 
+// projectStart is a start of a dispatcher session with brief b.
+func projectStart(t *testing.T, b core.SessionBrief) core.Action {
+	t.Helper()
+	raw, err := core.EncodeSessionBrief(b)
+	if err != nil {
+		t.Fatalf("EncodeSessionBrief: %v", err)
+	}
+	return core.Action{Kind: core.ActionStartDispatcher, Project: project, Object: projectObj, Key: "k", For: "entry/1", Payload: raw}
+}
+
 // TestRecheckProjectJudgedByPrecondition checks the project object, which has
-// no next-step registry yet: the precondition alone decides.
+// no next-step registry: for a fault investigation the precondition alone
+// decides.
 func TestRecheckProjectJudgedByPrecondition(t *testing.T) {
 	r := fixture(t)
 	s := coretest.NewSnapshot(project, now)
-	a := core.Action{Kind: core.ActionStartDispatcher, Project: project, Object: projectObj, Key: "k", For: "1"}
+	a := projectStart(t, core.SessionBrief{
+		Purpose: core.PurposeDispatcherInvestigate, DispatcherKind: flow.DispatcherFaultInvestigation, Checkout: true,
+		Carried: []core.CarriedItem{{Kind: core.CarriedDispatcherEntry, No: 1}},
+	})
 	if !recheck(t, r, s, a) {
 		t.Fatal("a dispatcher start is not due")
 	}
@@ -284,6 +298,38 @@ func TestRecheckProjectJudgedByPrecondition(t *testing.T) {
 	s.ProjectView.PausedSince = &now
 	if recheck(t, r, s, a) {
 		t.Fatal("a dispatcher start is due in a paused project")
+	}
+}
+
+// TestRecheckCollationWithEmptiedBatch checks the start of a collation
+// recorded before its batch was emptied, the only member's plan withdrawn:
+// the batch holds no unit and no interface list, so the start is not due
+// (design-flow "处理一条输入"). It is due while the batch holds a unit, and a
+// resume of the collation's session is not judged by its batches.
+func TestRecheckCollationWithEmptiedBatch(t *testing.T) {
+	r := fixture(t)
+	brief := core.SessionBrief{
+		Purpose: core.PurposeDispatcherCollate, DispatcherKind: flow.DispatcherCollation, Batches: []int64{1},
+		Carried: []core.CarriedItem{{Kind: core.CarriedDispatcherEntry, No: 1}},
+	}
+	a := projectStart(t, brief)
+	snapshot := func(members ...flow.BatchUnit) *core.Snapshot {
+		return coretest.NewSnapshot(project, now,
+			coretest.WithBatch(core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: members}),
+			coretest.WithDispatcherEntry(core.DispatcherEntry{No: 1, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: now, Running: true}),
+			coretest.WithProjectView(func(p *core.ProjectView) {
+				p.Advancing = &core.ActionRef{Kind: a.Kind, Key: a.Key, Object: projectObj}
+			}))
+	}
+	if recheck(t, r, snapshot(), a) {
+		t.Error("the start of a collation whose batch was emptied is due")
+	}
+	if !recheck(t, r, snapshot(flow.BatchUnit{Unit: unit, Version: 1}), a) {
+		t.Error("the start of a collation whose batch holds a unit is not due")
+	}
+	brief.Session = "0190a0b2-0000-7000-8000-000000000e05"
+	if !recheck(t, r, snapshot(), projectStart(t, brief)) {
+		t.Error("the resume of a collation's session is not due")
 	}
 }
 
