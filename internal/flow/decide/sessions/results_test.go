@@ -283,7 +283,7 @@ func TestOtherRowsCarriedUnit(t *testing.T) {
 		u.Flow.Deliveries = []core.Delivery{d}
 	}))
 	delivered := d
-	delivered.Delivered = true
+	delivered.Delivered, delivered.DeliveredRun = true, newRun
 	samePlan(t, registerStart(t, r, open, in, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
 		core.EngineerItemWrite{Unit: unit, Item: item, Removed: true},
 		core.DeliveryWrite{State: delivered},
@@ -292,6 +292,45 @@ func TestOtherRowsCarriedUnit(t *testing.T) {
 		u.Flow.Deliveries = []core.Delivery{delivered}
 	}))
 	samePlan(t, registerStart(t, r, gone, in, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply}))
+}
+
+// TestOtherRowsCarriedDeliveredRun checks that the questions, answers and
+// user's words a done start carried are recorded as delivered to the run the
+// start began, on a unit and on a task.
+func TestOtherRowsCarriedDeliveredRun(t *testing.T) {
+	r := registered(t)
+	for _, c := range []struct {
+		name    string
+		kind    core.ActionKind
+		obj     core.ObjectRef
+		role    port.SessionKind
+		purpose core.RunPurpose
+		first   core.DeliveryKind
+		in      func(ds []core.Delivery) *core.Snapshot
+	}{
+		{"unit", core.ActionStartEngineer, unitObj, port.SessionKindEngineer, core.PurposeEngineerImplement, core.DeliveryAnswer,
+			func(ds []core.Delivery) *core.Snapshot {
+				return unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) { u.Flow.Deliveries = ds }))
+			}},
+		{"task", core.ActionStartArchitect, taskObj, port.SessionKindArchitect, core.PurposeArchitectWork, core.DeliveryQuestion,
+			func(ds []core.Delivery) *core.Snapshot {
+				return coretest.NewSnapshot(project, now, coretest.WithTask(task, flow.TaskDecomposing, func(v *core.TaskView) { v.Deliveries = ds }))
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			open := []core.Delivery{{Kind: c.first, Ref: "q-1"}, {Kind: core.DeliveryWords, Ref: "ctl-1"}}
+			var carried []core.CarriedItem
+			var want []core.FlowWrite
+			for _, d := range open {
+				carried = append(carried, core.CarriedItem{Kind: core.CarriedDelivery, Delivery: d.Kind, Ref: d.Ref})
+				d.Delivered, d.DeliveredRun = true, newRun
+				want = append(want, core.DeliveryWrite{State: d})
+			}
+			in := result(c.kind, c.obj, doneWith(t, core.SessionStarted{Purpose: c.purpose, Carried: carried}))
+			got := registerStart(t, r, c.in(open), in, c.obj)
+			samePlan(t, got, withRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: want}, c.obj, c.role))
+		})
+	}
 }
 
 // TestOtherRowsCarriedRunEnded checks that a done start whose run has already

@@ -128,7 +128,7 @@ func carriedGone(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted, c c
 	case core.CarriedDelivery:
 		for _, d := range deliveries(s, o) {
 			if d.Kind == c.Delivery && d.Ref == c.Ref && !d.Delivered {
-				d.Delivered = true
+				d.Delivered, d.DeliveredRun = true, st.Run
 				return []core.FlowWrite{core.DeliveryWrite{State: d}}
 			}
 		}

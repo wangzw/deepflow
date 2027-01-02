@@ -334,8 +334,8 @@ type Delivery struct {
 	// HeldFor is the plan change text a held answer waits for, a
 	// PlanChanges text; empty when the delivery is not held (投递状态).
 	HeldFor string
-	// DeliveredRun is the run the words reached, empty when they have not
-	// been delivered or Kind is not DeliveryWords (投递状态).
+	// DeliveredRun is the run the thing reached, empty when it has not been
+	// delivered (投递状态).
 	DeliveredRun ids.RunID
 }
 
