@@ -152,10 +152,12 @@ type Evidence struct {
 	NotRestored bool
 }
 
-// FailedCheck is a check that failed; FilesKnown tells whether Files is the
-// complete list of files the failure concerns.
+// FailedCheck is a check that failed; Test names the failed test, empty when
+// the failure names none, and FilesKnown tells whether Files is the complete
+// list of files the failure concerns.
 type FailedCheck struct {
 	Name, URL  string
+	Test       string
 	Class      FailureClass
 	Retryable  bool
 	Files      []string

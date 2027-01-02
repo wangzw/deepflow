@@ -213,8 +213,6 @@ func portTrainEvidence(c *trainConv, e train.Evidence) port.Evidence {
 	}
 }
 
-// portFailedChecks drops the name of the failed test, which the port has no
-// field for.
 func portFailedChecks(c *trainConv, checks []train.FailedCheck) []port.FailedCheck {
 	if checks == nil {
 		return nil
@@ -222,8 +220,8 @@ func portFailedChecks(c *trainConv, checks []train.FailedCheck) []port.FailedChe
 	out := make([]port.FailedCheck, 0, len(checks))
 	for _, f := range checks {
 		out = append(out, port.FailedCheck{
-			Name: f.Name, URL: f.Link, Class: toPortTrainValue(c, trainFailureClasses, f.Class), Retryable: f.Retryable,
-			Files: slices.Clone(f.Files), FilesKnown: f.FilesKnown,
+			Name: f.Name, URL: f.Link, Test: f.Test, Class: toPortTrainValue(c, trainFailureClasses, f.Class),
+			Retryable: f.Retryable, Files: slices.Clone(f.Files), FilesKnown: f.FilesKnown,
 		})
 	}
 	return out

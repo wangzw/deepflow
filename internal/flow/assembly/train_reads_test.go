@@ -70,6 +70,26 @@ func TestTrainReadEnumsTotal(t *testing.T) {
 	})
 }
 
+// TestTrainFailedCheckFields checks that every field of train's failed check
+// has a port field of the same name, Link being the port's URL, so a report
+// carries the failed check and test (design-train "给 flow 的事件").
+func TestTrainFailedCheckFields(t *testing.T) {
+	t.Parallel()
+	from, to := reflect.TypeFor[train.FailedCheck](), reflect.TypeFor[port.FailedCheck]()
+	for i := range from.NumField() {
+		name := from.Field(i).Name
+		if name == "Link" {
+			name = "URL"
+		}
+		if _, ok := to.FieldByName(name); !ok {
+			t.Errorf("train.FailedCheck.%s has no port field", from.Field(i).Name)
+		}
+	}
+	if from.NumField() != to.NumField() {
+		t.Errorf("train.FailedCheck has %d fields, port.FailedCheck %d", from.NumField(), to.NumField())
+	}
+}
+
 type trainEventCase struct {
 	from train.Event
 	want port.TrainEvent
@@ -91,7 +111,7 @@ func trainEventCases(project ids.ProjectID) []trainEventCase {
 		Files: []string{"a.go"}, FilesKnown: true,
 	}}
 	wantFailed := []port.FailedCheck{{
-		Name: "unit", URL: "https://ci/1", Class: port.FailureClassTimeout, Retryable: true,
+		Name: "unit", URL: "https://ci/1", Test: "TestX", Class: port.FailureClassTimeout, Retryable: true,
 		Files: []string{"a.go"}, FilesKnown: true,
 	}}
 	evidence := train.Evidence{
