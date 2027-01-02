@@ -153,6 +153,7 @@ func TestStandInPrecondition(t *testing.T) {
 
 // TestReportRecheckStandIn checks the re-check of a triage session's start:
 // due while the report is being handled and the precondition allows it, the
+// start itself not counting as the report's unfinished advancing action; the
 // caller's re-check left for every other object.
 func TestReportRecheckStandIn(t *testing.T) {
 	var asked []core.Action
@@ -165,12 +166,16 @@ func TestReportRecheckStandIn(t *testing.T) {
 	}
 	triage := core.Action{Kind: core.ActionStartTriage, Project: project, Object: reportRef, Key: "triage-1"}
 	paused := coretest.WithProjectView(func(p *core.ProjectView) { p.PausedSince = &t0 })
+	startUnfinished := func(v *core.ReportView) {
+		v.Advancing = &core.ActionRef{Kind: triage.Kind, Key: triage.Key, Object: reportRef}
+	}
 	cases := []struct {
 		name string
 		opts []coretest.Option
 		want bool
 	}{
 		{"triaging", []coretest.Option{coretest.WithReport(report, flow.ReportTriaging)}, true},
+		{"triaging, the start itself unfinished", []coretest.Option{coretest.WithReport(report, flow.ReportTriaging, startUnfinished)}, true},
 		{"awaiting the user", []coretest.Option{coretest.WithReport(report, flow.ReportAwaitingUser)}, true},
 		{"declined", []coretest.Option{coretest.WithReport(report, flow.ReportDeclined)}, false},
 		{"withdrawn", []coretest.Option{coretest.WithReport(report, flow.ReportWithdrawn)}, false},
