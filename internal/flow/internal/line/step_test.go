@@ -611,6 +611,9 @@ func TestStepSessionResultDecidesOwner(t *testing.T) {
 	s.ledger.TasksFunc = func(context.Context, *gorm.DB, []ids.ItemID) ([]port.TaskValues, error) {
 		return []port.TaskValues{{ID: task, Project: project, Title: "task", Status: port.StatusStarted, Units: []port.ItemInfo{owner}}}, nil
 	}
+	s.ledger.ProjectPendingsFunc = func(context.Context, *gorm.DB, ids.ProjectID) ([]port.PendingValue, error) {
+		return nil, nil
+	}
 	review := port.RunInfo{
 		ID: run, Session: session, Kind: port.SessionKindReviewer, Owner: port.Owner{Project: project, Item: unit},
 		StartedAt: at(10), EndedAt: at(20), Outcome: &port.Outcome{Kind: port.OutcomeNoResult},
