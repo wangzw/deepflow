@@ -49,10 +49,7 @@ func (f conversationFeeds) Open(ctx context.Context, tx *gorm.DB, conv ids.Conve
 	if err != nil {
 		return nil, nil, portFailure("live reply", err)
 	}
-	feed := &conversationFeed{
-		cfg: f.cfg, conv: conv,
-		unsettled: map[EntryNo][]byte{}, replied: map[ids.RunID]bool{},
-	}
+	feed := &conversationFeed{cfg: f.cfg, conv: conv, unsettled: map[EntryNo][]byte{}}
 	feed.take(entries, forms)
 	o := &OpenConversation{ID: conv, Entries: entries, Earlier: page.Earlier}
 	if feed.follow(live) {
@@ -72,13 +69,14 @@ type conversationFeed struct {
 	conv ids.ConversationID
 	// last is the highest entry number sent.
 	last EntryNo
-	// unsettled holds the encoded form last sent of every unsettled entry
-	// sent.
+	// unsettled holds the encoded form last sent of the unsettled entries sent
+	// that are still reread.
 	unsettled map[EntryNo][]byte
 	// live is the end of the live reply sent.
 	live LivePosition
-	// replied holds the runs whose reply entry was sent.
-	replied map[ids.RunID]bool
+	// replied is the run of the newest reply entry sent, the only run with a
+	// reply entry that can still be live.
+	replied ids.RunID
 }
 
 // Next reads without a transaction and rereads at most the newest
@@ -106,11 +104,15 @@ func (f *conversationFeed) Next(ctx context.Context) ([]Event, error) {
 }
 
 // readForward returns the entries above f.last, reading further pages while a
-// page is full, and with the first page the unsettled entries sent, ascending
-// by number.
+// page is full, and with the first page the newest feedReadLimit unsettled
+// entries sent, ascending by number. It forgets the older unsettled entries.
 func (f *conversationFeed) readForward(ctx context.Context) ([]Entry, error) {
 	nos := slices.Sorted(maps.Keys(f.unsettled))
-	r := EntryRange{After: f.last, Limit: feedReadLimit, Reread: nos[max(0, len(nos)-feedReadLimit):]}
+	old := nos[:max(0, len(nos)-feedReadLimit)]
+	for _, no := range old {
+		delete(f.unsettled, no)
+	}
+	r := EntryRange{After: f.last, Limit: feedReadLimit, Reread: nos[len(old):]}
 	var out []Entry
 	for {
 		page, err := f.cfg.Conversations.ReadEntries(ctx, nil, f.conv, r)
@@ -143,14 +145,14 @@ func (f *conversationFeed) take(entries []ConversationEntry, forms [][]byte) []E
 			continue
 		}
 		events = append(events, MessageEvent{Conversation: f.conv, Entry: e})
+		if e.Reply != nil && e.No > f.last {
+			f.replied = e.Reply.Run
+		}
 		f.last = max(f.last, e.No)
 		if e.Settled {
 			delete(f.unsettled, e.No)
 		} else {
 			f.unsettled[e.No] = forms[i]
-		}
-		if e.Reply != nil {
-			f.replied[e.Reply.Run] = true
 		}
 	}
 	return events
@@ -159,7 +161,7 @@ func (f *conversationFeed) take(entries []ConversationEntry, forms [][]byte) []E
 // follow reports whether live belongs to a run whose reply entry was not
 // sent, and then moves the position sent to its end.
 func (f *conversationFeed) follow(live LiveReply) bool {
-	if live.Run == "" || f.replied[live.Run] {
+	if live.Run == "" || live.Run == f.replied {
 		return false
 	}
 	n := 0

@@ -358,6 +358,47 @@ func TestFeedNextPagesPastLimit(t *testing.T) {
 	}
 }
 
+// rememberedRuns returns how many runs f keeps as replied, whatever the type
+// of the member holding them.
+func rememberedRuns(f *conversationFeed) int {
+	v := reflect.ValueOf(f).Elem().FieldByName("replied")
+	switch {
+	case v.Kind() == reflect.Map:
+		return v.Len()
+	case v.IsZero():
+		return 0
+	}
+	return 1
+}
+
+// TestFeedStateBounded checks that a feed keeps only the run of the newest
+// reply entry sent, the only run that can still be live, and no unsettled
+// entry it no longer rereads.
+func TestFeedStateBounded(t *testing.T) {
+	ctx := inTenant(t)
+	r := newFeedRig(t, ctx)
+	_, feed := r.open(t, ctx, nil)
+	for i := range 5 {
+		r.add(replyEntry(ids.RunID(fmt.Sprintf("r%d", i))))
+	}
+	for range 250 {
+		r.add(userEntry("w", false))
+	}
+	mustNext(t, ctx, feed)
+	mustNext(t, ctx, feed)
+	f := feed.(*conversationFeed)
+	if n := rememberedRuns(f); n != 1 {
+		t.Errorf("%d runs kept as replied, want 1", n)
+	}
+	if n := len(f.unsettled); n > feedReadLimit {
+		t.Errorf("%d unsettled entries kept, want at most %d", n, feedReadLimit)
+	}
+	r.convs.setLive(r.conv, "r4", "late")
+	if evs := mustNext(t, ctx, feed); len(evs) != 0 {
+		t.Errorf("live text of the newest replied run gave %v", describeEvents(r.conv, evs))
+	}
+}
+
 // TestFeedLiveReply checks the reply events: UTF-16 positions, new runs and
 // restarts, and no live text of a run whose reply entry was sent.
 func TestFeedLiveReply(t *testing.T) {
