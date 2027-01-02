@@ -320,11 +320,16 @@ func needsNoVerification(s *core.Snapshot, t *core.TaskView) bool {
 }
 
 // replyOnly is row 10: the architect of an ended task is resumed only to
-// answer the questions and the user's words it has not got.
+// answer the questions and the user's words it has not got. Its session must
+// have ended first: a run begun while the end of the session is not done
+// makes agent refuse to end it.
 func replyOnly(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	task := taskOf(object)
 	t := s.Tasks[task]
 	if t == nil {
+		return core.Next{}, false
+	}
+	if _, live := architectSession(s, task); live {
 		return core.Next{}, false
 	}
 	var pending []core.Delivery

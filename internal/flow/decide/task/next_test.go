@@ -222,6 +222,13 @@ func TestTaskNextRows(t *testing.T) {
 				t.Errorf("step %+v", n)
 			}
 		}},
+		{"row 10 falls through: the architect's session not ended yet", flow.TaskEnded, []coretest.TaskEdit{func(tv *core.TaskView) {
+			tv.Deliveries = []core.Delivery{{Kind: core.DeliveryWords, Ref: "w1", Session: architect}}
+		}}, []coretest.Option{withSession()}, func(t *testing.T, n core.Next, ok bool) {
+			if ok {
+				t.Errorf("step %+v, want none before the session has ended", n)
+			}
+		}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -232,6 +239,40 @@ func TestTaskNextRows(t *testing.T) {
 			}
 			tc.check(t, n, ok)
 		})
+	}
+}
+
+// TestTaskReplyOnlyAfterSessionEnd checks that a question reaching an ended
+// task before the end of its architect's session is done starts nothing, and
+// that the reply-only run starts once the session has ended (design-flow
+// "任务的判定表", row 已结束).
+func TestTaskReplyOnlyAfterSessionEnd(t *testing.T) {
+	r := rules(t, true)
+	end, _, err := r.NextStep(taskSnap(flow.TaskVerifying, []coretest.TaskEdit{verified(true, yes())}, withSession()), taskObj)
+	if err != nil || !slices.ContainsFunc(end.Actions, func(a core.Action) bool {
+		return a.Kind == core.ActionEndSession && a.Object.ID == string(architect)
+	}) {
+		t.Fatalf("end step %+v, %v: want it to end the architect's session", end, err)
+	}
+	asker := coretest.WithSession(engineerSession, port.SessionKindEngineer, core.ObjectRef{Kind: core.ObjectUnit, ID: string(unitA)})
+	d := deliveryWrites(applyCell(t, "engineer 或别的 architect 的提问", flow.TaskEnded, taskSnap(flow.TaskEnded, nil, withSession(), asker), questionIn(false)).Flow)
+	if len(d) != 1 {
+		t.Fatalf("delivery writes %+v, want the question recorded", d)
+	}
+	undelivered := func(tv *core.TaskView) { tv.Deliveries = []core.Delivery{d[0].State} }
+	n, ok, err := r.NextStep(taskSnap(flow.TaskEnded, []coretest.TaskEdit{undelivered}, withSession(), asker), taskObj)
+	if err != nil || ok {
+		t.Fatalf("session end not done: step %+v, %v, want none", n, err)
+	}
+	ended := coretest.WithSession(architect, port.SessionKindArchitect, taskObj, func(v *core.SessionView) { v.Ended = true })
+	n, _, err = r.NextStep(taskSnap(flow.TaskEnded, []coretest.TaskEdit{undelivered}, ended, asker), taskObj)
+	if err != nil {
+		t.Fatalf("NextStep: %v", err)
+	}
+	b := decoded(t, n)
+	if b.Purpose != core.PurposeArchitectReplyOnly || b.Session != architect ||
+		!slices.Contains(b.Carried, core.CarriedItem{Kind: core.CarriedDelivery, Delivery: core.DeliveryQuestion, Ref: string(question1)}) {
+		t.Errorf("brief %+v, want the reply-only resume of the ended session with the question", b)
 	}
 }
 
