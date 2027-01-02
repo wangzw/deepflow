@@ -62,7 +62,7 @@ var worldKeyFields = sync.OnceValue(func() []keyField {
 	var fs []keyField
 	for i := range t.NumField() {
 		switch f := t.Field(i); f.Name {
-		case "Ledger", "Records":
+		case "Ledger", "Records", "Began":
 		default:
 			fs = append(fs, keyField{index: i, sorted: f.Name == "Pending", enc: encoderOf(f.Type)})
 		}

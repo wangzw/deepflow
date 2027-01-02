@@ -45,7 +45,7 @@ func copierOf(t reflect.Type) *copier {
 // itself.
 var fixWorld = sync.OnceValue(func() func(reflect.Value) {
 	b := copyBuilder{}
-	f := b.fields(reflect.TypeFor[World](), "Ledger")
+	f := b.fields(reflect.TypeFor[World](), "Ledger", "Began")
 	b.publish()
 	return f
 })
