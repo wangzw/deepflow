@@ -21,7 +21,7 @@ default_weight=3
 # <seconds> <package under the module>: the longest time go test -race took for the package
 # in the unit-tests job, slowest first.
 slow_table='248 internal/archtest
-84 internal/host
+131 internal/host
 75 internal/intake
 60 internal/flow/internal/store
 56 internal/train/core
