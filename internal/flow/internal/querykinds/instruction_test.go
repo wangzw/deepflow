@@ -26,7 +26,7 @@ func TestInstructionKind(t *testing.T) {
 				return err
 			}
 		}
-		_, err := f.store.DeleteDirective(ctx, tx, "i-1", t0.Add(time.Hour), "c-d")
+		_, err := f.store.DeleteDirective(ctx, tx, "p1", "i-1", t0.Add(time.Hour), "c-d")
 		return err
 	})
 	f.write(t, f.ctxB, func(ctx context.Context, tx *gorm.DB) error {

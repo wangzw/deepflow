@@ -30,7 +30,7 @@ func TestGrantKind(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := f.store.RevokeGrant(ctx, tx, "g-2", t0.Add(time.Hour), "c-r"); err != nil {
+		if _, err := f.store.RevokeGrant(ctx, tx, "p1", "g-2", t0.Add(time.Hour), "c-r"); err != nil {
 			return err
 		}
 		return tx.Exec(`INSERT INTO flow_grants (tenant_id, project_id, no, words, source, granted_at)
