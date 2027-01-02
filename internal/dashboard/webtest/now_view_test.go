@@ -199,6 +199,24 @@ func TestNowViewChineseHasNoMissingText(t *testing.T) {
 	}
 }
 
+// TestNowViewChineseHasNoHalfWidthPunctuation expands everything of the
+// fullest fixture in Chinese and checks the view's own text, the text nodes
+// with a Chinese character and those that only separate parts, for an ASCII
+// comma, semicolon, colon or full stop ending a clause. The fixture's own
+// texts are English and are not checked, server HTML included.
+func TestNowViewChineseHasNoHalfWidthPunctuation(t *testing.T) {
+	p := openNow(t, "now/snapshot-busy.json", "zh")
+	nowExpandAll(p)
+	var bad []string
+	p.eval(`[...document.querySelectorAll("#harness-view *:not(.now-html, .now-html *)")].flatMap((e) => [...e.childNodes]
+  .filter((n) => n.nodeType === Node.TEXT_NODE && /\p{Script=Han}|^[\s\p{P}]+$/u.test(n.data) && /[,;:.](\s|$)/.test(n.data))
+  .map((n) => e.localName + "." + e.getAttribute("class") + " " + JSON.stringify(n.data)))`, &bad)
+	if len(bad) != 0 {
+		t.Errorf("Chinese text with ASCII punctuation: %q", bad)
+	}
+	checkNoViolations(t, p)
+}
+
 // TestNowViewKeepsUIStateAcrossUpdates expands a pending line, a started
 // unit, a demand and the acknowledged section, applies an update and checks
 // that all four stay open and that the changed units moved or left.

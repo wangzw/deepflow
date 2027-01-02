@@ -4,7 +4,7 @@
 
 import { ATTR, CLASS } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { itemLabel, nowPanel, panelRoot, pill, timeMark } from "./common.js";
+import { itemLabel, joined, nowPanel, panelRoot, pill, sentence, timeMark } from "./common.js";
 import { projectName } from "./model.js";
 import { HOLD_KINDS, term, text } from "./vocab.js";
 
@@ -15,12 +15,10 @@ export const messages = Object.freeze({
   "Healthy": "正常",
   "Broken": "有故障",
   "Paused": "已暂停",
-  "Segments on the train: {n}": "车上的合并段：{n}",
-  "Queued entries: {n}": "排队的项：{n}",
+  "Segments on the train: {segments}, queued entries: {queued}": "车上的合并段：{segments}，排队的项：{queued}",
   "Last landed": "最近一次落地",
   "No landing yet": "还没有落地",
-  "Blocking": "挡着",
-  "Segments waiting behind: {n}": "后面在等的合并段：{n}",
+  "Blocking {unit}: {holds} {since}. Segments waiting behind: {n}": "挡着 {unit}：{holds} {since}。后面在等的合并段：{n}",
 });
 
 const BRANCH_STATES = Object.freeze({
@@ -37,11 +35,12 @@ function statePill(ctx, branch) {
 }
 
 function blockerLine(ctx, blocker, scope) {
-  return el("li", { class: "now-blocker" },
-    ctx.t("Blocking"), " ", itemLabel(blocker.unit, scope), ": ",
-    blocker.holds.map((h) => term(ctx, HOLD_KINDS, h.kind)).join(", "), " ",
-    timeMark(ctx, blocker.since, "since"), ". ",
-    ctx.t("Segments waiting behind: {n}", { n: ctx.fmt.number(blocker.segments_waiting) }));
+  return el("li", { class: "now-blocker" }, sentence(ctx, text("Blocking {unit}: {holds} {since}. Segments waiting behind: {n}"), {
+    unit: itemLabel(blocker.unit, scope),
+    holds: joined(ctx, blocker.holds.map((h) => term(ctx, HOLD_KINDS, h.kind))),
+    since: timeMark(ctx, blocker.since, "since"),
+    n: ctx.fmt.number(blocker.segments_waiting),
+  }));
 }
 
 function branchRow(ctx, project, branch) {
@@ -49,9 +48,10 @@ function branchRow(ctx, project, branch) {
     el("div", { class: "now-branch-head" },
       el("strong", { class: "now-branch-target" }, branch.target),
       statePill(ctx, branch),
-      el("span", { class: "now-branch-counts" },
-        ctx.t("Segments on the train: {n}", { n: ctx.fmt.number(branch.segments.length) }), ", ",
-        ctx.t("Queued entries: {n}", { n: ctx.fmt.number(branch.queue.length) })),
+      el("span", { class: "now-branch-counts" }, ctx.t("Segments on the train: {segments}, queued entries: {queued}", {
+        segments: ctx.fmt.number(branch.segments.length),
+        queued: ctx.fmt.number(branch.queue.length),
+      })),
       el("span", { class: "now-branch-landing" },
         branch.last_landed === null
           ? ctx.t("No landing yet")

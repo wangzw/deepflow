@@ -7,7 +7,7 @@ import { ATTR, CLASS } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
 import { objectText } from "./model.js";
 import {
-  expander, isOpen, itemLabel, nowPanel, objectLabel, paged, panelRoot, serverHTML, sessionLabel, shown,
+  expander, isOpen, itemLabel, joined, nowPanel, objectLabel, paged, panelRoot, serverHTML, sessionLabel, shown,
   talkButton, timeMark,
 } from "./common.js";
 
@@ -44,7 +44,7 @@ function body(ctx, item) {
       ctx.t("Raised by"), " ", item.raised_by.session === null ? ctx.t("The engine") : sessionLabel(ctx, item.raised_by.session, `${scope}.raised`), " ",
       ctx.t("Concerns"), " ", objectLabel(ctx, item.target, `${scope}.target`), " ",
       ctx.t("Waiting"), " ", timeMark(ctx, item.raised_at, "since"),
-      item.blocks.length === 0 ? null : [" ", ctx.t("Holds up"), " ", item.blocks.flatMap((b, i) => [i === 0 ? null : ", ", itemLabel(b, `${scope}.blocks`)])]),
+      item.blocks.length === 0 ? null : [" ", ctx.t("Holds up"), " ", joined(ctx, item.blocks.map((b) => itemLabel(b, `${scope}.blocks`)))]),
   ];
 }
 

@@ -4,12 +4,12 @@
 //
 // Exports: nowPanel, panelRoot, timeMark, refNode, issueRef, itemLabel,
 // sessionLabel, objectLabel, projectTag, icon, pill, isOpen, expander, shown,
-// paged, talkButton, serverHTML, columns.
+// paged, talkButton, sentence, joined, serverHTML, columns.
 
 import { ATTR, CLASS, signature } from "../../lib/contract.js";
 import { el, insertServerHTML, svg } from "../../lib/dom.js";
 import { projectName, projectTagsShown, talkText } from "./model.js";
-import { OBJECT_KINDS, SESSION_KINDS, term } from "./vocab.js";
+import { OBJECT_KINDS, SESSION_KINDS, term, text } from "./vocab.js";
 
 /** @typedef {import("../../lib/contract.js").Ctx} Ctx */
 /** @typedef {import("../../lib/contract.js").Panel} Panel */
@@ -304,6 +304,33 @@ export function talkButton(ctx, kind, value) {
     [ATTR.focusKey]: `now.talk.${kind}.${id}`,
     on: { click: () => ctx.talk(talkText(ctx, kind, value)) },
   }, ctx.t("Talk about it"));
+}
+
+/**
+ * The text `key` in the page's language with each `{name}` placeholder
+ * replaced by `parts[name]`, a string or a node, so that the words and
+ * punctuation between the parts come from the message table.
+ *
+ * @param {Ctx} ctx
+ * @param {string} key
+ * @param {Object<string, *>} parts
+ * @returns {Array<*>}
+ */
+export function sentence(ctx, key, parts) {
+  const marks = Object.fromEntries(Object.keys(parts).map((name) => [name, `{${name}}`]));
+  return ctx.t(key, marks).split(/\{(\w+)\}/).map((s, i) => (i % 2 === 0 ? s : parts[s]));
+}
+
+/**
+ * `parts`, strings or nodes, joined as a list in the page's language, or
+ * null when there is none.
+ *
+ * @param {Ctx} ctx
+ * @param {Array<*>} parts
+ * @returns {*}
+ */
+export function joined(ctx, parts) {
+  return parts.length === 0 ? null : parts.reduce((list, item) => sentence(ctx, text("{list}, {item}"), { list, item }));
 }
 
 /**

@@ -312,4 +312,5 @@ export const messages = Object.freeze({
   "Failed": "没有通过",
   "Talk about it": "在对话里谈",
   "Show {n} more": "再显示 {n} 条",
+  "{list}, {item}": "{list}、{item}",
 });

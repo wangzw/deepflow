@@ -45,7 +45,7 @@ func TestNowTrainPanel(t *testing.T) {
 			checkContains(t, "normal state", p.Text(main+" .now-branch-state"), nowPick(lang, "Healthy", "正常"))
 			checkContains(t, "counts", p.Text(main+" .now-branch-counts"),
 				nowPick(lang, "Segments on the train: 1", "车上的合并段：1"),
-				nowPick(lang, "Queued entries: 1", "排队的项：1"))
+				nowPick(lang, "queued entries: 1", "排队的项：1"))
 			checkContains(t, "last landing", p.Text(main+" .now-branch-landing"), "#15")
 			checkContains(t, "blocker", p.Text(main+" .now-blocker"), "#12",
 				nowPick(lang, "User pause", "用户暂停"),
