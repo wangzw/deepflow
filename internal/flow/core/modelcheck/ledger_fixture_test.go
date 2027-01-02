@@ -24,9 +24,13 @@ type fixtureLedger struct {
 	tasks map[ids.ItemID]port.TaskValues
 	// seq numbers the identifiers the ledger assigns and its changes.
 	seq int
+	// key is the ledger's key once worked out, until the next write; clones
+	// share it, as it is never changed in place.
+	key []byte
 }
 
 func (l *fixtureLedger) Seed(s *core.Snapshot) error {
+	l.key = nil
 	l.units, l.tasks = map[ids.ItemID]port.UnitValues{}, map[ids.ItemID]port.TaskValues{}
 	for id, u := range s.Units {
 		v := u.Ledger
@@ -50,6 +54,7 @@ func (l *fixtureLedger) next() string {
 }
 
 func (l *fixtureLedger) Apply(w port.LedgerWrite, now time.Time) (port.WriteResult, []port.LedgerChange, error) {
+	l.key = nil
 	var (
 		item ids.ItemID
 		kind port.EventKind
@@ -187,17 +192,20 @@ func (l *fixtureLedger) Fill(s *core.Snapshot) error {
 }
 
 func (l *fixtureLedger) Clone() modelcheck.LedgerModel {
-	return &fixtureLedger{units: maps.Clone(l.units), tasks: maps.Clone(l.tasks), seq: l.seq}
+	return &fixtureLedger{units: maps.Clone(l.units), tasks: maps.Clone(l.tasks), seq: l.seq, key: l.key}
 }
 
 func (l *fixtureLedger) AppendKey(buf []byte) []byte {
-	b, err := json.Marshal(struct {
-		Units map[ids.ItemID]port.UnitValues
-		Tasks map[ids.ItemID]port.TaskValues
-		Seq   int
-	}{l.units, l.tasks, l.seq})
-	if err != nil {
-		panic(err)
+	if l.key == nil {
+		b, err := json.Marshal(struct {
+			Units map[ids.ItemID]port.UnitValues
+			Tasks map[ids.ItemID]port.TaskValues
+			Seq   int
+		}{l.units, l.tasks, l.seq})
+		if err != nil {
+			panic(err)
+		}
+		l.key = b
 	}
-	return append(buf, b...)
+	return append(buf, l.key...)
 }

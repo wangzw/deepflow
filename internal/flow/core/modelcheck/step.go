@@ -131,6 +131,9 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 // snapshot, the one registration left, and applies the steps in order, as
 // the processing line does.
 func (w *World) nextStage(st *Stages, step *Step) error {
+	if len(step.Objects) == 0 {
+		return nil
+	}
 	s := cloneOf(w.Snapshot)
 	for _, o := range step.Objects {
 		n, ok, err := st.Next(s, o)

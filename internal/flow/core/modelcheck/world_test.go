@@ -713,28 +713,50 @@ func TestWorldKeyCoversEveryField(t *testing.T) {
 	}
 }
 
-// TestWorldCloneIsIndependent changes every leaf of a clone of a full world
-// and writes to the clone's ledger: the original sees none of it.
+// TestWorldCloneIsIndependent clones a full world, which the clone equals,
+// then changes every leaf of the clone and writes to the clone's ledger:
+// the original sees none of it; and changes every leaf of the original: a
+// clone taken before sees none of it.
 func TestWorldCloneIsIndependent(t *testing.T) {
 	w := fullWorld(t)
-	var before []any
-	for _, l := range worldLeaves(w) {
-		before = append(before, l.get())
-	}
+	before := leafValues(w)
 	ledgerKey := w.Ledger.AppendKey(nil)
 	c := w.Clone()
+	if !reflect.DeepEqual(c, w) {
+		t.Fatal("the clone differs from the original")
+	}
 	for _, l := range worldLeaves(c) {
 		l.change()
 	}
 	if _, _, err := c.Ledger.Apply(port.RecordEvent{Item: unit, Payload: port.Started{}}, t0); err != nil {
 		t.Fatalf("ledger write: %v", err)
 	}
-	for i, l := range worldLeaves(w) {
-		if i >= len(before) || !reflect.DeepEqual(l.get(), before[i]) {
-			t.Errorf("leaf %s of the original changed with its clone", l.path)
-		}
-	}
+	unchangedLeaves(t, "the original", w, before)
 	if !bytes.Equal(w.Ledger.AppendKey(nil), ledgerKey) {
 		t.Error("the original's ledger changed with its clone's")
+	}
+
+	c = w.Clone()
+	for _, l := range worldLeaves(w) {
+		l.change()
+	}
+	unchangedLeaves(t, "the clone", c, before)
+}
+
+func leafValues(w *modelcheck.World) []any {
+	var vs []any
+	for _, l := range worldLeaves(w) {
+		vs = append(vs, l.get())
+	}
+	return vs
+}
+
+// unchangedLeaves reports each leaf of w that differs from before.
+func unchangedLeaves(t *testing.T, what string, w *modelcheck.World, before []any) {
+	t.Helper()
+	for i, l := range worldLeaves(w) {
+		if i >= len(before) || !reflect.DeepEqual(l.get(), before[i]) {
+			t.Errorf("leaf %s of %s changed with the other", l.path, what)
+		}
 	}
 }

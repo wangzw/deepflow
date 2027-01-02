@@ -1,10 +1,12 @@
 package modelcheck
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash"
 	"hash/fnv"
+	"math/bits"
 	"slices"
 	"strings"
 	"time"
@@ -117,7 +119,6 @@ func (v *Violation) Unwrap() error { return v.Err }
 // same order.
 type Graph[C any, L fmt.Stringer] struct {
 	sys      *System[C, L]
-	hasher   hash.Hash
 	digest   hash.Hash
 	buf      []byte
 	seen     map[[16]byte]int
@@ -138,7 +139,7 @@ type Graph[C any, L fmt.Stringer] struct {
 // error wrapping ErrCeiling. After an error the graph covers what was reached
 // so far; only its Stats are meaningful.
 func Explore[C any, L fmt.Stringer](sys *System[C, L]) (*Graph[C, L], error) {
-	g := &Graph[C, L]{sys: sys, hasher: fnv.New128a(), digest: fnv.New128a(), seen: map[[16]byte]int{}}
+	g := &Graph[C, L]{sys: sys, digest: fnv.New128a(), seen: map[[16]byte]int{}}
 	start := time.Now()
 	defer func() {
 		g.stats.States = len(g.parent)
@@ -211,11 +212,33 @@ func (g *Graph[C, L]) Stats() Stats { return g.stats }
 
 func (g *Graph[C, L]) hash(c C) [16]byte {
 	g.buf = g.sys.Key(c, g.buf[:0])
-	g.hasher.Reset()
-	g.hasher.Write(g.buf)
+	return fnv128a(g.buf)
+}
+
+// fnv128a returns the 128-bit FNV-1a hash of b, the sum hash/fnv's New128a
+// gives. It keeps the state in local variables and reads b eight bytes at a
+// time, which the race detector checks once each.
+func fnv128a(b []byte) [16]byte {
+	hi, lo := uint64(0x6c62272e07bb0142), uint64(0x62b821756295c58d)
+	for ; len(b) >= 8; b = b[8:] {
+		for _, c := range [8]byte(b) {
+			hi, lo = fnvStep(hi, lo, c)
+		}
+	}
+	for _, c := range b {
+		hi, lo = fnvStep(hi, lo, c)
+	}
 	var k [16]byte
-	g.hasher.Sum(k[:0])
+	binary.BigEndian.PutUint64(k[:8], hi)
+	binary.BigEndian.PutUint64(k[8:], lo)
 	return k
+}
+
+// fnvStep takes c into the state hi, lo of a 128-bit FNV-1a hash.
+func fnvStep(hi, lo uint64, c byte) (uint64, uint64) {
+	lo ^= uint64(c)
+	h, l := bits.Mul64(0x13b, lo)
+	return h + lo<<24 + 0x13b*hi, l
 }
 
 func (g *Graph[C, L]) add(k [16]byte, parent, via int, c C) int {

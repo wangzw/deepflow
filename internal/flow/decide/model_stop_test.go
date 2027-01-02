@@ -178,12 +178,26 @@ func stopScenario(name string, r *core.Rules, w *modelcheck.World, c decidetest.
 // whenSettled lets the user give a control on a settled world only.
 func whenSettled(w *modelcheck.World, _ flow.Control) bool { return decidetest.Settled(w) }
 
+// counts are the worlds, moves and depth of an exploration: how worlds are
+// copied and keyed does not change them.
+type counts struct{ states, edges, depth int }
+
+// pinned reports an exploration whose statistics differ from want.
+func pinned(t testing.TB, st modelcheck.Stats, want counts) {
+	t.Helper()
+	if got := (counts{st.States, st.Edges, st.Depth}); got != want {
+		t.Errorf("explored %+v, want %+v", got, want)
+	}
+}
+
 // stopCase is one state of TestModelStopUnit: how many halts and holds the
-// user may give and the ceiling, at most 1.2 times the worlds measured.
+// user may give, the ceiling, at most 1.2 times the worlds measured, and the
+// size of its exploration.
 type stopCase struct {
 	state      flow.UnitState
 	halt, hold int
 	ceiling    int
+	size       counts
 }
 
 // TestModelStopUnit runs one unit of a task in each state from awaiting a
@@ -196,13 +210,13 @@ type stopCase struct {
 // the hold and the request to leave the train, the late row.
 func TestModelStopUnit(t *testing.T) {
 	for _, c := range []stopCase{
-		{flow.UnitAwaitingPlan, 1, 1, 28},
-		{flow.UnitPlanPending, 1, 1, 28},
-		{flow.UnitAwaitingStart, 1, 1, 28},
-		{flow.UnitImplementing, 1, 0, 21},
-		{flow.UnitInReview, 0, 1, 39},
-		{flow.UnitApproved, 1, 1, 28},
-		{flow.UnitEnded, 1, 1, 24},
+		{flow.UnitAwaitingPlan, 1, 1, 28, counts{24, 24, 9}},
+		{flow.UnitPlanPending, 1, 1, 28, counts{24, 24, 9}},
+		{flow.UnitAwaitingStart, 1, 1, 28, counts{24, 24, 9}},
+		{flow.UnitImplementing, 1, 0, 21, counts{18, 28, 8}},
+		{flow.UnitInReview, 0, 1, 39, counts{33, 51, 14}},
+		{flow.UnitApproved, 1, 1, 28, counts{24, 24, 9}},
+		{flow.UnitEnded, 1, 1, 24, counts{20, 24, 6}},
 	} {
 		t.Run(string(c.state), func(t *testing.T) {
 			opts := stopUnits(map[ids.ItemID]flow.UnitState{stopUnit: c.state})
@@ -230,7 +244,7 @@ func TestModelStopUnit(t *testing.T) {
 				rows = []string{rowLateStop}
 			}
 			sc := stopScenario(fmt.Sprintf("stop a unit %s", c.state), stopRules(t), stopWorld(t, opts...), controls, budgets, c.ceiling, rows, workers...)
-			modelcheck.Run(t, sc)
+			pinned(t, modelcheck.Run(t, sc), c.size)
 		})
 	}
 }
@@ -274,7 +288,7 @@ func releaseSettled(w *modelcheck.World, c flow.Control) bool {
 func TestModelStopDuringStart(t *testing.T) {
 	sc := stopScenario("stop during a start", stopRules(t), startRecorded(t), decidetest.StopControls{Hold: []ids.ItemID{stopUnit}, When: releaseSettled},
 		map[string]int{decidetest.ClassHold: 1}, 103, []string{rowHold, rowHoldReleased, rowReleaseUnit}, engineerOf(stopUnit))
-	modelcheck.Run(t, sc)
+	pinned(t, modelcheck.Run(t, sc), counts{86, 166, 17})
 }
 
 // TestModelTaskPause runs a task awaiting its unit, which has no architect
@@ -287,7 +301,7 @@ func TestModelTaskPause(t *testing.T) {
 	sc := stopScenario("pause a task", stopRules(t), stopWorld(t, opts...),
 		decidetest.StopControls{Hold: []ids.ItemID{stopTask}, When: whenSettled}, map[string]int{decidetest.ClassHold: 1}, 39,
 		[]string{rowHoldTask, rowReleaseTask, rowTaskHold}, engineerOf(stopUnit))
-	modelcheck.Run(t, sc)
+	pinned(t, modelcheck.Run(t, sc), counts{33, 51, 14})
 }
 
 // quiet lets the user give a control on a settled world in which no run asked
@@ -304,12 +318,14 @@ func quiet(w *modelcheck.World, _ flow.Control) bool {
 	return true
 }
 
-// orderCase is one scenario of TestModelStopOrder.
+// orderCase is one scenario of TestModelStopOrder with the size of its
+// exploration.
 type orderCase struct {
 	name    string
 	state   flow.UnitState
 	when    func(*modelcheck.World, flow.Control) bool
 	ceiling int
+	size    counts
 }
 
 // TestModelStopOrder checks property 5 on the orders of the user's holds and
@@ -321,8 +337,8 @@ type orderCase struct {
 // ledger's changes differ in order.
 func TestModelStopOrder(t *testing.T) {
 	for _, c := range []orderCase{
-		{"engineer running", flow.UnitImplementing, quiet, 279},
-		{"no session", flow.UnitAwaitingStart, nil, 207},
+		{"engineer running", flow.UnitImplementing, quiet, 279, counts{233, 334, 28}},
+		{"no session", flow.UnitAwaitingStart, nil, 207, counts{173, 268, 12}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			opts := stopUnits(map[ids.ItemID]flow.UnitState{stopUnit: c.state})
@@ -335,7 +351,7 @@ func TestModelStopOrder(t *testing.T) {
 				decidetest.StopControls{Hold: []ids.ItemID{stopUnit, stopTask}, When: c.when}, map[string]int{decidetest.ClassHold: 2},
 				c.ceiling, []string{rowHold, rowHoldReleased, rowReleaseUnit, rowHoldTask, rowReleaseTask, rowTaskHold}, workers...)
 			sc.Order = &modelcheck.Order{}
-			modelcheck.Run(t, sc)
+			pinned(t, modelcheck.Run(t, sc), c.size)
 		})
 	}
 }

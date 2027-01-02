@@ -127,7 +127,7 @@ func toyAction(kind core.ActionKind, id ids.ItemID, prefix string) *core.Action 
 
 // scenario returns the scenario of c with every built-in check and the rows
 // the flow names.
-func (c toyFlow) scenario(t *testing.T) modelcheck.Scenario {
+func (c toyFlow) scenario(t testing.TB) modelcheck.Scenario {
 	t.Helper()
 	decided := c.decided
 	if decided == nil {
@@ -169,7 +169,7 @@ func (c toyFlow) scenario(t *testing.T) modelcheck.Scenario {
 // world returns the world the toy flow starts from: the task waits for its
 // units, the first unit implements with its engineer's start recorded and
 // the others wait to start; each unit has an issue and a ready worktree.
-func (c toyFlow) world(t *testing.T) *modelcheck.World {
+func (c toyFlow) world(t testing.TB) *modelcheck.World {
 	t.Helper()
 	var infos []port.ItemInfo
 	var named []ids.ItemID
@@ -215,7 +215,7 @@ func (c toyFlow) world(t *testing.T) *modelcheck.World {
 }
 
 // rules returns the toy flow's rules with c's defects.
-func (c toyFlow) rules(t *testing.T) *core.Rules {
+func (c toyFlow) rules(t testing.TB) *core.Rules {
 	t.Helper()
 	r := &core.Rules{}
 	add := func(err error) {
@@ -470,11 +470,16 @@ func trainEvents(w *modelcheck.World) []modelcheck.Event {
 // names but the start's is named; the unit starts implementing, so only a
 // second unit names the start's row (TestAgreement).
 func TestToyFlowReachesEnd(t *testing.T) {
+	pinned(t, modelcheck.Run(t, endScenario(t)), counts{130, 275, 20})
+}
+
+// endScenario is the toy flow of one unit with a restart, without the
+// start's row.
+func endScenario(t testing.TB) modelcheck.Scenario {
+	t.Helper()
 	sc := toyFlow{n: 1}.scenario(t)
 	sc.Rows = slices.DeleteFunc(sc.Rows, func(r string) bool { return r == startRow })
-	if st := modelcheck.Run(t, sc); st.States < 2 {
-		t.Errorf("%s explored %d worlds", sc.Name, st.States)
-	}
+	return sc
 }
 
 // TestRowsNamedAtRunTime checks the rows' coverage at run time: a row the
@@ -484,7 +489,7 @@ func TestRowsNamedAtRunTime(t *testing.T) {
 	sc := toyFlow{n: 1, short: true, reportRow: true}.scenario(t)
 	sc.Rows = []string{engineerRow, reportRow}
 	f := &failures{TB: t}
-	modelcheck.Run(f, sc)
+	pinned(t, modelcheck.Run(f, sc), counts{16, 23, 7})
 	if len(f.errs) != 1 || !strings.Contains(f.errs[0], reportRow) {
 		t.Errorf("reported %q, want the row %s never named", f.errs, reportRow)
 	}

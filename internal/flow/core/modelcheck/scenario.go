@@ -124,6 +124,24 @@ func Run(t testing.TB, sc Scenario) Stats {
 	return st
 }
 
+// Benchmark runs each scenario of scs once per iteration of b, as Run does
+// but without its logs, and reports the worlds explored per second.
+func Benchmark(b *testing.B, scs ...Scenario) {
+	b.Helper()
+	var states int
+	for b.Loop() {
+		for _, sc := range scs {
+			states += Run(quiet{b}, sc).States
+		}
+	}
+	b.ReportMetric(float64(states)/b.Elapsed().Seconds(), "states/s")
+}
+
+// quiet is a testing.TB that drops logs.
+type quiet struct{ testing.TB }
+
+func (quiet) Logf(string, ...any) {}
+
 func newRunner(sc Scenario) (*runner, error) {
 	st := sc.Stages
 	switch {

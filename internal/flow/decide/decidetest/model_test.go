@@ -38,7 +38,7 @@ var (
 
 func fixtureRow(name string) string { return "design-flow#decidetest|" + name }
 
-func must(t *testing.T, err error) {
+func must(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func (l quietLedger) Clone() modelcheck.LedgerModel { return l }
 
 func (quietLedger) AppendKey(buf []byte) []byte { return buf }
 
-func newWorld(t *testing.T, opts ...coretest.Option) *modelcheck.World {
+func newWorld(t testing.TB, opts ...coretest.Option) *modelcheck.World {
 	t.Helper()
 	w, err := modelcheck.NewWorld(coretest.NewSnapshot(project, t0, opts...), quietLedger{})
 	must(t, err)
@@ -96,7 +96,7 @@ const gateCeiling = 76
 // the unit has no engineer session; a valid result or a stop ends the
 // session; the user discarding the session asks its run to stop; the replies
 // and the action results change nothing.
-func gateRules(t *testing.T) *core.Rules {
+func gateRules(t testing.TB) *core.Rules {
 	t.Helper()
 	r := &core.Rules{}
 	rule := func(row core.TableInput, a func(*core.Snapshot, core.Input) *core.Action) core.RegisterRule {
@@ -191,6 +191,22 @@ func discards(w *modelcheck.World) []modelcheck.Event {
 // the engine's rules. The end is every action finished, every input
 // processed and the engineer's session ended.
 func TestModelSessionSupport(t *testing.T) {
+	sc := sessionSupportScenario(t)
+	st := modelcheck.Run(t, sc)
+	if got, want := [3]int{st.States, st.Edges, st.Depth}, [3]int{74, 110, 13}; got != want {
+		t.Errorf("%s explored %v worlds, moves and depth, want %v", sc.Name, got, want)
+	}
+}
+
+// BenchmarkModelSessionSupport explores the gate scenario of
+// TestModelSessionSupport.
+func BenchmarkModelSessionSupport(b *testing.B) {
+	modelcheck.Benchmark(b, sessionSupportScenario(b))
+}
+
+// sessionSupportScenario is the gate scenario of TestModelSessionSupport.
+func sessionSupportScenario(t testing.TB) modelcheck.Scenario {
+	t.Helper()
 	r := gateRules(t)
 	st := decidetest.Stages(r, recheckOver(r))
 	w := newWorld(t, coretest.WithUnit(unit, flow.UnitImplementing))
@@ -202,7 +218,7 @@ func TestModelSessionSupport(t *testing.T) {
 	for _, row := range []core.TableInput{rowStopped, rowBlocked, rowReply, rowStop} {
 		rows = append(rows, fixtureRow(string(row)))
 	}
-	sc := modelcheck.Scenario{
+	return modelcheck.Scenario{
 		Name:    "session support",
 		World:   w,
 		Rules:   r,
@@ -219,8 +235,5 @@ func TestModelSessionSupport(t *testing.T) {
 			return len(w.Pending) == 0 && slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Action.Kind == core.ActionEndSession }) &&
 				!slices.ContainsFunc(w.Actions, func(a modelcheck.ActionRecord) bool { return a.Phase != modelcheck.PhaseFinished })
 		},
-	}
-	if st := modelcheck.Run(t, sc); st.States < 2 {
-		t.Errorf("%s explored %d worlds", sc.Name, st.States)
 	}
 }

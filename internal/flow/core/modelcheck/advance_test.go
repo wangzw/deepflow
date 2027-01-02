@@ -89,7 +89,7 @@ func heldStart(key startKey) core.NextRule {
 // by key, is recorded before the exploration and is not executed while a
 // hold is open; the hold arrives once and is released with no time move, and
 // the unit ends when its engineer submits.
-func advanceScenario(t *testing.T, key startKey) modelcheck.Scenario {
+func advanceScenario(t testing.TB, key startKey) modelcheck.Scenario {
 	t.Helper()
 	c := toyFlow{n: 1, short: true}
 	r := &core.Rules{}
@@ -177,11 +177,12 @@ func TestAdvanceKeyRedoesStartNotExecuted(t *testing.T) {
 	sc := advanceScenario(t, nextAdvanceKey)
 	st := modelcheck.Run(t, sc)
 	t.Logf("keyed by NextAdvanceKey: %d worlds in %.2fs", st.States, st.Wall.Seconds())
+	pinned(t, st, counts{123, 243, 13})
 
 	sc = advanceScenario(t, kindObjectKey)
 	sc.Rows = nil
 	f := &failures{TB: t}
-	modelcheck.Run(f, sc)
+	pinned(t, modelcheck.Run(f, sc), counts{65, 121, 6})
 	if len(f.errs) != 1 || !strings.Contains(f.errs[0], "property 7: ") {
 		t.Fatalf("keyed by kind and object: reported %q, want one failure of property 7", f.errs)
 	}
@@ -195,9 +196,13 @@ var _ modelcheck.LedgerModel = (*holdLedger)(nil)
 type holdLedger struct {
 	*fixtureLedger
 	holds map[ids.ItemID][]port.Hold
+	// holdsKey is the key of the holds once worked out, until the next
+	// write, as the fixture ledger keeps its own.
+	holdsKey []byte
 }
 
 func (l *holdLedger) Apply(w port.LedgerWrite, now time.Time) (port.WriteResult, []port.LedgerChange, error) {
+	l.key, l.holdsKey = nil, nil
 	var (
 		item ids.ItemID
 		hold port.HoldID
@@ -244,13 +249,16 @@ func (l *holdLedger) Fill(s *core.Snapshot) error {
 
 func (l *holdLedger) Clone() modelcheck.LedgerModel {
 	f, _ := l.fixtureLedger.Clone().(*fixtureLedger)
-	return &holdLedger{fixtureLedger: f, holds: maps.Clone(l.holds)}
+	return &holdLedger{fixtureLedger: f, holds: maps.Clone(l.holds), holdsKey: l.holdsKey}
 }
 
 func (l *holdLedger) AppendKey(buf []byte) []byte {
-	b, err := json.Marshal(l.holds)
-	if err != nil {
-		panic(err)
+	if l.holdsKey == nil {
+		b, err := json.Marshal(l.holds)
+		if err != nil {
+			panic(err)
+		}
+		l.holdsKey = b
 	}
-	return append(l.fixtureLedger.AppendKey(buf), b...)
+	return append(l.fixtureLedger.AppendKey(buf), l.holdsKey...)
 }

@@ -30,13 +30,13 @@ func skipWaiting(s *core.Snapshot, in core.Input, objs []core.ObjectRef, reg cor
 // is reported naming it, with the shortest trace; with the comparison
 // switched off, property 7 finds the unit stuck.
 func TestAgreement(t *testing.T) {
-	modelcheck.Run(t, toyFlow{n: 2, short: true}.scenario(t))
+	pinned(t, modelcheck.Run(t, toyFlow{n: 2, short: true}.scenario(t)), counts{115, 290, 14})
 	waiting := string(toyUnits[1].id)
-	planted(t, toyFlow{n: 2, short: true, decided: skipWaiting}.scenario(t),
-		"next steps only over every open object: unit "+waiting, 3)
+	pinned(t, planted(t, toyFlow{n: 2, short: true, decided: skipWaiting}.scenario(t),
+		"next steps only over every open object: unit "+waiting, 3), counts{6, 6, 3})
 	off := toyFlow{n: 2, short: true, decided: skipWaiting}.scenario(t)
 	off.NoAgreement = true
-	planted(t, off, "property 7: unit "+waiting+" is open", 4)
+	pinned(t, planted(t, off, "property 7: unit "+waiting+" is open", 4), counts{10, 11, 4})
 }
 
 // TestAgreementNeedsDecidedSet checks that a scenario with the agreement
@@ -52,7 +52,7 @@ func TestAgreementNeedsDecidedSet(t *testing.T) {
 		t.Errorf("reported %q, want one failure with %q", f.errs, want)
 	}
 	sc.NoAgreement = true
-	modelcheck.Run(t, sc)
+	pinned(t, modelcheck.Run(t, sc), counts{115, 290, 14})
 }
 
 // TestModelObjectsValid checks that every object the model decides again, for

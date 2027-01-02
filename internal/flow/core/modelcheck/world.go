@@ -243,17 +243,12 @@ func (w *World) seedStalls() error {
 
 // Clone returns a copy of w that shares no mutable state with it.
 func (w *World) Clone() *World {
-	c := &World{}
-	dst, src := reflect.ValueOf(c).Elem(), reflect.ValueOf(w).Elem()
-	for i := range src.NumField() {
-		if src.Type().Field(i).Name != "Ledger" {
-			deepCopy(dst.Field(i), src.Field(i))
-		}
-	}
+	c := *w
+	fixWorld()(reflect.ValueOf(&c).Elem())
 	if w.Ledger != nil {
 		c.Ledger = w.Ledger.Clone()
 	}
-	return c
+	return &c
 }
 
 // Refresh reads the ledger's values into the snapshot again, as the engine
@@ -275,67 +270,8 @@ func (w *World) Refresh() error {
 
 // cloneOf returns a copy of v that shares no pointer, slice or map with it.
 func cloneOf[T any](v T) T {
-	var c T
-	deepCopy(reflect.ValueOf(&c).Elem(), reflect.ValueOf(&v).Elem())
-	return c
-}
-
-// deepCopy sets dst, which is settable, to a copy of src that shares no
-// pointer, slice or map with it. Unexported fields are copied as they are:
-// the world's types hold none but time.Time's, which are immutable.
-func deepCopy(dst, src reflect.Value) {
-	switch src.Kind() {
-	case reflect.Pointer:
-		if src.IsNil() {
-			dst.SetZero()
-			return
-		}
-		p := reflect.New(src.Type().Elem())
-		deepCopy(p.Elem(), src.Elem())
-		dst.Set(p)
-	case reflect.Interface:
-		if src.IsNil() {
-			dst.SetZero()
-			return
-		}
-		e := reflect.New(src.Elem().Type()).Elem()
-		deepCopy(e, src.Elem())
-		dst.Set(e)
-	case reflect.Slice:
-		if src.IsNil() {
-			dst.SetZero()
-			return
-		}
-		s := reflect.MakeSlice(src.Type(), src.Len(), src.Len())
-		for i := range src.Len() {
-			deepCopy(s.Index(i), src.Index(i))
-		}
-		dst.Set(s)
-	case reflect.Map:
-		if src.IsNil() {
-			dst.SetZero()
-			return
-		}
-		m := reflect.MakeMapWithSize(src.Type(), src.Len())
-		for it := src.MapRange(); it.Next(); {
-			k, v := reflect.New(src.Type().Key()).Elem(), reflect.New(src.Type().Elem()).Elem()
-			deepCopy(k, it.Key())
-			deepCopy(v, it.Value())
-			m.SetMapIndex(k, v)
-		}
-		dst.Set(m)
-	case reflect.Struct:
-		dst.Set(src)
-		for i := range src.NumField() {
-			if dst.Field(i).CanSet() {
-				deepCopy(dst.Field(i), src.Field(i))
-			}
-		}
-	case reflect.Array:
-		for i := range src.Len() {
-			deepCopy(dst.Index(i), src.Index(i))
-		}
-	default:
-		dst.Set(src)
+	if c := copierOf(reflect.TypeFor[T]()); !c.flat {
+		c.fix(reflect.ValueOf(&v).Elem())
 	}
+	return v
 }

@@ -128,31 +128,32 @@ func oneSubmitted(first, then *modelcheck.World) bool {
 // under the rule that marks the task, the task's state in each named; the
 // declared exception excuses the first-wins pair.
 func TestOrderIndependence(t *testing.T) {
-	modelcheck.Run(t, orderFlow{}.scenario(t))
+	pinned(t, modelcheck.Run(t, orderFlow{}.scenario(t)), counts{18, 24, 6})
 
 	u1, u2 := string(toyUnits[0].id), string(toyUnits[1].id)
-	orderFailure(t, orderFlow{firstWins: true},
+	pinned(t, orderFailure(t, orderFlow{firstWins: true},
 		"property 5: after the facts [u1 submits, u2 submits]",
 		"first unit "+u1+": in-review", "then unit "+u1+": implementing",
 		"first unit "+u2+": implementing", "then unit "+u2+": in-review",
 		"shortest trace, 5 steps:", "the world it differs from\nshortest trace, 5 steps:",
-	)
-	orderFailure(t, orderFlow{firstMarksTask: true},
+	), counts{16, 21, 5})
+	pinned(t, orderFailure(t, orderFlow{firstMarksTask: true},
 		"property 5: after the facts [u1 submits, u2 submits]",
 		"first task "+string(task)+": awaiting-units", "then task "+string(task)+": decomposing",
-	)
+	), counts{18, 24, 6})
 
-	modelcheck.Run(t, orderFlow{firstWins: true, excuse: oneSubmitted}.scenario(t))
+	pinned(t, modelcheck.Run(t, orderFlow{firstWins: true, excuse: oneSubmitted}.scenario(t)), counts{16, 22, 5})
 }
 
-// orderFailure runs c's scenario and requires one failure containing each of
-// want.
-func orderFailure(t *testing.T, c orderFlow, want ...string) {
+// orderFailure runs c's scenario, requires one failure containing each of
+// want and returns the statistics of the exploration.
+func orderFailure(t *testing.T, c orderFlow, want ...string) modelcheck.Stats {
 	t.Helper()
 	f := &failures{TB: t}
-	modelcheck.Run(f, c.scenario(t))
+	st := modelcheck.Run(f, c.scenario(t))
 	if len(f.errs) != 1 || slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(f.errs[0], w) }) {
 		t.Fatalf("reported %q, want one failure with each of %q", f.errs, want)
 	}
 	t.Log(f.errs[0])
+	return st
 }
