@@ -16,8 +16,9 @@ import (
 
 // TestResolverReads checks each read of the resolver against a snapshot and
 // recorded actions that hold what the router reads from the store and the
-// ports, and that a lookup they cannot answer is an error naming what it
-// looked for.
+// ports: Items leaves out the items they do not know, as the ledger does,
+// and any other lookup they cannot answer is an error naming what it looked
+// for.
 func TestResolverReads(t *testing.T) {
 	const (
 		work      ids.ItemID    = "0190a0b2-0000-7000-8000-0000000000c4"
@@ -72,7 +73,7 @@ func TestResolverReads(t *testing.T) {
 		read func() (any, error)
 		want any
 	}{
-		{"Items", func() (any, error) { return v.Items([]ids.ItemID{unit, work, task}) }, []port.ItemInfo{
+		{"Items", func() (any, error) { return v.Items([]ids.ItemID{unit, missing, work, task}) }, []port.ItemInfo{
 			info(unit, port.ItemKindUnit, "", task, unit, port.StatusStarted), info(work, port.ItemKindWorkItem, unit, task, unit, port.StatusStarted),
 			info(task, port.ItemKindTask, "", task, "", port.StatusRegistered),
 		}},
@@ -129,7 +130,6 @@ func TestResolverReads(t *testing.T) {
 	}
 
 	lookups := map[string]func() error{
-		"Items":         func() error { _, err := v.Items([]ids.ItemID{unit, missing}); return err },
 		"Origin":        func() error { _, err := v.Origin(missing); return err },
 		"OriginTasks":   func() error { _, err := v.OriginTasks(port.Origin{Report: missing}); return err },
 		"Pending":       func() error { _, err := v.Pending(missing); return err },
