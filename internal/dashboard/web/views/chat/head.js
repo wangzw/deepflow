@@ -46,7 +46,9 @@ function openHead(state, ctx, row, menu) {
 
 /**
  * The panel `chat-head`. `menu` is what follows the state in an open
- * conversation's header.
+ * conversation's header. Its signature holds what the header shows, so that
+ * activity in the conversation does not rebuild the header and the open
+ * confirmation in it.
  *
  * @param {import("../../lib/contract.js").State} state
  * @param {import("../../lib/contract.js").Ctx} ctx
@@ -57,10 +59,10 @@ export function headPanel(state, ctx, menu = NO_MENU) {
   const id = state.params.conversation;
   const row = (state.blocks.conversations?.conversations ?? []).find((r) => r.id === id);
   const creating = ctx.ui.get("chat.new", null) !== null;
-  const projects = state.blocks.projects?.projects ?? [];
+  const shown = row === undefined ? null : [row.title, scopeName(row.project, state, ctx), RUNNING.has(row.state)];
   return {
     key: "chat-head",
-    signature: signature([ctx.lang, id, row, projects, creating, state.params.project, menu.signature]),
+    signature: signature([ctx.lang, id, shown, creating, id === null ? state.params.project : null, menu.signature]),
     build: () => (id === null ? listHead(state, ctx, creating) : openHead(state, ctx, row, menu)),
   };
 }

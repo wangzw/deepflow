@@ -15,9 +15,13 @@ function timeMark(entry, ctx) {
   return ctx.time(node, entry.time, "ago");
 }
 
-function serverHTML(html) {
-  return insertServerHTML(el("div", { class: "chat-html" }), html);
+function serverHTML(entry) {
+  const node = insertServerHTML(el("div", { class: "chat-html" }), entry.html);
+  node.querySelectorAll("a").forEach((link, i) => link.setAttribute(ATTR.focusKey, `chat-link:${entry.no}:${i}`));
+  return node;
 }
+
+const linkKey = (entry) => `chat-link:${entry.no}`;
 
 function user(entry, ctx, names) {
   const from = entry.user.from_conversation;
@@ -31,7 +35,7 @@ function user(entry, ctx, names) {
 }
 
 function reply(entry, ctx) {
-  return [serverHTML(entry.html), el("p", { class: "chat-meta" }, timeMark(entry, ctx))];
+  return [serverHTML(entry), el("p", { class: "chat-meta" }, timeMark(entry, ctx))];
 }
 
 function control(entry, ctx) {
@@ -45,7 +49,7 @@ function control(entry, ctx) {
 function tell(entry, ctx) {
   const t = entry.tell;
   return el("p", { class: "chat-line" }, timeMark(entry, ctx),
-    el("span", { class: "chat-to" }, ctx.t("To"), " ", sessionLabel(t.session_label, t.session, ctx)),
+    el("span", { class: "chat-to" }, ctx.t("To"), " ", sessionLabel(t.session_label, t.session, ctx, linkKey(entry))),
     el("span", { class: ["chat-words", "chat-clamp"], title: entry.text }, entry.text),
     tellOutcome(t, ctx));
 }
@@ -53,9 +57,9 @@ function tell(entry, ctx) {
 function answer(entry, ctx) {
   const a = entry.answer;
   return [
-    el("p", { class: "chat-answer-head" }, sessionLabel(a.session_label, a.session, ctx), timeMark(entry, ctx)),
+    el("p", { class: "chat-answer-head" }, sessionLabel(a.session_label, a.session, ctx, linkKey(entry)), timeMark(entry, ctx)),
     a.question === "" ? null : el("blockquote", { class: "chat-question" }, a.question),
-    serverHTML(entry.html),
+    serverHTML(entry),
   ];
 }
 

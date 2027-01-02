@@ -3,7 +3,7 @@
 
 import { ATTR, signature } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
-import { moveFocus, scopeName, warnIcon } from "./labels.js";
+import { handFocus, moveFocus, scopeName, warnIcon } from "./labels.js";
 import { newKey } from "./outbox.js";
 import { rowUnseen } from "./seen.js";
 
@@ -44,10 +44,14 @@ export function openForm(state, ctx) {
 }
 
 async function create(ctx, form) {
+  if (ctx.ui.get(FORM, null)?.phase === "sending") {
+    return;
+  }
   ctx.ui.set(FORM, { ...form, phase: "sending" });
   const result = await ctx.api.create({ key: form.key, project: form.project });
   if (result.ok && typeof result.body?.id === "string") {
     ctx.ui.set(FORM, null);
+    handFocus("chat-create", "chat-back");
     ctx.navigate({ conversation: result.body.id });
     return;
   }
@@ -73,8 +77,16 @@ function scopeField(form, projects, state, ctx) {
     el("select", {
       class: "chat-scope",
       [ATTR.focusKey]: "chat-new-scope",
-      disabled: form.phase === "sending",
-      on: { change: (event) => ctx.ui.set(FORM, { project: event.target.value, key: newKey(), phase: null }) },
+      "aria-disabled": form.phase === "sending" ? "true" : "false",
+      on: {
+        change: (event) => {
+          if (form.phase === "sending") {
+            event.target.value = form.project;
+            return;
+          }
+          ctx.ui.set(FORM, { project: event.target.value, key: newKey(), phase: null });
+        },
+      },
     }, choices.map((c) => el("option", { value: c.id, selected: c.id === form.project }, c.name))));
 }
 
@@ -89,7 +101,7 @@ function newForm(form, projects, state, ctx) {
         type: "button",
         class: ["more", "chat-create"],
         [ATTR.focusKey]: "chat-create",
-        disabled: form.phase === "sending",
+        "aria-disabled": form.phase === "sending" ? "true" : "false",
         on: { click: () => create(ctx, form) },
       }, ctx.t("Create")),
       el("button", {

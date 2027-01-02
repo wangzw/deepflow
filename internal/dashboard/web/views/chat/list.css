@@ -127,3 +127,9 @@
     outline-color: Highlight;
   }
 }
+
+.chat-create[aria-disabled="true"],
+.chat-scope[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}

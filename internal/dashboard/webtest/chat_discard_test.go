@@ -101,6 +101,7 @@ func TestBrowserChatDiscard(t *testing.T) {
 
 	t.Run("running change replaces the dialog", func(t *testing.T) {
 		p := openChat(t, "snapshot.json", "en")
+		openDiscardDialog(p)
 		if n := p.Count(".chat-discard-extra"); n != 1 {
 			t.Fatalf("extra sentences = %d, want 1 while running", n)
 		}

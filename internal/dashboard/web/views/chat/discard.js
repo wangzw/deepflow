@@ -3,7 +3,7 @@
 
 import { el } from "../../lib/dom.js";
 import { ATTR } from "../../lib/contract.js";
-import { moveFocus, warnIcon } from "./labels.js";
+import { handFocus, moveFocus, warnIcon } from "./labels.js";
 import { draftKey, newKey, storeKey } from "./outbox.js";
 
 export const zh = {
@@ -32,6 +32,7 @@ async function discard(ctx, id) {
     ctx.local.set(draftKey(id), "");
     ctx.local.set(storeKey(id), []);
     ctx.ui.set(stateKey(id), null);
+    handFocus(MENU_KEY, "chat-new-open");
     ctx.navigate({ conversation: null });
     return;
   }
@@ -39,7 +40,11 @@ async function discard(ctx, id) {
 }
 
 function dialog(ctx, id, running) {
-  const node = el("dialog", { class: "chat-discard-dialog", "aria-labelledby": "chat-discard-text" },
+  const node = el("dialog", {
+    class: "chat-discard-dialog",
+    "aria-labelledby": "chat-discard-text",
+    on: { close: () => moveFocus(MENU_KEY) },
+  },
     el("p", { class: "chat-discard-text", id: "chat-discard-text" },
       ctx.t("Discard this conversation? It cannot be recovered. What the assistant has already done is not undone.")),
     running

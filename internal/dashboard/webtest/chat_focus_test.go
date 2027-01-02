@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 const bar = "body > aside "
@@ -47,9 +50,10 @@ func (s *Skeleton) wantFocus(what, selector string) {
 }
 
 // chatAPI answers the conversation routes the way the tests need: the earlier
-// entries of the fixture, and for a say or a discard the status of the call
-// with that number, 500 when not listed. A call listed in hold waits for the
-// channel to close before it answers.
+// entries of the fixture, and for a create, a say or a discard the status of
+// the call with that number, 500 when not listed. A create that succeeds
+// answers with conv-7. A call listed in hold waits for the channel to close
+// before it answers.
 type chatAPI struct {
 	earlier []byte
 	status  map[string]int
@@ -57,6 +61,8 @@ type chatAPI struct {
 	hold    map[string]chan struct{}
 	calls   map[string]*atomic.Int32
 }
+
+const conversationsPath = "/api/v1/conversations"
 
 func newChatAPI(t *testing.T) *chatAPI {
 	t.Helper()
@@ -71,7 +77,7 @@ func newChatAPI(t *testing.T) *chatAPI {
 		earlier: result.Body,
 		status:  map[string]int{},
 		hold:    map[string]chan struct{}{},
-		calls:   map[string]*atomic.Int32{"say": {}, "discard": {}},
+		calls:   map[string]*atomic.Int32{"say": {}, "discard": {}, "create": {}},
 	}
 }
 
@@ -82,6 +88,8 @@ func (a *chatAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet:
 		_, _ = w.Write(a.earlier)
 		return
+	case r.Method == http.MethodPost && r.URL.Path == conversationsPath:
+		op = "create"
 	case strings.HasSuffix(r.URL.Path, "/discard"):
 		op = "discard"
 	case strings.HasSuffix(r.URL.Path, "/messages"):
@@ -102,6 +110,10 @@ func (a *chatAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(code)
 	if code >= 400 && a.problem != "" {
 		_, _ = fmt.Fprintf(w, `{"type": %q}`, a.problem)
+		return
+	}
+	if op == "create" {
+		_, _ = w.Write([]byte(`{"id": "conv-7"}`))
 		return
 	}
 	_, _ = w.Write([]byte(`{}`))
@@ -193,5 +205,107 @@ func TestBrowserChatFocusSurvivesPushes(t *testing.T) {
 		s.wantFocus("the Retry button of the discard that went away", ".chat-menu summary")
 		close(release)
 		s.Wait(`document.querySelector(".chat-discard-retry") !== null`)
+	})
+}
+
+// waitFocus waits until the focus is on an element matching selector and
+// fails the test when it is not.
+func (s *Skeleton) waitFocus(what, selector string) {
+	s.page.t.Helper()
+	s.Wait(fmt.Sprintf(`document.activeElement?.matches(%s) === true`, jsString(selector)))
+	s.wantFocus(what, selector)
+}
+
+// modalOpen reports whether a dialog of the page is shown as a modal.
+func (s *Skeleton) modalOpen() bool {
+	s.page.t.Helper()
+	var open bool
+	s.Eval(`[...document.querySelectorAll("dialog")].some((d) => d.matches(":modal"))`, &open)
+	return open
+}
+
+// seenAt is true once the bar has marked conv-7 seen at 10:31, which it does
+// when it builds the timeline for the update of that time.
+const seenAt = `JSON.parse(localStorage.getItem("deepflow.chat.seen:conv-7")) === "2027-01-01T10:31:00Z"`
+
+// TestBrowserChatDiscardDialogSurvivesPushes checks, on the real page, that
+// the open confirmation stays while the conversation has activity, and is
+// replaced only when whether the assistant is running changes.
+func TestBrowserChatDiscardDialogSurvivesPushes(t *testing.T) {
+	t.Run("activity", func(t *testing.T) {
+		s := openBarOn(t, "conversation=conv-7", "snapshot.json", ".chat-menu summary", nil)
+		s.Click(".chat-menu summary")
+		s.Click(".chat-discard-open")
+		if !s.modalOpen() {
+			t.Fatal("the dialog is not open after the menu item was taken")
+		}
+		s.Stream.Send("chat/update-active.json")
+		s.Wait(seenAt)
+		if !s.modalOpen() {
+			t.Error("the dialog was closed by an update that changed the conversation's activity time only")
+		}
+		if n := s.Count(".chat-discard-extra"); n != 1 {
+			t.Errorf("extra sentences = %d, want 1 while the assistant runs", n)
+		}
+	})
+
+	t.Run("running changes", func(t *testing.T) {
+		s := openBarOn(t, "conversation=conv-7", "snapshot.json", ".chat-menu summary", nil)
+		s.Click(".chat-menu summary")
+		s.Click(".chat-discard-open")
+		s.Stream.Send("chat/update-stopped-limit.json")
+		s.Wait(`document.querySelector(".chat-head-state") === null`)
+		if n := s.Count(".chat-discard-extra"); n != 0 {
+			t.Errorf("extra sentences = %d after the assistant stopped, want 0", n)
+		}
+		if n := s.Count("dialog"); n != 1 {
+			t.Errorf("dialogs = %d, want 1", n)
+		}
+	})
+}
+
+// TestBrowserChatFocusAfterChanges checks, on the real page, where the focus
+// goes when the control it was on goes away for a reason other than a push.
+func TestBrowserChatFocusAfterChanges(t *testing.T) {
+	const row = `.chat-list-item[data-key="conv-7"] .chat-row`
+
+	t.Run("dialog cancelled", func(t *testing.T) {
+		s := openBarOn(t, "conversation=conv-7", "snapshot.json", ".chat-menu summary", nil)
+		s.Click(".chat-menu summary")
+		s.Click(".chat-discard-open")
+		s.Click(".chat-discard-cancel")
+		s.waitFocus("the menu button after Cancel", ".chat-menu summary")
+	})
+
+	t.Run("dialog escaped", func(t *testing.T) {
+		s := openBarOn(t, "conversation=conv-7", "snapshot.json", ".chat-menu summary", nil)
+		s.Click(".chat-menu summary")
+		s.Click(".chat-discard-open")
+		s.page.do(chromedp.KeyEvent(kb.Escape))
+		s.waitFocus("the menu button after Escape", ".chat-menu summary")
+	})
+
+	t.Run("discard confirmed", func(t *testing.T) {
+		api := newChatAPI(t)
+		api.status["discard1"] = http.StatusOK
+		s := openBarOn(t, "", "snapshot.json", row, api)
+		s.Click(row)
+		s.Stream.Send("snapshot.json")
+		s.Wait(`document.querySelector(".chat-menu summary") !== null`)
+		s.Click(".chat-menu summary")
+		s.Click(".chat-discard-open")
+		s.Click(".chat-discard-confirm")
+		s.Wait(`document.querySelector(".chat-new-open") !== null`)
+		s.waitFocus("the New button of the list after the discard", ".chat-new-open")
+	})
+
+	t.Run("create succeeded", func(t *testing.T) {
+		api := newChatAPI(t)
+		api.status["create1"] = http.StatusOK
+		s := openBarOn(t, "", "chat/snapshot-list.json", ".chat-new-open", api)
+		s.Click(".chat-new-open")
+		s.Click(".chat-create")
+		s.Wait(`document.querySelector(".chat-back") !== null`)
+		s.waitFocus("the back button of the conversation after the create", ".chat-back")
 	})
 }

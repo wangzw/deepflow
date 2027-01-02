@@ -317,6 +317,60 @@ func TestBrowserChatNewConversation(t *testing.T) {
 		noViolations(t, p)
 	})
 
+	t.Run("sending keeps the controls", func(t *testing.T) {
+		p := openChat(t, "chat/snapshot-list.json", "en")
+		p.SetAPI("create", sayResult(t, createOK))
+		p.Click(openNewForm)
+		// Two clicks in one task, then what the form looks like while the
+		// request is out, then a change of the scope at that time.
+		var sending struct {
+			Create, Scope struct {
+				Disabled bool
+				Aria     *string
+			}
+		}
+		p.eval(`(async () => {
+  const create = document.querySelector(".chat-create");
+  const seen = new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      const of = (node) => ({ Disabled: node.disabled, Aria: node.getAttribute("aria-disabled") });
+      const result = { Create: of(document.querySelector(".chat-create")), Scope: of(document.querySelector(".chat-scope")) };
+      const select = document.querySelector(".chat-scope");
+      select.value = "project-b";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      resolve(result);
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  create.click();
+  create.click();
+  return await seen;
+})()`, &sending)
+		for name, c := range map[string]struct {
+			Disabled bool
+			Aria     *string
+		}{"Create": sending.Create, "scope": sending.Scope} {
+			if c.Disabled {
+				t.Errorf("%s has the disabled attribute while sending, which drops the keyboard focus", name)
+			}
+			if c.Aria == nil || *c.Aria != "true" {
+				t.Errorf("aria-disabled of %s while sending = %v, want true", name, c.Aria)
+			}
+		}
+		if n := len(createCalls(t, p)); n != 1 {
+			t.Errorf("api.create calls after a double click = %d, want 1", n)
+		}
+		for _, args := range callsNamed(p, "ui.set") {
+			var key string
+			var form struct{ Project string }
+			if len(args) == 2 && json.Unmarshal(args[0], &key) == nil && key == "chat.new" && json.Unmarshal(args[1], &form) == nil && form.Project == "project-b" {
+				t.Error("the scope was changed while the request was out")
+			}
+		}
+		noViolations(t, p)
+	})
+
 	t.Run("global scope", func(t *testing.T) {
 		p := openChat(t, "snapshot-all.json", "en")
 		stubKeys(p)

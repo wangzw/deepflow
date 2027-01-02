@@ -1,0 +1,23 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 18,
+      "kind": "user",
+      "time": "2027-01-01T10:47:00Z",
+      "settled": false,
+      "text": "Is anyone there?",
+      "html": "",
+      "user": {
+        "key": "k-3",
+        "delivery": "teleported",
+        "from_conversation": ""
+      },
+      "reply": null,
+      "control": null,
+      "tell": null,
+      "answer": null
+    }
+  }
+}

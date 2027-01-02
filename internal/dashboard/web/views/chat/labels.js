@@ -12,6 +12,7 @@ export const zh = {
   "assistant": "助理会话",
   "other session": "其他会话",
   "unknown session": "未知会话",
+  "Unknown": "未知",
   "Global": "全局",
   "task": "任务",
   "unit": "单元",
@@ -50,10 +51,10 @@ function linkTarget(url) {
   }
 }
 
-function issue(item) {
+function issue(item, key) {
   const text = item.issue === null || item.issue.text === "" ? item.id : item.issue.text;
   const href = item.issue === null ? null : linkTarget(item.issue.url);
-  return href === null ? text : el("a", { href, rel: "noopener noreferrer" }, text);
+  return href === null ? text : el("a", { href, rel: "noopener noreferrer", [ATTR.focusKey]: key }, text);
 }
 
 /**
@@ -62,10 +63,11 @@ function issue(item) {
  *
  * @param {object} item ItemLabel JSON.
  * @param {import("../../lib/contract.js").Ctx} ctx
+ * @param {string} key The focus key of the link, when there is one.
  * @returns {Array<Node|string|null>}
  */
-export function itemLabel(item, ctx) {
-  return [item.kind === "unit" ? ctx.t("unit") : ctx.t("task"), " ", issue(item), item.title === "" ? null : " " + item.title];
+export function itemLabel(item, ctx, key) {
+  return [item.kind === "unit" ? ctx.t("unit") : ctx.t("task"), " ", issue(item, key), item.title === "" ? null : " " + item.title];
 }
 
 /**
@@ -75,14 +77,15 @@ export function itemLabel(item, ctx) {
  * @param {object|null} label SessionLabel JSON.
  * @param {string} session
  * @param {import("../../lib/contract.js").Ctx} ctx
+ * @param {string} key The focus key of the link of the task or unit, when there is one.
  * @returns {HTMLElement}
  */
-export function sessionLabel(label, session, ctx) {
+export function sessionLabel(label, session, ctx, key) {
   if (label === null) {
     return el("span", { class: "chat-session" }, session === "" ? ctx.t("unknown session") : session);
   }
   const kind = (Object.hasOwn(KINDS, label.kind) ? KINDS[label.kind] : KINDS.other)(ctx.t);
-  return el("span", { class: "chat-session" }, kind, label.item === null ? null : [" · ", itemLabel(label.item, ctx)]);
+  return el("span", { class: "chat-session" }, kind, label.item === null ? null : [" · ", itemLabel(label.item, ctx, key)]);
 }
 
 /**
@@ -114,7 +117,22 @@ export function deliveryText(delivery, ctx) {
     case "next-reply":
       return ctx.t("Handled at the next reply");
     default:
-      return delivery;
+      return ctx.t("Unknown");
+  }
+}
+
+/**
+ * Relabels the control that has the focus with `to` when its key is `from`,
+ * for a control that is about to go away while the page changes to one where
+ * the control with `to` will be: the page restores the focus by key.
+ *
+ * @param {string} from
+ * @param {string} to
+ */
+export function handFocus(from, to) {
+  const active = document.activeElement;
+  if (active?.getAttribute(ATTR.focusKey) === from) {
+    active.setAttribute(ATTR.focusKey, to);
   }
 }
 
@@ -163,7 +181,7 @@ export function controlOutcome(control, ctx) {
  * @returns {HTMLElement}
  */
 export function tellOutcome(tell, ctx) {
-  let text = tell.outcome;
+  let text = ctx.t("Unknown");
   if (tell.outcome === "delivered") {
     text = ctx.t("Delivered");
   } else if (tell.outcome === "handed-to-engine") {

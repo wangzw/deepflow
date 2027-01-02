@@ -1,0 +1,25 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 19,
+      "kind": "tell",
+      "time": "2027-01-01T10:48:00Z",
+      "settled": true,
+      "text": "Please check the export.",
+      "html": "",
+      "user": null,
+      "reply": null,
+      "control": null,
+      "tell": {
+        "key": "t-0005",
+        "session": "sess-3",
+        "session_label": null,
+        "outcome": "vanished",
+        "reason": ""
+      },
+      "answer": null
+    }
+  }
+}

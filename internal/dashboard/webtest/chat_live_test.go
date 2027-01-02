@@ -13,6 +13,20 @@ const (
 	liveResume = ".chat-live-resume"
 )
 
+// panelSignatures returns the signature of every panel the view gives for the
+// state the page holds, as the view computes them for a ctx that keeps no
+// interface state and no stored value.
+func panelSignatures(p *Page) map[string]string {
+	p.t.Helper()
+	var sigs map[string]string
+	p.eval(`(async () => {
+  const view = (await import(new URL(new URLSearchParams(location.search).get("view"), location.href).href)).default;
+  const ctx = { lang: "en", t: (text) => text, ui: { get: (key, fallback) => fallback }, local: { get: () => undefined } };
+  return Object.fromEntries(view.panels(__webtest.state, ctx).map((panel) => [panel.key, panel.signature]));
+})()`, &sigs)
+	return sigs
+}
+
 // TestBrowserChatSendAndReplace follows one exchange: the live reply grows,
 // the user's words are shown and then confirmed, and the formal reply takes
 // the place of the live one.
@@ -126,6 +140,35 @@ func TestBrowserChatStatus(t *testing.T) {
 			}
 			noViolations(t, p)
 		}
+	})
+
+	t.Run("stop not known", func(t *testing.T) {
+		for _, c := range []struct{ fixture, lang, want string }{
+			{"chat/update-stopped-null.json", "en", "The assistant stopped."},
+			{"chat/update-stopped-unknown.json", "en", "The assistant stopped."},
+			{"chat/update-stopped-null.json", "zh", "助理会话已停止。"},
+			{"chat/update-stopped-unknown.json", "zh", "助理会话已停止。"},
+		} {
+			p := openChat(t, "snapshot.json", c.lang)
+			p.Apply(c.fixture)
+			wantText(t, p, ".chat-live-reason", c.want)
+			wantText(t, p, ".chat-sr", c.want)
+			noViolations(t, p)
+		}
+	})
+
+	t.Run("a reply keeps the signature", func(t *testing.T) {
+		p := openChat(t, "snapshot.json", "en")
+		before := panelSignatures(p)
+		p.Apply("reply.json")
+		wantText(t, p, liveText, "Unit 12 is paused; it is running again now.")
+		after := panelSignatures(p)
+		for key, sig := range before {
+			if after[key] != sig {
+				t.Errorf("signature of panel %s changed when a reply reached the live text: %q, then %q", key, sig, after[key])
+			}
+		}
+		noViolations(t, p)
 	})
 
 	t.Run("limit button", func(t *testing.T) {

@@ -125,6 +125,49 @@ func TestBrowserChatEntries(t *testing.T) {
 		noViolations(t, p)
 	})
 
+	t.Run("link with a script address", func(t *testing.T) {
+		p := openChat(t, "snapshot.json", "en")
+		p.Apply("chat/message-tell-javascript-link.json")
+		wantText(t, p, `[data-key="17"] .chat-to`, "To architect · task #15 Fix the export")
+		if n := p.Count(`[data-key="17"] a`); n != 0 {
+			t.Errorf("links in the entry = %d, want none for a javascript: address", n)
+		}
+		var pwned *string
+		p.eval(`globalThis.__pwned ?? null`, &pwned)
+		if pwned != nil {
+			t.Errorf("the address ran script: __pwned = %q", *pwned)
+		}
+		noViolations(t, p)
+	})
+
+	t.Run("links can keep the focus", func(t *testing.T) {
+		p := openChat(t, "snapshot.json", "en")
+		var got struct{ Links, Keyed, Distinct int }
+		p.eval(`(() => {
+  const links = [...document.querySelectorAll(".chat-entries a")];
+  const keys = links.map((a) => a.getAttribute("data-focus-key")).filter((k) => k !== null && k !== "");
+  return { Links: links.length, Keyed: keys.length, Distinct: new Set(keys).size };
+})()`, &got)
+		if got.Links == 0 {
+			t.Fatal("the snapshot shows no link in an entry")
+		}
+		if got.Keyed != got.Links || got.Distinct != got.Links {
+			t.Errorf("links = %d, with a focus key = %d, distinct keys = %d, want every link with its own key", got.Links, got.Keyed, got.Distinct)
+		}
+		noViolations(t, p)
+	})
+
+	t.Run("unknown vocabulary", func(t *testing.T) {
+		for lang, want := range map[string]string{"en": "Unknown", "zh": "未知"} {
+			p := openChat(t, "snapshot.json", lang)
+			p.Apply("chat/message-user-unknown-delivery.json")
+			p.Apply("chat/message-tell-unknown-outcome.json")
+			wantText(t, p, `[data-key="18"] .chat-delivery`, want)
+			wantText(t, p, `[data-key="19"] .chat-outcome`, want)
+			noViolations(t, p)
+		}
+	})
+
 	t.Run("absent parts", func(t *testing.T) {
 		p := openChat(t, "snapshot.json", "en")
 		for _, f := range []string{"tell-unresolved", "tell-ended", "control-pending", "control-no-reason", "answer-plain", "user-next-reply"} {
@@ -312,7 +355,7 @@ func TestBrowserChatEarlierAndSeen(t *testing.T) {
 		p := openChat(t, "chat/snapshot-earlier.json", "en")
 		p.Click(earlierButton)
 		wantText(t, p, ".chat-earlier-error", "The earlier entries could not be loaded. Try again.")
-		if n := p.Count(earlierButton + ":not([disabled])"); n != 1 {
+		if n := p.Count(earlierButton + `[aria-disabled="false"]`); n != 1 {
 			t.Errorf("usable earlier buttons after a failure = %d, want 1", n)
 		}
 		if n := p.Count(".chat-entry"); n != 8 {
@@ -325,6 +368,33 @@ func TestBrowserChatEarlierAndSeen(t *testing.T) {
 		}
 		if n := p.Count(".chat-entry"); n != 10 {
 			t.Errorf("entries after the retry = %d, want 10", n)
+		}
+		noViolations(t, p)
+	})
+
+	t.Run("double click", func(t *testing.T) {
+		p := openChat(t, "chat/snapshot-earlier.json", "en")
+		p.SetAPI("earlier", earlierResult(t, true))
+		// Two clicks in one task, then the button as it is while the fetch is out.
+		var aria *string
+		p.eval(`(async () => {
+  const button = document.querySelector(".chat-earlier button");
+  const seen = new Promise((resolve) => {
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      resolve(document.querySelector(".chat-earlier button")?.getAttribute("aria-disabled") ?? null);
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  button.click();
+  button.click();
+  return await seen;
+})()`, &aria)
+		if aria == nil || *aria != "true" {
+			t.Errorf("aria-disabled of the button while loading = %v, want true", aria)
+		}
+		if calls := callsNamed(p, "api.earlier"); len(calls) != 1 {
+			t.Errorf("api.earlier calls after a double click = %d, want 1", len(calls))
 		}
 		noViolations(t, p)
 	})

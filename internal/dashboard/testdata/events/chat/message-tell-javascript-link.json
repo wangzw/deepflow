@@ -1,0 +1,29 @@
+{
+  "event": "message",
+  "data": {
+    "conversation": "conv-7",
+    "entry": {
+      "no": 17,
+      "kind": "tell",
+      "time": "2027-01-01T10:46:00Z",
+      "settled": true,
+      "text": "Look at the export.",
+      "html": "",
+      "user": null,
+      "reply": null,
+      "control": null,
+      "tell": {
+        "key": "t-0004",
+        "session": "sess-8",
+        "session_label": {
+          "id": "sess-8",
+          "kind": "architect",
+          "item": {"id": "15", "kind": "task", "project": "project-a", "issue": {"text": "#15", "url": "javascript:globalThis.__pwned = 'link'"}, "title": "Fix the export"}
+        },
+        "outcome": "delivered",
+        "reason": ""
+      },
+      "answer": null
+    }
+  }
+}
