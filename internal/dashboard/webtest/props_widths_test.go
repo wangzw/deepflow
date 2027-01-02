@@ -166,11 +166,23 @@ func TestBrowserPropertyNarrowWidths(t *testing.T) {
 	}
 }
 
-// propsHeaderSpill lists each element of the header with visible overflow
-// whose content is wider than it, as its tag and classes.
-const propsHeaderSpill = `[...document.querySelectorAll("#header *")].filter((e) =>
-  e.clientWidth > 0 && getComputedStyle(e).overflowX === "visible" && e.scrollWidth > e.clientWidth + 1).map((e) =>
-  e.tagName.toLowerCase() + [...e.classList].map((c) => "." + c).join(""))`
+// propsHeaderSpill lists each element in the header with visible overflow
+// whose content is wider than it, with the two widths, and each part of the
+// header whose right edge passes the header's content edge, with by how much;
+// an element is named by its tag and classes.
+const propsHeaderSpill = `(() => {
+  const header = document.getElementById("header");
+  const style = getComputedStyle(header);
+  const edge = header.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+  const name = (e) => e.tagName.toLowerCase() + [...e.classList].map((c) => "." + c).join("");
+  return [
+    ...[...header.querySelectorAll("*")].filter((e) =>
+      e.clientWidth > 0 && getComputedStyle(e).overflowX === "visible" && e.scrollWidth > e.clientWidth + 1).map((e) =>
+      name(e) + " " + e.scrollWidth + " wide in " + e.clientWidth),
+    ...[...header.children].filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) =>
+      name(e) + " " + Math.round(e.getBoundingClientRect().right - edge) + " px past the header's content edge"),
+  ];
+})()`
 
 // propsHeaderCut lists each element of the header that cuts its content and
 // carries no title, as its tag and classes.
@@ -178,21 +190,21 @@ const propsHeaderCut = `[...document.querySelectorAll("#header *")].filter((e) =
   e.clientWidth > 0 && getComputedStyle(e).overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 &&
   (e.getAttribute("title") ?? "") === "").map((e) => e.tagName.toLowerCase() + [...e.classList].map((c) => "." + c).join(""))`
 
-// TestBrowserPropertyHeaderOneRow checks that in windows 1440 and 1024 px
-// wide, with the conversation bar open on the current view, a long project
-// name, as the name of the only project and in the project switch of two,
-// and then also the notice of a lost connection, let the page and every part
-// of the header stay within their width, put a title on every part that cuts
-// its text, and leave the top of the bar below the header however far the
-// page scrolls.
-func TestBrowserPropertyHeaderOneRow(t *testing.T) {
+// TestBrowserPropertyHeaderFits checks that at each window width of
+// propsWidths, with the conversation bar open on the current view, a long
+// project name, as the name of the only project and in the project switch of
+// two, then also the notice of a lost connection, and the notice with the
+// fixture's own short names, let the page, the header and every part of it
+// stay within their width, put a title on every part that cuts its text, and
+// leave the top of the bar below the header however far the page scrolls.
+func TestBrowserPropertyHeaderFits(t *testing.T) {
 	fixtures := propsFixtures(t)
-	r := openProps(t, "en")
 	busy := propsFixtureAt(t, fixtures, "now/snapshot-busy.json")
+	now := propsEntryNamed(t, "now")
 	long := strings.TrimSpace(strings.Repeat("A project with a long name ", 4))
-	measure := func() {
+	measure := func(r *propsRig) {
 		t.Helper()
-		for _, w := range []int64{1440, 1024} {
+		for _, w := range propsWidths {
 			r.s.Resize(w, propsHeight)
 			var found propsWidthFound
 			r.s.Eval(propsWidthScan, &found)
@@ -207,7 +219,7 @@ func TestBrowserPropertyHeaderOneRow(t *testing.T) {
 					r.at, w, found.Header, found.Covered)
 			}
 			if len(spill) > 0 {
-				t.Errorf("en, %s, at %d: content spills out of the header's %s", r.at, w, strings.Join(spill, ", "))
+				t.Errorf("en, %s, at %d: content spills out of the header or its parts: %s", r.at, w, strings.Join(spill, ", "))
 			}
 			if len(cut) > 0 {
 				t.Errorf("en, %s, at %d: the header's %s cut their text and carry no title", r.at, w, strings.Join(cut, ", "))
@@ -216,6 +228,15 @@ func TestBrowserPropertyHeaderOneRow(t *testing.T) {
 		r.s.Resize(propsWidths[0], propsHeight)
 		r.violations()
 	}
+	lose := func(r *propsRig) {
+		t.Helper()
+		r.at += ", the connection lost"
+		r.s.Stream.Refuse(1000, 503)
+		r.s.Stream.Drop()
+		r.s.Wait(`document.querySelector("body > header .pill-warn") !== null`)
+		measure(r)
+	}
+	r := openProps(t, "en")
 	for _, c := range []struct {
 		what  string
 		count int
@@ -234,13 +255,18 @@ func TestBrowserPropertyHeaderOneRow(t *testing.T) {
 		r.s.Eval(`void (__props.sent = __props.blocks)`, nil)
 		r.s.Stream.SendEvent("snapshot", data)
 		r.settle()
-		r.enter(propsEntryNamed(t, "now"))
+		r.enter(now)
 		r.openBar()
-		measure()
+		measure(r)
 	}
-	r.at += ", the connection lost"
-	r.s.Stream.Refuse(1000, 503)
-	r.s.Stream.Drop()
-	r.s.Wait(`document.querySelector("body > header .pill-warn") !== null`)
-	measure()
+	lose(r)
+	// The page would reconnect only at its next retry, so the notice with
+	// the fixture's own names has a page of its own.
+	own := openProps(t, "en")
+	own.at = "now with " + busy.path
+	own.follow(busy)
+	own.push(busy)
+	own.enter(now)
+	own.openBar()
+	lose(own)
 }
