@@ -87,16 +87,16 @@ func toExternalValue[P, E ~string](e externalEnum[P, E], p P) (E, error) {
 // value the port has no counterpart for.
 type externalConv struct{ err error }
 
-func (c *externalConv) fail(name, value string) {
+func (c *externalConv) fail(name string) {
 	if c.err == nil {
-		c.err = fmt.Errorf("flow external adapter: external returned an unknown %s %q", name, value)
+		c.err = errors.New("flow external adapter: external returned an unknown " + name)
 	}
 }
 
 func toPortExternalValue[P, E ~string](c *externalConv, e externalEnum[P, E], x E) P {
 	p, ok := e.toPort[x]
 	if !ok {
-		c.fail(e.name, string(x))
+		c.fail(e.name)
 	}
 	return p
 }

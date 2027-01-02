@@ -103,16 +103,16 @@ func toExecValue[P, E ~string](e execEnum[P, E], p P) (E, error) {
 // the port has no counterpart for.
 type execConv struct{ err error }
 
-func (c *execConv) fail(name, value string) {
+func (c *execConv) fail(name string) {
 	if c.err == nil {
-		c.err = fmt.Errorf("flow exec adapter: exec returned an unknown %s %q", name, value)
+		c.err = errors.New("flow exec adapter: exec returned an unknown " + name)
 	}
 }
 
 func toPortExecValue[P, E ~string](c *execConv, e execEnum[P, E], x E) P {
 	p, ok := e.toPort[x]
 	if !ok {
-		c.fail(e.name, string(x))
+		c.fail(e.name)
 	}
 	return p
 }

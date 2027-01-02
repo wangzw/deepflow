@@ -531,8 +531,8 @@ func TestTrainErrorsMap(t *testing.T) {
 }
 
 // TestTrainUnknownOutcome checks that an outcome train returns outside the
-// port's vocabulary fails the call, naming the value, with no result and
-// neither a rejection nor an invalid request.
+// port's vocabulary fails the call, naming only the category, with no result
+// and neither a rejection nor an invalid request.
 func TestTrainUnknownOutcome(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -546,12 +546,13 @@ func TestTrainUnknownOutcome(t *testing.T) {
 	project, unit := ids.New[ids.ProjectID](), ids.New[ids.ItemID]()
 	res, err := tr.Submit(ctx, port.SubmitRequest{Project: project, Unit: unit, Priority: port.PriorityNormal})
 	checkTrainErr(t, "Submit answered queued", err, nil)
-	if res != (port.SubmitResult{}) || err == nil || !strings.Contains(err.Error(), `"queued"`) {
-		t.Errorf("Submit answered queued = %+v, %v; want no result and an error naming it", res, err)
+	const want = "flow train adapter: train returned an unknown train outcome"
+	if res != (port.SubmitResult{}) || err == nil || err.Error() != want {
+		t.Errorf("Submit answered queued = %+v, %v; want no result and %q", res, err, want)
 	}
 	out, err := tr.Hold(ctx, project, unit)
 	checkTrainErr(t, "Hold answered deferred", err, nil)
-	if out != "" || err == nil || !strings.Contains(err.Error(), `"deferred"`) {
-		t.Errorf("Hold answered deferred = %q, %v; want no outcome and an error naming it", out, err)
+	if out != "" || err == nil || err.Error() != want {
+		t.Errorf("Hold answered deferred = %q, %v; want no outcome and %q", out, err, want)
 	}
 }

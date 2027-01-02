@@ -324,7 +324,8 @@ func TestTrainEventsNoAliasAndEmpty(t *testing.T) {
 }
 
 // TestTrainEventsUnknownValues checks that an event the port cannot describe
-// fails the read with no events, and that the error text holds no train text.
+// fails the read with no events, and that the error text names only the
+// category, with no train text or value.
 func TestTrainEventsUnknownValues(t *testing.T) {
 	t.Parallel()
 	project := ids.New[ids.ProjectID]()
@@ -342,6 +343,13 @@ func TestTrainEventsUnknownValues(t *testing.T) {
 		"sandbox cause":      {Project: project, Seq: 2, Kind: train.EventSandboxUnusable, Payload: train.SandboxUnusablePayload{Cause: "odd"}},
 		"evidence in waiver": {Project: project, Seq: 2, Kind: train.EventLanded, Payload: train.LandedPayload{Waiver: &train.Waiver{Evidence: train.Evidence{FailedChecks: []train.FailedCheck{{Class: "odd"}}}}}},
 	}
+	categories := map[string]string{
+		"event kind": "train event kind", "no payload": "payload for the event kind",
+		"payload of a kind": "payload for the event kind", "report event kind": "report kind",
+		"yield cause": "yield cause", "void reason": "void reason", "void next": "entry next",
+		"report reason": "report reason", "failure class": "failure class", "sandbox cause": "sandbox cause",
+		"evidence in waiver": "failure class",
+	}
 	for name, bad := range cases {
 		t.Run(name, func(t *testing.T) {
 			fake := &traintest.Fake{ReadEventsFunc: func(context.Context, *gorm.DB, ids.ProjectID, int64, int) ([]train.Event, error) {
@@ -351,8 +359,8 @@ func TestTrainEventsUnknownValues(t *testing.T) {
 			if err == nil || got != nil {
 				t.Fatalf("Events = %+v, %v; want no events and an error", got, err)
 			}
-			if strings.Contains(err.Error(), "train: ") {
-				t.Errorf("error text %q holds text of train", err)
+			if want := "flow train adapter: train returned an unknown " + categories[name]; err.Error() != want {
+				t.Errorf("error text %q, want %q naming only the category", err, want)
 			}
 		})
 	}
@@ -441,8 +449,9 @@ func TestTrainEntry(t *testing.T) {
 		t.Errorf("Entry without an open report = %+v, %v; want %+v", got, err, want)
 	}
 	detail.State = "odd"
-	if got, err := tr.Entry(t.Context(), nil, project, unit); err == nil || got != (port.TrainEntry{}) {
-		t.Errorf("Entry in an unknown state = %+v, %v; want an error", got, err)
+	if got, err := tr.Entry(t.Context(), nil, project, unit); err == nil || got != (port.TrainEntry{}) ||
+		err.Error() != "flow train adapter: train returned an unknown entry state" {
+		t.Errorf("Entry in an unknown state = %+v, %v; want an error naming only the category", got, err)
 	}
 	checkTrainCalls(t, fake,
 		traintest.Call{Method: "Entry", Args: []any{project, unit}},

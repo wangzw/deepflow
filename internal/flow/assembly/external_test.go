@@ -599,6 +599,9 @@ func (s externalScripted) Changes(context.Context, *gorm.DB, ids.ProjectID, int6
 
 func TestExternalUnknownValues(t *testing.T) {
 	ok := external.Change{Number: 1, Kind: external.ChangeTokenRestored, At: externalAt}
+	categories := map[string]string{
+		"kind": "change kind", "empty kind": "change kind", "close reason": "close reason", "token failure": "token failure",
+	}
 	for name, bad := range map[string]external.Change{
 		"kind":          {Number: 2, Kind: "moved-sideways"},
 		"empty kind":    {Number: 2},
@@ -617,8 +620,8 @@ func TestExternalUnknownValues(t *testing.T) {
 				t.Errorf("unknown %s: error %v matches %v", name, err, e)
 			}
 		}
-		if !strings.HasPrefix(err.Error(), "flow external adapter: external returned an unknown ") {
-			t.Errorf("unknown %s: error text %q", name, err)
+		if want := "flow external adapter: external returned an unknown " + categories[name]; err.Error() != want {
+			t.Errorf("unknown %s: error text %q, want %q naming only the category", name, err, want)
 		}
 	}
 }

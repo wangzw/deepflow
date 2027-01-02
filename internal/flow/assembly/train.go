@@ -70,16 +70,16 @@ func toTrainValue[P, T ~string](e trainEnum[P, T], p P) (T, error) {
 // the port has no counterpart for.
 type trainConv struct{ err error }
 
-func (c *trainConv) fail(name, value string) {
+func (c *trainConv) fail(name string) {
 	if c.err == nil {
-		c.err = fmt.Errorf("flow train adapter: train returned an unknown %s %q", name, value)
+		c.err = errors.New("flow train adapter: train returned an unknown " + name)
 	}
 }
 
 func toPortTrainValue[P, T ~string](c *trainConv, e trainEnum[P, T], t T) P {
 	p, ok := e.toPort[t]
 	if !ok {
-		c.fail(e.name, string(t))
+		c.fail(e.name)
 	}
 	return p
 }

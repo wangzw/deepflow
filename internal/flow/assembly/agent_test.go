@@ -709,7 +709,7 @@ func (o agentOdd) Session(ctx context.Context, tx *gorm.DB, id ids.SessionID) (a
 }
 
 // TestAgentUnknownValues checks that a value agent returns outside the
-// port's vocabulary fails the call, naming the value, with no result.
+// port's vocabulary fails the call, naming only the category, with no result.
 func TestAgentUnknownValues(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -724,12 +724,13 @@ func TestAgentUnknownValues(t *testing.T) {
 	}
 	d, err := a.Send(ctx, s.Run, "m-1", "hello")
 	checkAgentErr(t, "Send answered queued", err, nil)
-	if d != "" || err == nil || !strings.Contains(err.Error(), `"queued"`) {
-		t.Errorf("Send answered queued = %q, %v; want no delivery and an error naming it", d, err)
+	if d != "" || err == nil || err.Error() != "flow agent adapter: agent returned an unknown delivery" {
+		t.Errorf("Send answered queued = %q, %v; want no delivery and an error naming only the category", d, err)
 	}
 	info, err := a.Session(ctx, nil, s.Session)
 	checkAgentErr(t, "Session in state paused", err, nil)
-	if !reflect.DeepEqual(info, port.SessionInfo{}) || err == nil || !strings.Contains(err.Error(), `"paused"`) {
-		t.Errorf("Session in state paused = %+v, %v; want no session and an error naming it", info, err)
+	if !reflect.DeepEqual(info, port.SessionInfo{}) || err == nil ||
+		err.Error() != "flow agent adapter: agent returned an unknown session state" {
+		t.Errorf("Session in state paused = %+v, %v; want no session and an error naming only the category", info, err)
 	}
 }

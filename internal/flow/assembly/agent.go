@@ -96,16 +96,16 @@ func toAgentValue[P, A ~string](e agentEnum[P, A], p P) (A, error) {
 // the port has no counterpart for.
 type agentConv struct{ err error }
 
-func (c *agentConv) fail(name, value string) {
+func (c *agentConv) fail(name string) {
 	if c.err == nil {
-		c.err = fmt.Errorf("flow agent adapter: agent returned an unknown %s %q", name, value)
+		c.err = errors.New("flow agent adapter: agent returned an unknown " + name)
 	}
 }
 
 func toPortValue[P, A ~string](c *agentConv, e agentEnum[P, A], a A) P {
 	p, ok := e.toPort[a]
 	if !ok {
-		c.fail(e.name, string(a))
+		c.fail(e.name)
 	}
 	return p
 }
@@ -361,7 +361,7 @@ func (c *agentConv) stream(s agent.ChangeStream) port.ChangeStream {
 	if p, ok := s.Project(); ok {
 		return port.ProjectStream(p)
 	}
-	c.fail("change stream", string(s))
+	c.fail("change stream")
 	return ""
 }
 

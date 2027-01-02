@@ -147,7 +147,7 @@ func portTrainEvent(c *trainConv, e train.Event) port.TrainEvent {
 		out.Segment = &port.SegmentRef{ID: string(e.Segment.ID), Base: port.Commit(e.Segment.Base), Tip: port.Commit(e.Segment.Tip)}
 	}
 	if out.Payload != nil && out.Payload.Kind() != kind {
-		c.fail("payload for the event kind", string(e.Kind))
+		c.fail("payload for the event kind")
 	}
 	return out
 }
@@ -211,7 +211,7 @@ func portTrainPayload(c *trainConv, kind train.EventKind, p train.Payload) port.
 			Cause: toPortTrainValue(c, trainSandboxCauses, p.Cause), Directory: p.Directory, Credentials: slices.Clone(p.Credentials),
 		}
 	}
-	c.fail("payload for the event kind", string(kind))
+	c.fail("payload for the event kind")
 	return nil
 }
 

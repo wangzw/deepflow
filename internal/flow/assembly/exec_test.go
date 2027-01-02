@@ -589,29 +589,31 @@ func (c execUnknownValues) Start(context.Context, exec.StartRequest) (exec.Start
 }
 
 // TestExecUnknownValues checks that a value exec returns and the port has no
-// counterpart for fails the call and returns no partial value.
+// counterpart for fails the call, naming only the category, and returns no
+// partial value.
 func TestExecUnknownValues(t *testing.T) {
 	ctx := context.Background()
 	fake := exectest.New()
 	cases := map[string]execUnknownValues{
-		"state":  {info: exec.CommandInfo{State: "odd"}, result: exec.StartResult{State: "odd"}},
-		"reason": {info: exec.CommandInfo{State: exec.CommandFinished, Reason: "odd"}},
+		"command state": {info: exec.CommandInfo{State: "odd"}, result: exec.StartResult{State: "odd"}},
+		"end reason":    {info: exec.CommandInfo{State: exec.CommandFinished, Reason: "odd"}},
 	}
-	for name, c := range cases {
+	for category, c := range cases {
 		a := NewExec(fake.Sandboxes(), c, fake.Files(), fake.Credentials(), execImage)
 		st, err := a.Command(ctx, "c")
-		if err == nil || !reflect.DeepEqual(st, port.CommandStatus{}) || !strings.Contains(err.Error(), "unknown") {
-			t.Errorf("%s: Command = %+v, %v; want no value and an error", name, st, err)
+		if err == nil || !reflect.DeepEqual(st, port.CommandStatus{}) ||
+			err.Error() != "flow exec adapter: exec returned an unknown "+category {
+			t.Errorf("%s: Command = %+v, %v; want no value and an error naming only the category", category, st, err)
 		}
 	}
-	a := NewExec(fake.Sandboxes(), cases["state"], fake.Files(), fake.Credentials(), execImage)
+	a := NewExec(fake.Sandboxes(), cases["command state"], fake.Files(), fake.Credentials(), execImage)
 	s, err := a.StartStep(ctx, port.StepRequest{Project: "p", Key: "k", Origin: "o", Args: []string{"x"}, Dir: "/d", Timeout: time.Second})
-	if err == nil || s != (port.StepStart{}) {
+	if err == nil || s != (port.StepStart{}) || err.Error() != "flow exec adapter: exec returned an unknown command state" {
 		t.Errorf("StartStep with an unknown state = %+v, %v", s, err)
 	}
 	fake.SetCredentialMissing("A", "odd")
 	m, err := a.CheckCredentials(ctx, []string{"A"})
-	if err == nil || m != nil {
+	if err == nil || m != nil || err.Error() != "flow exec adapter: exec returned an unknown missing reason" {
 		t.Errorf("CheckCredentials with an unknown reason = %+v, %v", m, err)
 	}
 	if !slices.Contains(fake.Calls(), exectest.MethodCheck) {
