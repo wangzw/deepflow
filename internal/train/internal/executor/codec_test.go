@@ -15,18 +15,18 @@ import (
 type unknownAction struct{ core.Fetch }
 
 // TestActionEncodingRoundTrip checks that every core action type encodes to its kind and a payload that decodes
-// to the action's fields, with the changed files of a read conclusion's segment and whether an observed branch
-// was found missing taken from the state after the decision; that a replay's committer time is the time its record
-// was first written, that a Cleanup splits into a close and a delete record, either absent when its field is empty,
-// and that an unknown action type is an error naming it.
+// to the action's fields, with the tip and the changed files of a read conclusion's segment and whether an observed
+// branch was found missing taken from the state after the decision; that a replay's committer time is the time its
+// record was first written, that a Cleanup splits into a close and a delete record, either absent when its field is
+// empty, and that an unknown action type is an error naming it.
 func TestActionEncodingRoundTrip(t *testing.T) {
 	now := time.Date(2027, 1, 1, 8, 30, 15, 987654321, time.FixedZone("CST", 8*3600))
 	fix := &core.FixedSegment{Base: "b1", Tip: "f1", Fixes: []core.CommitRef{"x1", "x2"}}
 	after := core.State{
 		Branch: core.TargetBranch{Name: "main", Missing: true},
 		Segments: []core.Segment{
-			{ID: 6, CheckRequest: "req-0", ChangedFiles: []string{"z.go"}},
-			{ID: 7, CheckRequest: "req-1", ChangedFiles: []string{"a.go", "b.go"}},
+			{ID: 6, Tip: "t6", CheckRequest: "req-0", ChangedFiles: []string{"z.go"}},
+			{ID: 7, Tip: "t7", CheckRequest: "req-1", ChangedFiles: []string{"a.go", "b.go"}},
 		},
 	}
 	observed := core.ReadTip{
@@ -65,7 +65,7 @@ func TestActionEncodingRoundTrip(t *testing.T) {
 		{
 			core.ReadConclusion{Request: "req-1"},
 			train.ActionReadConclusion,
-			conclusionPayload{Request: "req-1", ChangedFiles: []string{"a.go", "b.go"}},
+			conclusionPayload{Request: "req-1", Tip: "t7", ChangedFiles: []string{"a.go", "b.go"}},
 		},
 		{core.ReadConclusion{Request: "req-9"}, train.ActionReadConclusion, conclusionPayload{Request: "req-9"}},
 		{core.CancelCheck{CheckRequest: "req-1"}, train.ActionCancelCheck, requestPayload{Request: "req-1"}},

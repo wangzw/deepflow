@@ -109,10 +109,10 @@ func (e *Executor) startCheck(ctx context.Context, r store.ActionRecord, p start
 	return result{input: core.CheckStartDone{Key: core.ActionKey(r.Key), Request: core.CheckRequestRef(ref.Ref), Link: ref.Link}}
 }
 
-// readConclusion runs a try of r, a read of a segment's conclusion. A request neither open nor closed by the train
-// was closed outside it; a state the port does not define reads as pending.
+// readConclusion runs a try of r, a read of a segment's conclusion at the segment's tip on r's target. A request
+// neither open nor closed by the train was closed outside it; a state the port does not define reads as pending.
 func (e *Executor) readConclusion(ctx context.Context, r store.ActionRecord, p conclusionPayload) result {
-	c, err := e.external.SegmentConclusion(ctx, r.Project, checkRequest(p.Request))
+	c, err := e.external.SegmentConclusion(ctx, r.Project, checkRequest(p.Request), train.Commit(p.Tip), r.Target)
 	if err != nil {
 		return callFailed(err, "")
 	}

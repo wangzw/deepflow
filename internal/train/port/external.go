@@ -26,8 +26,9 @@ type External interface {
 	// the same check request.
 	StartCheck(ctx context.Context, req StartCheckRequest) (train.CheckRequestRef, error)
 
-	// SegmentConclusion reads the conclusion of a segment's check request.
-	SegmentConclusion(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef) (Conclusion, error)
+	// SegmentConclusion reads the conclusion of a segment's check request at
+	// head, the segment's tip, against target, its target branch.
+	SegmentConclusion(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, head train.Commit, target string) (Conclusion, error)
 
 	// TipConclusion reads the conclusion of a commit on a target branch.
 	TipConclusion(ctx context.Context, project ids.ProjectID, target string, tip train.Commit) (Conclusion, error)

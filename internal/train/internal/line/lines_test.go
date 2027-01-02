@@ -58,7 +58,10 @@ func newRig(t *testing.T) *rig {
 		poll:     10 * time.Second,
 		failures: map[ids.ProjectID]int{},
 	}
-	r.lines = newLines(options{clock: r.clock, timed: r.timed, projects: r.each})
+	enter := func(ctx context.Context, id tenant.ID) (context.Context, error) {
+		return tenanttest.Enter(t, ctx, id), nil
+	}
+	r.lines = newLines(options{clock: r.clock, timed: r.timed, projects: r.each, enter: enter})
 	return r
 }
 
@@ -160,15 +163,25 @@ func (r *rig) wantDeadlines(want ...time.Time) {
 	}
 }
 
+// syncBuffer is a log destination safe for concurrent use; after each write
+// it signals written when that is set, without waiting.
 type syncBuffer struct {
-	mu sync.Mutex
-	b  strings.Builder
+	mu      sync.Mutex
+	b       strings.Builder
+	written chan<- struct{}
 }
 
 func (s *syncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
+	n, err := s.b.Write(p)
+	s.mu.Unlock()
+	if s.written != nil {
+		select {
+		case s.written <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
 }
 
 func (s *syncBuffer) String() string {
@@ -425,6 +438,37 @@ func TestLogsCarryNoErrorText(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestLineStartedByCallLogsAsTrain checks that a line a call starts after
+// Start runs its timed processings with the values of Start's context, in the
+// caller's tenant: the failure of one is logged through Start's logger and
+// not through the caller's.
+func TestLineStartedByCallLogsAsTrain(t *testing.T) {
+	b := newBench(t)
+	written := make(chan struct{}, 1)
+	module, caller := &syncBuffer{written: written}, &syncBuffer{written: written}
+	if err := b.lines.Start(log.WithLogger(t.Context(), slog.New(slog.NewTextHandler(module, nil)))); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	b.ctx = tenanttest.Enter(t, log.WithLogger(t.Context(), slog.New(slog.NewTextHandler(caller, nil))), tenantOne)
+	b.mustSubmit("main", "x")
+	b.rec.mu.Lock()
+	b.rec.grantFail = errRecord
+	b.rec.mu.Unlock()
+	b.lines.Wake(b.ctx, benchProject)
+	const failure = "train line: timed processing failed"
+	for !strings.Contains(module.String()+caller.String(), failure) {
+		select {
+		case <-written:
+		case <-time.After(time.Minute):
+			t.Fatal("the failed timed processing was not logged")
+		}
+	}
+	if got := module.String(); !strings.Contains(got, failure+": failed") || !strings.Contains(got, "tenant_id="+string(tenantOne)) ||
+		strings.Contains(caller.String(), failure) {
+		t.Errorf("Start's log:\n%s\nthe caller's log:\n%s\nwant the failure in Start's log only, in %s", got, caller.String(), tenantOne)
+	}
 }
 
 func TestErrorClass(t *testing.T) {

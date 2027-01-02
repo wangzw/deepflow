@@ -171,10 +171,10 @@ func TestPlatformActions(t *testing.T) {
 	}
 }
 
-// TestConclusionMapping checks the input a read of a segment's conclusion delivers: pending; passed, also after the
-// train closed the request, with the runs as checks; failed with each failed item, an unknown failure class as no
-// class, the payload's changed files and the runs; a request closed outside the train; and a failed read keeping
-// the record running.
+// TestConclusionMapping checks the input a read of a segment's conclusion delivers, after a read at the payload's
+// tip on the record's target: pending; passed, also after the train closed the request, with the runs as checks;
+// failed with each failed item, an unknown failure class as no class, the payload's changed files and the runs; a
+// request closed outside the train; and a failed read keeping the record running.
 func TestConclusionMapping(t *testing.T) {
 	env := newPlatformEnv(t)
 	at := testStart.Add(time.Minute)
@@ -192,10 +192,11 @@ func TestConclusionMapping(t *testing.T) {
 	}
 	var conclusion port.Conclusion
 	var fail error
-	env.ext.SegmentConclusionFunc = func(context.Context, ids.ProjectID, train.CheckRequestRef) (port.Conclusion, error) {
+	env.ext.SegmentConclusionFunc = func(context.Context, ids.ProjectID, train.CheckRequestRef, train.Commit, string) (port.Conclusion, error) {
 		return conclusion, fail
 	}
-	payload := conclusionPayload{Request: "pr-1", ChangedFiles: []string{"a.go", "b.go"}}
+	payload := conclusionPayload{Request: "pr-1", Tip: commitB, ChangedFiles: []string{"a.go", "b.go"}}
+	args := []any{testProject, checkRef, train.Commit(commitB), "main"}
 	for _, c := range []struct {
 		what       string
 		conclusion port.Conclusion
@@ -220,14 +221,47 @@ func TestConclusionMapping(t *testing.T) {
 		conclusion = c.conclusion
 		r, res, calls := env.try(t, train.ActionReadConclusion, payload)
 		if want := c.want(core.ActionKey(r.Key)); !reflect.DeepEqual(res.input, want) || res.failure != nil ||
-			len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, []any{testProject, checkRef}) {
-			t.Errorf("%s: %+v after %+v; want %#v after reading the conclusion of %v", c.what, res, calls, want, checkRef)
+			len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, args) {
+			t.Errorf("%s: %+v after %+v; want %#v after reading the conclusion with %v", c.what, res, calls, want, args)
 		}
 	}
 	fail = port.ErrUnreachable
 	if _, res, _ := env.try(t, train.ActionReadConclusion, payload); res.input != nil || res.failure == nil ||
 		res.failure.class != train.BlockedPlatformUnreadable {
 		t.Errorf("unreachable platform: %+v; want a platform-unreadable failure", res)
+	}
+}
+
+// TestReadConclusionSendsTipAndTarget checks that the record of a read of a segment's conclusion, encoded from the
+// state a decision left, asks the platform about the tip of the segment holding the request, on the record's target
+// branch.
+func TestReadConclusionSendsTipAndTarget(t *testing.T) {
+	env := newPlatformEnv(t)
+	env.ext.SegmentConclusionFunc = func(context.Context, ids.ProjectID, train.CheckRequestRef, train.Commit, string) (port.Conclusion, error) {
+		return port.Conclusion{State: port.ConclusionPending, RequestOpen: true}, nil
+	}
+	after := core.State{
+		Branch:   core.TargetBranch{Name: "release"},
+		Segments: []core.Segment{{ID: 6, Tip: commitA, CheckRequest: "pr-0"}, {ID: 7, Tip: commitB, CheckRequest: "pr-1"}},
+	}
+	specs, err := encodeAction(core.ReadConclusion{Request: "pr-1"}, after, testStart)
+	if err != nil || len(specs) != 1 {
+		t.Fatalf("encodeAction = %d records, %v; want one", len(specs), err)
+	}
+	var r store.ActionRecord
+	env.commit(t, func(ctx context.Context, tx *gorm.DB) error {
+		r, _, err = env.repo.AddAction(ctx, tx, store.ActionRecord{
+			Project: testProject, Key: "conclusion/7", Kind: specs[0].kind, Target: "release", Entry: 4, Segment: 7,
+			Payload: specs[0].payload, CreatedAt: testStart,
+		})
+		return err
+	})
+	before := len(env.ext.Calls())
+	res := env.exec.handlers[train.ActionReadConclusion](env.ctx, r, func() {})
+	calls := env.ext.Calls()[before:]
+	want := []any{testProject, checkRef, train.Commit(commitB), "release"}
+	if len(calls) != 1 || calls[0].Method != "SegmentConclusion" || !reflect.DeepEqual(calls[0].Args, want) || res.failure != nil {
+		t.Errorf("read of the conclusion: %+v after %+v; want one SegmentConclusion with %v", res, calls, want)
 	}
 }
 

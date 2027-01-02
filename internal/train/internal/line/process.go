@@ -83,7 +83,7 @@ func New(c Config) (*Lines, error) {
 		store: c.Store, loader: &Loader{store: c.Store}, projects: c.Projects,
 		roster: c.Roster, clock: c.Clock, actions: c.Actions,
 	}
-	l := newLines(options{clock: c.Clock, timed: p.timed, projects: p.each})
+	l := newLines(options{clock: c.Clock, timed: p.timed, projects: p.each, enter: c.Roster.EnterRegistered})
 	l.proc = p
 	return l, nil
 }

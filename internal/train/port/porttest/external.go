@@ -15,7 +15,7 @@ type External struct {
 	ProjectFunc           func(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (port.ProjectInfo, error)
 	BranchLinkFunc        func(ctx context.Context, tx *gorm.DB, project ids.ProjectID, branch string) (string, error)
 	StartCheckFunc        func(ctx context.Context, req port.StartCheckRequest) (train.CheckRequestRef, error)
-	SegmentConclusionFunc func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef) (port.Conclusion, error)
+	SegmentConclusionFunc func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, head train.Commit, target string) (port.Conclusion, error)
 	TipConclusionFunc     func(ctx context.Context, project ids.ProjectID, target string, tip train.Commit) (port.Conclusion, error)
 	RetryCheckFunc        func(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, key ids.IdempotencyKey) error
 	RetryTipCheckFunc     func(ctx context.Context, project ids.ProjectID, target string, tip train.Commit, key ids.IdempotencyKey) error
@@ -63,12 +63,12 @@ func (e *External) StartCheck(ctx context.Context, req port.StartCheckRequest) (
 }
 
 // SegmentConclusion implements port.External.
-func (e *External) SegmentConclusion(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef) (port.Conclusion, error) {
-	e.rec.record("SegmentConclusion", project, ref)
+func (e *External) SegmentConclusion(ctx context.Context, project ids.ProjectID, ref train.CheckRequestRef, head train.Commit, target string) (port.Conclusion, error) {
+	e.rec.record("SegmentConclusion", project, ref, head, target)
 	if e.SegmentConclusionFunc == nil {
 		return port.Conclusion{}, notScripted("SegmentConclusion")
 	}
-	return e.SegmentConclusionFunc(ctx, project, ref)
+	return e.SegmentConclusionFunc(ctx, project, ref, head, target)
 }
 
 // TipConclusion implements port.External.

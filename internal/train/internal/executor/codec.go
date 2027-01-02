@@ -82,6 +82,8 @@ type requestPayload struct {
 
 type conclusionPayload struct {
 	Request core.CheckRequestRef `json:"request"`
+	// Tip is the tip of the segment of Request.
+	Tip core.CommitRef `json:"tip"`
 	// ChangedFiles are the files the segment of Request changes.
 	ChangedFiles []string `json:"changed_files"`
 }
@@ -137,8 +139,8 @@ type refsPayload struct {
 
 // encodeAction returns the action records of a, the action of a decision made at now that left the state after,
 // without their subject: one record under a's key, or for a Cleanup a close record under <key>/close and a delete
-// record under <key>/delete, each only when its field is set. A read of a conclusion takes the changed files of
-// its request's segment from after, and an observation whether after found the target branch missing. A core
+// record under <key>/delete, each only when its field is set. A read of a conclusion takes the tip and the changed
+// files of its request's segment from after, and an observation whether after found the target branch missing. A core
 // action type it does not know is an error naming the type.
 func encodeAction(a core.Action, after core.State, now time.Time) ([]spec, error) {
 	key := ids.IdempotencyKey(a.Key())
@@ -177,7 +179,7 @@ func encodeAction(a core.Action, after core.State, now time.Time) ([]spec, error
 	case core.ReadConclusion:
 		p := conclusionPayload{Request: a.Request}
 		if i := slices.IndexFunc(after.Segments, func(g core.Segment) bool { return g.CheckRequest == a.Request }); i >= 0 {
-			p.ChangedFiles = after.Segments[i].ChangedFiles
+			p.Tip, p.ChangedFiles = after.Segments[i].Tip, after.Segments[i].ChangedFiles
 		}
 		kind, payload = train.ActionReadConclusion, p
 	case core.CancelCheck:
