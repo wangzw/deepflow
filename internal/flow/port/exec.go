@@ -377,13 +377,15 @@ func (e *StepNotStartedError) Error() string {
 // Unwrap returns ErrStepNotStarted.
 func (e *StepNotStartedError) Unwrap() error { return ErrStepNotStarted }
 
-// MountRejectedError is ErrMountRejected naming the directory.
+// MountRejectedError is ErrMountRejected carrying the directory. Dir is for
+// callers that need it, reached through errors.As; it is not in the text and
+// never goes into logs.
 type MountRejectedError struct {
 	Dir string
 }
 
-// Error names the directory.
-func (e *MountRejectedError) Error() string { return fmt.Sprintf("%s: %q", ErrMountRejected, e.Dir) }
+// Error returns the text of ErrMountRejected.
+func (e *MountRejectedError) Error() string { return ErrMountRejected.Error() }
 
 // Unwrap returns ErrMountRejected.
 func (e *MountRejectedError) Unwrap() error { return ErrMountRejected }
@@ -402,16 +404,16 @@ func (e *PrepareError) Error() string {
 // Unwrap returns ErrPrepareFailed and the cause.
 func (e *PrepareError) Unwrap() []error { return []error{ErrPrepareFailed, e.Err} }
 
-// DirNotAllowedError is ErrDirNotAllowed naming the directory and the reason.
+// DirNotAllowedError is ErrDirNotAllowed carrying the directory and the
+// reason. Dir is for callers that need it, reached through errors.As; it is
+// not in the text and never goes into logs.
 type DirNotAllowedError struct {
 	Dir    string
 	Reason DirReason
 }
 
-// Error names the directory and the reason.
-func (e *DirNotAllowedError) Error() string {
-	return fmt.Sprintf("%s: %q: %s", ErrDirNotAllowed, e.Dir, e.Reason)
-}
+// Error returns the text of ErrDirNotAllowed.
+func (e *DirNotAllowedError) Error() string { return ErrDirNotAllowed.Error() }
 
 // Unwrap returns ErrDirNotAllowed.
 func (e *DirNotAllowedError) Unwrap() error { return ErrDirNotAllowed }

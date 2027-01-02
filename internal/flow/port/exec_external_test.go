@@ -52,9 +52,9 @@ func TestExecErrors(t *testing.T) {
 			Reason:  StepNotStartedReasonCredentialsMissing,
 			Missing: []MissingCredential{{Name: "GH", Reason: MissingReasonAbsent}},
 		}, ErrStepNotStarted, []string{"credentials-missing", `"GH"`, "absent"}},
-		{"MountRejectedError", &MountRejectedError{Dir: "/srv/p"}, ErrMountRejected, []string{"/srv/p"}},
+		{"MountRejectedError", &MountRejectedError{Dir: "/srv/p"}, ErrMountRejected, nil},
 		{"PrepareError", &PrepareError{Step: PrepareStepTools, Err: cause}, ErrPrepareFailed, []string{"tools", "disk full"}},
-		{"DirNotAllowedError", &DirNotAllowedError{Dir: "/etc", Reason: DirReasonOutside}, ErrDirNotAllowed, []string{"/etc", "outside"}},
+		{"DirNotAllowedError", &DirNotAllowedError{Dir: "/etc", Reason: DirReasonOutside}, ErrDirNotAllowed, nil},
 		{"BadNameError", &BadNameError{Name: "a b", Reason: BadNameReasonSyntax, Module: "exec"}, ErrBadName, []string{"a b", "syntax", "exec"}},
 	})
 	if !errors.Is(&PrepareError{Step: PrepareStepDelivery, Err: cause}, cause) {
@@ -82,6 +82,43 @@ func TestExecErrors(t *testing.T) {
 		if s == nil || !errors.Is(fmt.Errorf("w: %w", s), s) {
 			t.Errorf("%s is not a usable sentinel", name)
 		}
+	}
+}
+
+// The text of the two errors that carry a host directory is the sentinel's
+// text; the directory is reached only through errors.As.
+func TestDirErrorsKeepDirOutOfText(t *testing.T) {
+	t.Parallel()
+	const dir = "/srv/secret-project"
+	mount := &MountRejectedError{Dir: dir}
+	denied := &DirNotAllowedError{Dir: dir, Reason: DirReasonOutside}
+	rows := []struct {
+		name     string
+		err      error
+		sentinel error
+	}{
+		{"MountRejectedError", mount, ErrMountRejected},
+		{"DirNotAllowedError", denied, ErrDirNotAllowed},
+	}
+	for _, r := range rows {
+		wrapped := fmt.Errorf("call: %w", r.err)
+		if strings.Contains(r.err.Error(), dir) || strings.Contains(wrapped.Error(), dir) {
+			t.Errorf("%s: text %q contains the directory", r.name, wrapped.Error())
+		}
+		if got, want := r.err.Error(), r.sentinel.Error(); got != want {
+			t.Errorf("%s: text %q, want the sentinel's %q", r.name, got, want)
+		}
+		if !errors.Is(wrapped, r.sentinel) {
+			t.Errorf("%s: wrapped error is not its sentinel", r.name)
+		}
+	}
+	var m *MountRejectedError
+	if !errors.As(fmt.Errorf("w: %w", mount), &m) || m.Dir != dir {
+		t.Errorf("errors.As MountRejectedError = %v", m)
+	}
+	var d *DirNotAllowedError
+	if !errors.As(fmt.Errorf("w: %w", denied), &d) || d.Dir != dir || d.Reason != DirReasonOutside {
+		t.Errorf("errors.As DirNotAllowedError = %v", d)
 	}
 }
 
