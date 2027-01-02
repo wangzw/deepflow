@@ -338,9 +338,10 @@ func missingUntilPlaced(names ...string) func(w *modelcheck.World) []string {
 
 // goal is the end of a scenario of the units: every engineer has returned a
 // valid result, no stop, hold, input or unfinished action is left; or the
-// world has spent its time passing while a timer is set and nothing but an
-// adverse event can happen, the bound the scenario puts on retrying after a
-// stop of dispatch.
+// world has spent its time passing while dispatch is stopped, the only
+// timers set are the stops' retries, no hold is left and nothing but an
+// adverse event can happen: it only waits for the next retry, the bound the
+// scenario puts on retrying after a stop of dispatch.
 func goal(m *modelcheck.Model, started bool, units ...ids.ItemID) func(*modelcheck.World) bool {
 	return func(w *modelcheck.World) bool {
 		s := w.Snapshot
@@ -348,17 +349,28 @@ func goal(m *modelcheck.Model, started bool, units ...ids.ItemID) func(*modelche
 		if !quiet {
 			return false
 		}
+		unreleased := func(h port.Hold) bool { return h.ReleasedAt == nil }
 		done := len(s.ProjectView.DispatchStops) == 0 &&
 			!slices.ContainsFunc(w.Actions, func(r modelcheck.ActionRecord) bool { return r.Phase != modelcheck.PhaseFinished })
 		for _, id := range units {
 			done = done && (engineerDone(s, unitRef(id)) || started && engineerRunning(s.Units[id])) &&
-				!slices.ContainsFunc(s.Units[id].Ledger.Holds, func(h port.Hold) bool { return h.ReleasedAt == nil })
+				!slices.ContainsFunc(s.Units[id].Ledger.Holds, unreleased)
 		}
 		if done {
 			return true
 		}
-		if w.Budgets[modelcheck.ClassTime] > 0 || len(w.Timers) == 0 {
+		if w.Budgets[modelcheck.ClassTime] > 0 || len(w.Timers) == 0 || len(s.ProjectView.DispatchStops) == 0 {
 			return false
+		}
+		for _, tm := range w.Timers {
+			if tm.Kind != core.InputTimerDispatchRetry {
+				return false
+			}
+		}
+		for _, u := range s.Units {
+			if slices.ContainsFunc(u.Ledger.Holds, unreleased) {
+				return false
+			}
 		}
 		normal := false
 		if err := m.Moves(w, func(mv modelcheck.Move) { normal = normal || mv.Class == "" }); err != nil {
