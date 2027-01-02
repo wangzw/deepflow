@@ -2,6 +2,7 @@ package records_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"gorm.io/gorm"
@@ -17,8 +18,9 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/port/porttest"
 )
 
-// TestLoadTaskReadsEndedUnits checks, with the rules of decide.Rules over the
-// loaded snapshot, that a task that has not ended is held with its ended
+// TestLoadTaskReadsEndedUnits checks, with the rules of decide.Rules and the
+// precondition they register over the loaded snapshot, that a task that has
+// not ended is held with its ended
 // units, whose facts its rules read (design-flow "任务的判定表"): a verifying
 // task whose one theme unit landed, with the statement that no units follow,
 // ends without verification; a pending item its architect raised on that
@@ -33,9 +35,6 @@ func TestLoadTaskReadsEndedUnits(t *testing.T) {
 	)
 	taskRef := core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}
 	rules, err := decide.Rules()
-	if err == nil {
-		err = rules.SetPrecondition(func(*core.Snapshot, core.ObjectRef, core.ActionKind) bool { return true })
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +45,15 @@ func TestLoadTaskReadsEndedUnits(t *testing.T) {
 		v := taskValues("task-a", proj, port.ItemInfo{ID: "unit-t", Kind: port.ItemKindUnit, Project: proj, Parent: "task-a", Task: "task-a", Unit: "unit-t", Status: port.StatusLanded})
 		v.NoMoreUnits, v.UnitsEnded = true, true
 		tv(&v)
-		return ledgerItems{units: map[ids.ItemID]port.UnitValues{"unit-t": u}, tasks: map[ids.ItemID]port.TaskValues{"task-a": v}}.port()
+		l := ledgerItems{units: map[ids.ItemID]port.UnitValues{"unit-t": u}, tasks: map[ids.ItemID]port.TaskValues{"task-a": v}}.port()
+		// ledgerItems answers the pending items of project only.
+		l.ProjectPendingsFunc = func(_ context.Context, _ *gorm.DB, p ids.ProjectID) ([]port.PendingValue, error) {
+			if p != proj {
+				return nil, fmt.Errorf("pending items of project %q, want %q", p, proj)
+			}
+			return nil, nil
+		}
+		return l
 	}
 	scope := core.Scope{Tasks: []ids.ItemID{"task-a"}}
 
