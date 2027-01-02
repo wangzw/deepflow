@@ -41,6 +41,11 @@ type SkeletonOptions struct {
 	Views map[string]string
 	// API, when set, answers every request under /api/v1/ but the stream.
 	API http.Handler
+	// Stream, when set, serves the event stream in place of the scripted
+	// one, and Skeleton.Stream is nil: a test that sets it must not call the
+	// scripted stream's methods. Its requests are in Requests. The handler
+	// must return once the request's context is done; cleanup waits for it.
+	Stream http.Handler
 	// Clock installs the fake clock before any script of the page.
 	Clock bool
 	// Query is the query of the page's address, such as "view=work".
@@ -54,12 +59,13 @@ type SkeletonOptions struct {
 }
 
 // Skeleton is the real page in its own browser, served with a scripted event
-// stream. Its methods fail the test on any error; they are not safe for
-// concurrent use.
+// stream or the handler of SkeletonOptions.Stream. Its methods fail the test
+// on any error; they are not safe for concurrent use.
 type Skeleton struct {
 	// Clock is the page's fake clock; nil unless SkeletonOptions.Clock.
 	Clock *Clock
-	// Stream is the page's scripted event stream.
+	// Stream is the page's scripted event stream; nil when
+	// SkeletonOptions.Stream serves the stream.
 	Stream *Stream
 
 	page     *Page
@@ -80,11 +86,16 @@ func OpenSkeleton(t testing.TB, o SkeletonOptions) *Skeleton {
 	if assets == nil {
 		assets = fixtureAssets(t, r.web)
 	}
-	s := &Skeleton{Stream: newStream(t, r.testdata)}
+	s := &Skeleton{}
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServerFS(assets))
 	mux.Handle("/web/", http.StripPrefix("/web", http.FileServerFS(assets)))
-	mux.HandleFunc(streamPath, s.Stream.serve)
+	if o.Stream != nil {
+		mux.Handle(streamPath, o.Stream)
+	} else {
+		s.Stream = newStream(t, r.testdata)
+		mux.HandleFunc(streamPath, s.Stream.serve)
+	}
 	for path, file := range o.Views {
 		if !fs.ValidPath(path) || !exists(r.harness, file) {
 			t.Fatalf("webtest: view replacement %q -> %q is not a path and a harness file", path, file)
@@ -106,7 +117,9 @@ func OpenSkeleton(t testing.TB, o SkeletonOptions) *Skeleton {
 		s.mu.Unlock()
 		mux.ServeHTTP(w, req)
 	}), policy)
-	t.Cleanup(s.Stream.close)
+	if s.Stream != nil {
+		t.Cleanup(s.Stream.close)
+	}
 
 	var scripts []string
 	if o.Clock {

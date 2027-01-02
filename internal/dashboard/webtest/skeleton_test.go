@@ -3,10 +3,12 @@
 package webtest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -172,6 +174,65 @@ func TestBrowserSkeletonLive(t *testing.T) {
 	s.Wait(`document.querySelector("main .empty")?.textContent.includes("This view could not be loaded")`)
 	if v := s.Violations(); len(v) != 2 {
 		t.Errorf("the page reported %q, want no more than the two entries above", v)
+	}
+}
+
+// TestBrowserSkeletonStreamHandler checks that the handler of
+// SkeletonOptions.Stream serves the page's stream in place of the scripted
+// one and that its request is logged.
+func TestBrowserSkeletonStreamHandler(t *testing.T) {
+	raw, err := fs.ReadFile(sourceRoots().testdata, "events/snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ev struct {
+		Data json.RawMessage `json:"data"`
+	}
+	var data bytes.Buffer
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Compact(&data, ev.Data); err != nil {
+		t.Fatal(err)
+	}
+	frame := []byte("event: snapshot\ndata: " + data.String() + "\n\n")
+	connected := make(chan struct{}, 1)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, err := w.Write(frame); err != nil {
+			return
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			return
+		}
+		select {
+		case connected <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	})
+
+	s := OpenSkeleton(t, SkeletonOptions{Views: sampleViews, Stream: handler})
+	if s.Stream != nil {
+		t.Error("a skeleton served by a stream handler has a scripted stream")
+	}
+	select {
+	case <-connected:
+	case <-time.After(waitLimit):
+		t.Fatalf("the page did not connect to the stream handler within %v", waitLimit)
+	}
+	waitText(s, status, "Live")
+	if got := s.Count("main .project"); got != 2 {
+		t.Errorf("the sample view shows %d projects of the handler's snapshot, want 2", got)
+	}
+	streams := 0
+	for _, r := range s.Requests() {
+		if strings.HasPrefix(r, streamPath) {
+			streams++
+		}
+	}
+	if streams != 1 {
+		t.Errorf("the request log lists %d stream requests, want 1", streams)
 	}
 }
 
