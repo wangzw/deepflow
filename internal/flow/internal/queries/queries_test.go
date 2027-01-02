@@ -138,10 +138,10 @@ func TestStateDelegation(t *testing.T) {
 		}
 	}
 
-	r.state.err = errors.New("state failed")
+	r.state.err = errors.New("secret-state-marker")
 	for name, call := range delegations(r.q) {
-		if err := call(r.ctx, nil); !errors.Is(err, r.state.err) || err.Error() != r.state.err.Error() {
-			t.Errorf("%s when State fails = %v, want State's error unchanged", name, err)
+		if err := call(r.ctx, nil); !errors.Is(err, r.state.err) || strings.Contains(err.Error(), "secret-state-marker") {
+			t.Errorf("%s when State fails = %v, want its class without State's text", name, err)
 		}
 	}
 

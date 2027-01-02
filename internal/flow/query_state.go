@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -430,14 +431,14 @@ type ActionQuery struct {
 	// Cursor is the Next of an earlier page of the same query, empty for the
 	// first page.
 	Cursor string
-	// Limit is the page size and must be positive.
+	// Limit is the page size, positive and below the largest int.
 	Limit int
 }
 
 // Validate returns nil when q's Project is empty or an identifier, its Object
-// is nil or of a known kind and its Limit is positive; otherwise
-// ErrInvalidRequest naming the field. Only Actions can tell a cursor it did
-// not give out.
+// is nil or of a known kind and its Limit is positive and below the largest
+// int, so that one more than it is a valid int; otherwise ErrInvalidRequest
+// naming the field. Only Actions can tell a cursor it did not give out.
 func (q ActionQuery) Validate() error {
 	if err := validIDIfSet("project", q.Project); err != nil {
 		return err
@@ -445,8 +446,8 @@ func (q ActionQuery) Validate() error {
 	if q.Object != nil && !q.Object.Kind.Valid() {
 		return invalid("object: unknown kind %q", q.Object.Kind)
 	}
-	if q.Limit < 1 {
-		return invalid("limit: %d is not positive", q.Limit)
+	if q.Limit < 1 || q.Limit == math.MaxInt {
+		return invalid("limit: %d is not between 1 and %d", q.Limit, math.MaxInt-1)
 	}
 	return nil
 }

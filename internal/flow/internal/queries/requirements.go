@@ -96,5 +96,8 @@ func (q *Queries) lastEnd(ctx context.Context, tx *gorm.DB, tasks []ids.ItemID) 
 			last = t.StatusSince
 		}
 	}
+	if last.IsZero() {
+		return nil, nil
+	}
 	return &last, nil
 }

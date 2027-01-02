@@ -165,20 +165,32 @@ func delegate[T any](ctx context.Context, q *Queries, tx *gorm.DB, check error, 
 // Items returns State.Items for iq.
 func (q *Queries) Items(ctx context.Context, tx *gorm.DB, iq flow.ItemQuery) ([]flow.ItemView, error) {
 	return delegate(ctx, q, tx, iq.Validate(), func(tx *gorm.DB) ([]flow.ItemView, error) {
-		return q.state.Items(ctx, tx, iq)
+		items, err := q.state.Items(ctx, tx, iq)
+		if err != nil {
+			return nil, readFailed("the items", err)
+		}
+		return items, nil
 	})
 }
 
 // Queues returns State.Queues for project.
 func (q *Queries) Queues(ctx context.Context, tx *gorm.DB, project ids.ProjectID) (flow.QueueView, error) {
 	return delegate(ctx, q, tx, checkProject(project), func(tx *gorm.DB) (flow.QueueView, error) {
-		return q.state.Queues(ctx, tx, project)
+		view, err := q.state.Queues(ctx, tx, project)
+		if err != nil {
+			return flow.QueueView{}, readFailed("the queues", err)
+		}
+		return view, nil
 	})
 }
 
 // SessionWaits returns State.SessionWaits for project.
 func (q *Queries) SessionWaits(ctx context.Context, tx *gorm.DB, project ids.ProjectID) ([]flow.SessionWait, error) {
 	return delegate(ctx, q, tx, checkProject(project), func(tx *gorm.DB) ([]flow.SessionWait, error) {
-		return q.state.SessionWaits(ctx, tx, project)
+		waits, err := q.state.SessionWaits(ctx, tx, project)
+		if err != nil {
+			return nil, readFailed("the session waits", err)
+		}
+		return waits, nil
 	})
 }

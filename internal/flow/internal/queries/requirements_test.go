@@ -237,3 +237,33 @@ func TestRequirementEndedAt(t *testing.T) {
 		t.Errorf("failing Tasks read gave %v, want its class without its text", err)
 	}
 }
+
+// TestRequirementEndedAtWithoutTimes checks that a requirement whose ended
+// tasks carry no status time has no EndedAt rather than the zero time, which
+// the view's own Validate refuses.
+func TestRequirementEndedAtWithoutTimes(t *testing.T) {
+	r := open(t)
+	r.ledger.OriginTasksFunc = func(context.Context, *gorm.DB, port.Origin) ([]port.ItemInfo, error) {
+		return []port.ItemInfo{{ID: taskID(1), Status: port.StatusLanded}}, nil
+	}
+	r.ledger.TasksFunc = func(_ context.Context, _ *gorm.DB, list []ids.ItemID) ([]port.TaskValues, error) {
+		return []port.TaskValues{{ID: list[0], Status: port.StatusLanded}}, nil
+	}
+	r.seed(func(ctx context.Context, tx *gorm.DB) error {
+		req := store.Requirement{ID: reqID(1), Project: projectA, Words: "w", Statement: "s", SubmittedAt: at(1), Control: "control-a"}
+		_, _, err := r.store.AddRequirement(ctx, tx, req)
+		return err
+	})
+
+	page, err := r.q.Requirements(r.ctx, nil, flow.RequirementQuery{Limit: 10})
+	if err != nil || len(page.Requirements) != 1 {
+		t.Fatalf("Requirements = %+v, %v; want one", page, err)
+	}
+	v := page.Requirements[0]
+	if v.Progress != flow.RequirementDone || v.EndedAt != nil {
+		t.Errorf("requirement = %s ending %v, want done with no end time", v.Progress, v.EndedAt)
+	}
+	if err := v.Validate(); err != nil {
+		t.Errorf("view does not validate: %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 package flow_test
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -140,9 +141,10 @@ func TestWaitRecordValidate(t *testing.T) {
 // the action query's limit and cursor included.
 func TestQueryValidate(t *testing.T) {
 	valid := map[string]interface{ Validate() error }{
-		"every item":            flow.ItemQuery{},
-		"open items of project": flow.ItemQuery{Project: project, Items: []ids.ItemID{unitA, unitB}, Open: true},
-		"first page of actions": flow.ActionQuery{Limit: 1},
+		"every item":              flow.ItemQuery{},
+		"open items of project":   flow.ItemQuery{Project: project, Items: []ids.ItemID{unitA, unitB}, Open: true},
+		"first page of actions":   flow.ActionQuery{Limit: 1},
+		"largest page of actions": flow.ActionQuery{Limit: math.MaxInt - 1},
 		"later page of an object's open actions": flow.ActionQuery{
 			Project: project, Object: &flow.ObjectRef{Kind: flow.ObjectUnit, Project: project, ID: string(unitA)},
 			Open: true, Cursor: "opaque-page-2", Limit: 50,
@@ -166,6 +168,7 @@ func TestQueryValidate(t *testing.T) {
 		{"item query, malformed item", flow.ItemQuery{Items: []ids.ItemID{unitA, "u2"}}, "items"},
 		{"item query, item named twice", flow.ItemQuery{Items: []ids.ItemID{unitA, unitB, unitA}}, "items"},
 		{"action query, no limit", flow.ActionQuery{}, "limit"},
+		{"action query, limit past the bound", flow.ActionQuery{Limit: math.MaxInt}, "limit"},
 		{"action query, negative limit", flow.ActionQuery{Limit: -5}, "limit"},
 		{"action query, cursor without limit", flow.ActionQuery{Cursor: "opaque-page-2"}, "limit"},
 		{"action query, malformed project", flow.ActionQuery{Project: "p1", Limit: 10}, "project"},
