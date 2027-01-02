@@ -5,6 +5,7 @@ package core
 import (
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,40 @@ const fullCombined = "combined"
 // fullMaxStates bounds the ceiling of an exhaustive rung.
 const fullMaxStates = 800_000
 
+// fullShards is the number of scheduled jobs that share the full tier, and fullSmallShard the one of them that also
+// runs the tests that explore no rung. fullShardEnv names the variable, <n>/<fullShards>, that makes a run take only
+// the rungs of shard n.
+const (
+	fullShards     = 4
+	fullSmallShard = 4
+	fullShardEnv   = "TRAIN_EXPLORE_SHARD"
+)
+
+// fullShard returns the shard that fullShardEnv selects, zero when it is not set. A value that is not <n>/<fullShards>
+// with n from 1 to fullShards fails the test.
+func fullShard(t *testing.T) int {
+	t.Helper()
+	v := os.Getenv(fullShardEnv)
+	if v == "" {
+		return 0
+	}
+	num, of, ok := strings.Cut(v, "/")
+	n, errN := strconv.Atoi(num)
+	m, errM := strconv.Atoi(of)
+	if !ok || errN != nil || errM != nil || m != fullShards || n < 1 || n > m {
+		t.Fatalf("%s=%q: want <n>/%d with n from 1 to %d", fullShardEnv, v, fullShards, fullShards)
+	}
+	return n
+}
+
+// skipOutsideSmallShard skips a test that explores no rung when fullShardEnv selects a shard other than fullSmallShard.
+func skipOutsideSmallShard(t *testing.T) {
+	t.Helper()
+	if n := fullShard(t); n != 0 && n != fullSmallShard {
+		t.Skipf("%s selects shard %d; this test runs in shard %d", fullShardEnv, n, fullSmallShard)
+	}
+}
+
 // fullRungs are the rungs of the full tier, grouped by event group. Each ceiling is at most 1.2 times the states the
 // rung reached when its bounds were chosen.
 func fullRungs() []fullRung {
@@ -55,88 +90,88 @@ func fullRungs() []fullRung {
 	usages := []scenarioUnit{regularUnit("a"), {unit: "b", priority: PriorityRegular, usage: 3}}
 	capacity := &platformCapacity{total: 2, usage: 1}
 	return []fullRung{
-		{"G1", "two-failures-all-answers", 1, 0, scenario{units: one, budget: budget{budgetCheckFailure: 2}, allAnswers: true, ceiling: 2737}},
-		{"G1", "two-failures-all-answers-two-units", 1, 500_000, scenario{units: two, budget: budget{budgetCheckFailure: 2}, allAnswers: true}},
+		{"G1", "two-failures-all-answers", 2, 0, scenario{units: one, budget: budget{budgetCheckFailure: 2}, allAnswers: true, ceiling: 2737}},
+		{"G1", "two-failures-all-answers-two-units", 4, 500_000, scenario{units: two, budget: budget{budgetCheckFailure: 2}, allAnswers: true}},
 		{"G1", "failure-infrastructure", 1, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetInfrastructure: 1}, ceiling: 382_994}},
-		{"G1", "failure-all-answers", 1, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1}, allAnswers: true, ceiling: 15_864}},
+		{"G1", "failure-all-answers", 2, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1}, allAnswers: true, ceiling: 15_864}},
 		{"G1", "failure-behind", 1, 0, scenario{
 			units: three, budget: budget{budgetCheckFailure: 1, budgetInfrastructure: 1}, failBehind: true, ceiling: 18_787,
 		}},
 		{"G1", "failure-poll", 1, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetPending: 1}, pollStep: true, ceiling: 16_060}},
-		{"G1", "infrastructure-twice", 1, 0, scenario{units: two, budget: budget{budgetInfrastructure: 2}, ceiling: 199_286}},
-		{"G1", "infrastructure-retries-exhausted", 1, 0, scenario{
+		{"G1", "infrastructure-twice", 4, 0, scenario{units: two, budget: budget{budgetInfrastructure: 2}, ceiling: 199_286}},
+		{"G1", "infrastructure-retries-exhausted", 4, 0, scenario{
 			units: two, budget: budget{budgetInfrastructure: 1}, allAnswers: true, params: noRetries, ceiling: 16_507,
 		}},
 		{"G1", "conflict-failure-all-answers", 1, 0, scenario{
 			units: one, budget: budget{budgetConflict: 1, budgetCheckFailure: 1}, allAnswers: true, ceiling: 1170,
 		}},
 
-		{"G2", "losses-landing-refused", 1, 0, scenario{units: two, budget: budget{
+		{"G2", "losses-landing-refused", 2, 0, scenario{units: two, budget: budget{
 			budgetRemoteFailure: 1, budgetLocalLoss: 1, budgetNeverStarted: 1, budgetLandingRefused: 1,
 		}, ceiling: 44_484}},
-		{"G2", "local-losses-landing-refused", 1, 0, scenario{units: two, budget: budget{
+		{"G2", "local-losses-landing-refused", 3, 0, scenario{units: two, budget: budget{
 			budgetLocalLoss: 2, budgetLandingRefused: 1,
 		}, params: twoFailures, ceiling: 103_828}},
-		{"G2", "waived-landing-refused", 1, 0, scenario{units: two, budget: budget{
+		{"G2", "waived-landing-refused", 4, 0, scenario{units: two, budget: budget{
 			budgetCheckFailure: 1, budgetLandingRefused: 1,
 		}, waives: true, ceiling: 225_712}},
 
-		{"G3", "three-hold-pause", 1, 0, scenario{units: three, budget: budget{budgetHold: 1, budgetPause: 1}, ceiling: 31_348}},
-		{"G3", "hold-twice-pause", 1, 0, scenario{units: two, budget: budget{budgetHold: 2, budgetPause: 1}, ceiling: 7192}},
-		{"G3", "three-hold-twice", 1, 0, scenario{units: three, budget: budget{budgetHold: 2}, ceiling: 24_788}},
+		{"G3", "three-hold-pause", 4, 0, scenario{units: three, budget: budget{budgetHold: 1, budgetPause: 1}, ceiling: 31_348}},
+		{"G3", "hold-twice-pause", 2, 0, scenario{units: two, budget: budget{budgetHold: 2, budgetPause: 1}, ceiling: 7192}},
+		{"G3", "three-hold-twice", 2, 0, scenario{units: three, budget: budget{budgetHold: 2}, ceiling: 24_788}},
 
-		{"G4", "yield-pause", 1, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetPause: 1}, ceiling: 10_502}},
+		{"G4", "yield-pause", 3, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetPause: 1}, ceiling: 10_502}},
 		{"G4", "yield-update", 1, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetUpdate: 1}, ceiling: 11_618}},
-		{"G4", "yield-breakage", 1, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetBreakage: 1}, ceiling: 11_000}},
-		{"G4", "yield-capacity", 1, 0, scenario{
+		{"G4", "yield-breakage", 4, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetBreakage: 1}, ceiling: 11_000}},
+		{"G4", "yield-capacity", 2, 0, scenario{
 			units: prio, budget: budget{budgetHold: 1}, capacity: &platformCapacity{total: 1, usage: 1}, ceiling: 2101,
 		}},
 		{"G4", "yield-external-push", 1, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetExternalPush: 1}, ceiling: 37_274}},
 		{"G4", "yield-unknown-landing", 1, 0, scenario{units: prio, budget: budget{budgetHold: 1, budgetUnknownLanding: 1}, ceiling: 4622}},
-		{"G4", "priority-yields-priority", 1, 0, scenario{units: twoPrio, budget: budget{budgetHold: 1, budgetCheckFailure: 1}, ceiling: 168_374}},
-		{"G4", "yield-three-segments", 1, 0, scenario{
+		{"G4", "priority-yields-priority", 2, 0, scenario{units: twoPrio, budget: budget{budgetHold: 1, budgetCheckFailure: 1}, ceiling: 168_374}},
+		{"G4", "yield-three-segments", 3, 0, scenario{
 			units: []scenarioUnit{regularUnit("a"), regularUnit("b"), priorityUnit("c")}, budget: budget{budgetHold: 1},
 			params: threeSegments, ceiling: 140_594,
 		}},
 
-		{"G5", "alight-resubmit-twice", 1, 0, scenario{units: two, budget: budget{budgetAlight: 2, budgetResubmit: 2}, ceiling: 66_513}},
-		{"G5", "alight-resubmit-failure", 1, 0, scenario{units: two, budget: budget{
+		{"G5", "alight-resubmit-twice", 2, 0, scenario{units: two, budget: budget{budgetAlight: 2, budgetResubmit: 2}, ceiling: 66_513}},
+		{"G5", "alight-resubmit-failure", 2, 0, scenario{units: two, budget: budget{
 			budgetAlight: 1, budgetResubmit: 1, budgetCheckFailure: 1,
 		}, ceiling: 226_048}},
-		{"G5", "dependency-alights-boarded", 1, 0, scenario{units: boarded, budget: budget{budgetAlight: 2, budgetResubmit: 2, budgetUpdate: 1}, ceiling: 388_251}},
+		{"G5", "dependency-alights-boarded", 2, 0, scenario{units: boarded, budget: budget{budgetAlight: 2, budgetResubmit: 2, budgetUpdate: 1}, ceiling: 388_251}},
 		{"G5", "dependency-alights-landed", 1, 0, scenario{units: landed, budget: budget{budgetAlight: 2, budgetResubmit: 2, budgetUpdate: 1}, ceiling: 76_280}},
 
-		{"G6", "landed-hold", 1, 0, scenario{units: landed, budget: budget{budgetHold: 2}, ceiling: 751}},
-		{"G6", "landed-pause", 1, 0, scenario{units: landed, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 1158}},
-		{"G6", "landed-alight", 1, 0, scenario{units: landed, budget: budget{budgetAlight: 1, budgetResubmit: 1, budgetHold: 1}, ceiling: 3661}},
-		{"G6", "landed-update", 1, 0, scenario{units: landed, budget: budget{budgetUpdate: 2, budgetHold: 1}, ceiling: 13_346}},
+		{"G6", "landed-hold", 4, 0, scenario{units: landed, budget: budget{budgetHold: 2}, ceiling: 751}},
+		{"G6", "landed-pause", 3, 0, scenario{units: landed, budget: budget{budgetPause: 1, budgetHold: 1}, ceiling: 1158}},
+		{"G6", "landed-alight", 2, 0, scenario{units: landed, budget: budget{budgetAlight: 1, budgetResubmit: 1, budgetHold: 1}, ceiling: 3661}},
+		{"G6", "landed-update", 2, 0, scenario{units: landed, budget: budget{budgetUpdate: 2, budgetHold: 1}, ceiling: 13_346}},
 		{"G6", "landed-breakage", 1, 0, scenario{units: landed, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 1153}},
-		{"G6", "landed-external", 1, 0, scenario{units: landed, budget: budget{
+		{"G6", "landed-external", 2, 0, scenario{units: landed, budget: budget{
 			budgetExternalPush: 1, budgetTipPush: 1, budgetHold: 1,
 		}, ceiling: 9534}},
 		{"G6", "chain-failure", 1, 0, scenario{units: chain, budget: budget{budgetCheckFailure: 1}, ceiling: 4028}},
-		{"G6", "chain-hold", 1, 0, scenario{units: chain, budget: budget{budgetHold: 1}, ceiling: 2296}},
-		{"G6", "chain-as-landed-rollback", 1, 0, scenario{units: chain, budget: budget{
+		{"G6", "chain-hold", 3, 0, scenario{units: chain, budget: budget{budgetHold: 1}, ceiling: 2296}},
+		{"G6", "chain-as-landed-rollback", 2, 0, scenario{units: chain, budget: budget{
 			budgetNoChange: 1, budgetRollback: 1,
 		}, landAsLanded: true, ceiling: 68_304}},
 
-		{"G7", "as-landed-base", 1, 0, scenario{units: boarded, budget: budget{
+		{"G7", "as-landed-base", 4, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetCheckFailure: 1,
 		}, landAsLanded: true, ceiling: 51_391}},
-		{"G7", "as-landed-held-base", 1, 0, scenario{units: boarded, budget: budget{
+		{"G7", "as-landed-held-base", 4, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetHold: 1,
 		}, landAsLanded: true, ceiling: 5913}},
-		{"G7", "as-landed-held-base-priority", 1, 0, scenario{
+		{"G7", "as-landed-held-base-priority", 3, 0, scenario{
 			units:  []scenarioUnit{regularUnit("a"), priorityUnit("b", onA(DependencyBoarded))},
 			budget: budget{budgetNoChange: 1, budgetHold: 1}, landAsLanded: true, ceiling: 5913,
 		}},
-		{"G7", "as-landed-held-base-alight", 1, 0, scenario{units: boarded, budget: budget{
+		{"G7", "as-landed-held-base-alight", 3, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetHold: 1, budgetAlight: 1, budgetResubmit: 1,
 		}, landAsLanded: true, ceiling: 213_838}},
-		{"G7", "as-landed-held-base-breakage", 1, 0, scenario{units: boarded, budget: budget{
+		{"G7", "as-landed-held-base-breakage", 2, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetHold: 1, budgetBreakage: 1,
 		}, landAsLanded: true, ceiling: 18_890}},
-		{"G7", "as-landed-held-base-sandbox", 1, 0, scenario{units: boarded, budget: budget{
+		{"G7", "as-landed-held-base-sandbox", 4, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetHold: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, landAsLanded: true, params: credentials, ceiling: 36_157}},
 
@@ -145,116 +180,116 @@ func fullRungs() []fullRung {
 		{"G8", "external-push-sandbox", 1, 0, scenario{units: two, budget: budget{
 			budgetExternalPush: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials, ceiling: 19_273}},
-		{"G8", "rollback-hold", 1, 0, scenario{units: two, budget: budget{budgetRollback: 1, budgetHold: 1}, ceiling: 3271}},
+		{"G8", "rollback-hold", 3, 0, scenario{units: two, budget: budget{budgetRollback: 1, budgetHold: 1}, ceiling: 3271}},
 		{"G8", "rollback-pause", 1, 0, scenario{units: two, budget: budget{budgetRollback: 1, budgetPause: 1}, ceiling: 2304}},
-		{"G8", "rollback-yield", 1, 0, scenario{units: prio, budget: budget{budgetRollback: 1, budgetHold: 1}, ceiling: 8239}},
-		{"G8", "rollback-sandbox", 1, 0, scenario{units: two, budget: budget{
+		{"G8", "rollback-yield", 3, 0, scenario{units: prio, budget: budget{budgetRollback: 1, budgetHold: 1}, ceiling: 8239}},
+		{"G8", "rollback-sandbox", 2, 0, scenario{units: two, budget: budget{
 			budgetRollback: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials, ceiling: 4730}},
-		{"G8", "rollback-alight", 1, 0, scenario{units: two, budget: budget{budgetRollback: 1, budgetAlight: 1, budgetResubmit: 1}, ceiling: 13_411}},
+		{"G8", "rollback-alight", 4, 0, scenario{units: two, budget: budget{budgetRollback: 1, budgetAlight: 1, budgetResubmit: 1}, ceiling: 13_411}},
 		{"G8", "rollback-breakage", 1, 0, scenario{units: two, budget: budget{budgetRollback: 1, budgetBreakage: 1}, ceiling: 2606}},
-		{"G8", "rollback-update", 1, 0, scenario{units: boarded, budget: budget{budgetRollback: 1, budgetUpdate: 1}, ceiling: 3228}},
-		{"G8", "branch-deleted-hold", 1, 0, scenario{units: two, budget: budget{budgetBranchDeleted: 1, budgetHold: 1}, ceiling: 13_881}},
-		{"G8", "branch-deleted-pause", 1, 0, scenario{units: two, budget: budget{budgetBranchDeleted: 1, budgetPause: 1}, ceiling: 9482}},
-		{"G8", "branch-deleted-yield", 1, 0, scenario{units: prio, budget: budget{budgetBranchDeleted: 1, budgetHold: 1}, ceiling: 40_767}},
-		{"G8", "branch-deleted-sandbox", 1, 0, scenario{units: two, budget: budget{
+		{"G8", "rollback-update", 4, 0, scenario{units: boarded, budget: budget{budgetRollback: 1, budgetUpdate: 1}, ceiling: 3228}},
+		{"G8", "branch-deleted-hold", 4, 0, scenario{units: two, budget: budget{budgetBranchDeleted: 1, budgetHold: 1}, ceiling: 13_881}},
+		{"G8", "branch-deleted-pause", 2, 0, scenario{units: two, budget: budget{budgetBranchDeleted: 1, budgetPause: 1}, ceiling: 9482}},
+		{"G8", "branch-deleted-yield", 3, 0, scenario{units: prio, budget: budget{budgetBranchDeleted: 1, budgetHold: 1}, ceiling: 40_767}},
+		{"G8", "branch-deleted-sandbox", 3, 0, scenario{units: two, budget: budget{
 			budgetBranchDeleted: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials, ceiling: 20_316}},
-		{"G8", "target-deleted-hold", 1, 0, scenario{units: two, budget: budget{budgetTargetDeleted: 1, budgetHold: 1}, ceiling: 250_124}},
+		{"G8", "target-deleted-hold", 4, 0, scenario{units: two, budget: budget{budgetTargetDeleted: 1, budgetHold: 1}, ceiling: 250_124}},
 		{"G8", "target-deleted-pause", 1, 0, scenario{units: two, budget: budget{budgetTargetDeleted: 1, budgetPause: 1}, ceiling: 183_054}},
-		{"G8", "target-deleted-yield", 1, 500_000, scenario{units: prio, budget: budget{budgetTargetDeleted: 1, budgetHold: 1}}},
-		{"G8", "target-deleted-sandbox", 1, 0, scenario{units: two, budget: budget{
+		{"G8", "target-deleted-yield", 2, 500_000, scenario{units: prio, budget: budget{budgetTargetDeleted: 1, budgetHold: 1}}},
+		{"G8", "target-deleted-sandbox", 3, 0, scenario{units: two, budget: budget{
 			budgetTargetDeleted: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials, ceiling: 498_092}},
-		{"G8", "request-closed-hold", 1, 0, scenario{units: two, budget: budget{budgetInfrastructure: 1, budgetHold: 1}, ceiling: 34_600}},
-		{"G8", "request-closed-pause", 1, 0, scenario{units: two, budget: budget{budgetInfrastructure: 1, budgetPause: 1}, ceiling: 24_648}},
+		{"G8", "request-closed-hold", 3, 0, scenario{units: two, budget: budget{budgetInfrastructure: 1, budgetHold: 1}, ceiling: 34_600}},
+		{"G8", "request-closed-pause", 3, 0, scenario{units: two, budget: budget{budgetInfrastructure: 1, budgetPause: 1}, ceiling: 24_648}},
 		{"G8", "request-closed-yield", 1, 0, scenario{units: prio, budget: budget{budgetInfrastructure: 1, budgetHold: 1}, ceiling: 124_779}},
-		{"G8", "request-closed-sandbox", 1, 0, scenario{units: two, budget: budget{
+		{"G8", "request-closed-sandbox", 4, 0, scenario{units: two, budget: budget{
 			budgetInfrastructure: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials, ceiling: 49_917}},
-		{"G8", "voided-tip-hold", 1, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetTipPush: 1, budgetHold: 1}, ceiling: 223_884}},
-		{"G8", "voided-tip-pause", 1, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetTipPush: 1, budgetPause: 1}, ceiling: 159_614}},
-		{"G8", "voided-tip-breakage", 1, 0, scenario{units: two, budget: budget{
+		{"G8", "voided-tip-hold", 3, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetTipPush: 1, budgetHold: 1}, ceiling: 223_884}},
+		{"G8", "voided-tip-pause", 4, 0, scenario{units: two, budget: budget{budgetCheckFailure: 1, budgetTipPush: 1, budgetPause: 1}, ceiling: 159_614}},
+		{"G8", "voided-tip-breakage", 2, 0, scenario{units: two, budget: budget{
 			budgetCheckFailure: 1, budgetTipPush: 1, budgetBreakage: 1,
 		}, ceiling: 213_489}},
 		{"G8", "voided-tip-sandbox", 1, 0, scenario{units: two, budget: budget{
 			budgetCheckFailure: 1, budgetTipPush: 1, budgetMountRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials, ceiling: 327_016}},
 
-		{"G9", "fetch-regular", 1, 0, scenario{units: two, budget: budget{budgetExternalPush: 1, budgetTipPush: 1}, ceiling: 12_073}},
+		{"G9", "fetch-regular", 3, 0, scenario{units: two, budget: budget{budgetExternalPush: 1, budgetTipPush: 1}, ceiling: 12_073}},
 		{"G9", "fetch-urgent", 1, 0, scenario{units: urgent, budget: budget{budgetBreakage: 1, budgetExternalPush: 1}, ceiling: 47_564}},
 
-		{"G10", "updates-landed", 1, 0, scenario{units: landed, budget: budget{budgetUpdate: 3}, urgentUpdates: true, ceiling: 12_021}},
-		{"G10", "updates-boarded", 1, 0, scenario{units: boarded, budget: budget{budgetUpdate: 3}, urgentUpdates: true, ceiling: 16_920}},
+		{"G10", "updates-landed", 3, 0, scenario{units: landed, budget: budget{budgetUpdate: 3}, urgentUpdates: true, ceiling: 12_021}},
+		{"G10", "updates-boarded", 2, 0, scenario{units: boarded, budget: budget{budgetUpdate: 3}, urgentUpdates: true, ceiling: 16_920}},
 		{"G10", "updates-failure", 1, 0, scenario{
 			units: boarded, budget: budget{budgetUpdate: 2, budgetCheckFailure: 1}, urgentUpdates: true, ceiling: 159_475,
 		}},
 		{"G10", "updates-hold", 1, 0, scenario{units: boarded, budget: budget{budgetUpdate: 2, budgetHold: 1}, urgentUpdates: true, ceiling: 29_126}},
 
 		{"G11", "breakage-three", 1, 0, scenario{units: three, budget: budget{budgetBreakage: 1}, ceiling: 6585}},
-		{"G11", "two-urgent-answer", 1, 0, scenario{
+		{"G11", "two-urgent-answer", 4, 0, scenario{
 			units: twoUrgent, budget: budget{budgetBreakage: 1, budgetCheckFailure: 1}, ceiling: 99_417,
 		}},
-		{"G11", "two-urgent-hold", 1, 0, scenario{units: twoUrgent, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 17_198}},
+		{"G11", "two-urgent-hold", 3, 0, scenario{units: twoUrgent, budget: budget{budgetBreakage: 1, budgetHold: 1}, ceiling: 17_198}},
 		{"G11", "urgent-depends-regular", 1, 0, scenario{
 			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh, onA(DependencyLanded))},
 			budget: budget{budgetBreakage: 1, budgetUpdate: 1, budgetAlight: 1, budgetResubmit: 1}, urgentUpdates: true, ceiling: 100_270,
 		}},
-		{"G11", "urgent-as-landed", 1, 0, scenario{
+		{"G11", "urgent-as-landed", 4, 0, scenario{
 			units:  []scenarioUnit{regularUnit("a"), urgentUnit("b", PriorityHigh, onA(DependencyBoarded))},
 			budget: budget{budgetBreakage: 1, budgetNoChange: 1}, landAsLanded: true, ceiling: 11_240,
 		}},
-		{"G11", "urgent-basic-check", 1, 0, scenario{units: urgent, budget: budget{budgetBreakage: 1, budgetBasicCheckFailure: 1}, ceiling: 88_789}},
+		{"G11", "urgent-basic-check", 3, 0, scenario{units: urgent, budget: budget{budgetBreakage: 1, budgetBasicCheckFailure: 1}, ceiling: 88_789}},
 
-		{"G12", "sandbox-hold", 1, 0, scenario{units: two, budget: budget{
+		{"G12", "sandbox-hold", 2, 0, scenario{units: two, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetHold: 1,
 		}, params: credentials, ceiling: 7166}},
-		{"G12", "sandbox-pause", 1, 0, scenario{units: two, budget: budget{
+		{"G12", "sandbox-pause", 3, 0, scenario{units: two, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetPause: 1,
 		}, params: credentials, ceiling: 5076}},
-		{"G12", "sandbox-step-loss", 1, 0, scenario{units: two, budget: budget{
+		{"G12", "sandbox-step-loss", 4, 0, scenario{units: two, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetLocalLoss: 1, budgetRemoteFailure: 1,
 		}, params: credentials, ceiling: 11_052}},
-		{"G12", "sandbox-alight", 1, 0, scenario{units: two, budget: budget{
+		{"G12", "sandbox-alight", 2, 0, scenario{units: two, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetAlight: 1, budgetResubmit: 1,
 		}, params: credentials, ceiling: 34_596}},
-		{"G12", "sandbox-update", 1, 0, scenario{units: boarded, budget: budget{
+		{"G12", "sandbox-update", 3, 0, scenario{units: boarded, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetUpdate: 1,
 		}, params: credentials, ceiling: 6852}},
 		{"G12", "sandbox-breakage", 1, 0, scenario{units: two, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetBreakage: 1,
 		}, params: credentials, ceiling: 9280}},
-		{"G12", "sandbox-unknown-landing", 1, 0, scenario{units: two, budget: budget{
+		{"G12", "sandbox-unknown-landing", 4, 0, scenario{units: two, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetUnknownLanding: 1,
 		}, params: credentials, ceiling: 2652}},
-		{"G12", "sandbox-yield", 1, 0, scenario{units: prio, budget: budget{
+		{"G12", "sandbox-yield", 4, 0, scenario{units: prio, budget: budget{
 			budgetMountRefused: 1, budgetCredentialsMissing: 1, budgetHold: 1,
 		}, params: credentials, ceiling: 23_553}},
 
-		{"G13", "usages-breakage", 1, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetBreakage: 1}, ceiling: 838}},
-		{"G13", "usages-hold", 1, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetHold: 1}, ceiling: 1154}},
-		{"G13", "usages-pause", 1, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetPause: 1}, ceiling: 810}},
-		{"G13", "usages-failure", 1, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetCheckFailure: 1}, ceiling: 7431}},
-		{"G13", "usages-three", 1, 0, scenario{
+		{"G13", "usages-breakage", 2, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetBreakage: 1}, ceiling: 838}},
+		{"G13", "usages-hold", 4, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetHold: 1}, ceiling: 1154}},
+		{"G13", "usages-pause", 3, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetPause: 1}, ceiling: 810}},
+		{"G13", "usages-failure", 4, 0, scenario{units: usages, capacity: capacity, budget: budget{budgetCheckFailure: 1}, ceiling: 7431}},
+		{"G13", "usages-three", 4, 0, scenario{
 			units: []scenarioUnit{
 				regularUnit("a"), {unit: "b", priority: PriorityRegular, usage: 2}, {unit: "c", priority: PriorityRegular, usage: 3},
 			},
 			capacity: capacity, params: threeSegments, ceiling: 2864,
 		}},
 
-		{fullCombined, "urgent-failure-loss-hold-pause-alight-breakage-credentials", 1, 500_000, scenario{units: urgent, budget: budget{
+		{fullCombined, "urgent-failure-loss-hold-pause-alight-breakage-credentials", 3, 500_000, scenario{units: urgent, budget: budget{
 			budgetCheckFailure: 1, budgetLocalLoss: 1, budgetHold: 1, budgetPause: 1, budgetAlight: 1, budgetBreakage: 1,
 			budgetCredentialsMissing: 1,
 		}, params: credentials}},
-		{fullCombined, "priority-failure-holds-pause-alight-unknown-refused-credentials", 1, 500_000, scenario{units: twoPrio, budget: budget{
+		{fullCombined, "priority-failure-holds-pause-alight-unknown-refused-credentials", 3, 500_000, scenario{units: twoPrio, budget: budget{
 			budgetCheckFailure: 1, budgetHold: 2, budgetPause: 1, budgetAlight: 1, budgetUnknownLanding: 1,
 			budgetLandingRefused: 1, budgetCredentialsMissing: 1,
 		}, params: credentials}},
-		{fullCombined, "urgent-infrastructure-hold-external-unknown-breakage-refused", 1, 500_000, scenario{units: urgent, budget: budget{
+		{fullCombined, "urgent-infrastructure-hold-external-unknown-breakage-refused", 2, 500_000, scenario{units: urgent, budget: budget{
 			budgetInfrastructure: 1, budgetHold: 1, budgetExternalPush: 1, budgetUnknownLanding: 1, budgetBreakage: 1,
 			budgetLandingRefused: 1,
 		}}},
-		{fullCombined, "three-urgent-infrastructure-external-unknown-breakage-refused", 1, 500_000, scenario{
+		{fullCombined, "three-urgent-infrastructure-external-unknown-breakage-refused", 4, 500_000, scenario{
 			units: []scenarioUnit{regularUnit("a"), regularUnit("b", onA(DependencyLanded)), urgentUnit("c", PriorityHigh)},
 			budget: budget{
 				budgetInfrastructure: 1, budgetExternalPush: 1, budgetUnknownLanding: 1, budgetBreakage: 1, budgetLandingRefused: 1,
@@ -503,13 +538,14 @@ func exploreLimited(t *testing.T, r fullRung, wall time.Duration) {
 // TestExploreFull explores the rungs of the full tier, one subtest per rung under one per group.
 func TestExploreFull(t *testing.T) {
 	wall := fullWall(t)
+	shard := fullShard(t)
 	rungs := fullRungs()
 	covers := fullCoverage()
 	for _, group := range append(slices.Clone(fullGroups), fullCombined) {
 		t.Run(group, func(t *testing.T) {
 			t.Parallel()
 			for _, r := range rungs {
-				if r.group != group {
+				if r.group != group || shard != 0 && r.shard != shard {
 					continue
 				}
 				t.Run(r.name, func(t *testing.T) {
@@ -528,6 +564,7 @@ func TestExploreFull(t *testing.T) {
 // TestExploreLimitedWallReachability checks that a rung with a limit, exhausted within the wall-time bound, passes
 // the reachability checks.
 func TestExploreLimitedWallReachability(t *testing.T) {
+	skipOutsideSmallShard(t)
 	exploreLimited(t, fullRung{fullCombined, "prio-hold-capacity", 1, 500_000, scenario{
 		units:  []scenarioUnit{regularUnit("a"), priorityUnit("b")},
 		budget: budget{budgetHold: 1}, capacity: &platformCapacity{total: 1, usage: 1},
@@ -537,18 +574,24 @@ func TestExploreLimitedWallReachability(t *testing.T) {
 // TestFullTierTable checks the table of the full tier without exploring it: every event group has an exhaustive
 // rung or a truncated one, which the design states as truncated; every rung belongs to a group, has a shard and a
 // path of its own; an exhaustive rung has a ceiling of at most fullMaxStates, a truncated one a limit and no
-// ceiling; and fullCovers gives every variant of fullCoverage, and nothing else, to an exhaustive rung.
+// ceiling; every shard from 1 to fullShards has a rung; and fullCovers gives every variant of fullCoverage, and
+// nothing else, to an exhaustive rung.
 func TestFullTierTable(t *testing.T) {
+	skipOutsideSmallShard(t)
 	rungs := fullRungs()
 	exhaustive := map[string]bool{}
+	perShard := make([]int, fullShards+1)
 	for _, r := range rungs {
+		if r.shard >= 1 && r.shard <= fullShards {
+			perShard[r.shard]++
+		}
 		switch _, dup := exhaustive[r.path()]; {
 		case dup:
 			t.Errorf("%s: two rungs", r.path())
 		case !slices.Contains(fullGroups, r.group) && r.group != fullCombined:
 			t.Errorf("%s: no such group", r.path())
-		case r.shard < 1:
-			t.Errorf("%s: no shard", r.path())
+		case r.shard < 1 || r.shard > fullShards:
+			t.Errorf("%s: shard %d, want 1 to %d", r.path(), r.shard, fullShards)
 		case r.limit == 0 && (r.ceiling < 1 || r.ceiling > fullMaxStates):
 			t.Errorf("%s: exhaustive with a ceiling of %d, want 1 to %d", r.path(), r.ceiling, fullMaxStates)
 		case r.limit != 0 && (r.limit < 0 || r.ceiling != 0):
@@ -559,6 +602,11 @@ func TestFullTierTable(t *testing.T) {
 	for _, group := range fullGroups {
 		if !slices.ContainsFunc(rungs, func(r fullRung) bool { return r.group == group }) {
 			t.Errorf("group %s has no rung", group)
+		}
+	}
+	for shard := 1; shard <= fullShards; shard++ {
+		if perShard[shard] == 0 {
+			t.Errorf("shard %d has no rung", shard)
 		}
 	}
 	covers := fullCoverage()
@@ -613,6 +661,7 @@ func voidWaivedEarly(s State, now time.Time) Decision {
 // TestExplorerFindsFullSeededFaults runs findSeededFaults on faults that the checker exceptions for the environment's
 // variants must not hide.
 func TestExplorerFindsFullSeededFaults(t *testing.T) {
+	skipOutsideSmallShard(t)
 	findSeededFaults(t, []seededFault{
 		{"an end-as-landed entry ending while its base is not on the target branch", 2, scenario{
 			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},

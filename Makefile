@@ -3,7 +3,7 @@
 # Concurrency of the gates: go -p and -parallel, GOMAXPROCS, golangci-lint --concurrency.
 GATE_JOBS ?= 4
 # Build tags of the suites that run outside the gate, in .github/workflows/scheduled.yml.
-SCHEDULED_TAGS := integration,browser,deepcheck,ledgerdeep,flowagree,flowbench
+SCHEDULED_TAGS := integration,browser,deepcheck,ledgerdeep,traindeep,flowagree,flowbench
 comma := ,
 SCHEDULED_TAG_LIST := $(subst $(comma), ,$(SCHEDULED_TAGS))
 # The package whose deep checks ci-scheduled PART=train1 and PART=train2 run alone; PART=rest runs
@@ -11,6 +11,9 @@ SCHEDULED_TAG_LIST := $(subst $(comma), ,$(SCHEDULED_TAGS))
 # TestExploreDeep, and train2 every other test of the package.
 SCHEDULED_PART_PKG := ./internal/train/core
 SCHEDULED_TRAIN1 := ^TestExploreDeep$$/^part1$$
+# The tests of the tag traindeep that a run of one shard selects: the full tier and the tests that check its table.
+# SHARD and OF reach them as TRAIN_EXPLORE_SHARD=<SHARD>/<OF>.
+SCHEDULED_TRAINDEEP_RUN := ^(TestExploreFull|TestFullTierTable|TestExplorerFindsFullSeededFaults|TestExploreLimitedWallReachability)$$
 
 ACTIONLINT ?= actionlint
 SHELLCHECK ?= shellcheck
@@ -163,9 +166,12 @@ ci-unit-shard: ## Run one shard of ci-unit-tests: SHARD=<1..OF> OF=<shards> [DRY
 	$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 $$pkgs
 
 # ci-scheduled runs the tests of the packages that have a _test.go file whose //go:build line names the tag.
-ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|flowagree|flowbench> [PART=<train1|train2|rest>]
+ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|traindeep|flowagree|flowbench> [PART=<train1|train2|rest>] [SHARD=<n> OF=<shards>, traindeep]
 ifeq ($(and $(filter 1,$(words $(TAG))),$(filter $(SCHEDULED_TAG_LIST),$(TAG))),)
 	@echo "ci-scheduled: TAG must be one of $(SCHEDULED_TAG_LIST): got '$(TAG)'" >&2; exit 2
+endif
+ifneq ($(if $(SHARD),1),$(if $(OF),1))
+	@echo "ci-scheduled: SHARD and OF go together: got SHARD='$(SHARD)' OF='$(OF)'" >&2; exit 2
 endif
 ifneq ($(filter-out train1 train2 rest,$(PART)),)
 	@echo "ci-scheduled: PART must be train1, train2 or rest: got '$(PART)'" >&2; exit 2
@@ -173,6 +179,7 @@ endif
 	@pkgs=$$(find . -mindepth 1 \( -name '.*' -o -name '_*' -o -name testdata \) -prune -o -name '*_test.go' -print \
 	  | xargs -r grep -lE '^//go:build (.*[^!A-Za-z0-9_])?$(TAG)([^A-Za-z0-9_]|$$)' \
 	  | xargs -r -n1 dirname | sort -u); \
+	sel='$(if $(filter traindeep,$(TAG)),-run $(SCHEDULED_TRAINDEEP_RUN) -timeout=9m)'; \
 	case '$(PART)' in \
 	  train1) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)'); sel='-run $(SCHEDULED_TRAIN1)';; \
 	  train2) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)'); sel='-skip $(SCHEDULED_TRAIN1)';; \
@@ -182,7 +189,7 @@ endif
 	  echo "ci-scheduled: no package has tests under the tag $(TAG)$(if $(PART), in part $(PART))"; \
 	  exit 0; \
 	fi; \
-	$(GO_ENV) go test $(GO_TEST_FLAGS) -count=1 -tags=$(TAG) $$sel $$pkgs
+	$(GO_ENV) $(if $(SHARD),TRAIN_EXPLORE_SHARD=$(SHARD)/$(OF)) go test $(GO_TEST_FLAGS) -count=1 -tags=$(TAG) $$sel $$pkgs
 
 tools-test: ## Run every tools/*-test.sh
 	@failed=; \

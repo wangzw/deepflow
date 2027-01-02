@@ -81,6 +81,56 @@ jobs:
       - name: Run the suite
         run: make ci-scheduled TAG=${{ matrix.suite }} PART=${{ matrix.part }}
 
+  scheduled-traindeep:
+    name: scheduled-traindeep-${{ matrix.shard }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Limit mise to Go
+        run: echo "MISE_ENABLE_TOOLS=go" >> "${GITHUB_ENV}"
+
+      - name: Install Go from .mise.toml
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: go
+
+      - name: Resolve the Go cache directories
+        id: go-cache
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "${GITHUB_OUTPUT}"
+          echo "buildcache=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore the Go module cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum', '.mise.toml') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-
+
+      - name: Restore the Go build cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache.outputs.buildcache }}
+          key: go-build-scheduled-traindeep-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            go-build-scheduled-traindeep-${{ runner.os }}-
+            go-build-unit-tests-${{ runner.os }}-
+
+      - name: Run the shard
+        run: make ci-scheduled TAG=traindeep SHARD=${{ matrix.shard }} OF=${{ strategy.job-total }}
+
   scheduled-dist:
     name: scheduled-dist-${{ matrix.arch }}
     needs: scheduled-bundle-build
