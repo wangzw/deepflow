@@ -35,8 +35,29 @@ func submissionByID(u *core.UnitView, id ids.SubmissionID) (port.Submission, boo
 	return u.Ledger.Submissions[i], true
 }
 
+// starting reports whether a start of u's engineer is unfinished: until its
+// result is processed, the plan version of the session it starts or resumes
+// may still be an earlier start's.
+func starting(u *core.UnitView) bool {
+	return u.Flow.Advancing != nil && u.Flow.Advancing.Kind == core.ActionStartEngineer
+}
+
+// returnedSession returns the session whose run returned the pending return:
+// the run's session, or the unit's engineer session when s no longer holds
+// the run; nil when neither is held.
+func returnedSession(s *core.Snapshot, object core.ObjectRef, run ids.RunID) *core.SessionView {
+	if r := s.Runs[run]; r != nil {
+		return s.Sessions[r.Session]
+	}
+	_, v, _ := s.SessionOf(object, port.SessionKindEngineer)
+	return v
+}
+
 // checkRow records the check of the return the engineer made or of the
-// submission the architect's conclusion left to the engine.
+// submission the architect's conclusion left to the engine. A return waits
+// while a start of the engineer is unfinished, and is dropped once the start
+// has finished when its session was handed a version that is not current:
+// the return row keeps a return whose version it could not read yet.
 func checkRow(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	unit := ids.ItemID(object.ID)
 	u := s.Units[unit]
@@ -44,6 +65,16 @@ func checkRow(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 		return core.Next{}, false
 	}
 	rec := u.Flow.Engine
+	at := row(headingNext, textCheck)
+	if p := rec.PendingReturn; p != nil {
+		if starting(u) {
+			return core.Next{}, false
+		}
+		if v := returnedSession(s, object, p.Run); v != nil && v.PlanVersion != u.Ledger.Current {
+			rec.PendingReturn = nil
+			return core.Next{Object: object, Row: at, Flow: []core.FlowWrite{core.EngineRecordWrite{Unit: unit, Record: rec}}}, true
+		}
+	}
 	// PlanVersion is the version handed to the engineer, from the engine
 	// record: by the time a check falls due the start result that records it
 	// has been processed, and the engine's own check has no returning session
@@ -75,13 +106,13 @@ func checkRow(s *core.Snapshot, object core.ObjectRef) (core.Next, bool) {
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return core.Next{Object: object, Wait: waitBriefInvalid, Row: row(headingNext, textCheck)}, true
+		return core.Next{Object: object, Wait: waitBriefInvalid, Row: at}, true
 	}
 	action := core.Action{
 		Kind: core.ActionCheckSubmission, Project: s.Project, Object: object,
 		Key: s.NextAdvanceKey(core.ActionCheckSubmission, object), For: "check-submission/" + ref, Payload: raw,
 	}
-	return core.Next{Object: object, Action: &action, Row: row(headingNext, textCheck)}, true
+	return core.Next{Object: object, Action: &action, Row: at}, true
 }
 
 // approvable reports whether a passing check of the tip in d approves the

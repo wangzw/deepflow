@@ -34,7 +34,10 @@ func registerCheck(r *core.Rules) error {
 // report as waiting for its check, unless a question is unanswered or the
 // session whose run returned it was not handed the current plan version. The
 // session's version is read, not the engine record's: a run's outcome may be
-// processed before the result of the start that began the run.
+// processed before the result of the start that began the run. While that
+// start is unfinished the session may still show no version or an earlier
+// start's, so the return waits and checkRow judges its version once the
+// start's result is processed.
 func submitOrReportRule(at string) core.RegisterRule {
 	return func(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
 		plan := applied(at)
@@ -50,7 +53,7 @@ func submitOrReportRule(at string) core.RegisterRule {
 		}
 		plan.Flow = append(plan.Flow, core.RunStallsCleared(object, run.Run)...)
 		v := s.Sessions[run.Session]
-		if AwaitingAnswers(s, unit) || v == nil || v.PlanVersion != u.Ledger.Current {
+		if AwaitingAnswers(s, unit) || !starting(u) && (v == nil || v.PlanVersion != u.Ledger.Current) {
 			return plan
 		}
 		rec := u.Flow.Engine

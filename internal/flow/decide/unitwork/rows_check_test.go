@@ -44,6 +44,21 @@ func reportResult() kinds.Result {
 	return &kinds.EngineerReport{Envelope: kinds.Envelope{Kind: kinds.KindEngineerReport}}
 }
 
+// startUnfinished gives unitA an unfinished start of its engineer.
+func startUnfinished(u *core.UnitView) {
+	u.Flow.Advancing = &core.ActionRef{Kind: core.ActionStartEngineer, Key: "start-engineer/a", Object: unitRef(unitA)}
+}
+
+// newPlan makes plan version 2 current, with handed the version the engine
+// record says the engineer received.
+func newPlan(handed int) coretest.UnitEdit {
+	return func(u *core.UnitView) {
+		u.Ledger.Current = 2
+		u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateCurrent})
+		u.Flow.Engine.HandedPlanVersion = handed
+	}
+}
+
 func TestSubmitOrReportRow(t *testing.T) {
 	engineRecord := func(p core.Plan) []core.EngineRecordWrite { return flowWrites[core.EngineRecordWrite](p.Flow) }
 	clearsStalls := func(t *testing.T, p core.Plan) {
@@ -85,7 +100,7 @@ func TestSubmitOrReportRow(t *testing.T) {
 		// recorded result gave the session the current version.
 		starting := func(u *core.UnitView) {
 			u.Flow.Engine.HandedPlanVersion = 0
-			u.Flow.Advancing = &core.ActionRef{Kind: core.ActionStartEngineer, Key: "start-engineer/a", Object: unitRef(unitA)}
+			startUnfinished(u)
 		}
 		p := registerOf(t, branchSnap(handedSession(1), implementing(starting)), submitRun(submitResult()), inSubmitOrReport, unitA)
 		w := engineRecord(p)
@@ -97,13 +112,36 @@ func TestSubmitOrReportRow(t *testing.T) {
 		}
 		clearsStalls(t, p)
 	})
+	// While the start that began the run is unfinished, the session's
+	// version is none or an earlier start's: the return is kept for the
+	// check row, which reads the version once the start's result is
+	// processed.
+	for _, c := range []struct {
+		name  string
+		opts  []coretest.Option
+		edits []coretest.UnitEdit
+	}{
+		{
+			"kept before the first start's version is known",
+			[]coretest.Option{handedSession(0)},
+			[]coretest.UnitEdit{engine(func(e *core.EngineRecord) { e.HandedPlanVersion = 0 }), startUnfinished},
+		},
+		{
+			"kept while a resume with a new plan is unfinished",
+			[]coretest.Option{handedSession(1)},
+			[]coretest.UnitEdit{newPlan(1), startUnfinished},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := registerOf(t, branchSnap(append(c.opts, implementing(c.edits...))...), submitRun(submitResult()), inSubmitOrReport, unitA)
+			if w := engineRecord(p); len(w) != 1 || w[0].Record.PendingReturn == nil || w[0].Record.PendingReturn.Run != "run-1" {
+				t.Fatalf("engine record writes %+v, want the submission pending", w)
+			}
+			clearsStalls(t, p)
+		})
+	}
 	t.Run("not adopted from a session handed an earlier version", func(t *testing.T) {
-		newPlan := func(u *core.UnitView) {
-			u.Ledger.Current = 2
-			u.Ledger.Versions = append(u.Ledger.Versions, port.PlanVersion{Version: 2, State: port.PlanVersionStateCurrent})
-			u.Flow.Engine.HandedPlanVersion = 2
-		}
-		p := registerOf(t, branchSnap(handedSession(1), implementing(newPlan)), submitRun(submitResult()), inSubmitOrReport, unitA)
+		p := registerOf(t, branchSnap(handedSession(1), implementing(newPlan(2))), submitRun(submitResult()), inSubmitOrReport, unitA)
 		if w := engineRecord(p); len(w) != 0 || p.Verdict != core.VerdictApply {
 			t.Errorf("plan %+v, want no pending return", p)
 		}
@@ -170,6 +208,33 @@ func TestCheckRow(t *testing.T) {
 			t.Errorf("next = %+v", n)
 		}
 	})
+	pending := engine(func(e *core.EngineRecord) {
+		e.PendingReturn = &core.PendingReturn{Kind: kinds.KindEngineerSubmit, Run: "run-1", At: now}
+	})
+	t.Run("not before the start that began the returning run has finished", func(t *testing.T) {
+		n, ok := nextOf(t, true, branchSnap(handedSession(0), implementing(pending, startUnfinished)), unitA)
+		if ok && (n.Action != nil && n.Action.Kind == core.ActionCheckSubmission || len(flowWrites[core.EngineRecordWrite](n.Flow)) > 0) {
+			t.Errorf("next = %+v, want the return left until the start's result is processed", n)
+		}
+	})
+	ended := func(r *core.RunView) { r.Ended = true }
+	for _, c := range []struct {
+		name string
+		opts []coretest.Option
+	}{
+		{"a return of a session handed an earlier version is dropped", []coretest.Option{
+			handedSession(1), coretest.WithSessionRun("engineer", "run-1", ended),
+		}},
+		{"a return whose run is not held is judged by the unit's session", []coretest.Option{handedSession(1)}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n, ok := nextOf(t, true, branchSnap(append(c.opts, implementing(pending, newPlan(2)))...), unitA)
+			w := flowWrites[core.EngineRecordWrite](n.Flow)
+			if !ok || n.Action != nil || n.Wait != "" || len(w) != 1 || w[0].Record.PendingReturn != nil || w[0].Record.HandedPlanVersion != 2 {
+				t.Errorf("next = %+v, want only the pending return dropped", n)
+			}
+		})
+	}
 }
 
 func firstNext(t *testing.T, s *core.Snapshot) core.Next {
