@@ -13,9 +13,17 @@ import (
 
 // Stages are the engine's pure stages the model runs each input through
 // (design-flow "处理一条输入"). Routes, Register and Next are required.
-// Decided nil re-decides every open object. Recheck is required once an
-// action that starts a session is executed.
+// Prepare nil leaves every input as it is. Decided nil re-decides every open
+// object. Recheck is required once an action that starts a session is
+// executed.
 type Stages struct {
+	// Prepare adds to an input what the processing line prepares for it
+	// before routing (design-flow "计划的生效"): the copies made before the
+	// transaction and the checks made in it before registration. It reads
+	// the world as the input finds it, before the input's run is ended, and
+	// does not change it; the input it returns keeps its kind, identity and
+	// project.
+	Prepare func(w *World, in core.Input) (core.Input, error)
 	// Routes maps an input to its registrations, normally core.RouteInput
 	// with a resolver over the snapshot and the actions the world recorded,
 	// finished ones included, as flow's store keeps them; it does not
@@ -66,16 +74,20 @@ type Step struct {
 }
 
 // process handles in on w as the processing line does (design-flow
-// "处理一条输入"): it keeps the snapshot read before registration, ends the
-// run a run's result reports and finishes the action a result finishes,
-// routes the input and registers it route by route on the snapshot read
-// before, each plan applied before the next route and the snapshot read
-// again after a route that wrote or stalled, works out what the input
-// re-decides and applies the next steps of those objects. The
+// "处理一条输入"): it prepares the input, keeps the snapshot read before
+// registration, ends the run a run's result reports and finishes the action
+// a result finishes, routes the input and registers it route by route on the
+// snapshot read before, each plan applied before the next route and the
+// snapshot read again after a route that wrote or stalled, works out what
+// the input re-decides and applies the next steps of those objects. The
 // registration's reads hold the action records the input names
 // (core.Names), as the loader reads them; the next stage's read holds none.
 func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+	in, err := w.prepare(st, in)
+	if err != nil {
 		return nil, err
 	}
 	named := core.Names(in).Actions
@@ -146,6 +158,27 @@ func (w *World) namedActions(keys []ids.IdempotencyKey) map[ids.IdempotencyKey]*
 		}
 	}
 	return out
+}
+
+// prepare returns in with what st's preparation stage adds, in itself when
+// there is no such stage. It returns an error for a failure of the stage and
+// for an input that changed its kind, identity or project or fails
+// core.Input.Validate.
+func (w *World) prepare(st *Stages, in core.Input) (core.Input, error) {
+	if st.Prepare == nil {
+		return in, nil
+	}
+	out, err := st.Prepare(w, in)
+	switch {
+	case err != nil:
+		return core.Input{}, fmt.Errorf("preparing input %s %s: %w", in.Kind, in.Identity, err)
+	case out.Kind != in.Kind || out.Identity != in.Identity || out.Project != in.Project:
+		return core.Input{}, fmt.Errorf("preparing input %s %s changed its kind, identity or project", in.Kind, in.Identity)
+	}
+	if err := out.Validate(); err != nil {
+		return core.Input{}, fmt.Errorf("preparing input %s %s: %w", in.Kind, in.Identity, err)
+	}
+	return out, nil
 }
 
 // nextStage works out the next step of each of step's objects on one

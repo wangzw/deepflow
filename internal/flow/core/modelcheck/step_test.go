@@ -3,6 +3,7 @@ package modelcheck_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +63,87 @@ func take(t *testing.T, ms []modelcheck.Move, label string) modelcheck.Move {
 }
 
 func delivery(in core.Input) string { return string(in.Kind) + " " + in.Identity }
+
+// TestStagesPrepare checks the preparation stage of design-flow
+// "计划的生效": it reads the world before the input's run is ended, routing
+// and the registration of every route get the input it returns, and the step
+// records that input. An error of the stage, an input of another identity
+// and an invalid preparation fail the processing; without the stage the
+// input is processed as it is.
+func TestStagesPrepare(t *testing.T) {
+	const run = ids.RunID("0190a0b2-0000-7000-8000-0000000000b6")
+	engineer := modelcheck.Session{Role: modelcheck.RoleEngineer, Object: unitRef}
+	w := newWorld(t)
+	if err := w.BeginRun(session, engineer, run, ""); err != nil {
+		t.Fatal(err)
+	}
+	in, err := w.EndRun(run, port.Outcome{Kind: port.OutcomeStopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Pending = []core.Input{in}
+	prepared := &core.Prepared{Checks: []core.ConstraintCheck{{Key: core.CheckResult}}}
+	var (
+		running            []bool
+		routed, registered []*core.Prepared
+	)
+	stages := func(prepare func(*modelcheck.World, core.Input) (core.Input, error)) *modelcheck.Model {
+		routed, registered = nil, nil
+		return &modelcheck.Model{Stages: modelcheck.Stages{
+			Prepare: prepare,
+			Routes: func(_ *core.Snapshot, _ []modelcheck.ActionRecord, x core.Input) ([]core.Route, error) {
+				routed = append(routed, x.Prepared)
+				return []core.Route{
+					{Table: core.TableUnits, Input: "fixture-a", Object: unitRef},
+					{Table: core.TableUnits, Input: "fixture-b", Object: unitRef},
+				}, nil
+			},
+			Register: func(_ *core.Snapshot, x core.Input, _ core.Route) (core.Plan, error) {
+				registered = append(registered, x.Prepared)
+				return core.Plan{Row: row, Verdict: core.VerdictDiscard}, nil
+			},
+			Next: func(*core.Snapshot, core.ObjectRef) (core.Next, bool, error) { return core.Next{}, false, nil },
+		}}
+	}
+	with := func(edit func(*core.Input)) func(*modelcheck.World, core.Input) (core.Input, error) {
+		return func(pw *modelcheck.World, x core.Input) (core.Input, error) {
+			_, busy := pw.Runs[engineer]
+			running = append(running, busy)
+			x.Prepared = prepared
+			edit(&x)
+			return x, nil
+		}
+	}
+
+	mv := take(t, moves(t, stages(with(func(*core.Input) {})), w), delivery(in))
+	equal(t, "runs in progress the stage saw", running, []bool{true})
+	equal(t, "preparation routing got", routed, []*core.Prepared{prepared})
+	equal(t, "preparations the routes' registrations got", registered, []*core.Prepared{prepared, prepared})
+	equal(t, "step's preparation", mv.Step.Input.Prepared, prepared)
+
+	mv = take(t, moves(t, stages(nil), w), delivery(in))
+	equal(t, "preparation without the stage", []*core.Prepared{mv.Step.Input.Prepared, routed[0]}, []*core.Prepared{nil, nil})
+
+	for _, tc := range []struct {
+		name    string
+		prepare func(*modelcheck.World, core.Input) (core.Input, error)
+		want    string
+	}{
+		{"stage error", func(*modelcheck.World, core.Input) (core.Input, error) { return core.Input{}, errors.New("no copy") }, "no copy"},
+		{"another identity", with(func(x *core.Input) { x.Identity += "-other" }), "changed its kind, identity or project"},
+		{"invalid preparation", with(func(x *core.Input) {
+			x.Prepared = &core.Prepared{Checks: []core.ConstraintCheck{{Key: core.CheckResult}, {Key: core.CheckResult}}}
+		}), "prepared check"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := stages(tc.prepare).Moves(w, func(modelcheck.Move) {})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("moves: %v, want an error with %q", err, tc.want)
+			}
+			equal(t, "routes of a failed preparation", len(routed), 0)
+		})
+	}
+}
 
 // TestStepRegistersThenDecides checks the order of design-flow
 // "处理一条输入": each route is registered on the world its earlier routes
