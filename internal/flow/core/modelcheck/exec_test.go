@@ -171,6 +171,34 @@ func TestRestartReexecutesWithoutRecheck(t *testing.T) {
 	equal(t, "rechecks after an unknown start", rechecks, 1)
 }
 
+// TestResendKeptUntilReached checks that a resend ending before the
+// downstream call, with a failure that started nothing or a wait, keeps
+// Begun, also when the failure is recorded as retry-limit, so the next
+// execution is a resend again and not re-checked; a first execution ending
+// so is re-checked next time.
+func TestResendKeptUntilReached(t *testing.T) {
+	nothing := modelcheck.Outcome{Outcome: core.ActionOutcome{Status: core.StatusFailed, NothingStarted: true}}
+	due, rechecks := true, 0
+	m, w := starter(t, &due, &rechecks, nothing, outcome(core.StatusNoSandboxPlace, ""))
+	w.Budgets = map[string]int{modelcheck.ClassRestart: 1}
+	w.Snapshot.ProjectView.Policy.Loops.ActionRetries = 1
+	begin, end := "begin start-engineer start-1", "end start-engineer start-1 "
+	first := take(t, moves(t, m, w), begin).To
+	due = false
+	next := func(w *modelcheck.World) modelcheck.ActionRecord { return take(t, moves(t, m, w), begin).To.Actions[0] }
+
+	failed := take(t, moves(t, m, first), end+"failed").To
+	equal(t, "after a first execution: next status", next(failed).Status, core.StatusNotExecuted)
+	resent := take(t, moves(t, m, take(t, moves(t, m, first), "restart").To), begin).To
+	for _, s := range []core.ActionStatus{core.StatusFailed, core.StatusNoSandboxPlace} {
+		r := next(take(t, moves(t, m, resent), end+string(s)).To)
+		equal(t, "after a resend ended "+string(s)+": next phase, begun", []any{r.Phase, r.Begun}, []any{modelcheck.PhaseBegun, true})
+	}
+	again := take(t, moves(t, m, take(t, moves(t, m, resent), end+"failed").To), begin).To
+	r := take(t, moves(t, m, again), end+"failed").To.Actions[0]
+	equal(t, "at the limit: status, begun", []any{r.Status, r.Begun}, []any{core.StatusRetryLimit, true})
+}
+
 // TestRunsPerSession checks the session each start is for, that beginning a
 // start while its session has a run is recorded for property 3, and that
 // reading its run's result ends the run.

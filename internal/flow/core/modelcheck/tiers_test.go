@@ -35,8 +35,8 @@ func runTier(t *testing.T, flows []tierFlow) {
 }
 
 // TestModelToyQuick explores the toy flows of the gate, each with a restart
-// and the order check: one unit's full flow, 116 worlds, and two units'
-// short flow, 312 worlds.
+// and the order check: one unit's full flow, 130 worlds, and two units'
+// short flow, 394 worlds.
 func TestModelToyQuick(t *testing.T) {
-	runTier(t, []tierFlow{{toyFlow{n: 1}, 1, 139}, {toyFlow{n: 2, short: true}, 1, 374}})
+	runTier(t, []tierFlow{{toyFlow{n: 1}, 1, 156}, {toyFlow{n: 2, short: true}, 1, 473}})
 }

@@ -99,16 +99,20 @@ type ActionRecord struct {
 	Status core.ActionStatus
 	// Tries counts the outcomes recorded; the next one carries Tries+1.
 	Tries int
-	// Failures counts the failed executions; it gives the next execution
-	// its key.
+	// Failures counts the failed executions, those that started nothing
+	// included.
 	Failures int
 	// Counted counts the failures toward the retry limit.
 	Counted int
 	// NextTryAt is when the next execution may begin, zero for at once.
 	NextTryAt time.Time
 	// Begun says an execution under the current key has begun; a restart of
-	// the service returns a begun action to PhaseRecorded and keeps it.
+	// the service returns a begun action to PhaseRecorded and keeps it, and
+	// so does a resend that ends before the downstream call.
 	Begun bool
+	// Resend says the execution under way resends one whose end is not
+	// known; it is false outside PhaseBegun.
+	Resend bool
 }
 
 // Phase is how far a recorded action has got.

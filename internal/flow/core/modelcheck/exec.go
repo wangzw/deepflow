@@ -16,7 +16,7 @@ type ActionModel struct {
 	// Begin applies to w what beginning an execution of r does, such as
 	// starting the run of a session; nil does nothing. A run it puts in
 	// w.Runs is then shown as running in the snapshot. r.Begun says an
-	// execution under the same key began before a restart of the service,
+	// execution under the same key began before and its end is not known,
 	// so this one is a resend.
 	Begin func(w *World, r ActionRecord) error
 	// Outcomes returns the ways an execution of r may end on w, in a fixed
@@ -161,8 +161,8 @@ func (w *World) executable(i int) bool {
 // begin begins an execution of the record at i as the executor does
 // (design-flow "处理一条输入"): a session start that is not a resend is
 // re-checked first and, no longer due, ends as not executed; otherwise the
-// kind's model applies its begin effects. A resend is an execution begun
-// before a restart or a start whose outcome is unknown. begin returns the
+// kind's model applies its begin effects. A resend is an execution of a
+// record still Begun, or a start whose outcome is unknown. begin returns the
 // session whose start it began while that session had a run.
 func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
 	r := w.Actions[i]
@@ -192,7 +192,7 @@ func (w *World) begin(st *Stages, am ActionModel, i int) (*Session, error) {
 			return nil, fmt.Errorf("beginning action %s: %w", r.Action.Key, err)
 		}
 	}
-	w.Actions[i].Phase, w.Actions[i].Begun = PhaseBegun, true
+	w.Actions[i].Phase, w.Actions[i].Begun, w.Actions[i].Resend = PhaseBegun, true, resend
 	w.showRunsBegun(before)
 	return running, nil
 }
@@ -224,11 +224,14 @@ func (w *World) end(i int, o Outcome) error {
 // complete records the outcome o of the record at i as the executor does
 // (design-flow "错误与失败语义") and queues its result. A failure adds to
 // Failures and, unless uncounted, to Counted; a counted failure past the
-// project's retry limit is recorded as retry-limit. The next try is o's
-// retry time when it is later than now, otherwise at once. The action stays
-// unfinished until a result that finishes it is read.
+// project's retry limit is recorded as retry-limit. A resend that o ended
+// before the downstream call keeps Begun, so the next execution is a resend
+// too. The next try is o's retry time when it is later than now, otherwise
+// at once. The action stays unfinished until a result that finishes it is
+// read.
 func (w *World) complete(i int, o core.ActionOutcome) {
 	r := &w.Actions[i]
+	begun := r.Resend && reachedNothing(o)
 	r.Tries++
 	if o.Status == core.StatusFailed {
 		r.Failures++
@@ -239,7 +242,7 @@ func (w *World) complete(i int, o core.ActionOutcome) {
 			}
 		}
 	}
-	r.Phase, r.Status, r.Begun, r.NextTryAt = PhaseRecorded, o.Status, false, time.Time{}
+	r.Phase, r.Status, r.Begun, r.Resend, r.NextTryAt = PhaseRecorded, o.Status, begun, false, time.Time{}
 	if !endsExecution(o.Status) && o.RetryAt.After(w.Snapshot.Now) {
 		r.NextTryAt = o.RetryAt
 	}
@@ -249,6 +252,17 @@ func (w *World) complete(i int, o core.ActionOutcome) {
 	})
 }
 
+// reachedNothing reports whether the outcome o a handler returned ended its
+// execution before the downstream call: a wait for a place, the backend or a
+// credential, or a failure that started nothing.
+func reachedNothing(o core.ActionOutcome) bool {
+	switch o.Status {
+	case core.StatusNoSandboxPlace, core.StatusSandboxBackendUnreachable, core.StatusCredentialsMissing:
+		return true
+	}
+	return o.NothingStarted
+}
+
 // restart is a restart of the service: every begun execution goes back to
 // PhaseRecorded and keeps Begun, so it is sent again under the same key
 // without the re-check, and the whole project is decided again before the
@@ -256,7 +270,7 @@ func (w *World) complete(i int, o core.ActionOutcome) {
 func (w *World) restart(st *Stages) (*Step, error) {
 	for i := range w.Actions {
 		if w.Actions[i].Phase == PhaseBegun {
-			w.Actions[i].Phase = PhaseRecorded
+			w.Actions[i].Phase, w.Actions[i].Resend = PhaseRecorded, false
 		}
 	}
 	step := &Step{Objects: w.openObjects()}
