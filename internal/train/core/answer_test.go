@@ -487,6 +487,144 @@ func TestLandAsLandedWaitsForBase(t *testing.T) {
 	})
 }
 
+// boardA submits A and B, which depends on A at step, and builds A onto T0+A; the last call issues B's fetch when
+// step is boarded.
+func boardA(t *testing.T, step DependencyStep) *harness {
+	t.Helper()
+	h := newHarness(t, baseState())
+	h.apply(submit("A"))
+	h.apply(submit("B", dependsOn("A", step)))
+	h.build("T0+A")
+	return h
+}
+
+// failedInChange is a failure of check ci in the file changed.
+var failedInChange = CheckFailure{Check: "ci", Class: FailureTestOrCode, Retryable: true, Files: []string{"changed"}, FilesKnown: true}
+
+// TestLandAsLandedJudgesBaseWhenCarriedOut checks that an answer to end as landed judges its base when it is
+// carried out, not when the report was issued: a base whose segment was voided after the build took it, by an
+// answer or by an alight, a base the target branch was found rolled back from, and a missing target branch each
+// make the entry a plain queued entry, built again with the same approval, instead of ending it as landed.
+func TestLandAsLandedJudgesBaseWhenCarriedOut(t *testing.T) {
+	// wantNotLanded fails unless d accepts the answer, ends nothing as landed and leaves entry seq unfinished
+	// with approval ap and no land-as-landed base.
+	wantNotLanded := func(t *testing.T, h *harness, d Decision, seq SequenceNumber, ap ApprovalRef) {
+		t.Helper()
+		wantAccepted(t, d, false)
+		if l := landedEvents(d); len(l) != 0 {
+			t.Fatalf("landed %+v", l)
+		}
+		if e := h.entry(seq); !e.unfinished() || e.LandAsLandedBase != "" || e.Approval != ap {
+			t.Fatalf("entry %+v", e)
+		}
+	}
+	// replayOn returns the replay that d issues for B, which must be onto base.
+	replayOn := func(t *testing.T, d Decision, base CommitRef) Replay {
+		t.Helper()
+		r := find[Replay](t, d)
+		if r.Location != "loc-B" || r.Base != base {
+			t.Fatalf("replay %+v, want B's onto %s", r, base)
+		}
+		return r
+	}
+
+	t.Run("the base's segment voided by an answer after the replay began", func(t *testing.T) {
+		h := boardA(t, DependencyBoarded)
+		h.fetched(find[Fetch](t, h.last).Key())
+		d := h.round()
+		replay := replayOn(t, d, "T0+A")
+		h.apply(CheckStartDone{Key: find[StartCheck](t, d).Key(), Request: "cr-A"})
+		h.apply(CheckFailed{
+			Key: find[ReadConclusion](t, h.round()).Key(), Failures: []CheckFailure{failedInChange}, ChangedFiles: []string{"changed"},
+		})
+		wantAccepted(t, h.apply(FixAnswer{Report: 1, Fix: FixedSegment{Base: "T0", Tip: "T0+A!", Fixes: []CommitRef{"A!"}}}), false)
+		if g := h.segment(1); g.Status != SegmentVoided {
+			t.Fatalf("segment %+v", g)
+		}
+		h.apply(NoChange{Key: replay.Key()})
+		wantNotLanded(t, h, h.apply(LandAsLandedAnswer{Report: 2}), 2, "ap-B")
+	})
+
+	t.Run("the base's segment voided by an alight before the replay", func(t *testing.T) {
+		h := boardA(t, DependencyBoarded)
+		fetch := find[Fetch](t, h.last)
+		h.apply(Alight{Unit: "A"})
+		h.fetched(fetch.Key())
+		replay := replayOn(t, h.round(), "T0+A")
+		h.apply(NoChange{Key: replay.Key()})
+		wantNotLanded(t, h, h.apply(LandAsLandedAnswer{Report: 1}), 2, "ap-B")
+	})
+
+	t.Run("the target branch rolled back from the base before the answer", func(t *testing.T) {
+		h := boardA(t, DependencyLanded)
+		h.apply(CheckStartDone{Key: find[StartCheck](t, h.round()).Key(), Request: "cr-A"})
+		h.apply(CheckConcluded{Key: find[ReadConclusion](t, h.round()).Key(), Conclusion: ConclusionPassed})
+		read := find[ReadTip](t, h.apply(FastForwardDone{Key: find[FastForward](t, h.round()).Key(), Outcome: FastForwardSucceeded}))
+		h.fetched(find[Fetch](t, h.round()).Key())
+		h.apply(NoChange{Key: replayOn(t, h.round(), "T0+A").Key()})
+		find[CheckLandedPage](t, h.apply(TipReadDone{Key: read.Key(), Tip: "T0", Exists: true, Commits: []CommitOnBranch{{Commit: "T0+A"}}}))
+		wantNotLanded(t, h, h.apply(LandAsLandedAnswer{Report: 1}), 2, "ap-B")
+		f := find[Fetch](t, h.round())
+		if f.Location != "loc-B" {
+			t.Fatalf("fetch %+v, want B built again", f)
+		}
+		h.fetched(f.Key())
+		replayOn(t, h.round(), "T0")
+	})
+
+	t.Run("the target branch missing", func(t *testing.T) {
+		h := newHarness(t, reported(ReasonContentOnBase, Evidence{Base: "T0"}))
+		h.apply(TipReadDone{Key: observeKey("main", "T0"), Exists: false})
+		wantNotLanded(t, h, h.apply(LandAsLandedAnswer{Report: 1}), 1, "ap-U")
+	})
+
+	t.Run("a held entry's landed base rolled back before the release", func(t *testing.T) {
+		h := newHarness(t, contentOnBase())
+		h.apply(LandAsLandedAnswer{Report: 1})
+		h.apply(Hold{Unit: "U"})
+		read := find[ReadTip](t, h.apply(FastForwardDone{Key: find[FastForward](t, h.round()).Key(), Outcome: FastForwardSucceeded}))
+		h.apply(TipReadDone{Key: read.Key(), Tip: "T0", Exists: true, Commits: []CommitOnBranch{{Commit: "V1"}}})
+		d := h.apply(Release{Unit: "U"})
+		if l := landedEvents(d); len(l) != 0 {
+			t.Fatalf("landed %+v", l)
+		}
+		if e := h.entry(2); e.Status != EntryQueued || e.LandAsLandedBase != "" || e.Approval != "ap-U" {
+			t.Fatalf("entry %+v", e)
+		}
+	})
+}
+
+// TestLandAsLandedBaseVoidedInRound checks that an entry waiting for its land-as-landed base becomes a plain queued
+// entry in the decision that voids the base's segment: no round ends with an entry waiting on a voided base, for
+// which Explain would give no wait.
+func TestLandAsLandedBaseVoidedInRound(t *testing.T) {
+	h := boardA(t, DependencyBoarded)
+	h.state.Params.FailureDeadline = time.Minute
+	h.fetched(find[Fetch](t, h.last).Key())
+	d := h.round()
+	replay := find[Replay](t, d)
+	h.apply(CheckStartDone{Key: find[StartCheck](t, d).Key(), Request: "cr-A"})
+	h.apply(NoChange{Key: replay.Key()})
+	h.apply(LandAsLandedAnswer{Report: 1})
+	if e := h.entry(2); e.Status != EntryQueued || e.LandAsLandedBase != "T0+A" {
+		t.Fatalf("entry %+v, want it waiting for T0+A", e)
+	}
+	h.apply(CheckFailed{
+		Key: find[ReadConclusion](t, h.round()).Key(), Failures: []CheckFailure{failedInChange}, ChangedFiles: []string{"changed"},
+	})
+	h.now = h.now.Add(time.Hour)
+	h.round()
+	if g := h.segment(1); g.Status != SegmentVoided || g.VoidReason != VoidDeadline {
+		t.Fatalf("segment %+v, want it voided at the deadline", g)
+	}
+	if e := h.entry(2); e.Status != EntryQueued || e.LandAsLandedBase != "" {
+		t.Fatalf("entry %+v, want a plain queued entry", e)
+	}
+	if ex := Explain(h.state).Entries[2]; len(ex.Waits) == 0 {
+		t.Fatalf("explanation %+v gives no wait", ex)
+	}
+}
+
 // TestAnswerRecordedWhileHeld checks that each of retry, waive, wait for ahead and land as landed given while the
 // entry is held is recorded and carried out at the release, as a rebuild when the segment was voided meanwhile, and
 // that an answer given while the project is paused is carried out by the first round after the pause.

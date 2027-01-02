@@ -89,7 +89,7 @@ func (d *decider) answer(number ReportNumber, a Answer) {
 
 // carryOut carries out the recorded answer of report r to boarding entry e. Fix and rebuild void the entry's
 // segment and requeue the entry; retry, waive and wait for ahead put it back on the train, or requeue it when its
-// segment was voided after the report; land as landed ends it as landed or makes it wait for its base.
+// segment was voided after the report; land as landed judges the report's base now, as settleBase does.
 func (d *decider) carryOut(e *BoardingEntry, r *TrainReport) {
 	a := r.Answer
 	e.Report = 0
@@ -97,11 +97,7 @@ func (d *decider) carryOut(e *BoardingEntry, r *TrainReport) {
 	switch {
 	case a.Kind == AnswerLandAsLanded:
 		e.Status, e.Since, e.LandAsLandedBase = EntryQueued, d.now, r.Evidence.Base
-		if r.Evidence.UnlandedInBase {
-			d.settleBase(e)
-		} else {
-			d.endAsLanded(e)
-		}
+		d.settleBase(e)
 	case a.Kind == AnswerFix || a.Kind == AnswerRebuild || g == nil:
 		if a.Fix != nil {
 			e.Fix = clonePtr(a.Fix, FixedSegment.clone)
@@ -149,13 +145,14 @@ func (d *decider) settle(e *BoardingEntry) {
 	}
 }
 
-// settleBase ends e as landed once its land-as-landed base is on the target branch, and makes it a plain queued
-// entry, to be built again, once no segment on the train has the base as its tip, or while the target branch is
-// broken and e is urgent: during a breakage an urgent entry does not wait for a base that has not landed.
+// settleBase judges e's land-as-landed base per "答复的规则": a base on the target branch ends e as landed; a base
+// with a segment on the train keeps e waiting, except while the target branch is broken and e is urgent, since an
+// urgent entry does not wait for a base that has not landed during a breakage; any other base, with a voided
+// segment or rolled back or deleted with the target branch, makes e a plain queued entry, to be built again.
 func (d *decider) settleBase(e *BoardingEntry) {
 	b := e.LandAsLandedBase
 	switch {
-	case d.state.baseLanded(b):
+	case d.state.baseOnTarget(b):
 		d.endAsLanded(e)
 	case e.Urgent && d.state.Branch.Broken,
 		!slices.ContainsFunc(d.state.Segments, func(g Segment) bool { return g.Tip == b && onTrain(g.Status) }):
@@ -163,10 +160,40 @@ func (d *decider) settleBase(e *BoardingEntry) {
 	}
 }
 
-// baseLanded tells whether commit b is on the target branch: the recorded tip or the tip of a landed segment.
+// baseLanded tells whether commit b is the recorded tip or the tip of a landed segment.
 func (s *State) baseLanded(b CommitRef) bool {
 	return b == s.Branch.RecordedTip ||
 		slices.ContainsFunc(s.Segments, func(g Segment) bool { return g.Tip == b && g.Status == SegmentLanded })
+}
+
+// baseOnTarget tells whether commit b is on the target branch as far as s knows. The branch must exist; b is on it
+// as the recorded tip, as the tip of a landed segment whose landing stands, or as a commit no segment has as its
+// tip, which a build took as the recorded tip, unless a rollback walk runs: the walk checks landed tips alone.
+func (s *State) baseOnTarget(b CommitRef) bool {
+	if s.Branch.Missing {
+		return false
+	}
+	if b == s.Branch.RecordedTip {
+		return true
+	}
+	built := false
+	for i := range s.Segments {
+		if g := &s.Segments[i]; g.Tip == b {
+			built = true
+			if g.Status == SegmentLanded && s.landingStands(g.Entry) {
+				return true
+			}
+		}
+	}
+	return !built && s.Branch.Walk == nil
+}
+
+// landingStands tells whether the landed tip of entry seq is taken to be on the target branch: it was not reported
+// gone, and a rollback walk in progress has checked it and not found it gone.
+func (s *State) landingStands(seq SequenceNumber) bool {
+	e, w := s.entryBySequence(seq), s.Branch.Walk
+	return e != nil && !e.GoneReported &&
+		(w == nil || e.LandedAt >= w.Below && !slices.ContainsFunc(w.Gone, func(g GoneUnit) bool { return g.Entry == seq }))
 }
 
 func (d *decider) endAsLanded(e *BoardingEntry) {

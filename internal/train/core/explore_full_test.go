@@ -118,11 +118,11 @@ func fullRungs() []fullRung {
 		{"G6", "chain-hold", 1, 0, scenario{units: chain, budget: budget{budgetHold: 1}, ceiling: 2296}},
 		{"G6", "chain-as-landed-rollback", 1, 0, scenario{units: chain, budget: budget{
 			budgetNoChange: 1, budgetRollback: 1,
-		}, landAsLanded: true, ceiling: fullMaxStates}},
+		}, landAsLanded: true, ceiling: 68_304}},
 
 		{"G7", "as-landed-base", 1, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetCheckFailure: 1,
-		}, landAsLanded: true, ceiling: fullMaxStates}},
+		}, landAsLanded: true, ceiling: 51_391}},
 		{"G7", "as-landed-held-base", 1, 0, scenario{units: boarded, budget: budget{
 			budgetNoChange: 1, budgetHold: 1,
 		}, landAsLanded: true, ceiling: 5913}},

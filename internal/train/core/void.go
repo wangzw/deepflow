@@ -50,7 +50,8 @@ func (d *decider) voidTrain(reason VoidReason) {
 	}
 }
 
-// voidOne voids v. Its checks are cancelled while they run, a retry of a failed segment in flight included.
+// voidOne voids v. Its checks are cancelled while they run, a retry of a failed segment in flight included. An
+// entry waiting for v's tip as its land-as-landed base is settled in the same decision, not a round later.
 func (d *decider) voidOne(v *Segment, reason VoidReason, next VoidNext) {
 	if v.Status == SegmentChecking && v.CheckRequest != "" || v.Status == SegmentFailed && v.CheckKey != "" {
 		d.actions = append(d.actions, CancelCheck{
@@ -79,4 +80,9 @@ func (d *decider) voidOne(v *Segment, reason VoidReason, next VoidNext) {
 	}
 	ev.Next = next
 	d.events = append(d.events, ev)
+	for i := range d.state.Entries {
+		if w := &d.state.Entries[i]; w.Status == EntryQueued && w.LandAsLandedBase == v.Tip {
+			d.settle(w)
+		}
+	}
 }
