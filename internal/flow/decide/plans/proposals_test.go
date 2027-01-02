@@ -109,3 +109,24 @@ func TestProposalsCollationInOrder(t *testing.T) {
 		t.Errorf("third proposal %+v, want none: batch 3 has no waits", third)
 	}
 }
+
+// TestProposalsCollationBeforeStartResult checks that a collation's batch is proposed when the conclusions arrive before the start's result, while the running entry names no session yet.
+func TestProposalsCollationBeforeStartResult(t *testing.T) {
+	check := &kinds.DispatcherPlanCheck{Units: []kinds.UnitConclusion{
+		{Unit: unitA, Version: 1, Conclusion: kinds.PlanConclusionWait, On: []ids.ItemID{unitB}, Explanation: "e"},
+		{Unit: unitB, Version: 1, Conclusion: kinds.PlanConclusionStart},
+	}}
+	in := coretest.Run(project, now, dispatcherRun, dispatcher, "", check)
+	pending := versions(version(1, port.PlanVersionStatePending, hour(1)))
+	s := coretest.NewSnapshot(project, now,
+		coretest.WithSession(dispatcher, port.SessionKindDispatcher, core.ObjectRef{Kind: core.ObjectProject}),
+		coretest.WithSessionRun(dispatcher, dispatcherRun),
+		coretest.WithUnit(unitA, flow.UnitPlanPending, pending), coretest.WithUnit(unitB, flow.UnitPlanPending, pending),
+		coretest.WithBatch(core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)}}),
+		coretest.WithDispatcherEntry(core.DispatcherEntry{No: 7, Kind: flow.DispatcherCollation, Batches: []int64{1}, Running: true, Since: now}),
+	)
+	p, ok := proposals(s, in, nil)
+	if !ok || p.Key != core.CheckBatch(1) || !reflect.DeepEqual(p.Cycle.Constraints, []port.ProposedConstraint{wait(unitA, unitB)}) {
+		t.Errorf("proposal %+v (%v), want batch 1 with the wait of the unit", p, ok)
+	}
+}

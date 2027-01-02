@@ -140,12 +140,12 @@ func matterUnits(s *core.Snapshot, p core.RunInput) []ids.ItemID {
 // collationProposal proposes the next batch of the running collation the
 // result is the dispatcher's conclusions of: the waits of its adopted
 // members and those of the earlier batches that pass. A batch without waits
-// has nothing to check.
+// has nothing to check. The collation is the entry the rule of the
+// conclusions finds for the run, also before the start's result names the
+// session on it.
 func collationProposal(s *core.Snapshot, p core.RunInput, r *kinds.DispatcherPlanCheck, done []core.ConstraintCheck) (core.ConstraintProposal, bool) {
-	i := slices.IndexFunc(s.ProjectView.DispatcherQueue, func(e core.DispatcherEntry) bool {
-		return e.Running && e.Kind == flow.DispatcherCollation && e.Session == p.Session
-	})
-	if i < 0 {
+	i := entryOfRun(s, p)
+	if i < 0 || s.ProjectView.DispatcherQueue[i].Kind != flow.DispatcherCollation {
 		return core.ConstraintProposal{}, false
 	}
 	var earlier []port.ProposedConstraint
