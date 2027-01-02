@@ -446,31 +446,6 @@ func reviewRecheckOver(next func(*core.Snapshot, core.ObjectRef) (core.Next, boo
 	}
 }
 
-// precondition is the stand-in for the precondition of design-flow "单元的下一
-// 步" while decide.Rules registers none: decidetest.StandInPrecondition,
-// except that a unit's hold for the re-review does not hold it back, and no
-// advancing action goes ahead while its object has an unfinished one.
-func precondition(s *core.Snapshot, o core.ObjectRef, k core.ActionKind) bool {
-	c := *s
-	switch id := ids.ItemID(o.ID); o.Kind {
-	case core.ObjectUnit:
-		u := *s.Units[id]
-		if u.Flow.Advancing != nil {
-			return false
-		}
-		u.Ledger.Holds = slices.DeleteFunc(slices.Clone(u.Ledger.Holds), func(h port.Hold) bool {
-			return h.Reason == string(flow.HoldAwaitingReReview)
-		})
-		c.Units = maps.Clone(s.Units)
-		c.Units[id] = &u
-	case core.ObjectTask:
-		if s.Tasks[id].Advancing != nil {
-			return false
-		}
-	}
-	return decidetest.StandInPrecondition(&c, o, k)
-}
-
 // begin applies to w the next steps of its open units and tasks, as the
 // line decides them before the first input.
 func begin(t testing.TB, w *modelcheck.World, st modelcheck.Stages) {
@@ -571,19 +546,15 @@ type spec struct {
 	plant func(st *modelcheck.Stages, r *core.Rules)
 }
 
-// scenario returns sp over decide.Rules with the fixture rules, the
-// precondition stand-in while decide.Rules registers no precondition, the
-// real stages, the re-check stand-in and properties 16 and 24, and the
-// fixture rows it added.
+// scenario returns sp over decide.Rules with the fixture rules, the real
+// stages, the re-check stand-in and properties 16 and 24, and the fixture
+// rows it added.
 func scenario(t testing.TB, sp spec) (modelcheck.Scenario, []string) {
 	t.Helper()
 	r, err := decide.Rules()
 	must(t, err)
 	f := &fixtures{t: t, r: r}
 	f.register()
-	if _, ok := r.Precondition(); !ok {
-		must(t, r.SetPrecondition(precondition))
-	}
 	st := decidetest.Stages(r, reviewRecheckOver(r.NextStep))
 	if sp.plant != nil {
 		sp.plant(&st, r)

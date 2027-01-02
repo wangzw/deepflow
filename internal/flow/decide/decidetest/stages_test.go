@@ -70,8 +70,8 @@ func TestStandInPrecondition(t *testing.T) {
 		}
 		return h
 	}
-	onUnit := func(h port.Hold) coretest.Option {
-		return coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), func(u *core.UnitView) { u.Ledger.Holds = []port.Hold{h} })
+	onUnit := func(hs ...port.Hold) coretest.Option {
+		return coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), func(u *core.UnitView) { u.Ledger.Holds = hs })
 	}
 	onTask := func(h port.Hold) coretest.Option {
 		return coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) { v.Ledger.Holds = []port.Hold{h} })
@@ -86,6 +86,12 @@ func TestStandInPrecondition(t *testing.T) {
 			coretest.WithStall(core.StallView{Kind: flow.StallNoValidResult, Object: unitRef, Run: engineerRun, Since: t0}),
 		}
 	}
+	running := func(role port.SessionKind, o core.ObjectRef, edits ...func(*core.RunView)) []coretest.Option {
+		return []coretest.Option{coretest.WithSession(engineer, role, o), coretest.WithSessionRun(engineer, engineerRun, edits...)}
+	}
+	ended := func(v *core.RunView) { v.Ended = true }
+	architectStopping := coretest.WithTask(task, flow.TaskAwaitingUnits, func(v *core.TaskView) { v.Run = flow.RunStopRequested })
+	triaging := coretest.WithReport(report, flow.ReportTriaging)
 	start, check := core.ActionStartEngineer, core.ActionCheckSubmission
 	advancing := &core.ActionRef{Kind: start, Key: "advancing-1", Object: unitRef}
 	unitAdvancing := coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), coretest.Advancing(start))
@@ -116,6 +122,15 @@ func TestStandInPrecondition(t *testing.T) {
 		{"an unfinished advancing action on the report", []coretest.Option{reportAdvancing}, reportRef, core.ActionStartTriage, false},
 		{"an unfinished advancing action of the project", []coretest.Option{projectAdvancing}, projectRef, core.ActionStartDispatcher, false},
 		{"an unfinished advancing action on another object", []coretest.Option{taskAdvancing}, unitRef, check, true},
+		{"a hold awaiting re-review", []coretest.Option{onUnit(hold(flow.HoldAwaitingReReview, false))}, unitRef, start, true},
+		{"a hold awaiting re-review and another", []coretest.Option{onUnit(hold(flow.HoldAwaitingReReview, false), hold(flow.HoldHalted, false))}, unitRef, start, false},
+		{"the architect running", running(port.SessionKindArchitect, taskRef), taskRef, core.ActionStartArchitect, false},
+		{"the architect asked to stop", []coretest.Option{architectStopping}, taskRef, core.ActionStartArchitect, false},
+		{"the architect's run ended", running(port.SessionKindArchitect, taskRef, ended), taskRef, core.ActionStartArchitect, true},
+		{"the triager running", append(running(port.SessionKindTriager, reportRef), triaging), reportRef, core.ActionStartTriage, false},
+		{"the dispatcher running", running(port.SessionKindDispatcher, projectRef), projectRef, core.ActionStartDispatcher, false},
+		{"the engineer running, an action about the unit", running(port.SessionKindEngineer, unitRef), unitRef, check, true},
+		{"the architect running, an action about a unit of the task", running(port.SessionKindArchitect, taskRef), unitRef, check, true},
 	}
 	for _, c := range cases {
 		opts := append([]coretest.Option{coretest.WithTask(task, flow.TaskAwaitingUnits), coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task))}, c.opts...)

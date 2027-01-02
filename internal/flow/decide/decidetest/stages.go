@@ -58,8 +58,10 @@ func finished(p flow.ReportProgress) bool {
 
 // StandInPrecondition is the precondition the model uses while the rules
 // register none: an action of kind k about object goes ahead unless object
-// has an unfinished advancing action; object has an unreleased hold, a
-// unit's task included; the project is paused; core.UserPaused holds;
+// has an unfinished advancing action; object has an unreleased hold other
+// than a unit's awaiting-re-review, a unit's task included; the architect of
+// a task, the triage session of a report or the dispatcher of the project
+// is running; the project is paused; core.UserPaused holds;
 // core.DispatchAllows refuses it; or, for a kind that starts a session,
 // core.SessionAtLimit holds for the kind's role.
 func StandInPrecondition(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
@@ -87,7 +89,8 @@ func advancing(s *core.Snapshot, o core.ObjectRef) bool {
 // standInIgnoringAdvancing is StandInPrecondition without its check of an
 // unfinished advancing action.
 func standInIgnoringAdvancing(s *core.Snapshot, object core.ObjectRef, k core.ActionKind) bool {
-	if s.ProjectView.PausedSince != nil || held(s, object) || core.UserPaused(s, object) || !core.DispatchAllows(s, object, k) {
+	if s.ProjectView.PausedSince != nil || held(s, object) || running(s, object) || core.UserPaused(s, object) ||
+		!core.DispatchAllows(s, object, k) {
 		return false
 	}
 	of, starts := modelcheck.SessionOf(core.Action{Kind: k, Object: object})
@@ -95,18 +98,51 @@ func standInIgnoringAdvancing(s *core.Snapshot, object core.ObjectRef, k core.Ac
 }
 
 // held reports whether o, a unit or a task, or a unit's task, has an
-// unreleased hold.
+// unreleased hold; a unit's own awaiting-re-review hold does not count.
 func held(s *core.Snapshot, o core.ObjectRef) bool {
-	open := func(holds []port.Hold) bool {
-		return slices.ContainsFunc(holds, func(h port.Hold) bool { return h.ReleasedAt == nil })
+	open := func(holds []port.Hold, counts func(port.Hold) bool) bool {
+		return slices.ContainsFunc(holds, func(h port.Hold) bool { return h.ReleasedAt == nil && counts(h) })
 	}
-	task := func(id ids.ItemID) bool { t := s.Tasks[id]; return t != nil && open(t.Ledger.Holds) }
+	all := func(port.Hold) bool { return true }
+	notReReview := func(h port.Hold) bool { return h.Reason != string(flow.HoldAwaitingReReview) }
+	task := func(id ids.ItemID) bool { t := s.Tasks[id]; return t != nil && open(t.Ledger.Holds, all) }
 	switch o.Kind {
 	case core.ObjectUnit:
 		u := s.Units[ids.ItemID(o.ID)]
-		return u != nil && (open(u.Ledger.Holds) || task(u.Ledger.Task))
+		return u != nil && (open(u.Ledger.Holds, notReReview) || task(u.Ledger.Task))
 	case core.ObjectTask:
 		return task(ids.ItemID(o.ID))
 	}
 	return false
+}
+
+// running reports whether the session of o, a task's architect, a report's
+// triage session or the project's dispatcher, has a run that has not ended,
+// or o's run state is running or asked to stop.
+func running(s *core.Snapshot, o core.ObjectRef) bool {
+	var state flow.RunState
+	var role port.SessionKind
+	switch o.Kind {
+	case core.ObjectTask:
+		if t := s.Tasks[ids.ItemID(o.ID)]; t != nil {
+			state = t.Run
+		}
+		role = port.SessionKindArchitect
+	case core.ObjectReport:
+		if rep := s.Reports[ids.ReportID(o.ID)]; rep != nil {
+			state = rep.Run
+		}
+		role = port.SessionKindTriager
+	case core.ObjectProject:
+		role = port.SessionKindDispatcher
+	default:
+		return false
+	}
+	if state == flow.RunRunning || state == flow.RunStopRequested {
+		return true
+	}
+	return slices.ContainsFunc(s.RunsOf(o), func(r core.RunView) bool {
+		v := s.Sessions[r.Session]
+		return v != nil && v.Role == role
+	})
 }
