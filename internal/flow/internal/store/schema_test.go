@@ -136,7 +136,7 @@ func tableForeignKeys(t *testing.T, handle *gorm.DB, table string) []foreignSpec
 }
 
 // TestMigrationSchema checks that the migrations apply on a fresh database and
-// create flow's 28 tables, each with tenant_id and project_id, its primary
+// create flow's 29 tables, each with tenant_id and project_id, its primary
 // key, unique, partial unique and plain indexes and foreign key, every primary
 // key and unique index led by tenant_id, and that each row model maps onto
 // exactly its table's columns and primary key.
@@ -254,8 +254,8 @@ func TestMigrationSchema(t *testing.T) {
 		want = append(want, c.table)
 	}
 	slices.Sort(want)
-	if len(want) != 28 || !slices.Equal(tables, want) {
-		t.Fatalf("flow tables = %q, want the 28 tables %q", tables, want)
+	if len(want) != 29 || !slices.Equal(tables, want) {
+		t.Fatalf("flow tables = %q, want the 29 tables %q", tables, want)
 	}
 
 	for _, c := range cases {
@@ -569,6 +569,7 @@ func sampleRows() []any {
 		&planBatchRow{PlanBatch: PlanBatch{Project: project, No: 1}},
 		&batchMemberRow{ProjectID: project, BatchNo: 1, BatchMember: BatchMember{Unit: unit}},
 		&dispatchEntryRow{DispatchEntry: DispatchEntry{Project: project, No: 1}},
+		&dispatcherRunRow{DispatcherRun: DispatcherRun{Project: project}},
 		&branchFaultRow{BranchFault: BranchFault{Project: project, TargetBranch: "main"}},
 		&trainUnitRow{TrainUnit: TrainUnit{Project: project, Unit: unit}},
 		&trainReportRow{TrainReport: TrainReport{Project: project, Unit: unit, No: 1}},
@@ -593,8 +594,8 @@ func TestTablesTenantScoped(t *testing.T) {
 	}
 
 	rows := sampleRows()
-	if len(rows) != 28 {
-		t.Fatalf("%d sample rows, want one for each of the 28 tables", len(rows))
+	if len(rows) != 29 {
+		t.Fatalf("%d sample rows, want one for each of the 29 tables", len(rows))
 	}
 	for _, row := range rows {
 		model := reflect.New(reflect.TypeOf(row).Elem()).Interface()
