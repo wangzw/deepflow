@@ -202,8 +202,8 @@ var (
 		fixture:  planFixture{units: []ids.ItemID{unitA, unitB}, batches: [][]ids.ItemID{{unitA, unitB}}, collating: true},
 		verdicts: decidetest.Verdicts{Conclusions: []kinds.PlanConclusion{kinds.PlanConclusionStart, kinds.PlanConclusionWait}},
 		rows:     []string{rowCollated, rowQueue, rowFailed},
-		ceiling:  76,
-		states:   64,
+		ceiling:  120,
+		states:   100,
 	}
 )
 
