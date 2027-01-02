@@ -45,13 +45,22 @@ export function markSeen(ctx, id, at) {
  * True when a listed conversation has activity later than its mark; a
  * conversation with no mark counts as unseen.
  *
+ * @param {{id: string, active_at: string}} row
+ * @param {object} ctx
+ * @returns {boolean}
+ */
+export function rowUnseen(row, ctx) {
+  const held = ctx.local.get(key(row.id));
+  return typeof held !== "string" || Date.parse(row.active_at) > Date.parse(held);
+}
+
+/**
+ * True when any listed conversation is unseen.
+ *
  * @param {object} state
  * @param {object} ctx
  * @returns {boolean}
  */
 export function unseen(state, ctx) {
-  return rows(state).some((row) => {
-    const held = ctx.local.get(key(row.id));
-    return typeof held !== "string" || Date.parse(row.active_at) > Date.parse(held);
-  });
+  return rows(state).some((row) => rowUnseen(row, ctx));
 }

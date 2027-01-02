@@ -12,6 +12,7 @@ export const zh = {
   "assistant": "助理会话",
   "other session": "其他会话",
   "unknown session": "未知会话",
+  "Global": "全局",
   "task": "任务",
   "unit": "单元",
   "Received": "已收到",
@@ -171,4 +172,20 @@ export function tellOutcome(tell, ctx) {
     text = tell.reason === "" ? ctx.t("The session has ended") : ctx.t("The session has ended: {reason}", { reason: tell.reason });
   }
   return el("span", { class: "chat-outcome" }, text);
+}
+
+/**
+ * The scope of a conversation: Global for an empty project, else the name
+ * from the projects block, else the project id.
+ *
+ * @param {string} project
+ * @param {import("../../lib/contract.js").State} state
+ * @param {import("../../lib/contract.js").Ctx} ctx
+ * @returns {string}
+ */
+export function scopeName(project, state, ctx) {
+  if (project === "") {
+    return ctx.t("Global");
+  }
+  return (state.blocks.projects?.projects ?? []).find((p) => p.id === project)?.name ?? project;
 }

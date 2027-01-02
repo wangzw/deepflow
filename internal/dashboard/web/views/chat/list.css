@@ -1,0 +1,129 @@
+/* The bar's top and the conversation list. */
+
+.chat-head {
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  border-block-end: 1px solid var(--line);
+}
+
+.chat-head-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-list-body {
+  overflow-y: auto;
+}
+
+.chat-list {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.chat-list-item {
+  border-block-end: 1px solid var(--line);
+}
+
+.chat-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  inline-size: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-row:hover {
+  background: var(--surface-2);
+}
+
+.chat-row-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.chat-unread {
+  position: absolute;
+  inset-block-start: var(--space-4);
+  inset-inline-start: var(--space-1);
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.chat-vh {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.chat-seed-note,
+.chat-new {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--line);
+}
+
+.chat-new {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.chat-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-13);
+}
+
+.chat-scope-note,
+.chat-new-error {
+  margin: 0;
+  font-size: var(--text-13);
+}
+
+.chat-scope-note {
+  color: var(--ink-2);
+}
+
+.chat-new-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+@media (forced-colors: active) {
+  .chat-unread {
+    background: Highlight;
+  }
+
+  .chat-row:focus-visible {
+    outline-color: Highlight;
+  }
+}
