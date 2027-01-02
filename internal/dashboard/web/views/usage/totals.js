@@ -47,7 +47,7 @@ export const MESSAGES = Object.freeze({
   "No usage in this period": "这段时间没有用量",
 });
 
-function panel(key, title, aside, ...body) {
+export function panel(key, title, aside, ...body) {
   return el("section", { class: "panel", "data-key": key },
     el("div", { class: "panel-head" }, el("h2", null, title), aside),
     el("div", { class: "panel-body" }, ...body));

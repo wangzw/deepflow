@@ -2,6 +2,7 @@
 // block.
 
 import { MESSAGES as COMMON_MESSAGES, METRICS } from "./usage/common.js";
+import { MESSAGES as PROJECTS_MESSAGES, projectsPanel } from "./usage/projects.js";
 import { MESSAGES as TOTALS_MESSAGES, categoriesPanel, emptyPanel, rangePanel, totalsPanel } from "./usage/totals.js";
 
 function hasUsage(summary) {
@@ -21,7 +22,7 @@ export default {
   name: "usage",
   slot: "main",
   label: "Usage",
-  messages: { zh: { "Usage": "用量", ...COMMON_MESSAGES, ...TOTALS_MESSAGES } },
+  messages: { zh: { "Usage": "用量", ...COMMON_MESSAGES, ...TOTALS_MESSAGES, ...PROJECTS_MESSAGES } },
   styles: ["views/usage.css"],
   badge: () => null,
   panels(state, ctx) {
@@ -33,6 +34,10 @@ export default {
     if (range === null || !hasUsage(range.summary)) {
       return [top, emptyPanel(ctx)];
     }
-    return [top, totalsPanel(ctx, range.summary), categoriesPanel(ctx, range.summary, metric)];
+    const panels = [top, totalsPanel(ctx, range.summary), categoriesPanel(ctx, range.summary, metric)];
+    if (range.service !== null) {
+      panels.push(projectsPanel(ctx, range.service, range.summary.total));
+    }
+    return panels;
   },
 };

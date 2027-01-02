@@ -111,3 +111,52 @@
 .series-coordination {
   --stage-color: var(--stage-queued);
 }
+
+.usage-table {
+  inline-size: 100%;
+}
+
+.usage-caption {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.usage-table :is(th, td) {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+}
+
+.usage-table :is(th, td):first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.usage-table thead th {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.usage-global th,
+.usage-global td {
+  border-block-start: 2px solid var(--line);
+  color: var(--ink-2);
+  font-style: italic;
+}
+
+.usage-table tfoot :is(th, td) {
+  border-block-end: 0;
+  font-weight: 700;
+}
+
+.usage-project-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

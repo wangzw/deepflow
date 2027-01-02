@@ -219,3 +219,56 @@ func TestBrowserUsageEmpty(t *testing.T) {
 		})
 	}
 }
+
+// usageRow checks the name and the four figures of a row of the projects
+// table.
+func usageRow(t *testing.T, p *Page, key, name string, figures [4]string) {
+	t.Helper()
+	row := fmt.Sprintf(`section[data-key="projects"] tr[data-key=%q]`, key)
+	usageText(t, p, row+" th", name)
+	for i, want := range figures {
+		usageText(t, p, fmt.Sprintf("%s td:nth-child(%d)", row, i+2), want)
+	}
+}
+
+// TestBrowserUsageProjectsTable checks the all-projects table with the
+// global assistant line and the total, and that it is absent for one
+// project, in English and Chinese.
+func TestBrowserUsageProjectsTable(t *testing.T) {
+	t.Run("en", func(t *testing.T) {
+		p := openUsage(t, "snapshot-all.json", "en")
+		usageCount(t, p, `section[data-key="projects"]`, 1)
+		usageCount(t, p, `section[data-key="parts"], section[data-key="tasks"]`, 0)
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		usageCount(t, p, `section[data-key="projects"] caption`, 1)
+		usageCount(t, p, `section[data-key="projects"] th[scope="col"]`, 5)
+		usageCount(t, p, `section[data-key="projects"] tr[data-key]`, 4)
+		usageRow(t, p, "project-a", "Project A", [4]string{"542.4K", "$1.97", "48", "1h 12m"})
+		usageRow(t, p, "project-b", "Project B", [4]string{"22.6K", "$0.08", "2", "3m"})
+		usageRow(t, p, "global", "Global assistant sessions", [4]string{"22.6K", "$0.08", "2", "3m"})
+		usageRow(t, p, "total", "Total", [4]string{"587.6K", "$2.13", "52", "1h 18m"})
+		usageCount(t, p, `tbody.usage-projects tr[data-key="global"]`, 0)
+		usageCount(t, p, `tbody.usage-global tr[data-key="global"]`, 1)
+		usageCount(t, p, `tr[data-key="global"] button`, 0)
+		usageCount(t, p, `tr[data-key="total"] button`, 0)
+
+		p.Click(`tr[data-key="project-b"] button`)
+		if calls := usageCalls(t, p, "navigate"); !slices.Equal(calls, []string{`[{"project":"project-b"}]`}) {
+			t.Errorf("navigate calls = %q, want one for project-b", calls)
+		}
+		usageNoViolations(t, p)
+
+		one := openUsage(t, "snapshot.json", "en")
+		usageCount(t, one, `section[data-key="projects"]`, 0)
+		one.Click(`button[data-focus-key="usage.all-projects"]`)
+		usageHasCall(t, one, "navigate", `[{"project":null}]`)
+		usageNoViolations(t, one)
+	})
+
+	t.Run("zh", func(t *testing.T) {
+		p := openUsage(t, "snapshot-all.json", "zh")
+		usageText(t, p, `tr[data-key="global"] th`, "全局的助理会话")
+		usageText(t, p, `tr[data-key="total"] th`, "合计")
+		usageNoViolations(t, p)
+	})
+}
