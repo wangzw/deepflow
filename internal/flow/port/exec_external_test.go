@@ -100,16 +100,24 @@ func TestExternalEnumTexts(t *testing.T) {
 func TestExternalErrors(t *testing.T) {
 	t.Parallel()
 	resume := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	registration := &RegistrationError{Reason: RefusalReasonDirectoryMismatch, Text: "registered as /srv/home/a"}
+	token := &TokenError{Failure: TokenFailureUnobtainable, Text: "/srv/home/forge.yaml names no token"}
+	rejected := &RejectedError{Text: "no permission on /srv/home/a"}
 	checkErrorRows(t, []errorRow{
-		{
-			"RegistrationError", &RegistrationError{Reason: RefusalReasonNoOrigin, Text: "no remote"},
-			ErrRegistrationRefused,
-			[]string{"no-origin", "no remote"},
-		},
-		{"TokenError", &TokenError{Failure: TokenFailureRejected, Text: "401"}, ErrTokenInvalid, []string{"rejected", "401"}},
+		{"RegistrationError", registration, ErrRegistrationRefused, []string{"directory-mismatch"}},
+		{"TokenError", token, ErrTokenInvalid, []string{"unobtainable"}},
 		{"RateLimitError", &RateLimitError{ResumeAt: resume}, ErrRateLimited, []string{"2027-01-02T03:04:05Z"}},
-		{"RejectedError", &RejectedError{Text: "no permission"}, ErrRejected, []string{"no permission"}},
+		{"RejectedError", rejected, ErrRejected, nil},
 	})
+	for _, e := range []error{registration, token, rejected} {
+		if strings.Contains(e.Error(), "/srv/home") {
+			t.Errorf("%T: text %q carries Text", e, e.Error())
+		}
+	}
+	var reg *RegistrationError
+	if !errors.As(fmt.Errorf("x: %w", registration), &reg) || reg.Text != registration.Text {
+		t.Errorf("errors.As RegistrationError = %v", reg)
+	}
 
 	var re *RateLimitError
 	err := fmt.Errorf("close: %w", &RateLimitError{ResumeAt: resume})

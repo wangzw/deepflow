@@ -214,29 +214,33 @@ var (
 	ErrMismatch            = errors.New("port: platform state does not match")
 )
 
-// RegistrationError is ErrRegistrationRefused with the reason.
+// RegistrationError is ErrRegistrationRefused with the reason. Text is the
+// refusal's words for the user and may name host paths, so Error leaves it
+// out and it never goes into logs.
 type RegistrationError struct {
 	Reason RefusalReason
 	Text   string
 }
 
-// Error names the reason and the text.
+// Error names the reason.
 func (e *RegistrationError) Error() string {
-	return fmt.Sprintf("%s: %s: %s", ErrRegistrationRefused, e.Reason, e.Text)
+	return fmt.Sprintf("%s: %s", ErrRegistrationRefused, e.Reason)
 }
 
 // Unwrap returns ErrRegistrationRefused.
 func (e *RegistrationError) Unwrap() error { return ErrRegistrationRefused }
 
-// TokenError is ErrTokenInvalid with the failure.
+// TokenError is ErrTokenInvalid with the failure. Text describes the failure
+// for the user and may name host paths, so Error leaves it out and it never
+// goes into logs.
 type TokenError struct {
 	Failure TokenFailure
 	Text    string
 }
 
-// Error names the failure and the text.
+// Error names the failure.
 func (e *TokenError) Error() string {
-	return fmt.Sprintf("%s: %s: %s", ErrTokenInvalid, e.Failure, e.Text)
+	return fmt.Sprintf("%s: %s", ErrTokenInvalid, e.Failure)
 }
 
 // Unwrap returns ErrTokenInvalid.
@@ -255,13 +259,15 @@ func (e *RateLimitError) Error() string {
 // Unwrap returns ErrRateLimited.
 func (e *RateLimitError) Unwrap() error { return ErrRateLimited }
 
-// RejectedError is ErrRejected with the platform's words.
+// RejectedError is ErrRejected with the platform's words. Text is for the
+// user and may name paths, so Error leaves it out and it never goes into
+// logs.
 type RejectedError struct {
 	Text string
 }
 
-// Error carries the platform's words.
-func (e *RejectedError) Error() string { return fmt.Sprintf("%s: %s", ErrRejected, e.Text) }
+// Error is the text of ErrRejected.
+func (*RejectedError) Error() string { return ErrRejected.Error() }
 
 // Unwrap returns ErrRejected.
 func (e *RejectedError) Unwrap() error { return ErrRejected }

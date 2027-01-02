@@ -517,17 +517,17 @@ func TestExternalTypedErrors(t *testing.T) {
 
 	for _, reason := range port.RefusalReason("").Values() {
 		r.fake.FailNext(externaltest.MethodRegister, &external.RegistrationError{
-			Reason: external.RefusalReason(reason), Text: "refused for a reason",
+			Reason: external.RefusalReason(reason), Text: "/home/secret/x is registered as /home/secret/y",
 			Cause: fmt.Errorf("%w: /home/secret/path", external.ErrTokenInvalid),
 		})
 		_, err := r.adapter.Register(r.ctx, "/work/x")
 		var reg *port.RegistrationError
-		if !errors.As(err, &reg) || reg.Reason != reason || reg.Text != "refused for a reason" {
+		if !errors.As(err, &reg) || reg.Reason != reason || reg.Text != "/home/secret/x is registered as /home/secret/y" {
 			t.Errorf("Register(%s) = %v, want a RegistrationError with the reason and text", reason, err)
 		}
 		checkExternalErr(t, "Register("+string(reason)+")", err, port.ErrRegistrationRefused)
-		if strings.Contains(err.Error(), "/home") {
-			t.Errorf("Register(%s): text %q carries the cause's text", reason, err)
+		if want := "port: registration refused: " + string(reason); err.Error() != want {
+			t.Errorf("Register(%s): text %q, want %q without external's or the cause's text", reason, err, want)
 		}
 	}
 	for _, reason := range []external.RefusalReason{external.RefusedDirectoryOverlap, external.RefusedOutsideProjectRoots, "other"} {
@@ -545,13 +545,18 @@ func TestExternalTypedErrors(t *testing.T) {
 	}
 
 	for _, failure := range port.TokenFailure("").Values() {
-		r.fake.FailNext(externaltest.MethodConfirm, &external.TokenError{Failure: external.TokenFailure(failure), Text: "no token"})
+		r.fake.FailNext(externaltest.MethodConfirm, &external.TokenError{
+			Failure: external.TokenFailure(failure), Text: "/home/secret/forge.yaml names no token",
+		})
 		err := r.adapter.Confirm(r.ctx, r.project)
 		var tok *port.TokenError
-		if !errors.As(err, &tok) || tok.Failure != failure || tok.Text != "no token" {
+		if !errors.As(err, &tok) || tok.Failure != failure || tok.Text != "/home/secret/forge.yaml names no token" {
 			t.Errorf("Confirm(%s) = %v, want a TokenError", failure, err)
 		}
 		checkExternalErr(t, "Confirm("+string(failure)+")", err, port.ErrTokenInvalid)
+		if want := "port: forge token invalid: " + string(failure); err.Error() != want {
+			t.Errorf("Confirm(%s): text %q, want %q", failure, err, want)
+		}
 	}
 	r.fake.FailNext(externaltest.MethodConfirm, &external.TokenError{Failure: "odd"})
 	err := r.adapter.Confirm(r.ctx, r.project)
@@ -569,13 +574,16 @@ func TestExternalTypedErrors(t *testing.T) {
 	}
 	checkExternalErr(t, "Confirm(rate limited)", err, port.ErrRateLimited)
 
-	r.fake.FailNext(externaltest.MethodCloseIssue, &external.RejectedError{Text: "no permission"})
+	r.fake.FailNext(externaltest.MethodCloseIssue, &external.RejectedError{Text: "no permission on /home/secret/repo"})
 	err = r.adapter.CloseIssue(r.ctx, "k-close", r.project, port.IssueRef{Ref: "i"}, port.CloseReasonCompleted)
 	var rej *port.RejectedError
-	if !errors.As(err, &rej) || rej.Text != "no permission" {
+	if !errors.As(err, &rej) || rej.Text != "no permission on /home/secret/repo" {
 		t.Errorf("CloseIssue(rejected) = %v, want a RejectedError with the forge's words", err)
 	}
 	checkExternalErr(t, "CloseIssue(rejected)", err, port.ErrRejected)
+	if err.Error() != port.ErrRejected.Error() {
+		t.Errorf("CloseIssue(rejected): text %q, want %q", err, port.ErrRejected)
+	}
 }
 
 // externalScripted answers Changes with a fixed list, whatever it holds.
