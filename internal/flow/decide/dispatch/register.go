@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -121,12 +122,20 @@ func unfinishedWork(s *core.Snapshot, unit ids.ItemID) []core.FlowWrite {
 }
 
 // backendUnreachable stops dispatch for an action that did not execute, or
-// whose start is unknown, because the sandbox backend was unreachable. The
-// trial whose start is unknown stays out: its run's end is awaited.
+// whose start is unknown, because the sandbox backend was unreachable, and
+// for a run that did not start for that reason, such as the later end of a
+// start that was unknown. The trial whose start is unknown stays out: its
+// run's end is awaited. The action stays in every case.
 func backendUnreachable(s *core.Snapshot, in core.Input, object core.ObjectRef) core.Plan {
+	if r, ok := in.Payload.(core.RunInput); ok {
+		if r.Outcome.Kind != port.OutcomeNotStarted || r.Outcome.NotStartedReason != port.NotStartedBackendUnreachable {
+			return defect(nameBackend, "run outcome is not a start the backend refused")
+		}
+		return apply(nameBackend, Fail(s, object, flow.DispatchStopSandboxBackend, time.Time{}, string(r.Outcome.NotStartedReason)))
+	}
 	p, ok := in.Payload.(core.ActionResultInput)
 	if !ok {
-		return defect(nameBackend, "input is not an action result")
+		return defect(nameBackend, "input is neither an action result nor a run outcome")
 	}
 	o := p.Outcome
 	if stop, open := stopOf(s, flow.DispatchStopSandboxBackend); open && o.Status == core.StatusStartUnknown &&

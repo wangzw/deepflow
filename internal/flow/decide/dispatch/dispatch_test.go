@@ -314,6 +314,43 @@ func TestBackendRule(t *testing.T) {
 	}
 }
 
+func runNotStarted(reason port.NotStartedReason) core.Input {
+	return input(core.InputRunOutcome, core.RunInput{Run: "run-1", Session: "session-1", Outcome: port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: reason}})
+}
+
+// TestBackendRunNotStarted checks that a run that did not start because the
+// sandbox backend was unreachable, which the router sends to the backend
+// input (the later end of a start whose result was unknown), stops dispatch
+// like an action result does and arms the trial's retry again, where any
+// other run outcome there is a defect.
+func TestBackendRunNotStarted(t *testing.T) {
+	r := rules(t)
+	const name = "因沙箱后端连不上而没有执行的动作"
+	in := runNotStarted(port.NotStartedBackendUnreachable)
+	p := run(t, r, name, snapshot(nil), in, unitObj(unitA))
+	if p.Verdict != core.VerdictApply {
+		t.Fatalf("verdict = %s, stall = %+v", p.Verdict, p.Stall)
+	}
+	if d := stops(p); len(d) != 1 || d[0].Stop.Reason != flow.DispatchStopSandboxBackend || d[0].End != nil ||
+		d[0].Stop.Detail != string(port.NotStartedBackendUnreachable) || !d[0].Stop.RetryAt.Equal(now.Add(step)) {
+		t.Errorf("stop writes = %+v", d)
+	}
+	if st := stalls(p.Flow); len(st) != 1 || st[0].Cleared || !st[0].StopsDispatch || st[0].Reason != flow.DispatchStopSandboxBackend {
+		t.Errorf("stall writes = %+v", st)
+	}
+	trial := snapshot([]core.DispatchStop{stop(flow.DispatchStopSandboxBackend, withTrial(unitObj(unitA)))})
+	p = run(t, r, name, trial, in, unitObj(unitA))
+	if d := stops(p); p.Verdict != core.VerdictApply || len(d) != 1 || d[0].Stop.Trial != nil || d[0].End != nil || !d[0].Stop.RetryAt.Equal(now.Add(step)) {
+		t.Errorf("trial's run: verdict %s, stop writes = %+v", p.Verdict, d)
+	}
+	if tm := timers(p.Flow); len(tm) != 1 || tm[0].Cancelled || !tm[0].At.Equal(now.Add(step)) {
+		t.Errorf("trial's run: timer writes = %+v", tm)
+	}
+	if other := run(t, r, name, snapshot(nil), runNotStarted(port.NotStartedNoCapacity), unitObj(unitA)); other.Verdict != core.VerdictStall {
+		t.Errorf("a run without a place: verdict %s", other.Verdict)
+	}
+}
+
 // TestAllowsOnlyTrial checks that while a stop is in force only the trial
 // may start a session, and that an action that starts none is not held back.
 func TestAllowsOnlyTrial(t *testing.T) {
