@@ -1,18 +1,20 @@
 package modelcheck
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"sync"
 )
 
 // copier completes the copy of a value of one type made by assignment, so
-// that it shares no pointer, slice or map with the original. Unexported
-// fields are shared: the world's types hold none but time.Time's, which are
-// immutable.
+// that it shares no pointer, slice or map with the original. Building one
+// panics on what it cannot copy: a reference in an unexported field, which
+// reflection cannot set, and a func, chan or unsafe pointer. A time.Time's
+// location is shared, as times are immutable.
 type copier struct {
-	// flat says that assignment copies the type: no exported field or
-	// element of it is a pointer, interface, slice or map. fix is nil then.
+	// flat says that assignment copies the type: nothing in it is a
+	// reference. fix is nil then.
 	flat bool
 	// fix replaces each pointer, slice, map and interface in v, which is
 	// settable, with a copy of what it refers to.
@@ -69,6 +71,8 @@ func (b copyBuilder) build(t reflect.Type) *copier {
 	b[t] = c
 	switch {
 	case c.flat:
+	case shared(t):
+		panic(fmt.Sprintf("modelcheck: cannot copy a value of type %v", t))
 	case t.Kind() == reflect.Pointer:
 		c.fix = b.pointer(t)
 	case t.Kind() == reflect.Interface:
@@ -170,7 +174,8 @@ func (b copyBuilder) mapping(t reflect.Type) func(reflect.Value) {
 }
 
 // fields completes the copy of a struct of type t field by field: the
-// exported fields that are not flat, except those named in skip.
+// fields that are not flat, except those named in skip. It panics on an
+// unexported one and on a func, chan or unsafe pointer.
 func (b copyBuilder) fields(t reflect.Type, skip ...string) func(reflect.Value) {
 	type field struct {
 		index int
@@ -178,8 +183,11 @@ func (b copyBuilder) fields(t reflect.Type, skip ...string) func(reflect.Value) 
 	}
 	var fs []field
 	for i := range t.NumField() {
-		f := t.Field(i)
-		if f.IsExported() && !flat(f.Type) && !slices.Contains(skip, f.Name) {
+		switch f := t.Field(i); {
+		case slices.Contains(skip, f.Name) || flat(f.Type):
+		case !f.IsExported() || shared(f.Type):
+			panic(fmt.Sprintf("modelcheck: cannot copy field %s (%v) of %v", f.Name, f.Type, t))
+		default:
 			fs = append(fs, field{i, b.fixer(f.Type)})
 		}
 	}
@@ -207,8 +215,9 @@ func fixInterface(v reflect.Value) {
 	v.Set(n)
 }
 
-// flat reports whether assignment copies a value of t: no exported field or
-// element of it is a pointer, interface, slice or map.
+// flat reports whether assignment copies a value of t: nothing in it is a
+// pointer, interface, slice, map, func, chan or unsafe pointer, but a
+// time.Time's location.
 func flat(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map:
@@ -216,11 +225,24 @@ func flat(t reflect.Type) bool {
 	case reflect.Array:
 		return flat(t.Elem())
 	case reflect.Struct:
+		if t == timeType {
+			return true
+		}
 		for i := range t.NumField() {
-			if f := t.Field(i); f.IsExported() && !flat(f.Type) {
+			if !flat(t.Field(i).Type) {
 				return false
 			}
 		}
 	}
-	return true
+	return !shared(t)
+}
+
+// shared reports whether t is a func, chan or unsafe pointer, which a copy
+// could only share.
+func shared(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return true
+	}
+	return false
 }
