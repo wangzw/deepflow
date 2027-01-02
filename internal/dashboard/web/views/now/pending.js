@@ -33,11 +33,12 @@ function field(label, ...value) {
 
 function body(ctx, item) {
   const scope = `pending.${item.id}`;
+  // The options of a pending item never change, so their position identifies
+  // them in their focus keys.
   return [
     serverHTML(item.question_html, `${scope}.question`, "now-html now-question"),
     item.background_html === "" ? null : field(ctx.t("Background"), serverHTML(item.background_html, `${scope}.background`)),
     item.options.length === 0 ? null : field(ctx.t("Options"),
-      // A pending item's options never change, so their position identifies them.
       el("ol", { class: "now-options" }, item.options.map((o, i) => el("li", null, serverHTML(o.html, `${scope}.option.${i}`))))),
     item.recommendation_html === "" ? null :
       field(ctx.t("Recommendation"), serverHTML(item.recommendation_html, `${scope}.recommendation`)),
