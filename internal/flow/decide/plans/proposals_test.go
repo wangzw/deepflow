@@ -130,3 +130,37 @@ func TestProposalsCollationBeforeStartResult(t *testing.T) {
 		t.Errorf("proposal %+v (%v), want batch 1 with the wait of the unit", p, ok)
 	}
 }
+
+// TestProposalsCollationCountsStoredConclusions replays two results of one collation: the first gives unitA's wait on unitB and nothing for unitB, the second unitB's wait on unitA. The batch's check proposes both waits, as the conclusions are merged, so the cycle is found and no wait reaches the ledger.
+func TestProposalsCollationCountsStoredConclusions(t *testing.T) {
+	pending := versions(version(1, port.PlanVersionStatePending, hour(1)))
+	world := func(b core.Batch) *core.Snapshot {
+		return coretest.NewSnapshot(project, now,
+			coretest.WithUnit(unitA, flow.UnitPlanPending, coretest.OfTask(task), pending),
+			coretest.WithUnit(unitB, flow.UnitPlanPending, coretest.OfTask(task), pending),
+			coretest.WithBatch(b), runningEntry(1))
+	}
+	b := core.Batch{No: 1, Task: task, Stage: flow.BatchCollating, Members: []flow.BatchUnit{member(unitA, 1), member(unitB, 1)},
+		Notes: []core.MemberNote{depth(unitA, 0), depth(unitB, 0)}}
+	first := batchWrites(decideQueue(t, world(b), inputCollated, conclusions(nil, conclude(unitA, 1, kinds.PlanConclusionWait, "", unitB))).Flow)
+	if len(first) != 1 {
+		t.Fatalf("batch writes of the first result %+v, want the batch with unitA's conclusion", first)
+	}
+	s := world(first[0].Batch)
+	second := conclusions(nil, conclude(unitB, 1, kinds.PlanConclusionWait, "", unitA))
+	p, ok := proposals(s, second, nil)
+	if want := []port.ProposedConstraint{wait(unitA, unitB), wait(unitB, unitA)}; !ok || p.Key != core.CheckBatch(1) ||
+		!reflect.DeepEqual(p.Cycle.Constraints, want) || !reflect.DeepEqual(p.Counterparts, []ids.ItemID{unitB, unitA}) {
+		t.Fatalf("proposal %+v (%v), want batch 1 with the waits of both results", p, ok)
+	}
+	second.Prepared.Checks = []core.ConstraintCheck{{Key: core.CheckBatch(1), Cycle: true, CycleItems: []ids.ItemID{unitA, unitB}}}
+	got := decideQueue(t, s, inputCollated, second)
+	for _, l := range got.Ledger {
+		if w, ok := l.(port.StartWait); ok {
+			t.Errorf("wait %+v registered, want none: the waits make a cycle", w)
+		}
+	}
+	if bs := batchWrites(got.Flow); len(bs) != 1 || bs[0].Batch.Stage != flow.BatchFailed || !reflect.DeepEqual(bs[0].Batch.Failed, []ids.ItemID{unitA, unitB}) {
+		t.Errorf("batch writes %+v, want batch 1 failed for both units", bs)
+	}
+}

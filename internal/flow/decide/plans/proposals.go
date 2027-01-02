@@ -171,31 +171,25 @@ func collationProposal(s *core.Snapshot, p core.RunInput, r *kinds.DispatcherPla
 	return core.ConstraintProposal{}, false
 }
 
-// batchWaits returns the waits the conclusions r give the adopted members of
-// b, and whether the batch passes by them: every adopted member has a
-// conclusion of start or wait. A member is adopted while its version is
-// pending or failed and its unit has not ended.
+// batchWaits returns the waits the conclusions on the adopted members of b
+// give, r's merged with those earlier results of the collation stored as
+// collated merges them, and whether the batch passes by them: every adopted
+// member has a conclusion of start or wait.
 func batchWaits(s *core.Snapshot, b core.Batch, r *kinds.DispatcherPlanCheck) ([]port.ProposedConstraint, bool) {
+	b.Notes, _ = noted(s, b, r)
 	var waits []port.ProposedConstraint
 	passes := true
-	for _, m := range b.Members {
-		u := s.Units[m.Unit]
-		if u == nil || u.Ledger.Status.Ended() || !slices.ContainsFunc(u.Ledger.Versions, func(v port.PlanVersion) bool {
-			return v.Version == m.Version && (v.State == port.PlanVersionStatePending || v.State == port.PlanVersionStateFailed)
-		}) {
-			continue
-		}
-		c := slices.IndexFunc(r.Units, func(c kinds.UnitConclusion) bool { return c.Unit == m.Unit && c.Version == m.Version })
-		switch {
-		case c < 0:
-			passes = false
-		case r.Units[c].Conclusion == kinds.PlanConclusionWait:
-			for _, on := range r.Units[c].On {
+	for _, m := range adopted(s, b) {
+		n, _ := noteOf(b, m.Unit)
+		switch n.Conclusion {
+		case kinds.PlanConclusionWait:
+			for _, on := range n.On {
 				waits = append(waits, port.ProposedConstraint{
 					Kind: port.ConstraintKindWait, Waiting: port.ItemRef{ID: m.Unit}, Counterpart: port.ItemRef{ID: on},
 				})
 			}
-		case r.Units[c].Conclusion != kinds.PlanConclusionStart:
+		case kinds.PlanConclusionStart:
+		default:
 			passes = false
 		}
 	}
