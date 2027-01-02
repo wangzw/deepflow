@@ -8,6 +8,7 @@ import (
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
 	"github.com/wangzw/deepflow/internal/flow/core"
+	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
 // ActionModel is how the model executes the actions of one kind, in place of
@@ -55,29 +56,76 @@ func SessionOf(a core.Action) (Session, bool) {
 	return Session{Role: role, Object: a.Object}, ok
 }
 
-// endRun ends the run whose result in is, when it is its session's run in
-// progress; the snapshot then shows no run on the session's object unless
-// another of the object's sessions has one, and keeps the run in its runs
-// only as showSessions says.
-func (w *World) endRun(in core.Input) {
+// endRun records, when in is a run's result, that the run's outcome has been
+// processed, as the processing line does (core.RunProcessed), and adds that
+// write to out; then it ends the run when it is its session's run in
+// progress. The snapshot then shows the run on the session's object as
+// showRun says and keeps the run in its runs only as showSessions says.
+func (w *World) endRun(in core.Input, out *Applied) error {
+	if fw, ok := core.RunProcessed(w.Snapshot, in); ok {
+		if err := w.flow(fw, out); err != nil {
+			return err
+		}
+	}
 	p, ok := in.Payload.(core.RunInput)
 	if !ok {
-		return
+		return nil
 	}
 	s, ok := w.Sessions[p.Session]
 	if !ok || w.Runs[s] != p.Run {
-		return
+		return nil
 	}
 	delete(w.Runs, s)
 	w.showSessions()
-	for other := range w.Runs {
-		if other.Object == s.Object {
-			return
+	w.showRun(s.Object)
+	return nil
+}
+
+// showRun shows the state of the run on o from its runs in progress and the
+// current runs of its run records: stop-requested while one of them is asked
+// to stop, running while there is one, none otherwise.
+func (w *World) showRun(o core.ObjectRef) {
+	state := w.runState(o)
+	if state == nil {
+		return
+	}
+	runs := w.currentRuns()[o]
+	for of, run := range w.Runs {
+		if of.Object == o {
+			runs = append(runs, run)
 		}
 	}
-	if state := w.runState(s.Object); state != nil {
-		*state = flow.RunNone
+	*state = flow.RunNone
+	for _, run := range runs {
+		if r := w.Snapshot.Runs[run]; r != nil && r.StopAsked {
+			*state = flow.RunStopRequested
+			return
+		}
+		*state = flow.RunRunning
 	}
+}
+
+// currentRuns returns the current runs of the run records of the units,
+// tasks and reports of the snapshot, by object.
+func (w *World) currentRuns() map[core.ObjectRef][]ids.RunID {
+	out := map[core.ObjectRef][]ids.RunID{}
+	add := func(o core.ObjectRef, records map[port.SessionKind]core.RunRecord) {
+		for _, r := range records {
+			if r.Current != "" {
+				out[o] = append(out[o], r.Current)
+			}
+		}
+	}
+	for id, u := range w.Snapshot.Units {
+		add(core.ObjectRef{Kind: core.ObjectUnit, ID: string(id)}, u.Flow.RunRecords)
+	}
+	for id, t := range w.Snapshot.Tasks {
+		add(core.ObjectRef{Kind: core.ObjectTask, ID: string(id)}, t.RunRecords)
+	}
+	for id, r := range w.Snapshot.Reports {
+		add(core.ObjectRef{Kind: core.ObjectReport, ID: string(id)}, r.RunRecords)
+	}
+	return out
 }
 
 // showRunsBegun shows each run in progress that before does not hold as

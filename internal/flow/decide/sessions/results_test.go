@@ -53,6 +53,16 @@ func result(kind core.ActionKind, o core.ObjectRef, out core.ActionOutcome) core
 
 func stopNew() []core.Action { return []core.Action{core.StopRunAction(project, newSession, newRun)} }
 
+// withRun returns p with the new run recorded first as the current run of
+// the sessions of role on o.
+func withRun(p core.Plan, o core.ObjectRef, role port.SessionKind) core.Plan {
+	p.Flow = append([]core.FlowWrite{core.RunWrite{Object: o, Role: role, Run: newRun}}, p.Flow...)
+	return p
+}
+
+// engineerRun is withRun for the engineer sessions of the unit.
+func engineerRun(p core.Plan) core.Plan { return withRun(p, unitObj, port.SessionKindEngineer) }
+
 var startKinds = []struct {
 	kind core.ActionKind
 	obj  core.ObjectRef
@@ -178,11 +188,11 @@ func TestOtherRowsDoneClearsMismatch(t *testing.T) {
 			Kind: flow.StallPlanCopyMismatch, Object: o, Since: earlier,
 		}))
 	}
-	samePlan(t, registerStart(t, r, open(unitObj), done, unitObj), core.Plan{
+	samePlan(t, registerStart(t, r, open(unitObj), done, unitObj), engineerRun(core.Plan{
 		Row: rowStart, Verdict: core.VerdictApply,
 		Flow: []core.FlowWrite{core.StallWrite{Kind: flow.StallPlanCopyMismatch, Object: unitObj, Cleared: true}},
-	})
-	samePlan(t, registerStart(t, r, open(taskObj), done, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+	}))
+	samePlan(t, registerStart(t, r, open(taskObj), done, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply}))
 }
 
 // TestOtherRowsPlanVersion checks that the plan version is recorded in the engine
@@ -214,7 +224,7 @@ func TestOtherRowsPlanVersion(t *testing.T) {
 			s := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, withRecord(c.held)))
 			out := doneWith(t, core.SessionStarted{Purpose: c.purpose, PlanVersion: c.version})
 			got := registerStart(t, r, s, result(core.ActionStartEngineer, unitObj, out), unitObj)
-			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: c.want})
+			samePlan(t, got, engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: c.want}))
 		})
 	}
 }
@@ -244,9 +254,9 @@ func TestOtherRowsRetakenStart(t *testing.T) {
 				Purpose: core.PurposeEngineerImplement, Start: &c.start, StartCommit: "resolved",
 			})
 			got := registerStart(t, r, s, result(core.ActionStartEngineer, unitObj, out), unitObj)
-			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+			samePlan(t, got, engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
 				core.WorktreeWrite{Unit: unit, Record: c.want},
-			}})
+			}}))
 		})
 	}
 	if record.StartCommit != "old" {
@@ -274,14 +284,14 @@ func TestOtherRowsCarriedUnit(t *testing.T) {
 	}))
 	delivered := d
 	delivered.Delivered = true
-	samePlan(t, registerStart(t, r, open, in, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+	samePlan(t, registerStart(t, r, open, in, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
 		core.EngineerItemWrite{Unit: unit, Item: item, Removed: true},
 		core.DeliveryWrite{State: delivered},
-	}})
+	}}))
 	gone := unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) {
 		u.Flow.Deliveries = []core.Delivery{delivered}
 	}))
-	samePlan(t, registerStart(t, r, gone, in, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
+	samePlan(t, registerStart(t, r, gone, in, unitObj), engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply}))
 }
 
 // TestOtherRowsCarriedRunEnded checks that a done start whose run has already
@@ -293,8 +303,8 @@ func TestOtherRowsCarriedRunEnded(t *testing.T) {
 	item := core.EngineerItem{Kind: flow.EngineerItemWorkUnfinished, Since: earlier}
 	carried := []core.CarriedItem{{Kind: core.CarriedEngineerItem, Engineer: item.Kind, Since: item.Since}}
 	in := result(core.ActionStartEngineer, unitObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerImplement, Carried: carried}))
-	taken := core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{core.EngineerItemWrite{Unit: unit, Item: item, Removed: true}}}
-	left := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+	taken := engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{core.EngineerItemWrite{Unit: unit, Item: item, Removed: true}}})
+	left := engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply})
 	endedWith := func(o port.Outcome) func(*core.RunView) {
 		return func(v *core.RunView) { v.Ended, v.Outcome = true, &o }
 	}
@@ -337,10 +347,10 @@ func TestOtherRowsCarriedTask(t *testing.T) {
 	got := registerStart(t, r, s, result(core.ActionStartArchitect, taskObj, out), taskObj)
 	want := entry
 	want.Taken = newRun
-	samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
+	samePlan(t, got, withRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{
 		core.QueueWrite{Task: task, Entry: want},
 		core.MailboxWrite{Task: task, Entry: mail, Removed: true},
-	}})
+	}}, taskObj, port.SessionKindArchitect))
 }
 
 // TestOtherRowsCarriedDispatcher checks that the dispatcher entry a start carried is
@@ -391,7 +401,7 @@ func TestOtherRowsStopAfterStart(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := unitIn(c.state, 0, c.opt, coretest.WithUnit(unit, c.state, coretest.OfTask(task)))
-			want := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+			want := engineerRun(core.Plan{Row: rowStart, Verdict: core.VerdictApply})
 			if c.stop {
 				want.Actions = stopNew()
 			}
@@ -441,4 +451,45 @@ func TestOtherRowsEveryStartKind(t *testing.T) {
 			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Actions: stopNew()})
 		})
 	}
+}
+
+// TestOtherRowsRunRecord checks that a done start of a unit's engineer or
+// review session, a task's architect or a report's triage session records
+// the new run as the current run of that role's sessions on the object, that
+// a dispatcher start records none, and that a start whose run's outcome was
+// processed before its result records none.
+func TestOtherRowsRunRecord(t *testing.T) {
+	r := registered(t)
+	held := func(opts ...coretest.Option) *core.Snapshot {
+		return coretest.NewSnapshot(project, now, append([]coretest.Option{
+			coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task)), coretest.WithTask(task, flow.TaskAwaitingUnits),
+			coretest.WithReport(report, flow.ReportTriaging),
+		}, opts...)...)
+	}
+	for _, c := range []struct {
+		kind    core.ActionKind
+		purpose core.RunPurpose
+		obj     core.ObjectRef
+		role    port.SessionKind
+	}{
+		{core.ActionStartEngineer, core.PurposeEngineerImplement, unitObj, port.SessionKindEngineer},
+		{core.ActionStartReview, core.PurposeReview, unitObj, port.SessionKindReviewer},
+		{core.ActionStartArchitect, core.PurposeArchitectWork, taskObj, port.SessionKindArchitect},
+		{core.ActionStartTriage, core.PurposeTriage, reportObj, port.SessionKindTriager},
+		{core.ActionStartDispatcher, core.PurposeDispatcherInvestigate, projectObj, ""},
+	} {
+		t.Run(string(c.kind), func(t *testing.T) {
+			in := result(c.kind, c.obj, doneWith(t, core.SessionStarted{Purpose: c.purpose}))
+			want := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+			if c.role != "" {
+				want = withRun(want, c.obj, c.role)
+			}
+			samePlan(t, registerStart(t, r, held(), in, c.obj), want)
+		})
+	}
+	processed := held(coretest.WithUnit(unit, flow.UnitImplementing, coretest.OfTask(task), func(u *core.UnitView) {
+		u.Flow.RunRecords = map[port.SessionKind]core.RunRecord{port.SessionKindEngineer: {Processed: newRun}}
+	}))
+	in := result(core.ActionStartEngineer, unitObj, doneWith(t, core.SessionStarted{Purpose: core.PurposeEngineerImplement}))
+	samePlan(t, registerStart(t, r, processed, in, unitObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
 }

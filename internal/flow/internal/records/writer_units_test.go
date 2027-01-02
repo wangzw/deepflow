@@ -494,3 +494,35 @@ func TestWriteDeliveredRun(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteRunRecord checks that a run write stores the current run of the
+// sessions of its role on its object, one record per object and role, that
+// a processed write records the last processed run and takes it away as the
+// current run only when it is that, and keeps the current run otherwise, a
+// processed write before any start included, each at the decision's
+// instant.
+func TestWriteRunRecord(t *testing.T) {
+	r := open(t)
+	engineer, reviewer := string(port.SessionKindEngineer), string(port.SessionKindReviewer)
+	stored := func(want ...store.RunRecord) {
+		t.Helper()
+		got, err := r.s.RunRecords(r.ctx, nil, store.RunRecordFilter{})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("run records %+v, %v, want %+v", got, err, want)
+		}
+	}
+	write := func(n int, role port.SessionKind, run ids.RunID, processed bool) {
+		t.Helper()
+		r.apply(at(n), core.RunWrite{Object: unitRef("unit-a"), Role: role, Run: run, Processed: processed})
+	}
+	write(1, port.SessionKindEngineer, "run-e1", false)
+	stored(store.RunRecord{Project: project, Object: unitA, Role: engineer, Run: "run-e1", RecordedAt: at(1)})
+	write(2, port.SessionKindReviewer, "run-r1", true)
+	write(3, port.SessionKindEngineer, "run-e0", true)
+	stored(store.RunRecord{Project: project, Object: unitA, Role: engineer, Run: "run-e1", Processed: "run-e0", RecordedAt: at(3)},
+		store.RunRecord{Project: project, Object: unitA, Role: reviewer, Processed: "run-r1", RecordedAt: at(2)})
+	write(4, port.SessionKindEngineer, "run-e1", true)
+	write(5, port.SessionKindReviewer, "run-r2", false)
+	stored(store.RunRecord{Project: project, Object: unitA, Role: engineer, Processed: "run-e1", RecordedAt: at(4)},
+		store.RunRecord{Project: project, Object: unitA, Role: reviewer, Run: "run-r2", Processed: "run-r1", RecordedAt: at(5)})
+}

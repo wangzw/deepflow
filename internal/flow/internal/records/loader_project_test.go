@@ -36,8 +36,8 @@ func constraint(kind port.ConstraintKind, waiting, counterpart ids.ItemID, of po
 
 // TestLoadReports checks that a load holds each report of its scope as the
 // writer stores it, with every task registered for it, ended ones included,
-// each held by the load, the run of its triage session in the project and
-// its unfinished advancing action, and no other report.
+// each held by the load, the run records of its triage sessions and the run
+// state they give, its unfinished advancing action, and no other report.
 func TestLoadReports(t *testing.T) {
 	r := open(t)
 	accepted := core.ReportView{
@@ -55,7 +55,12 @@ func TestLoadReports(t *testing.T) {
 	r.apply(at(1), core.ReportWrite{Record: accepted}, core.ReportWrite{Record: triaging}, core.ReportWrite{Record: other},
 		core.ReportWrite{Record: unread})
 	r.action("start-triage:report-b", core.ActionStartTriage, obj(flow.ObjectReport, "report-b"), 2, false)
-	r.action("stop-run:session-b", core.ActionStopRun, obj(flow.ObjectSession, "session-b"), 12, true)
+	stop := core.StopRunAction(project, "session-b", "run-b")
+	r.action(string(stop.Key), core.ActionStopRun, obj(flow.ObjectSession, "session-b"), 12, true)
+	triage := func(report ids.ReportID, run ids.RunID) core.RunWrite {
+		return core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: string(report)}, Role: port.SessionKindTriager, Run: run}
+	}
+	r.apply(at(2), triage("report-a", "run-a"), triage("report-b", "run-b"))
 	agent := agentRuns(triager("run-a", "session-a", project, "report-a"), triager("run-b", "session-b", project, "report-b"),
 		triager("run-c", "session-c", otherProject, "report-c"))
 	fromReport := func(id ids.ItemID, status port.Status) port.TaskValues {
@@ -74,6 +79,8 @@ func TestLoadReports(t *testing.T) {
 	s := r.load(l, agent, core.Scope{Reports: []ids.ReportID{"report-a", "report-b", "report-c"}})
 	accepted.Tasks, accepted.Run = []ids.ItemID{"task-e", "task-r"}, flow.RunRunning
 	triaging.Run, other.Run = flow.RunStopRequested, flow.RunNone
+	accepted.RunRecords = map[port.SessionKind]core.RunRecord{port.SessionKindTriager: {Current: "run-a"}}
+	triaging.RunRecords = map[port.SessionKind]core.RunRecord{port.SessionKindTriager: {Current: "run-b"}}
 	triaging.Advancing = &core.ActionRef{
 		Kind: core.ActionStartTriage, Key: "start-triage:report-b", Object: core.ObjectRef{Kind: core.ObjectReport, ID: "report-b"},
 	}

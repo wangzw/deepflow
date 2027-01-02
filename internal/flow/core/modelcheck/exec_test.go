@@ -9,6 +9,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/core/modelcheck"
+	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
 const (
@@ -440,4 +441,44 @@ func TestUncountedOnlyWhenRetriedByCause(t *testing.T) {
 			t.Errorf("%s was recorded", name)
 		}
 	}
+}
+
+// TestRunRecordsFollowProcessing checks that processing a run's outcome
+// records the run as processed for the role and object its session has in
+// the snapshot before registration, among the step's registered writes,
+// while the first route still reads the run as current; and that the
+// object's run shows running while its record holds a current run, after
+// agent ended the run included, and none once the outcome is processed.
+func TestRunRecordsFollowProcessing(t *testing.T) {
+	w := newWorld(t)
+	if err := w.BeginRun(session, engineer, run, ""); err != nil {
+		t.Fatalf("BeginRun: %v", err)
+	}
+	apply(t, w, core.RunWrite{Object: unitRef, Role: port.SessionKindEngineer, Run: run})
+	in, err := w.EndRun(run, port.Outcome{Kind: port.OutcomeNoResult})
+	if err != nil {
+		t.Fatalf("EndRun: %v", err)
+	}
+	equal(t, "run state once the run ended with its outcome pending", w.Snapshot.Units[unit].Flow.Run, flow.RunRunning)
+	w.Pending = []core.Input{in}
+	m := quiet()
+	var saw []core.RunRecord
+	m.Stages.Routes = func(*core.Snapshot, []modelcheck.ActionRecord, core.Input) ([]core.Route, error) {
+		return []core.Route{{Table: core.TableUnits, Input: "fixture-read", Object: unitRef}}, nil
+	}
+	m.Stages.Register = func(s *core.Snapshot, _ core.Input, _ core.Route) (core.Plan, error) {
+		saw = append(saw, s.RunRecordOf(unitRef, port.SessionKindEngineer))
+		return core.Plan{Row: row, Verdict: core.VerdictDiscard}, nil
+	}
+	mv := take(t, moves(t, m, w), delivery(in))
+	after := mv.To.Snapshot.Units[unit].Flow
+	processed := core.RunWrite{Object: unitRef, Role: port.SessionKindEngineer, Run: run, Processed: true}
+	equal(t, "record the route read, writes registered, record and run state after",
+		[]any{saw, mv.Step.Registered.Flow, after.RunRecords, after.Run},
+		[]any{
+			[]core.RunRecord{{Current: run}},
+			[]core.FlowWrite{processed},
+			map[port.SessionKind]core.RunRecord{port.SessionKindEngineer: {Processed: run}},
+			flow.RunNone,
+		})
 }

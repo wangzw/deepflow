@@ -532,6 +532,46 @@ func TestStepArmsSandboxIdleTimer(t *testing.T) {
 	}
 }
 
+// TestStepRecordsProcessedRun checks that a run's outcome records that the
+// outcome of the run has been processed, for the role and object the
+// snapshot before registration gives its session, at the step's instant and
+// among the registration's writes; an outcome of a session that snapshot
+// lacks records nothing.
+func TestStepRecordsProcessedRun(t *testing.T) {
+	s := newStepRig(t)
+	s.mustStep(t)
+	s.agent.RunChangesFunc = runChanges(map[port.ChangeStream][]port.RunChange{port.ProjectStream(project): {
+		{Seq: 1, Kind: port.RunChangeOutcome, At: at(50), Run: run, Session: session, Outcome: &port.Outcome{Kind: port.OutcomeNoResult}},
+		{Seq: 2, Kind: port.RunChangeOutcome, At: at(51), Run: assistantRun, Session: assistantSession, Outcome: &port.Outcome{Kind: port.OutcomeStopped}},
+	}})
+	s.agent.RunFunc = func(_ context.Context, _ *gorm.DB, id ids.RunID) (port.RunInfo, error) {
+		return port.RunInfo{ID: id}, nil
+	}
+	s.router.Func = func(context.Context, *gorm.DB, core.Input) ([]core.Route, error) {
+		return []core.Route{unitRoute(unitRef, 0)}, nil
+	}
+	s.onUnits(t, planRule(core.Plan{Row: row, Verdict: core.VerdictApply}))
+	s.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+		return coretest.NewSnapshot(p, now, coretest.WithUnit(unit, flow.UnitImplementing),
+			coretest.WithSession(session, port.SessionKindEngineer, unitRef)), nil
+	}
+	var regs []core.Registration
+	s.decide = func(_ context.Context, _ *gorm.DB, _ *core.Snapshot, r core.Registration) (core.Scope, error) {
+		regs = append(regs, r)
+		return core.Scope{}, nil
+	}
+	s.ln = nil
+	s.mustStep(t)
+	s.mustStep(t)
+	processed := core.RunWrite{Object: unitRef, Role: port.SessionKindEngineer, Run: run, Processed: true}
+	if got, want := s.records.Writes(), []linetest.Write{{Project: project, Write: processed, At: stepAt}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("records written %+v, want %+v", got, want)
+	}
+	if len(regs) != 2 || !reflect.DeepEqual(regs[0].Flow, []core.FlowWrite{processed}) || len(regs[1].Flow) != 0 {
+		t.Errorf("registrations %+v, want the processed run among the first's writes and none in the second", regs)
+	}
+}
+
 // TestStepSessionResultDecidesOwner checks, with the records loader, that
 // the first load of an input holds the session a route names, built from its
 // runs, so that the result of ending a reviewer session re-decides the

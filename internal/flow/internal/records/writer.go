@@ -107,6 +107,8 @@ func (wr *Writer) Write(ctx context.Context, tx *gorm.DB, project ids.ProjectID,
 		err = a.dispatcher(w)
 	case core.DispatcherRunWrite:
 		err = a.dispatcherRun(w)
+	case core.RunWrite:
+		err = a.runRecord(w)
 	case core.FaultWrite:
 		err = a.fault(w)
 	default:

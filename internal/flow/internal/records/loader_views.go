@@ -267,65 +267,60 @@ func (r *reading) advancing() error {
 	return nil
 }
 
-// runs sets the run of each item held for which agent has a run of its
-// engineer, review or architect session that has not ended, and of each
-// report held for which it has such a run of the project's triage session:
-// stop requested when a stop of the run's session was recorded since the run
-// started, and running otherwise.
-func (r *reading) runs() error {
-	var runs []port.RunInfo
-	if len(r.items) > 0 {
-		got, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{
-			Items: r.items, Running: true,
-			Kinds: []port.SessionKind{port.SessionKindEngineer, port.SessionKindReviewer, port.SessionKindArchitect},
-		})
-		if err != nil {
-			return err
-		}
-		runs = got
+// runRecords fills the run records of the items and the reports held from
+// the engine's records and, from them, the state of each one's runs: stop
+// requested while a stop-run action is recorded for one of its current runs
+// (RunView.StopAsked), running while it has a current run, none otherwise.
+func (r *reading) runRecords() error {
+	objects := slices.Clone(r.objects)
+	for id := range r.s.Reports {
+		objects = append(objects, store.Object{Kind: string(flow.ObjectReport), ID: string(id)})
 	}
-	if len(r.s.Reports) > 0 {
-		got, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{Kinds: []port.SessionKind{port.SessionKindTriager}, Running: true})
-		if err != nil {
-			return err
-		}
-		for _, run := range got {
-			if run.Owner.Project == r.s.Project && r.s.Reports[run.Owner.Report] != nil {
-				runs = append(runs, run)
-			}
-		}
-	}
-	if len(runs) == 0 {
+	if len(objects) == 0 {
 		return nil
 	}
-	sessions := make([]store.Object, len(runs))
-	for i, run := range runs {
-		sessions[i] = store.Object{Kind: string(flow.ObjectSession), ID: string(run.Session)}
-	}
-	stops, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{Objects: sessions, Kinds: []string{string(core.ActionStopRun)}})
+	stored, err := r.repo.RunRecords(r.ctx, r.tx, store.RunRecordFilter{Objects: objects})
 	if err != nil {
 		return err
 	}
-	for _, run := range runs {
-		state := flow.RunRunning
-		if slices.ContainsFunc(stops, func(a store.Action) bool {
-			return a.Object.ID == string(run.Session) && !a.RecordedAt.Before(run.StartedAt)
-		}) {
-			state = flow.RunStopRequested
+	for _, rec := range stored {
+		records, state := r.runFields(core.ObjectRef{Kind: core.ObjectKind(rec.Object.Kind), ID: rec.Object.ID})
+		if records == nil {
+			continue
 		}
-		var held *flow.RunState
-		if run.Kind == port.SessionKindTriager {
-			held = &r.s.Reports[run.Owner.Report].Run
-		} else if u := r.s.Units[run.Owner.Item]; u != nil {
-			held = &u.Flow.Run
-		} else if t := r.s.Tasks[run.Owner.Item]; t != nil {
-			held = &t.Run
+		if *records == nil {
+			*records = map[port.SessionKind]core.RunRecord{}
 		}
-		if held != nil && *held != flow.RunStopRequested {
-			*held = state
+		(*records)[port.SessionKind(rec.Role)] = core.RunRecord{Current: rec.Run, Processed: rec.Processed}
+		switch v := r.s.Runs[rec.Run]; {
+		case rec.Run == "":
+		case v != nil && v.StopAsked:
+			*state = flow.RunStopRequested
+		case *state != flow.RunStopRequested:
+			*state = flow.RunRunning
 		}
 	}
 	return nil
+}
+
+// runFields returns where the run records and the run state of o go in the
+// snapshot, nil for an object not held.
+func (r *reading) runFields(o core.ObjectRef) (*map[port.SessionKind]core.RunRecord, *flow.RunState) {
+	switch o.Kind {
+	case core.ObjectUnit:
+		if u := r.s.Units[ids.ItemID(o.ID)]; u != nil {
+			return &u.Flow.RunRecords, &u.Flow.Run
+		}
+	case core.ObjectTask:
+		if t := r.s.Tasks[ids.ItemID(o.ID)]; t != nil {
+			return &t.RunRecords, &t.Run
+		}
+	case core.ObjectReport:
+		if v := r.s.Reports[ids.ReportID(o.ID)]; v != nil {
+			return &v.RunRecords, &v.Run
+		}
+	}
+	return nil, nil
 }
 
 func dependency(d store.DependencyRef) port.Dependency {

@@ -76,18 +76,20 @@ type Processing interface {
 	LastControlRecord(ctx context.Context, tx *gorm.DB, control ids.IdempotencyKey) (ControlRecord, bool, error)
 }
 
-// ActionRecords covers actions, the sequences of advancing actions and timers
-// (IF-0088-5).
+// ActionRecords covers actions, the sequences of advancing actions, the run
+// records and timers (IF-0088-5).
 type ActionRecords interface {
 	Action(ctx context.Context, tx *gorm.DB, key ids.IdempotencyKey) (Action, error)
 	Actions(ctx context.Context, tx *gorm.DB, f ActionFilter) ([]Action, error)
 	ActionSequences(ctx context.Context, tx *gorm.DB, f SequenceFilter) ([]ActionSequence, error)
+	RunRecords(ctx context.Context, tx *gorm.DB, f RunRecordFilter) ([]RunRecord, error)
 	Timers(ctx context.Context, tx *gorm.DB, f TimerFilter) ([]Timer, error)
 	NextTimer(ctx context.Context, tx *gorm.DB) (Timer, bool, error)
 	AddAction(ctx context.Context, tx *gorm.DB, a Action) (Action, bool, error)
 	PutAction(ctx context.Context, tx *gorm.DB, a Action) (Action, error)
 	PruneActions(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error)
 	BumpActionSequence(ctx context.Context, tx *gorm.DB, project ids.ProjectID, o Object) (int, error)
+	PutRunRecord(ctx context.Context, tx *gorm.DB, r RunRecord) error
 	PutTimer(ctx context.Context, tx *gorm.DB, t Timer) error
 	DeleteTimer(ctx context.Context, tx *gorm.DB, project ids.ProjectID, key string) (bool, error)
 }

@@ -58,12 +58,13 @@ func (r rig) storeStall(ctx context.Context, tx *gorm.DB, x core.StallWrite, at 
 
 // TestModelApplyMatchesStore checks that a registration plan that adds,
 // changes and removes each record a snapshot carries gives the same units,
-// tasks, reports, project view with its open stall records, and sessions
-// applied by the model as written to flow's store and loaded again, and the
-// same runs where the model still keeps them, so the model checks the engine
-// the store holds. Clearing a no-valid-result stall record starts its
-// session's count again, a recorded stop-run action shows its run as asked
-// to stop, and a session shows the plan version its done start recorded.
+// tasks, reports with their run records, project view with its open stall
+// records, and sessions applied by the model as written to flow's store and
+// loaded again, and the same runs where the model still keeps them, so the
+// model checks the engine the store holds. Clearing a no-valid-result stall
+// record starts its session's count again, a recorded stop-run action shows
+// its run as asked to stop and the unit whose current run it is as stop
+// requested, and a session shows the plan version its done start recorded.
 func TestModelApplyMatchesStore(t *testing.T) {
 	r := open(t)
 	spec := &flow.SubmitRequirement{Project: project, Statement: "a page", TargetBranch: "main"}
@@ -92,6 +93,7 @@ func TestModelApplyMatchesStore(t *testing.T) {
 	a3 := run("run-a3", "session-a", port.SessionKindEngineer, project, "unit-a", 6)
 	b1 := ended(run("run-b1", "session-b", port.SessionKindReviewer, project, "unit-a", 7), port.OutcomeNoResult, 8)
 	r.doneStart("start-engineer:unit-a:3", core.ActionStartEngineer, obj(flow.ObjectUnit, "unit-a"), 6, "session-a", "run-a3", 2)
+	r.apply(at(6), core.RunWrite{Object: unitRef("unit-a"), Role: port.SessionKindEngineer, Run: "run-a3"})
 	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
 		for i, x := range []core.StallWrite{
 			{Kind: flow.StallNoValidResult, Object: unitRef("unit-a"), Run: "run-a2", Detail: "2 runs in a row without a valid result"},
@@ -185,6 +187,11 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.StallWrite{Kind: flow.StallRunNotStopping, Object: unitRef("unit-a"), Run: "run-a3", Detail: "no exit"},
 		core.StallWrite{Kind: flow.StallRetryLimit, Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Detail: "start-architect"},
 		core.StallWrite{Kind: flow.StallNoValidResult, Object: unitRef("unit-a"), Run: "run-b1", Detail: "1 run without a valid result"},
+		core.RunWrite{Object: unitRef("unit-a"), Role: port.SessionKindReviewer, Run: "run-b1", Processed: true},
+		core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Role: port.SessionKindArchitect, Run: "run-t1"},
+		core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: "report-a"}, Role: port.SessionKindTriager, Run: "run-g1"},
+		core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: "report-b"}, Role: port.SessionKindTriager, Run: "run-g2"},
+		core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: "report-a"}, Role: port.SessionKindTriager, Run: "run-g1", Processed: true},
 	}}
 	if err = w.ApplyPlan(plan, unitRef("unit-a"), &modelcheck.Applied{}); err != nil {
 		t.Fatalf("ApplyPlan: %v", err)

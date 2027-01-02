@@ -309,8 +309,9 @@ func TestLoadRevisit(t *testing.T) {
 // TestLoadTaskRecords checks that a task's view holds its ledger values,
 // whether its requirement is withdrawn, whether the architect returned,
 // whether flow holds its engine record, the architect's queue and mailbox
-// entries not settled, its run, its unfinished advancing action and its
-// deliveries; a task without an engine record shows none.
+// entries not settled, its run records and the run state they give, its
+// unfinished advancing action and its deliveries; a task without an engine
+// record shows none.
 func TestLoadTaskRecords(t *testing.T) {
 	r := open(t)
 	spec := &flow.SubmitRequirement{Project: project, Statement: "a page", TargetBranch: "main"}
@@ -334,6 +335,7 @@ func TestLoadTaskRecords(t *testing.T) {
 		core.QueueWrite{Task: "task-a", Entry: asked}, core.QueueWrite{Task: "task-a", Entry: never},
 		core.QueueWrite{Task: "task-a", Entry: gone, Removed: true}, core.MailboxWrite{Task: "task-a", Entry: read, Removed: true})
 	r.action("start-architect:task-a", core.ActionStartArchitect, task, 3, false)
+	r.apply(at(3), core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}, Role: port.SessionKindArchitect, Run: "run-t"})
 
 	tv := taskValues("task-a", project)
 	tv.Origin = port.Origin{Requirement: "req-a"}
@@ -343,6 +345,7 @@ func TestLoadTaskRecords(t *testing.T) {
 	sameJSON(t, "task view", s.Tasks["task-a"], &core.TaskView{
 		Ledger: tv, RequirementWithdrawn: true, ArchitectReturned: true, Recorded: true, Queue: []core.QueueEntry{asked, never},
 		Mailbox: []core.MailboxEntry{mail}, Run: flow.RunRunning,
+		RunRecords: map[port.SessionKind]core.RunRecord{port.SessionKindArchitect: {Current: "run-t"}},
 		Advancing:  &core.ActionRef{Kind: core.ActionStartArchitect, Key: "start-architect:task-a", Object: core.ObjectRef{Kind: core.ObjectTask, ID: "task-a"}},
 		Deliveries: []core.Delivery{question},
 	})
@@ -351,49 +354,13 @@ func TestLoadTaskRecords(t *testing.T) {
 	}
 }
 
-// TestLoadRunState checks that an item's run is running while agent has a
-// run of its engineer, review or architect session that has not ended, and
-// stop requested once a stop of that session was recorded since the run
-// started.
-func TestLoadRunState(t *testing.T) {
-	r := open(t)
-	session := func(id string) store.Object { return obj(flow.ObjectSession, id) }
-	r.action("stop-run:session-b", core.ActionStopRun, session("session-b"), 11, true)
-	r.action("stop-run:session-c", core.ActionStopRun, session("session-c"), 5, true)
-	r.action("stop-run:session-t", core.ActionStopRun, session("session-t"), 12, false)
-	ended := run("run-d", "session-d", port.SessionKindEngineer, project, "unit-d", 10)
-	ended.EndedAt = at(11)
-	agent := agentRuns(
-		run("run-a", "session-a", port.SessionKindEngineer, project, "unit-a", 10),
-		run("run-b", "session-b", port.SessionKindReviewer, project, "unit-b", 10),
-		run("run-c", "session-c", port.SessionKindEngineer, project, "unit-c", 10),
-		ended, run("run-t", "session-t", port.SessionKindArchitect, project, "task-a", 10))
-	l := ledgerItems{units: map[ids.ItemID]port.UnitValues{}, tasks: map[ids.ItemID]port.TaskValues{}}
-	var infos []port.ItemInfo
-	for _, id := range []ids.ItemID{"unit-a", "unit-b", "unit-c", "unit-d"} {
-		l.units[id] = unitValues(id, "task-a", project, port.StatusStarted)
-		infos = append(infos, info(id, "task-a", port.StatusStarted))
-	}
-	l.tasks["task-a"] = taskValues("task-a", project, infos...)
-	s := r.load(l, agent, core.Scope{Units: []ids.ItemID{"unit-a", "unit-b", "unit-c", "unit-d"}, Tasks: []ids.ItemID{"task-a"}})
-	got := map[string]flow.RunState{}
-	for id, tv := range s.Tasks {
-		got[string(id)] = tv.Run
-	}
-	for id, u := range s.Units {
-		got[string(id)] = u.Flow.Run
-	}
-	sameJSON(t, "run states", got, map[string]flow.RunState{
-		"unit-a": flow.RunRunning, "unit-b": flow.RunStopRequested, "unit-c": flow.RunRunning, "unit-d": flow.RunNone,
-		"task-a": flow.RunStopRequested,
-	})
-}
-
 // TestLoadClosure checks that a load holds, besides the items of its scope,
 // each unit's task and that task's units that have not ended, the
 // counterparts of the scope's dependencies, waits and unreleased holds in
 // any project, a work item standing for its unit, and the project's units
-// whose engineer counts as running, and no other item.
+// whose engineer counts as running: its engineer's run record holds a current
+// run, or an action to start it or to prepare its worktree is unfinished; and
+// no other item.
 func TestLoadClosure(t *testing.T) {
 	r := open(t)
 	a := unitValues("unit-a", "task-a", project, port.StatusStarted)
@@ -423,7 +390,7 @@ func TestLoadClosure(t *testing.T) {
 	for id, p := range map[ids.ItemID]ids.ProjectID{
 		"unit-b": project, "unit-e": project, "unit-x": otherProject, "unit-y": otherProject, "unit-r": project,
 		"unit-h": project, "unit-w": otherProject, "unit-f": project, "unit-g": project, "unit-p": project,
-		"unit-q": otherProject, "unit-s": project,
+		"unit-q": otherProject, "unit-s": project, "unit-m": project,
 	} {
 		l.units[id] = unitValues(id, "task-"+id[5:], p, port.StatusStarted)
 	}
@@ -432,7 +399,17 @@ func TestLoadClosure(t *testing.T) {
 	r.action("start-engineer:unit-s", core.ActionStartEngineer, obj(flow.ObjectUnit, "unit-s"), 1, true)
 	agent := agentRuns(
 		run("run-f", "session-f", port.SessionKindEngineer, project, "unit-f", 1),
-		run("run-q", "session-q", port.SessionKindEngineer, otherProject, "unit-q", 1))
+		run("run-q", "session-q", port.SessionKindEngineer, otherProject, "unit-q", 1),
+		run("run-m", "session-m", port.SessionKindEngineer, project, "unit-m", 1))
+	current := func(unit string, run ids.RunID) core.RunWrite {
+		return core.RunWrite{Object: unitRef(unit), Role: port.SessionKindEngineer, Run: run}
+	}
+	r.apply(at(1), current("unit-f", "run-f"))
+	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		return r.w.Write(ctx, tx, otherProject, current("unit-q", "run-q"), at(1))
+	}); err != nil {
+		t.Fatalf("run record of another project: %v", err)
+	}
 
 	s := r.load(l, agent, core.Scope{Units: []ids.ItemID{"unit-a"}, Tasks: []ids.ItemID{"task-c"}})
 	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)),

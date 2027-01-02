@@ -121,6 +121,8 @@ func TestDecidedObjectAndChanged(t *testing.T) {
 		{write: core.ReportWrite{Record: core.ReportView{ID: decR1}}, reports: []ids.ReportID{decR1}},
 		{write: core.DispatcherWrite{}, dispatcher: true},
 		{write: core.DispatcherRunWrite{Run: testRun}, dispatcher: true},
+		{write: core.RunWrite{Object: unitRef(decA), Role: port.SessionKindEngineer, Run: "run-a"}, items: []ids.ItemID{decA}},
+		{write: core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: string(decR1)}, Role: port.SessionKindTriager, Run: "run-r"}, reports: []ids.ReportID{decR1}},
 		{
 			write:      core.BatchWrite{Batch: core.Batch{Task: decTask, Members: []flow.BatchUnit{{Unit: decA}, {Unit: decB}}, Failed: []ids.ItemID{decA}}},
 			items:      []ids.ItemID{decA, decB, decTask},

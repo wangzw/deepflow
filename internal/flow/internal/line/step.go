@@ -144,10 +144,12 @@ func sameInput(a, b *core.Input) bool {
 // core.Registration.Validate, with that first snapshot. An impossible cell
 // writes a stall record about the route's object (design-flow
 // "不会出现的输入"). Finish runs after the first read, which must show the
-// action unfinished; the Checker, when there is one, runs after Finish on
-// that first snapshot, and the input it returns is the one registered. After
-// the routes, the result of an action that needs the project sandbox puts
-// the sandbox idle timer (core.SandboxIdleTimer).
+// action unfinished, and so does recording that a run's outcome has been
+// processed, for the session's role and object that read gives; the
+// Checker, when there is one, runs after both on that first snapshot, and
+// the input it returns is the one registered. After the routes, the result
+// of an action that needs the project sandbox puts the sandbox idle timer
+// (core.SandboxIdleTimer).
 func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, now time.Time, out *applied) (reg core.Registration, pre *core.Snapshot, err error) {
 	reg.Input = in
 	if reg.Routes, err = p.Router.Route(ctx, tx, in); err != nil {
@@ -157,6 +159,9 @@ func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, no
 		return reg, nil, err
 	}
 	if err = p.apply.finish(ctx, tx, in, out); err != nil {
+		return reg, nil, err
+	}
+	if err = p.apply.processed(ctx, tx, p.project, pre, in, now, out); err != nil {
 		return reg, nil, err
 	}
 	if p.Checker != nil {

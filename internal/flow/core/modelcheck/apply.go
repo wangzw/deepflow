@@ -163,9 +163,9 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 		put(&r.Requirements, x.Requirement, req)
 	case core.ReportWrite:
 		rec := x.Record
-		rec.Tasks, rec.Run, rec.Advancing = nil, flow.RunNone, nil
+		rec.Tasks, rec.Run, rec.RunRecords, rec.Advancing = nil, flow.RunNone, nil, nil
 		if old, ok := s.Reports[rec.ID]; ok {
-			rec.Tasks, rec.Run, rec.Advancing = old.Tasks, old.Run, old.Advancing
+			rec.Tasks, rec.Run, rec.RunRecords, rec.Advancing = old.Tasks, old.Run, old.RunRecords, old.Advancing
 		}
 		put(&s.Reports, rec.ID, &rec)
 	case core.GrantWrite:
@@ -277,6 +277,8 @@ func (w *World) applyFlow(fw core.FlowWrite) error {
 		default:
 			p.ProcessedDispatcherRun = x.Run
 		}
+	case core.RunWrite:
+		return w.runRecord(x)
 	case core.FaultWrite:
 		if x.Ended {
 			delete(s.ProjectView.Faults, x.Branch)
@@ -543,6 +545,48 @@ func (w *World) stall(x core.StallWrite) error {
 	}
 	if v.Kind == flow.StallNoValidResult {
 		w.restartCount(v.Session)
+	}
+	return nil
+}
+
+// runRecord applies x to its object's run records as flow's store keeps
+// them and shows the object's run again (showRun). An object the snapshot
+// lacks is an error.
+func (w *World) runRecord(x core.RunWrite) error {
+	m := w.runRecords(x.Object)
+	if m == nil {
+		return fmt.Errorf("%s %s is not in the snapshot", x.Object.Kind, x.Object.ID)
+	}
+	r := (*m)[x.Role]
+	switch {
+	case !x.Processed:
+		r.Current = x.Run
+	case r.Current == x.Run:
+		r.Current, r.Processed = "", x.Run
+	default:
+		r.Processed = x.Run
+	}
+	put(m, x.Role, r)
+	w.showRun(x.Object)
+	return nil
+}
+
+// runRecords returns the snapshot field holding o's run records, nil for an
+// object the snapshot lacks or one of a kind without them.
+func (w *World) runRecords(o core.ObjectRef) *map[port.SessionKind]core.RunRecord {
+	switch s := w.Snapshot; o.Kind {
+	case core.ObjectUnit:
+		if u := s.Units[ids.ItemID(o.ID)]; u != nil {
+			return &u.Flow.RunRecords
+		}
+	case core.ObjectTask:
+		if t := s.Tasks[ids.ItemID(o.ID)]; t != nil {
+			return &t.RunRecords
+		}
+	case core.ObjectReport:
+		if r := s.Reports[ids.ReportID(o.ID)]; r != nil {
+			return &r.RunRecords
+		}
 	}
 	return nil
 }

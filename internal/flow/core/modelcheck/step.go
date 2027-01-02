@@ -94,7 +94,9 @@ func (w *World) process(st *Stages, in core.Input) (*Step, error) {
 	w.Snapshot.Actions = w.namedActions(named)
 	step := &Step{Input: in, Before: cloneOf(w.Snapshot)}
 	var out Applied
-	w.endRun(in)
+	if err := w.endRun(in, &out); err != nil {
+		return nil, fmt.Errorf("processing the outcome of input %s: %w", in.Kind, err)
+	}
 	w.finishResult(in, &out)
 	w.Snapshot.Actions = w.namedActions(named)
 	routes, err := st.Routes(w.routing(step.Before), w.Actions, in)

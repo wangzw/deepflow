@@ -95,10 +95,22 @@ type RunView struct {
 	StartedAt time.Time
 	// Ended says the run has ended (agent Runs).
 	Ended bool
-	// StopAsked says a message to stop the run was sent (动作记录).
+	// StopAsked says a stop-run action has been recorded for the run
+	// (动作记录).
 	StopAsked bool
 	// Outcome is how the run ended, nil while it runs (agent Runs).
 	Outcome *port.Outcome
+}
+
+// RunRecord is the engine's record of the runs of one role's sessions on a
+// unit, task or report (design-flow "核心数据结构", row 条目上的运行).
+type RunRecord struct {
+	// Current is the run whose start's result has been processed and whose
+	// outcome has not, empty when there is none (条目上的运行).
+	Current ids.RunID
+	// Processed is the last run whose outcome has been processed, empty
+	// when there is none (条目上的运行).
+	Processed ids.RunID
 }
 
 // StallView is one open stall record the rules read.
@@ -131,9 +143,13 @@ type UnitRecords struct {
 	// Advanced is the number of advancing actions ever recorded about the
 	// unit (动作记录).
 	Advanced int
-	// Run is the state of the run of the unit's engineer or review session
-	// (动作记录).
+	// Run is the state of the current runs of the unit's engineer and review
+	// sessions: running while one of them is current, stop-requested while
+	// one of them is asked to stop (条目上的运行; 动作记录).
 	Run flow.RunState
+	// RunRecords are the engine's records of the runs of the unit's engineer
+	// and review sessions by role, a role without one absent (条目上的运行).
+	RunRecords map[port.SessionKind]RunRecord
 	// Worktree is the unit's worktree record, nil when it has none
 	// (单元的 worktree).
 	Worktree *WorktreeRecord
@@ -416,8 +432,12 @@ type TaskView struct {
 	// Mailbox is what only the architect needs to know, in the order it was
 	// put there (会话的队列和信箱).
 	Mailbox []MailboxEntry
-	// Run is the state of the architect's run (动作记录).
+	// Run is the state of the architect's current run, as UnitRecords.Run
+	// (条目上的运行; 动作记录).
 	Run flow.RunState
+	// RunRecords holds the engine's record of the architect's runs, absent
+	// while there is none (条目上的运行).
+	RunRecords map[port.SessionKind]RunRecord
 	// Advancing is the task's unfinished advancing action, nil when there is
 	// none (动作记录).
 	Advancing *ActionRef
@@ -493,8 +513,12 @@ type ReportView struct {
 	Tasks []ids.ItemID
 	// Completions is the number of completion notes delivered (跨项目的报告).
 	Completions int
-	// Run is the state of the triage session's run (动作记录).
+	// Run is the state of the triage session's current run, as
+	// UnitRecords.Run (条目上的运行; 动作记录).
 	Run flow.RunState
+	// RunRecords holds the engine's record of the triage session's runs,
+	// absent while there is none (条目上的运行).
+	RunRecords map[port.SessionKind]RunRecord
 	// Advancing is the report's unfinished advancing action, nil when there
 	// is none (动作记录).
 	Advancing *ActionRef

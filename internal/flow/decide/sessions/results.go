@@ -63,6 +63,9 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 	if err != nil {
 		return stall(rowStart, "data of the done start does not decode")
 	}
+	if w, ok := core.RunStarted(s, o, st.Purpose.Role(), st.Run); ok {
+		plan.Flow = append(plan.Flow, w)
+	}
 	left := endedWithoutResult(s, st.Run)
 	for _, c := range st.Carried {
 		if left && c.Kind == core.CarriedEngineerItem {

@@ -56,16 +56,18 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 //     (design-flow "目标分支故障");
 //   - every task registered for each report held, ended ones included;
 //   - every unit of project whose engineer counts as running (design-flow
-//     "单元从开工到批准"): agent has a run of its engineer that has not
-//     ended, or it has an unfinished action to start its engineer or to
-//     prepare its worktree;
+//     "单元从开工到批准"): the engine's run record of its engineer holds a
+//     current run, or it has an unfinished action to start its engineer or
+//     to prepare its worktree;
 //   - the project's own state and train's target branches of project,
 //     whatever the scope;
 //   - the number of advancing actions ever recorded about each unit, task
 //     and report held and about the project;
 //   - the sessions of the units, tasks and reports held, of the open entries
 //     of the dispatcher queue and of scope, each with all its runs, a session
-//     of scope without a run left out, and the project's open stall records.
+//     of scope without a run left out, and the project's open stall records;
+//   - the run records of the units, tasks and reports held, which give the
+//     state of their runs.
 //
 // For the service level, whose project is empty, it holds the policy alone.
 // At both levels it also holds the action records that scope.Actions names
@@ -118,9 +120,10 @@ type reading struct {
 }
 
 // load reads the policy and, for a project, the ledger's values of the items
-// and the reports Load holds, then flow's records and the runs of everything
-// held, the project's own state and train's target branches, and last the
-// sessions, which read the dispatcher queue of the project's state.
+// and the reports Load holds, then flow's records of everything held, the
+// project's own state and train's target branches, then the sessions, which
+// read the dispatcher queue of the project's state, and last the run
+// records, which read whether a stop was asked for a run.
 func (r *reading) load(scope core.Scope) error {
 	if err := r.policy(); err != nil {
 		return err
@@ -192,11 +195,11 @@ func (r *reading) load(scope core.Scope) error {
 	for _, id := range r.tasks {
 		r.objects = append(r.objects, object(flow.ObjectTask, id))
 	}
-	reads := []func() error{r.projectView, r.branches, r.advancing, r.sequences, r.runs}
+	reads := []func() error{r.projectView, r.branches, r.advancing, r.sequences}
 	if len(r.items) > 0 {
 		reads = append(reads, r.unitRecords, r.trainRecords, r.taskRecords, r.queues, r.deliveries)
 	}
-	reads = append(reads, r.sessions)
+	reads = append(reads, r.sessions, r.runRecords)
 	for _, read := range reads {
 		if err := read(); err != nil {
 			return err
@@ -235,14 +238,16 @@ func (r *reading) actions(keys []ids.IdempotencyKey) error {
 // runningEngineers returns the units of the project whose engineer counts as
 // running.
 func (r *reading) runningEngineers() ([]ids.ItemID, error) {
-	runs, err := r.agent.Runs(r.ctx, r.tx, port.RunQuery{Kinds: []port.SessionKind{port.SessionKindEngineer}, Running: true})
+	current, err := r.repo.RunRecords(r.ctx, r.tx, store.RunRecordFilter{
+		Projects: []ids.ProjectID{r.s.Project}, Roles: []string{string(port.SessionKindEngineer)}, Current: true,
+	})
 	if err != nil {
 		return nil, err
 	}
 	var out []ids.ItemID
-	for _, run := range runs {
-		if run.Owner.Project == r.s.Project {
-			out = append(out, run.Owner.Item)
+	for _, rec := range current {
+		if rec.Object.Kind == string(flow.ObjectUnit) {
+			out = append(out, ids.ItemID(rec.Object.ID))
 		}
 	}
 	starts, err := r.repo.Actions(r.ctx, r.tx, store.ActionFilter{

@@ -119,6 +119,22 @@ func TestPlanValidate(t *testing.T) {
 		{"dispatcher run write without its run", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.DispatcherRunWrite{Processed: true}}
 		}), false},
+		{"run writes of a unit's review, a task's architect and a report's triage", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{
+				core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}, Role: port.SessionKindReviewer, Run: testRun},
+				core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectTask, ID: planUnitB}, Role: port.SessionKindArchitect, Run: testRun, Processed: true},
+				core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: "report-a"}, Role: port.SessionKindTriager, Run: testRun},
+			}
+		}), true},
+		{"run write naming no run", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectUnit, ID: planUnitA}, Role: port.SessionKindEngineer, Processed: true}}
+		}), false},
+		{"run write of a role the object's sessions do not have", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectTask, ID: planUnitB}, Role: port.SessionKindEngineer, Run: testRun}}
+		}), false},
+		{"run write of the dispatcher", with(apply(), func(p *core.Plan) {
+			p.Flow = []core.FlowWrite{core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectProject}, Role: port.SessionKindDispatcher, Run: testRun}}
+		}), false},
 		{"nil ledger write", with(apply(), func(p *core.Plan) { p.Ledger = []port.LedgerWrite{nil} }), false},
 		{"stall write about an assistant session", with(apply(), func(p *core.Plan) {
 			p.Flow = []core.FlowWrite{core.StallWrite{Kind: flow.StallNoValidResult, Object: core.ObjectRef{Kind: core.ObjectSession, ID: testSession}, Run: testRun}}
@@ -286,6 +302,7 @@ var flowRecords = []struct {
 	{"控制的结果", "控制的结果", core.ControlResultWrite{}, ""},
 	{"动作记录", "", nil, "Plan.Actions, Next.Action and Next.Actions record new actions"},
 	{"动作记录", "动作记录", core.ActionWrite{}, ""},
+	{"条目上的运行", "条目上的运行", core.RunWrite{}, ""},
 	{"定时表", "定时表", core.TimerWrite{}, ""},
 	{"会话的队列和信箱", "architect 排着的事", core.QueueWrite{}, ""},
 	{"会话的队列和信箱", "architect 只需知悉的事", core.MailboxWrite{}, ""},

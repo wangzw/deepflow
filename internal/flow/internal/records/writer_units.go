@@ -423,6 +423,34 @@ func (a *applier) dispatcherRun(w core.DispatcherRunWrite) error {
 	return a.repo.PutDispatcherRun(a.ctx, a.tx, r)
 }
 
+// runRecord records the current run of the sessions of w's role on w's
+// object, or the last run whose outcome was processed and that run no longer
+// as the current one, the record's other run kept, at the decision's
+// instant.
+func (a *applier) runRecord(w core.RunWrite) error {
+	o := store.Object{Kind: string(w.Object.Kind), ID: w.Object.ID}
+	stored, err := a.repo.RunRecords(a.ctx, a.tx, store.RunRecordFilter{
+		Projects: []ids.ProjectID{a.project}, Objects: []store.Object{o}, Roles: []string{string(w.Role)},
+	})
+	if err != nil {
+		return err
+	}
+	r := store.RunRecord{Project: a.project, Object: o, Role: string(w.Role)}
+	for _, s := range stored {
+		r = s
+	}
+	switch {
+	case !w.Processed:
+		r.Run = w.Run
+	case r.Run == w.Run:
+		r.Run, r.Processed = "", w.Run
+	default:
+		r.Processed = w.Run
+	}
+	r.RecordedAt = a.at
+	return a.repo.PutRunRecord(a.ctx, a.tx, r)
+}
+
 func (a *applier) fault(w core.FaultWrite) error {
 	if w.Ended {
 		return a.repo.DeleteBranchFault(a.ctx, a.tx, a.project, w.Branch)

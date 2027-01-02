@@ -95,6 +95,17 @@ func (a *applier) finish(ctx context.Context, tx *gorm.DB, in core.Input, out *a
 	return nil
 }
 
+// processed records, when in is a run's outcome, that the outcome of its run
+// has been processed, for the session's role and object pre gives
+// (core.RunProcessed).
+func (a *applier) processed(ctx context.Context, tx *gorm.DB, project ids.ProjectID, pre *core.Snapshot, in core.Input, at time.Time, out *applied) error {
+	w, ok := core.RunProcessed(pre, in)
+	if !ok {
+		return nil
+	}
+	return a.flow(ctx, tx, project, w, at, out)
+}
+
 // writes applies the ledger writes in order, each followed by the bound
 // writes after it, and then the flow writes. A bound write gets the result
 // of every ledger write applied before it (core.BoundWrite).

@@ -73,10 +73,11 @@ type StallNote struct {
 // nil; when a TimerWrite's Payload is set and is not one JSON value; when a
 // StallWrite fails StallWrite.Validate; when a RequirementWrite registers a
 // requirement without Control; when a DispatcherRunWrite names no run; when
-// a bound write sets both or neither of its functions, names a ledger write
-// the plan does not have or is listed after a bound write with a larger
-// After; when an action fails Action.Validate; or when two advancing actions
-// are about one object of one project.
+// a RunWrite names no run, or a role whose runs on its object the engine
+// keeps no record of; when a bound write sets both or neither of its
+// functions, names a ledger write the plan does not have or is listed after
+// a bound write with a larger After; when an action fails Action.Validate;
+// or when two advancing actions are about one object of one project.
 func (p Plan) Validate() error {
 	if err := validRow(p.Row); err != nil {
 		return err
@@ -152,6 +153,10 @@ func validWrites(ledger []port.LedgerWrite, flow []FlowWrite) error {
 			if w.Run == "" {
 				return invalid("dispatcher run write %d names no run", i)
 			}
+		case RunWrite:
+			if w.Run == "" || !keepsRuns(w.Object.Kind, w.Role) {
+				return invalid("run write %d: run %q of the %s sessions of %s %s", i, w.Run, w.Role, w.Object.Kind, w.Object.ID)
+			}
 		}
 	}
 	return nil
@@ -196,8 +201,9 @@ type RequirementWrite struct {
 }
 
 // ReportWrite puts the record of a cross-project report the project received
-// (row 跨项目的报告). Record's Tasks, Run and Advancing come from the ledger
-// and the action records and are not part of it.
+// (row 跨项目的报告). Record's Tasks, Run, RunRecords and Advancing come from
+// the ledger, the run records and the action records and are not part of
+// it.
 type ReportWrite struct {
 	Record ReportView
 }
@@ -336,6 +342,18 @@ type ActionWrite struct {
 	Restart bool
 }
 
+// RunWrite records Run as the current run of the sessions of Role on
+// Object, whose start's result has been processed and whose outcome has
+// not, or with Processed records Run as the last of their runs whose
+// outcome has been processed and removes it as the current run when it is
+// that (row 条目上的运行).
+type RunWrite struct {
+	Object    ObjectRef
+	Role      port.SessionKind
+	Run       ids.RunID
+	Processed bool
+}
+
 // TimerWrite puts the entry Key of the timer table, which falls due At as an
 // input of Kind, a timer's input kind, about Object; Cancelled removes it
 // (row 定时表).
@@ -430,6 +448,7 @@ func (EngineRecordWrite) flowWrite()  {}
 func (TaskRecordWrite) flowWrite()    {}
 func (TrainRecordWrite) flowWrite()   {}
 func (ActionWrite) flowWrite()        {}
+func (RunWrite) flowWrite()           {}
 func (TimerWrite) flowWrite()         {}
 func (StallWrite) flowWrite()         {}
 func (BatchWrite) flowWrite()         {}
@@ -498,9 +517,10 @@ func (n Next) Applied(allowed bool) Next {
 // object; when Start is set without Action; when a write is nil; when a
 // TimerWrite's Payload is set and is not one JSON value; when a StallWrite
 // fails StallWrite.Validate; when a RequirementWrite registers a requirement
-// without Control; or when a bound write sets both or neither of its
-// functions, names a ledger write n does not have or is listed after a bound
-// write with a larger After.
+// without Control; when a RunWrite names no run, or a role whose runs on its
+// object the engine keeps no record of; or when a bound write sets both or
+// neither of its functions, names a ledger write n does not have or is listed
+// after a bound write with a larger After.
 func (n Next) Validate() error {
 	if err := validRow(n.Row); err != nil {
 		return err

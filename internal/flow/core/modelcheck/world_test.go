@@ -309,6 +309,34 @@ func TestApplyFlowWrites(t *testing.T) {
 			equal(t, "dispatcher run after processing a run before its start", pv(w).DispatcherRun, ids.RunID(""))
 			equal(t, "processed run after processing a run before its start", pv(w).ProcessedDispatcherRun, ids.RunID("run-2"))
 		}},
+		{core.RunWrite{}, []core.FlowWrite{
+			core.RunWrite{Object: unitRef, Role: port.SessionKindEngineer, Run: "run-1"},
+			core.RunWrite{Object: unitRef, Role: port.SessionKindReviewer, Run: "run-2", Processed: true},
+			core.RunWrite{Object: unitRef, Role: port.SessionKindEngineer, Run: "run-0", Processed: true},
+			core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}, Role: port.SessionKindArchitect, Run: "run-3"},
+			core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectTask, ID: string(task)}, Role: port.SessionKindArchitect, Run: "run-3", Processed: true},
+			core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectReport, ID: string(report)}, Role: port.SessionKindTriager, Run: "run-4"},
+			core.ReportWrite{Record: core.ReportView{ID: report, Content: "changed", Progress: flow.ReportTriaging}},
+		}, func(t *testing.T, w *modelcheck.World) {
+			r := w.Snapshot.Reports[report]
+			equal(t, "records and runs of the unit, the task and the report",
+				[]any{u(w).Flow.RunRecords, u(w).Flow.Run, k(w).RunRecords, k(w).Run, r.RunRecords, r.Run},
+				[]any{
+					map[port.SessionKind]core.RunRecord{port.SessionKindEngineer: {Current: "run-1", Processed: "run-0"}, port.SessionKindReviewer: {Processed: "run-2"}},
+					flow.RunRunning,
+					map[port.SessionKind]core.RunRecord{port.SessionKindArchitect: {Processed: "run-3"}},
+					flow.RunNone,
+					map[port.SessionKind]core.RunRecord{port.SessionKindTriager: {Current: "run-4"}},
+					flow.RunRunning,
+				})
+			apply(t, w, core.RunWrite{Object: unitRef, Role: port.SessionKindEngineer, Run: "run-1", Processed: true})
+			equal(t, "unit record and run after its current run was processed", []any{u(w).Flow.RunRecords[port.SessionKindEngineer], u(w).Flow.Run},
+				[]any{core.RunRecord{Processed: "run-1"}, flow.RunNone})
+			lacking := core.RunWrite{Object: core.ObjectRef{Kind: core.ObjectUnit, ID: "0190a0b2-0000-7000-8000-0000000000ff"}, Role: port.SessionKindEngineer, Run: "run-5"}
+			if err := w.ApplyPlan(plan([]core.FlowWrite{lacking}), unitRef, &modelcheck.Applied{}); err == nil {
+				t.Error("a run write about a unit the snapshot lacks was applied")
+			}
+		}},
 		{
 			core.FaultWrite{},
 			[]core.FlowWrite{core.FaultWrite{Branch: "main", Record: core.FaultRecord{Step: core.FaultInvestigating}}},

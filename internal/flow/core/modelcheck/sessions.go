@@ -367,19 +367,26 @@ func (w *World) showSessions() {
 	w.showRunStates()
 }
 
-// showRunStates shows the run on the object of each run in progress as the
-// loader does: stop-requested while one of the object's runs in progress is
-// asked to stop, otherwise running. An object that shows no run is left as
-// it is.
+// showRunStates shows the run on the object of each run in progress and of
+// each current run of a run record as the loader does: stop-requested while
+// one of those runs of the object is asked to stop, otherwise running. An
+// object that shows no run and has no current run is left as it is.
 func (w *World) showRunStates() {
 	asked := map[core.ObjectRef]bool{}
 	for of, run := range w.Runs {
 		r := w.Snapshot.Runs[run]
 		asked[of.Object] = asked[of.Object] || r != nil && r.StopAsked
 	}
+	current := w.currentRuns()
+	for o, runs := range current {
+		for _, run := range runs {
+			r := w.Snapshot.Runs[run]
+			asked[o] = asked[o] || r != nil && r.StopAsked
+		}
+	}
 	for o, stop := range asked {
 		switch state := w.runState(o); {
-		case state == nil || *state == flow.RunNone:
+		case state == nil || *state == flow.RunNone && len(current[o]) == 0:
 		case stop:
 			*state = flow.RunStopRequested
 		default:
