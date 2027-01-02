@@ -13,7 +13,7 @@ func Kinds() []querykind.Kind {
 		requirementKind(), grantKind(), instructionKind(), reportKind(),
 		policyKind(), pauseKind(), dispatchStopKind(),
 		positionKind(), inputKind(), stallKind(), controlKind(), actionKind(), timerKind(),
-		queueItemKind(), deliveryKind(), planBatchKind(), dispatchEntryKind(), branchFaultKind(),
+		queueItemKind(), deliveryKind(), planBatchKind(), dispatchEntryKind(), dispatcherRunKind(), branchFaultKind(),
 		trainUnitKind(), worktreeKind(), unitRecordKind(), taskRecordKind(),
 	}
 	slices.SortFunc(kinds, func(a, b querykind.Kind) int {

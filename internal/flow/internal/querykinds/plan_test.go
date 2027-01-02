@@ -116,3 +116,44 @@ func TestDispatchEntryKind(t *testing.T) {
 	})
 	wantNotFound(t, f, f.ctxA, k, "p1:3", "p3:1")
 }
+
+// TestDispatcherRunKind checks flow.dispatcher_run: one record per project,
+// the replaced record, the running and idle statuses, the filters, the record
+// and the tenant.
+func TestDispatcherRunKind(t *testing.T) {
+	f := newFixture(t)
+	k := kindNamed(t, "flow.dispatcher_run")
+	f.write(t, f.ctxA, func(ctx context.Context, tx *gorm.DB) error {
+		for _, r := range []store.DispatcherRun{
+			{Project: "p1", Run: "r-1", RecordedAt: t0},
+			{Project: "p2", Processed: "r-2", RecordedAt: t0.Add(time.Minute)},
+			{Project: "p1", Run: "r-3", Processed: "r-1", RecordedAt: t0.Add(2 * time.Minute)},
+		} {
+			if err := f.store.PutDispatcherRun(ctx, tx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	f.write(t, f.ctxB, func(ctx context.Context, tx *gorm.DB) error {
+		return f.store.PutDispatcherRun(ctx, tx, store.DispatcherRun{Project: "p3", Run: "r-9", RecordedAt: t0})
+	})
+
+	wantIDs(t, f, f.ctxA, k, nil, "p1", "p2")
+	wantIDs(t, f, f.ctxA, k, map[string]any{"project": "p2"}, "p2")
+	wantIDs(t, f, f.ctxA, k, map[string]any{"run": "r-3"}, "p1")
+	wantIDs(t, f, f.ctxA, k, map[string]any{"run": "r-1"})
+	wantIDs(t, f, f.ctxA, k, map[string]any{"processed_run": []any{"r-1", "r-2"}}, "p1", "p2")
+	wantIDs(t, f, f.ctxB, k, nil, "p3")
+	wantSummary(t, f, f.ctxA, k, nil,
+		querykind.Summary{ID: "p1", Title: "dispatcher runs of p1", Status: "running", Time: t0.Add(2 * time.Minute)})
+	wantSummary(t, f, f.ctxA, k, map[string]any{"project": "p2"},
+		querykind.Summary{ID: "p2", Title: "dispatcher runs of p2", Status: "idle", Time: t0.Add(time.Minute)})
+	wantRecord(t, f, f.ctxA, k, "p1", querykind.Record{
+		"id": "p1", "project": "p1", "run": "r-3", "processed_run": "r-1", "recorded_at": "2027-01-01T00:02:00Z",
+	})
+	wantRecord(t, f, f.ctxA, k, "p2", querykind.Record{
+		"id": "p2", "project": "p2", "run": "", "processed_run": "r-2", "recorded_at": "2027-01-01T00:01:00Z",
+	})
+	wantNotFound(t, f, f.ctxA, k, "p3", "p1:1")
+}

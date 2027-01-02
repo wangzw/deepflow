@@ -148,3 +148,49 @@ func dispatchEntryKind() querykind.Kind {
 		},
 	}
 }
+
+type dispatcherRunRow struct {
+	tenant.Model
+	Project        string `gorm:"column:project_id"`
+	RunID          string
+	ProcessedRunID string
+	RecordedAt     time.Time
+}
+
+func dispatcherRunKind() querykind.Kind {
+	return table[dispatcherRunRow]{
+		name: "flow.dispatcher_run",
+		description: "The dispatcher runs of each project: the run whose outcome is not processed yet " +
+			"and the last run whose outcome is.",
+		tables: []string{"flow_dispatcher_runs"},
+		fields: []querykind.Field{
+			{Name: "project", Type: querykind.FieldID, Description: "project"},
+			{
+				Name: "run", Type: querykind.FieldID,
+				Description: "the dispatcher run whose start's result is processed and whose outcome is not, empty when none",
+			},
+			{Name: "processed_run", Type: querykind.FieldID, Description: "the last dispatcher run whose outcome is processed"},
+			{Name: "recorded_at", Type: querykind.FieldTime, Description: "time the record was written"},
+		},
+		filters: []filter{
+			idFilter("project", "project_id", "project"),
+			idFilter("run", "run_id", "the dispatcher run whose outcome is not processed yet"),
+			idFilter("processed_run", "processed_run_id", "the last dispatcher run whose outcome is processed"),
+		},
+		key:   []keyColumn{textKey("project_id")},
+		keyOf: func(r dispatcherRunRow) []string { return []string{r.Project} },
+		summary: func(r dispatcherRunRow) (string, string, time.Time) {
+			status := "idle"
+			if r.RunID != "" {
+				status = "running"
+			}
+			return "dispatcher runs of " + r.Project, status, r.RecordedAt
+		},
+		record: func(r dispatcherRunRow) querykind.Record {
+			return querykind.Record{
+				"project": r.Project, "run": r.RunID, "processed_run": r.ProcessedRunID,
+				"recorded_at": timeText(r.RecordedAt),
+			}
+		},
+	}
+}

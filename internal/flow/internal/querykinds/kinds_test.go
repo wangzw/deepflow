@@ -56,9 +56,10 @@ func TestKindDescriptorsValid(t *testing.T) {
 	}
 	if want := []string{
 		"flow.action", "flow.branch_fault", "flow.control", "flow.delivery", "flow.dispatch_entry",
-		"flow.dispatch_stop", "flow.grant", "flow.input", "flow.instruction", "flow.pause", "flow.plan_batch",
-		"flow.policy", "flow.position", "flow.queue_item", "flow.report", "flow.requirement", "flow.stall",
-		"flow.task_record", "flow.timer", "flow.train_unit", "flow.unit_record", "flow.worktree",
+		"flow.dispatch_stop", "flow.dispatcher_run", "flow.grant", "flow.input", "flow.instruction",
+		"flow.pause", "flow.plan_batch", "flow.policy", "flow.position", "flow.queue_item", "flow.report",
+		"flow.requirement", "flow.stall", "flow.task_record", "flow.timer", "flow.train_unit",
+		"flow.unit_record", "flow.worktree",
 	}; !slices.Equal(names, want) {
 		t.Errorf("kind names = %v, want %v", names, want)
 	}
