@@ -361,6 +361,82 @@ func TestTaskConclusionOtherMatter(t *testing.T) {
 	}
 }
 
+// TestTaskConclusionCheck checks that the dispatcher takes from the matter's
+// check, not from the plans the result carries, which units the conclusion
+// changes the plan of, and that a conclusion the check finds lacking is
+// handed back with the entry and the hold left.
+func TestTaskConclusionCheck(t *testing.T) {
+	const row = "design-flow#交给 architect 的事和它的结论|依赖或等待不会满足"
+	marker := port.RecordEvent{Item: unitB, Payload: port.Reopened{}}
+	q := []core.QueueEntry{taken(7, flow.OriginNeverMet, archRun, unitA)}
+	withPlan := func(a *kinds.ArchitectResult) { a.Plans = []kinds.PlanFile{{Unit: unitA, Path: "p"}} }
+	holdWrites := func(p core.Plan) (upd []port.UpdateHold, rel []port.ReleaseHold) {
+		for _, w := range p.Ledger {
+			switch w := w.(type) {
+			case port.UpdateHold:
+				upd = append(upd, w)
+			case port.ReleaseHold:
+				rel = append(rel, w)
+			}
+		}
+		return upd, rel
+	}
+	for _, tc := range []struct {
+		name    string
+		changed []ids.ItemID
+		missing string
+		edit    func(*kinds.ArchitectResult)
+	}{
+		{"missing", nil, "the issue i1 has no disposition", withPlan},
+		{"changed without a plan file", []ids.ItemID{unitA}, "", nil},
+		{"nothing changed with a plan file", nil, "", withPlan},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := rules(t, true)
+			var seen []core.QueueEntry
+			check := func(_ *core.Snapshot, _ core.Input, task ids.ItemID, e core.QueueEntry, c kinds.Conclusion) ([]ids.ItemID, string) {
+				if task == theTask && c.Outcome == kinds.OutcomeCancel {
+					seen = append(seen, e)
+				}
+				return tc.changed, tc.missing
+			}
+			if err := r.Matters.AddChecked(flow.OriginNeverMet, row, []kinds.Outcome{kinds.OutcomeCancel},
+				func(*core.Snapshot, core.Input, ids.ItemID, core.QueueEntry, kinds.Conclusion) core.Plan {
+					return core.Plan{Ledger: []port.LedgerWrite{marker}}
+				}, check); err != nil {
+				t.Fatal(err)
+			}
+			p := conclude(t, r, conclusionSnap(q), conclusionIn("7", kinds.OutcomeCancel, tc.edit), unitA, flow.UnitAwaitingPlan)
+			if len(seen) != 1 || seen[0].No != 7 {
+				t.Errorf("check saw %+v, want entry 7 once", seen)
+			}
+			upd, rel := holdWrites(p)
+			switch {
+			case tc.missing != "":
+				rec, _ := recordOf(p)
+				w := queueWrites(p.Flow)
+				if len(removed(p)) != 0 || len(w) != 1 || w[0].Entry.No != 7 || w[0].Entry.Taken != archRun || !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) {
+					t.Errorf("plan %+v, want entry 7 handed back to the run and the run marked", p)
+				}
+				if len(p.Ledger) != 0 {
+					t.Errorf("ledger writes %+v, want none: the hold stays and the rule does not run", p.Ledger)
+				}
+			case len(tc.changed) > 0:
+				if len(rel) != 0 || len(upd) != 1 || upd[0].Hold != holdID || upd[0].Awaiting.Change != core.PlanChanges([]ids.ItemID{unitA}) {
+					t.Errorf("updates %+v, releases %+v, want the hold to await the change of %s", upd, rel, unitA)
+				}
+			default:
+				if len(upd) != 0 || len(rel) != 1 || rel[0].Hold != holdID {
+					t.Errorf("updates %+v, releases %+v, want the hold released now", upd, rel)
+				}
+			}
+			if ran := slices.Contains(p.Ledger, port.LedgerWrite(marker)); ran != (tc.missing == "") {
+				t.Errorf("the matter's rule ran: %v", ran)
+			}
+		})
+	}
+}
+
 // TestTaskConclusionNoRule checks that a matter of an origin without a rule
 // stalls, so the conclusion is not lost silently.
 func TestTaskConclusionNoRule(t *testing.T) {

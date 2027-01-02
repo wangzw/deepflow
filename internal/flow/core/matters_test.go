@@ -69,6 +69,35 @@ func TestMatterRulesAdd(t *testing.T) {
 	}
 }
 
+// TestMatterRulesAddChecked checks that AddChecked keeps the check with the
+// rule, refuses a nil check and validates the rest as Add does, and that Add
+// leaves the check nil.
+func TestMatterRulesAddChecked(t *testing.T) {
+	var m core.MatterRules
+	good := []kinds.Outcome{kinds.OutcomeReply}
+	check := func(*core.Snapshot, core.Input, ids.ItemID, core.QueueEntry, kinds.Conclusion) ([]ids.ItemID, string) {
+		return []ids.ItemID{"u"}, "the issue i1 has no disposition"
+	}
+	wantErr(t, m.AddChecked(flow.OriginReviewPlanIssues, matterRow, good, matterRule(matterRow), check), nil, "checked origin")
+	wantErr(t, m.Add(flow.OriginVerify, matterRow, good, matterRule(matterRow)), nil, "unchecked origin")
+	got, ok := m.Lookup(flow.OriginReviewPlanIssues)
+	if !ok || got.Check == nil || got.Rule == nil {
+		t.Fatalf("Lookup = %+v, %v, want the rule and the check", got, ok)
+	}
+	if changed, missing := got.Check(nil, core.Input{}, "", core.QueueEntry{}, kinds.Conclusion{}); len(changed) != 1 || missing == "" {
+		t.Errorf("check returned %v, %q", changed, missing)
+	}
+	if e, _ := m.Lookup(flow.OriginVerify); e.Check != nil {
+		t.Error("Add registered a check")
+	}
+	wantErr(t, m.AddChecked(flow.OriginDecompose, matterRow, good, matterRule(matterRow), nil), core.ErrInvalid, "nil check")
+	wantErr(t, m.AddChecked(flow.OriginDecompose, matterRow, nil, matterRule(matterRow), check), core.ErrInvalid, "no outcome")
+	wantErr(t, m.AddChecked(flow.OriginReviewPlanIssues, matterRow, good, matterRule(matterRow), check), core.ErrDuplicate, "duplicate origin")
+	if _, ok := m.Lookup(flow.OriginDecompose); ok {
+		t.Error("a refused AddChecked registered the origin")
+	}
+}
+
 // TestMatterRulesZeroValue checks that the zero Rules has no matter.
 func TestMatterRulesZeroValue(t *testing.T) {
 	var r core.Rules

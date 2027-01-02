@@ -25,17 +25,41 @@ func registerMatters(r *core.Rules) error {
 		cell     string
 		outcomes []kinds.Outcome
 		rule     core.MatterRule
+		check    core.MatterCheck
 	}{
-		{flow.OriginWritePlan, "写计划", []kinds.Outcome{kinds.OutcomeChangePlan, kinds.OutcomeWaitFor, kinds.OutcomeCancel, kinds.OutcomeResplit}, settled("写计划")},
-		{flow.OriginDecompose, "拆解", []kinds.Outcome{kinds.OutcomeBreakdown, kinds.OutcomeNoUnits}, settled("拆解")},
-		{flow.OriginVerify, "验收", []kinds.Outcome{kinds.OutcomeVerify, kinds.OutcomeAddUnits}, settled("验收")},
-		{flow.OriginReopenReason, "重开任务的缘由", []kinds.Outcome{kinds.OutcomeAddUnits, kinds.OutcomeNotNeeded}, reopenReason},
+		{flow.OriginWritePlan, "写计划", []kinds.Outcome{kinds.OutcomeChangePlan, kinds.OutcomeWaitFor, kinds.OutcomeCancel, kinds.OutcomeResplit}, settled("写计划"), nil},
+		{flow.OriginDecompose, "拆解", []kinds.Outcome{kinds.OutcomeBreakdown, kinds.OutcomeNoUnits}, settled("拆解"), nil},
+		{flow.OriginVerify, "验收", []kinds.Outcome{kinds.OutcomeVerify, kinds.OutcomeAddUnits}, settled("验收"), lacking},
+		{flow.OriginReopenReason, "重开任务的缘由", []kinds.Outcome{kinds.OutcomeAddUnits, kinds.OutcomeNotNeeded}, reopenReason, lacking},
 	} {
-		if err := r.Matters.Add(m.origin, rowMatter+m.cell, m.outcomes, m.rule); err != nil {
+		var err error
+		if m.check == nil {
+			err = r.Matters.Add(m.origin, rowMatter+m.cell, m.outcomes, m.rule)
+		} else {
+			err = r.Matters.AddChecked(m.origin, rowMatter+m.cell, m.outcomes, m.rule, m.check)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// lacking is the check of 验收 and 重开任务的缘由: a conclusion whose outcome
+// needs new units or the verification conclusion misses what the result does
+// not carry (design-flow "交给 architect 的事和它的结论"); the plans the result
+// returns are those it changes.
+func lacking(_ *core.Snapshot, in core.Input, _ ids.ItemID, _ core.QueueEntry, c kinds.Conclusion) ([]ids.ItemID, string) {
+	_, a, ok := architectResult(in)
+	switch {
+	case !ok:
+		return nil, "the conclusion carries no architect result"
+	case c.Outcome == kinds.OutcomeAddUnits && len(a.AddUnits) == 0:
+		return nil, "the conclusion adds units and the result has none"
+	case c.Outcome == kinds.OutcomeVerify && (a.Verification == nil || a.Verification.Result != kinds.VerificationResultPassed && len(a.AddUnits) == 0):
+		return nil, "the verification conclusion is missing, or it failed without new units"
+	}
+	return planUnits(a), ""
 }
 
 func settled(cell string) core.MatterRule {

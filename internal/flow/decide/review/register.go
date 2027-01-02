@@ -69,6 +69,9 @@ func Register(r *core.Rules) error {
 	if err := registerRevisit(r); err != nil {
 		return err
 	}
+	if err := registerIssues(r); err != nil {
+		return err
+	}
 	return registerNext(r)
 }
 

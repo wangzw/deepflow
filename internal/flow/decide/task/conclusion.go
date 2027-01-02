@@ -181,7 +181,12 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		p.Flow = append(append(p.Flow, core.QueueWrite{Task: task, Entry: e}), returned(s, task, "")...)
 		return p
 	}
-	if !slices.Contains(m.Outcomes, c.Outcome) || lacks(e.Origin, c.Outcome, a) {
+	accepted := slices.Contains(m.Outcomes, c.Outcome)
+	changed, missing := planUnits(a), ""
+	if accepted && m.Check != nil {
+		changed, missing = m.Check(s, in, task, e, c)
+	}
+	if !accepted || missing != "" {
 		Rehand(s, task, e, run).AppendTo(&p)
 		return p
 	}
@@ -189,7 +194,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 		e.Taken = run
 		p.Flow = append(p.Flow, Withdraw(task, e))
 	}
-	releaseHolds(s, t, e, a, run).AppendTo(&p)
+	releaseHolds(s, t, e, changed, run).AppendTo(&p)
 	rp := m.Rule(s, in, task, e, c)
 	if rp.Verdict != "" && rp.Verdict != core.VerdictApply {
 		rp.Row = m.Row
@@ -240,20 +245,19 @@ func names(matter string, e core.QueueEntry) bool {
 
 func stateOrigin(o flow.QueueOrigin) bool { return o == flow.OriginDecompose || o == flow.OriginVerify }
 
-// lacks reports whether the outcome of the conclusion needs something the
-// result does not carry: new units, or the verification conclusion. The
-// conclusion is then missing (design-flow "交给 architect 的事和它的结论").
-func lacks(origin flow.QueueOrigin, o kinds.Outcome, a *kinds.ArchitectResult) bool {
-	switch {
-	case origin != flow.OriginVerify && origin != flow.OriginReopenReason:
-		return false
-	case o == kinds.OutcomeAddUnits:
-		return len(a.AddUnits) == 0
-	case o == kinds.OutcomeVerify:
-		v := a.Verification
-		return v == nil || (v.Result != kinds.VerificationResultPassed && len(a.AddUnits) == 0)
+// planUnits returns the units a returns plans for, with those its interface
+// list affects: whose plan a conclusion without a check of its own changes.
+func planUnits(a *kinds.ArchitectResult) []ids.ItemID {
+	var units []ids.ItemID
+	for _, p := range a.Plans {
+		if p.Unit != "" {
+			units = append(units, p.Unit)
+		}
 	}
-	return false
+	if a.InterfaceList != nil {
+		units = append(units, a.InterfaceList.Affected...)
+	}
+	return units
 }
 
 // raisedBy returns the first pending item run raised that is not answered or
@@ -289,19 +293,10 @@ func raisedBy(s *core.Snapshot, task ids.ItemID, run ids.RunID) (ids.PendingID, 
 var holdingOrigins = []flow.QueueOrigin{flow.OriginEngineerStuck, flow.OriginWorkBranchGone, flow.OriginReviewPlanIssues}
 
 // releaseHolds returns the writes that end the awaiting-architect holds on
-// the units of e: released now, or, when the result carries plan changes, made
-// to wait until those changes settle. A unit that another entry still awaits
-// the architect for keeps its holds.
-func releaseHolds(s *core.Snapshot, t *core.TaskView, e core.QueueEntry, a *kinds.ArchitectResult, run ids.RunID) core.Fragment {
-	var changed []ids.ItemID
-	for _, p := range a.Plans {
-		if p.Unit != "" {
-			changed = append(changed, p.Unit)
-		}
-	}
-	if a.InterfaceList != nil {
-		changed = append(changed, a.InterfaceList.Affected...)
-	}
+// the units of e: released now, or, when the conclusion changes plans, made
+// to wait until the changes of the changed units settle. A unit that another
+// entry still awaits the architect for keeps its holds.
+func releaseHolds(s *core.Snapshot, t *core.TaskView, e core.QueueEntry, changed []ids.ItemID, run ids.RunID) core.Fragment {
 	by := byRun(run, "architect concluded the matter")
 	var f core.Fragment
 	for _, id := range e.Units {

@@ -11,6 +11,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/core"
 	"github.com/wangzw/deepflow/internal/flow/core/coretest"
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
+	taskrules "github.com/wangzw/deepflow/internal/flow/decide/task"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -28,6 +29,9 @@ var (
 	issueOther = port.ReviewIssue{ID: "o1", Owner: port.IssueOwnerOtherUnits, Text: "another unit owns it"}
 	issueImpl  = port.ReviewIssue{ID: "i1", Owner: port.IssueOwnerImplementation, Text: "a bug"}
 	submitted  = now.Add(-2 * time.Hour)
+	// issuesEntry is the entry of the return in the architect's queue, taken
+	// by the run whose conclusion the tests dispatch.
+	issuesEntry = core.QueueEntry{No: 4, Origin: flow.OriginReviewPlanIssues, Units: []ids.ItemID{unit}, Since: now.Add(-time.Hour), Taken: archRun}
 )
 
 // returnedIssues is a unit that a review returned with issues, holding for
@@ -46,10 +50,12 @@ func returnedIssues(all, open []port.ReviewIssue, edits ...coretest.UnitEdit) *c
 		u.Ledger.Holds = []port.Hold{{ID: holdArch, Item: unit, Reason: string(flow.HoldAwaitingArchitect)}}
 	}
 	return coretest.NewSnapshot(project, now,
-		coretest.WithTask(task, flow.TaskAwaitingUnits),
+		coretest.WithTask(task, flow.TaskAwaitingUnits, withIssuesEntry),
 		coretest.WithUnit(unit, flow.UnitImplementing, append([]coretest.UnitEdit{coretest.OfTask(task), edit}, edits...)...),
 	)
 }
+
+func withIssuesEntry(tv *core.TaskView) { tv.Queue = []core.QueueEntry{issuesEntry} }
 
 func noCommits(u *core.UnitView) { u.Ledger.Submissions[0].Commits = nil }
 
@@ -67,9 +73,68 @@ func engineerRan(at time.Time) coretest.Option {
 	}
 }
 
-func conclusionOn(outcome kinds.Outcome, issues ...kinds.IssueDisposition) (core.Input, kinds.Conclusion) {
-	c := kinds.Conclusion{Matter: "review issues", Outcome: outcome, Issues: issues}
-	return coretest.Run(project, now, archRun, archSession, "", &kinds.ArchitectResult{Conclusion: c}), c
+// conclusionOn is the end of the architect's run that took issuesEntry,
+// with its conclusion on it; edit changes the rest of the result.
+func conclusionOn(edit func(*kinds.ArchitectResult), outcome kinds.Outcome, issues ...kinds.IssueDisposition) (core.Input, kinds.Conclusion) {
+	a := &kinds.ArchitectResult{Conclusion: kinds.Conclusion{Matter: taskrules.MatterID(issuesEntry), Outcome: outcome, Issues: issues}}
+	if edit != nil {
+		edit(a)
+	}
+	return coretest.Run(project, now, archRun, archSession, "", a), a.Conclusion
+}
+
+// issuesRules returns the rules of this package and of the task, whose
+// dispatcher takes the conclusion on a matter to the matter's rule.
+func issuesRules(t *testing.T) *core.Rules {
+	t.Helper()
+	r := &core.Rules{}
+	if err := review.Register(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := taskrules.Register(r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// dispatch runs in on the unit's cell of 对交办的事的结论 and checks that the
+// plan is valid.
+func dispatch(t *testing.T, s *core.Snapshot, in core.Input) core.Plan {
+	t.Helper()
+	state, err := s.UnitState(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := issuesRules(t).Units.Lookup("对交办的事的结论", state)
+	if !ok {
+		t.Fatalf("no rule for the conclusion in %s", state)
+	}
+	p := e.Rule(s, in, core.ObjectRef{Kind: core.ObjectUnit, ID: string(unit)})
+	if err := p.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	return p
+}
+
+// entryWrites returns the plan's writes of issuesEntry.
+func entryWrites(p core.Plan) []core.QueueWrite {
+	var out []core.QueueWrite
+	for _, w := range p.Flow {
+		if q, ok := w.(core.QueueWrite); ok && q.Entry.No == issuesEntry.No {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// marked returns the runs the plan's task record marks as not concluding.
+func marked(p core.Plan) []ids.RunID {
+	for _, w := range p.Flow {
+		if r, ok := w.(core.TaskRecordWrite); ok {
+			return r.Unconcluded
+		}
+	}
+	return nil
 }
 
 func reject(id string) kinds.IssueDisposition {
@@ -80,36 +145,79 @@ func changePlan(id string) kinds.IssueDisposition {
 	return kinds.IssueDisposition{Issue: id, Disposition: kinds.DispositionPlan}
 }
 
-// concluded runs IssuesConcluded and checks that the plan is valid, an
-// application of the row, and that no text says something is missing.
+// concluded dispatches the conclusion and checks that it is an application
+// of the row that takes the entry out and marks no run.
 func concluded(t *testing.T, s *core.Snapshot, outcome kinds.Outcome, issues ...kinds.IssueDisposition) core.Plan {
 	t.Helper()
-	in, c := conclusionOn(outcome, issues...)
-	p, missing := review.IssuesConcluded(s, in, unit, c)
-	if missing != "" {
-		t.Fatalf("IssuesConcluded says %q is missing", missing)
-	}
-	if err := p.Validate(); err != nil {
-		t.Fatalf("Validate: %v", err)
-	}
+	return concludedWith(t, s, nil, outcome, issues...)
+}
+
+func concludedWith(t *testing.T, s *core.Snapshot, edit func(*kinds.ArchitectResult), outcome kinds.Outcome, issues ...kinds.IssueDisposition) core.Plan {
+	t.Helper()
+	in, _ := conclusionOn(edit, outcome, issues...)
+	p := dispatch(t, s, in)
 	if p.Row != rowIssues || p.Verdict != core.VerdictApply {
 		t.Fatalf("plan is %s of %q (%+v), want an application of %q", p.Verdict, p.Row, p.Stall, rowIssues)
+	}
+	if w := entryWrites(p); len(w) != 1 || !w[0].Removed || len(marked(p)) != 0 {
+		t.Fatalf("entry writes %+v, marked %v, want the entry taken out and no run marked", w, marked(p))
 	}
 	return p
 }
 
-// notConcluded checks that the conclusion is refused with a text and no write.
+// notConcluded checks that the dispatched conclusion hands the entry back to
+// the run, marks the run and writes nothing else, the hold included, and
+// returns what the matter's check says is missing.
 func notConcluded(t *testing.T, s *core.Snapshot, outcome kinds.Outcome, issues ...kinds.IssueDisposition) string {
 	t.Helper()
-	in, c := conclusionOn(outcome, issues...)
-	p, missing := review.IssuesConcluded(s, in, unit, c)
-	if missing == "" {
-		t.Fatalf("IssuesConcluded concludes the entry: %+v", p)
+	in, c := conclusionOn(nil, outcome, issues...)
+	p := dispatch(t, s, in)
+	w := entryWrites(p)
+	if len(w) != 1 || w[0].Removed || w[0].Entry.Taken != archRun || len(marked(p)) != 1 || marked(p)[0] != archRun {
+		t.Errorf("entry writes %+v, marked %v, want the entry handed back to the run and the run marked", w, marked(p))
 	}
-	if len(p.Ledger)+len(p.Flow)+len(p.Bound)+len(p.Actions) != 0 {
+	if len(p.Ledger)+len(p.Bound)+len(p.Actions) != 0 || len(engineerItems(p)) != 0 || engineCheck(p) != nil {
 		t.Errorf("a conclusion that does not conclude writes %+v", p)
 	}
+	m, ok := issuesRules(t).Matters.Lookup(flow.OriginReviewPlanIssues)
+	if !ok || m.Check == nil {
+		t.Fatal("review-plan-issues has no check")
+	}
+	_, missing := m.Check(s, in, task, issuesEntry, c)
+	if missing == "" {
+		t.Errorf("the check finds nothing missing in %+v", c)
+	}
 	return missing
+}
+
+// others returns the plan's flow writes besides those of issuesEntry and
+// the task record.
+func others(p core.Plan) []core.FlowWrite {
+	var out []core.FlowWrite
+	for _, w := range p.Flow {
+		switch w := w.(type) {
+		case core.QueueWrite:
+			if w.Entry.No == issuesEntry.No {
+				continue
+			}
+		case core.TaskRecordWrite:
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+func holdWrites(p core.Plan) (updates []port.UpdateHold, releases []port.ReleaseHold) {
+	for _, w := range p.Ledger {
+		switch w := w.(type) {
+		case port.UpdateHold:
+			updates = append(updates, w)
+		case port.ReleaseHold:
+			releases = append(releases, w)
+		}
+	}
+	return updates, releases
 }
 
 func releases(p core.Plan) bool {
@@ -339,11 +447,11 @@ func TestIssuesConcludedWithoutCommitsEnd(t *testing.T) {
 			if tc.queue {
 				want = 1
 			}
-			if len(p.Flow) != want {
-				t.Fatalf("%d flow writes, want %d: %+v", len(p.Flow), want, p.Flow)
+			if o := others(p); len(o) != want {
+				t.Fatalf("%d flow writes, want %d: %+v", len(o), want, o)
 			}
 			if tc.queue {
-				checkQueue(t, p.Flow[0], flow.OriginEndedWithOpenPlan)
+				checkQueue(t, others(p)[0], flow.OriginEndedWithOpenPlan)
 			}
 		})
 	}
@@ -407,21 +515,57 @@ func TestIssuesConcludedMissing(t *testing.T) {
 	t.Run("cancel and resplit release the hold only", func(t *testing.T) {
 		for _, o := range []kinds.Outcome{kinds.OutcomeCancel, kinds.OutcomeResplit} {
 			p := concluded(t, returnedIssues(all, open), o)
-			if !releases(p) || len(p.Ledger) != 1 || len(p.Flow) != 0 || len(p.Actions) != 0 {
+			if !releases(p) || len(p.Ledger) != 1 || len(others(p)) != 0 || len(p.Actions) != 0 {
 				t.Errorf("%s: plan %+v, want only the release of the hold", o, p)
 			}
 		}
 	})
 	t.Run("ended unit", func(t *testing.T) {
 		s := coretest.NewSnapshot(project, now,
-			coretest.WithTask(task, flow.TaskAwaitingUnits),
+			coretest.WithTask(task, flow.TaskAwaitingUnits, withIssuesEntry),
 			coretest.WithUnit(unit, flow.UnitEnded, coretest.OfTask(task), func(u *core.UnitView) {
 				u.Ledger.Holds = []port.Hold{{ID: holdArch, Item: unit, Reason: string(flow.HoldAwaitingArchitect)}}
 			}),
 		)
-		p := concluded(t, s, kinds.OutcomeDisposeIssues, reject("p1"))
-		if len(p.Ledger)+len(p.Flow)+len(p.Bound)+len(p.Actions) != 0 {
-			t.Errorf("a unit that ended gets writes: %+v", p)
+		in, _ := conclusionOn(nil, kinds.OutcomeDisposeIssues, reject("p1"))
+		p := dispatch(t, s, in)
+		if w := entryWrites(p); len(w) != 1 || !w[0].Removed || len(p.Ledger)+len(others(p))+len(p.Bound)+len(p.Actions) != 0 {
+			t.Errorf("a unit that ended gets writes besides the entry's removal: %+v", p)
 		}
 	})
+}
+
+// TestIssuesConcludedWaitsForEarlierVersion checks a conclusion that changes
+// the plan with the version an earlier result returned: this result carries
+// no plan, and the hold still waits for the unit's change to settle.
+func TestIssuesConcludedWaitsForEarlierVersion(t *testing.T) {
+	s := returnedIssues([]port.ReviewIssue{issuePlan, issueOther}, []port.ReviewIssue{issuePlan}, pendingVersion)
+	p := concluded(t, s, kinds.OutcomeDisposeIssues, changePlan("p1"), reject("o1"))
+	upd, rel := holdWrites(p)
+	if len(rel) != 0 || len(upd) != 1 || upd[0].Hold != holdArch || upd[0].Awaiting.Change != core.PlanChanges([]ids.ItemID{unit}) {
+		t.Errorf("updates %+v, releases %+v, want the hold waiting for the unit's plan change", upd, rel)
+	}
+}
+
+// TestIssuesConcludedRejectedWithPlanReleases checks a conclusion that
+// rejects every issue while its result returns a plan: the conclusion
+// changes no plan, so the hold is released now.
+func TestIssuesConcludedRejectedWithPlanReleases(t *testing.T) {
+	withPlan := func(a *kinds.ArchitectResult) { a.Plans = []kinds.PlanFile{{Unit: unit, Path: "plans/u.md"}} }
+	p := concludedWith(t, returnedIssues([]port.ReviewIssue{issuePlan, issueOther}, nil), withPlan,
+		kinds.OutcomeDisposeIssues, reject("p1"), reject("o1"))
+	upd, rel := holdWrites(p)
+	if len(upd) != 0 || len(rel) != 1 || rel[0].Hold != holdArch {
+		t.Errorf("updates %+v, releases %+v, want the hold released now", upd, rel)
+	}
+}
+
+// TestIssuesConcludedMissingKeepsHold checks a conclusion that leaves an
+// open issue without a disposition: the entry goes back to the architect
+// naming the issue, the run is marked and the hold stays.
+func TestIssuesConcludedMissingKeepsHold(t *testing.T) {
+	s := returnedIssues([]port.ReviewIssue{issuePlan, issueOther}, []port.ReviewIssue{issuePlan, issueOther}, pendingVersion)
+	if m := notConcluded(t, s, kinds.OutcomeDisposeIssues, changePlan("p1")); !strings.Contains(m, "o1") {
+		t.Errorf("text %q does not name the issue", m)
+	}
 }

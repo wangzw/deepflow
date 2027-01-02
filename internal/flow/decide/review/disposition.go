@@ -14,57 +14,56 @@ import (
 
 const rowIssuesConcluded = "design-flow#交给 architect 的事和它的结论|评审或重审指出的计划或设计问题"
 
-// IssuesConcluded is the unit's side of the architect's conclusion on an
-// entry of origin review-plan-issues, read on a snapshot taken after the
-// conclusion's decisions and plan versions were registered. The text is not
-// empty, saying what is missing, when the conclusion does not conclude the
-// entry; the plan then has no write. The caller removes the queue entry.
-func IssuesConcluded(s *core.Snapshot, in core.Input, unit ids.ItemID, c kinds.Conclusion) (core.Plan, string) {
+// registerIssues adds the matter 评审或重审指出的计划或设计问题 of design-flow
+// "交给 architect 的事和它的结论", whose entries a return with issues of the
+// plan or of other units queues.
+func registerIssues(r *core.Rules) error {
+	return r.Matters.AddChecked(flow.OriginReviewPlanIssues, rowIssuesConcluded,
+		[]kinds.Outcome{kinds.OutcomeDisposeIssues, kinds.OutcomeCancel, kinds.OutcomeResplit}, issuesConcluded, issuesCheck)
+}
+
+// issuesCheck is the check of a conclusion on the entry e, read on a snapshot
+// taken after the conclusion's decisions and plan versions were registered:
+// the conclusion changes the unit's plan when a disposition changes it, and
+// misses what dispositions finds missing. Cancelling or splitting the unit
+// again changes no plan of it.
+func issuesCheck(s *core.Snapshot, _ core.Input, _ ids.ItemID, e core.QueueEntry, c kinds.Conclusion) ([]ids.ItemID, string) {
+	unit, u := entryUnit(s, e)
+	switch {
+	case u == nil || c.Outcome == kinds.OutcomeCancel || c.Outcome == kinds.OutcomeResplit:
+		return nil, ""
+	case c.Outcome != kinds.OutcomeDisposeIssues:
+		return nil, fmt.Sprintf("the outcome %s does not dispose of the review issues", c.Outcome)
+	}
+	if planChange, missing := dispositions(u, c.Issues); !planChange {
+		return nil, missing
+	}
+	return []ids.ItemID{unit}, ""
+}
+
+// issuesConcluded is the rule of the matter for the unit of the entry e once
+// the check passed the conclusion: the engineer gets the issues left and the
+// conclusion, or, the list being empty, the unit's submission is checked or
+// approved. The hold is the dispatcher's.
+func issuesConcluded(s *core.Snapshot, in core.Input, _ ids.ItemID, e core.QueueEntry, c kinds.Conclusion) core.Plan {
 	run, ok := in.Payload.(core.RunInput)
-	u := s.Units[unit]
+	unit, u := entryUnit(s, e)
 	if !ok || u == nil {
-		return stall(rowIssuesConcluded, "the input is not the end of an architect run and the unit is in the snapshot"), ""
+		return stall(rowIssuesConcluded, "the input is not the end of an architect run and the unit is in the snapshot")
 	}
 	state, err := s.UnitState(unit)
 	if err != nil {
-		return stall(rowIssuesConcluded, "the unit has no state"), ""
+		return stall(rowIssuesConcluded, "the unit has no state")
 	}
 	p := core.Plan{Row: rowIssuesConcluded, Verdict: core.VerdictApply}
-	by := engineBy(run.Run, "the architect concluded the review issues")
-	hold, held := openHold(u, flow.HoldAwaitingArchitect)
-	switch c.Outcome {
-	case kinds.OutcomeCancel, kinds.OutcomeResplit:
-		if held && state != flow.UnitEnded {
-			p.Ledger = append(p.Ledger, releaseHold(hold, by))
-		}
-		return p, ""
-	case kinds.OutcomeDisposeIssues:
-	default:
-		return p, fmt.Sprintf("the outcome %s does not dispose of the review issues", c.Outcome)
+	if c.Outcome != kinds.OutcomeDisposeIssues || state == flow.UnitEnded {
+		return p
 	}
-	planChange, missing := dispositions(u, c.Issues)
-	if missing != "" {
-		return p, missing
-	}
-	if state == flow.UnitEnded {
-		return p, ""
-	}
-	if planChange {
-		if held {
-			p.Ledger = append(p.Ledger, port.UpdateHold{
-				Hold: hold.ID, Awaiting: port.HoldAwaiting{Change: core.PlanChanges([]ids.ItemID{unit})}, By: by,
-			})
-		}
+	if planChange, _ := dispositions(u, c.Issues); planChange || len(u.Ledger.OpenIssues) > 0 {
 		handToEngineer(s, unit, true, &p)
-		return p, ""
+		return p
 	}
-	if held {
-		p.Ledger = append(p.Ledger, releaseHold(hold, by))
-	}
-	if len(u.Ledger.OpenIssues) > 0 {
-		handToEngineer(s, unit, true, &p)
-		return p, ""
-	}
+	hold, _ := openHold(u, flow.HoldAwaitingArchitect)
 	reReview := u.Flow.Engine.Holds[hold.ID].ReReview
 	sub := latestSubmission(u)
 	switch {
@@ -77,12 +76,22 @@ func IssuesConcluded(s *core.Snapshot, in core.Input, unit ids.ItemID, c kinds.C
 	case engineerRanAfter(s, unit, sub.RegisteredAt):
 		handToEngineer(s, unit, false, &p)
 	default:
+		by := engineBy(run.Run, "the architect concluded the review issues")
 		p.Ledger = append(p.Ledger,
 			port.RecordEvent{Item: unit, Payload: port.Approved{Submission: sub.ID}, By: by},
 			port.RecordEvent{Item: unit, Payload: port.Completed{}, By: by})
 		queueOpenPlan(s, u, unit, &p)
 	}
-	return p, ""
+	return p
+}
+
+// entryUnit returns the unit of e, the one a return queued it for, and its
+// view in s.
+func entryUnit(s *core.Snapshot, e core.QueueEntry) (ids.ItemID, *core.UnitView) {
+	if len(e.Units) == 0 {
+		return "", nil
+	}
+	return e.Units[0], s.Units[e.Units[0]]
 }
 
 // dispositions checks that the conclusion disposes of every issue of the

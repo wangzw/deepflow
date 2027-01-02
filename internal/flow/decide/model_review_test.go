@@ -21,6 +21,7 @@ import (
 	"github.com/wangzw/deepflow/internal/flow/decide"
 	"github.com/wangzw/deepflow/internal/flow/decide/decidetest"
 	"github.com/wangzw/deepflow/internal/flow/decide/review"
+	taskrules "github.com/wangzw/deepflow/internal/flow/decide/task"
 	"github.com/wangzw/deepflow/internal/flow/port"
 )
 
@@ -68,7 +69,6 @@ const (
 	inUnitEnded core.TableInput = "名下一个单元结束"
 	inSubmit    core.TableInput = "可以送审或报告"
 	inChecked   core.TableInput = "送审核对的结果"
-	inMatter    core.TableInput = "对交办的事的结论"
 	inAnswer    core.TableInput = "engineer 的待定事项和用户的答复"
 	inDecisions core.TableInput = "新的决策"
 	inTrainHold core.TableInput = "搁置和解除的结果"
@@ -182,8 +182,7 @@ func (f *fixtures) taskNext(name string, rule core.NextRule) {
 // submission registers a submission with its commits; the
 // submission check the engine owes after the architect rejected every
 // issue approves the latest submission; the architect's decisions are
-// registered and its conclusion on an entry of origin review-plan-issues is
-// review.IssuesConcluded; the user's answer to a pending item is registered
+// registered; the user's answer to a pending item is registered
 // and, for the unit, review.RevisitAnswered, the other choices going to the
 // architect's queue. The next steps of an implementing unit check the
 // submission the engine owes and resume the engineer with the items for
@@ -200,7 +199,6 @@ func (f *fixtures) register() {
 	f.unit(inSubmit, submitted(fixtureRow(string(inSubmit))), flow.UnitImplementing)
 	f.unit(inChecked, checked(fixtureRow(string(inChecked))), flow.UnitImplementing)
 	f.other(inDecisions, decisions(fixtureRow(string(inDecisions))))
-	f.unit(inMatter, concluded)
 	f.unit(inAnswer, reviewAnswered(fixtureRow(string(inAnswer))))
 	f.next(flow.UnitImplementing, posCheck, "实施中/核对送审", checkNext)
 	f.next(flow.UnitImplementing, posEngineer, "实施中/恢复 engineer", reviewEngineerNext)
@@ -321,32 +319,6 @@ func decisions(row string) core.RegisterRule {
 		}
 		return p
 	}
-}
-
-// concluded is the fixture of 对交办的事的结论: the entry the architect's run
-// took leaves the queue, and for an entry of origin review-plan-issues the
-// unit's side is review.IssuesConcluded.
-func concluded(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
-	row := fixtureRow(string(inMatter))
-	run, ok := in.Payload.(core.RunInput)
-	a, isArchitect := run.Result.(*kinds.ArchitectResult)
-	t := s.Tasks[s.Units[ids.ItemID(o.ID)].Ledger.Task]
-	if !ok || !isArchitect || t == nil {
-		return core.Plan{Row: row, Verdict: core.VerdictDiscard}
-	}
-	i := slices.IndexFunc(t.Queue, func(e core.QueueEntry) bool { return e.Taken == run.Run })
-	if i < 0 {
-		return core.Plan{Row: row, Verdict: core.VerdictDiscard}
-	}
-	p := apply(row)
-	if t.Queue[i].Origin == flow.OriginReviewPlanIssues {
-		p, _ = review.IssuesConcluded(s, in, ids.ItemID(o.ID), a.Conclusion)
-		if p.Verdict != core.VerdictApply {
-			return p
-		}
-	}
-	p.Flow = append(p.Flow, core.QueueWrite{Task: t.Ledger.ID, Entry: t.Queue[i], Removed: true})
-	return p
 }
 
 func reviewAnswered(row string) core.RegisterRule {
@@ -743,6 +715,10 @@ func withoutCommitsSpec(t testing.TB, name string, idx []int, ceiling int) spec 
 	}
 }
 
+// issuesEntry is the queue entry of the return of engineCheckSpec, taken by
+// the architect's run.
+var issuesEntry = core.QueueEntry{No: 1, Origin: flow.OriginReviewPlanIssues, Units: []ids.ItemID{unit}, Since: t0.Add(-30 * time.Minute), Taken: architectRun}
+
 // engineCheckSpec is an implementing unit whose review returned an issue of
 // the plan, held for the architect, whose run on the queue entry of the
 // return rejects the issue by a decision.
@@ -762,7 +738,7 @@ func engineCheckSpec(t testing.TB, name string, withCommits bool, ceiling int) s
 			func(s *core.Snapshot) {
 				tv := s.Tasks[task]
 				tv.Run = flow.RunRunning
-				tv.Queue = []core.QueueEntry{{No: 1, Origin: flow.OriginReviewPlanIssues, Units: []ids.ItemID{unit}, Since: t0.Add(-30 * time.Minute), Taken: architectRun}}
+				tv.Queue = []core.QueueEntry{issuesEntry}
 			},
 		)...),
 		results: func(_ *modelcheck.World, s modelcheck.Session, _ flow.UnitState) []kinds.Result {
@@ -772,7 +748,7 @@ func engineCheckSpec(t testing.TB, name string, withCommits bool, ceiling int) s
 			return []kinds.Result{&kinds.ArchitectResult{
 				Envelope: envelope(kinds.KindArchitectResult),
 				Conclusion: kinds.Conclusion{
-					Matter: "the review issues of the unit", Outcome: kinds.OutcomeDisposeIssues,
+					Matter: taskrules.MatterID(issuesEntry), Outcome: kinds.OutcomeDisposeIssues,
 					Issues: []kinds.IssueDisposition{{Issue: planIssue.ID, Disposition: kinds.DispositionReject}},
 				},
 				Decisions: []kinds.Decision{{
@@ -854,7 +830,7 @@ func reviewGate(t testing.TB) []spec {
 		reviewSpec(t, "review, first return", 0, false, []int{0, 2}, 84),
 		reviewSpec(t, "review, at the limit", 1, false, []int{1}, 52),
 		engineCheckSpec(t, "engine check", true, 18),
-		engineCheckSpec(t, "engine check, no commits", false, 10),
+		engineCheckSpec(t, "engine check, no commits", false, 9),
 		reReviewSpec(t, "re-review, approved", false, true, []int{2}, 81),
 		reReviewSpec(t, "re-review, on the train", true, true, []int{0, 1}, 142),
 	}
