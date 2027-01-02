@@ -397,26 +397,82 @@ func TestOtherRowsCarriedTask(t *testing.T) {
 	}}, taskObj, port.SessionKindArchitect))
 }
 
-// TestOtherRowsCarriedDispatcher checks that the dispatcher entry a start carried is
-// given the new session once, and that an entry already given one is left.
+// dispatcherQueue returns the snapshot of the project whose dispatcher queue
+// holds entries and whose last dispatcher run processed is processed.
+func dispatcherQueue(processed ids.RunID, entries ...core.DispatcherEntry) *core.Snapshot {
+	return coretest.NewSnapshot(project, now, coretest.WithProjectView(func(p *core.ProjectView) {
+		p.DispatcherQueue, p.ProcessedDispatcherRun = entries, processed
+	}))
+}
+
+// dispatcherStart returns the done result of a dispatcher start that
+// carried c.
+func dispatcherStart(t *testing.T, c core.CarriedItem) core.Input {
+	t.Helper()
+	c.Kind = core.CarriedDispatcherEntry
+	out := doneWith(t, core.SessionStarted{Purpose: core.PurposeDispatcherCollate, Carried: []core.CarriedItem{c}})
+	return result(core.ActionStartDispatcher, projectObj, out)
+}
+
+// TestOtherRowsCarriedDispatcher checks that the dispatcher entry a start
+// carried, by its number or, for a new collation entry, by "batches/" and
+// its batches, is given the new session while it is in progress and names
+// none, and is left once it has a session or is no longer in progress.
 func TestOtherRowsCarriedDispatcher(t *testing.T) {
 	r := registered(t)
-	entry := core.DispatcherEntry{No: 4, Kind: flow.DispatcherCollation, Batches: []int64{1}, Since: earlier}
-	out := doneWith(t, core.SessionStarted{
-		Purpose: core.PurposeDispatcherCollate, Carried: []core.CarriedItem{{Kind: core.CarriedDispatcherEntry, No: 4}},
-	})
-	in := result(core.ActionStartDispatcher, projectObj, out)
-	queue := func(e core.DispatcherEntry) *core.Snapshot {
-		return coretest.NewSnapshot(project, now, coretest.WithProjectView(func(p *core.ProjectView) {
-			p.DispatcherQueue = []core.DispatcherEntry{e}
-		}))
+	entry := core.DispatcherEntry{No: 4, Kind: flow.DispatcherCollation, Batches: []int64{2, 3}, Since: earlier, Running: true}
+	given, waiting, other := entry, entry, entry
+	given.Session, waiting.Running = newSession, false
+	other.No, other.Batches = 5, []int64{2}
+	for _, c := range []struct {
+		name    string
+		carried core.CarriedItem
+		queue   []core.DispatcherEntry
+		want    []core.FlowWrite
+	}{
+		{"by number", core.CarriedItem{No: 4}, []core.DispatcherEntry{other, entry}, []core.FlowWrite{core.DispatcherWrite{Entry: given}}},
+		{"by batches", core.CarriedItem{Ref: "batches/2,3"}, []core.DispatcherEntry{other, entry}, []core.FlowWrite{core.DispatcherWrite{Entry: given}}},
+		{"other batches", core.CarriedItem{Ref: "batches/3"}, []core.DispatcherEntry{other, entry}, nil},
+		{"has a session", core.CarriedItem{No: 4}, []core.DispatcherEntry{given}, nil},
+		{"no longer in progress", core.CarriedItem{No: 4}, []core.DispatcherEntry{waiting}, nil},
+		{"settled", core.CarriedItem{Ref: "batches/2,3"}, nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			want := core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: append([]core.FlowWrite{core.DispatcherRunWrite{Run: newRun}}, c.want...)}
+			samePlan(t, registerStart(t, r, dispatcherQueue("", c.queue...), dispatcherStart(t, c.carried), projectObj), want)
+		})
 	}
-	want := entry
-	want.Session = newSession
-	samePlan(t, registerStart(t, r, queue(entry), in, projectObj), core.Plan{
-		Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{core.DispatcherWrite{Entry: want}},
+}
+
+// TestOtherRowsDispatcherRun checks that a done start or resume of a
+// dispatcher session records its run as the project's dispatcher run unless
+// that run is the last one whose outcome was processed, the outcome having
+// come first, and that a dispatcher run that did not start is recorded as
+// processed.
+func TestOtherRowsDispatcherRun(t *testing.T) {
+	r := registered(t)
+	resumed := core.DispatcherEntry{No: 4, Kind: flow.DispatcherCollation, Batches: []int64{2}, Since: earlier, Running: true, Session: newSession}
+	run := []core.FlowWrite{core.DispatcherRunWrite{Run: newRun}}
+	for _, c := range []struct {
+		name      string
+		processed ids.RunID
+		want      []core.FlowWrite
+	}{
+		{"resume", "", run},
+		{"after another run's outcome", endedRun, run},
+		{"after its own outcome", newRun, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := registerStart(t, r, dispatcherQueue(c.processed, resumed), dispatcherStart(t, core.CarriedItem{No: 4}), projectObj)
+			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Flow: c.want})
+		})
+	}
+	t.Run("not started", func(t *testing.T) {
+		in := runOutcome(newSession, port.Outcome{Kind: port.OutcomeNotStarted, NotStartedReason: port.NotStartedNoCapacity})
+		samePlan(t, registerStart(t, r, dispatcherQueue("", resumed), in, projectObj), core.Plan{
+			Row: rowStart, Verdict: core.VerdictApply, Flow: []core.FlowWrite{core.DispatcherRunWrite{Run: endedRun, Processed: true}},
+		})
 	})
-	samePlan(t, registerStart(t, r, queue(want), in, projectObj), core.Plan{Row: rowStart, Verdict: core.VerdictApply})
 }
 
 // TestOtherRowsStopAfterStart checks that a done start gets a stop-run for the new run
@@ -479,7 +535,8 @@ func TestOtherRowsStopKeepsKey(t *testing.T) {
 }
 
 // TestOtherRowsEveryStartKind checks that each start kind gets its done result handled:
-// the new run is stopped when the project is paused.
+// the new run is stopped when the project is paused, and a dispatcher's is
+// recorded as the project's dispatcher run.
 func TestOtherRowsEveryStartKind(t *testing.T) {
 	r := registered(t)
 	purposes := map[core.ActionKind]core.RunPurpose{
@@ -492,7 +549,11 @@ func TestOtherRowsEveryStartKind(t *testing.T) {
 			s := coretest.NewSnapshot(project, now, coretest.WithProjectView(func(p *core.ProjectView) { p.PausedSince = &earlier }))
 			out := doneWith(t, core.SessionStarted{Purpose: purposes[k.kind]})
 			got := registerStart(t, r, s, result(k.kind, k.obj, out), k.obj)
-			samePlan(t, got, core.Plan{Row: rowStart, Verdict: core.VerdictApply, Actions: stopNew()})
+			want := core.Plan{Row: rowStart, Verdict: core.VerdictApply, Actions: stopNew()}
+			if k.kind == core.ActionStartDispatcher {
+				want.Flow = []core.FlowWrite{core.DispatcherRunWrite{Run: newRun}}
+			}
+			samePlan(t, got, want)
 		})
 	}
 }
@@ -500,7 +561,8 @@ func TestOtherRowsEveryStartKind(t *testing.T) {
 // TestOtherRowsRunRecord checks that a done start of a unit's engineer or
 // review session, a task's architect or a report's triage session records
 // the new run as the current run of that role's sessions on the object, that
-// a dispatcher start records none, and that a start whose run's outcome was
+// a dispatcher start records it as the project's dispatcher run instead
+// (TestOtherRowsDispatcherRun), and that a start whose run's outcome was
 // processed before its result records none.
 func TestOtherRowsRunRecord(t *testing.T) {
 	r := registered(t)
@@ -527,6 +589,8 @@ func TestOtherRowsRunRecord(t *testing.T) {
 			want := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
 			if c.role != "" {
 				want = withRun(want, c.obj, c.role)
+			} else {
+				want.Flow = []core.FlowWrite{core.DispatcherRunWrite{Run: newRun}}
 			}
 			samePlan(t, registerStart(t, r, held(), in, c.obj), want)
 		})

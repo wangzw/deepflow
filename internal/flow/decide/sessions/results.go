@@ -2,6 +2,8 @@ package sessions
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -28,7 +30,11 @@ func startResults(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 		if p.Outcome.Kind != port.OutcomeNotStarted {
 			return stall(rowStart, "run outcome "+string(p.Outcome.Kind)+" is not a run that did not start")
 		}
-		return core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+		plan := core.Plan{Row: rowStart, Verdict: core.VerdictApply}
+		if o.Kind == core.ObjectProject {
+			plan.Flow = []core.FlowWrite{core.DispatcherRunWrite{Run: p.Run, Processed: true}}
+		}
+		return plan
 	case core.ActionResultInput:
 		return actionResult(s, in, p, o)
 	}
@@ -67,6 +73,9 @@ func started(s *core.Snapshot, p core.ActionResultInput, o core.ObjectRef, plan 
 	}
 	if w, ok := core.RunStarted(s, o, st.Purpose.Role(), st.Run); ok {
 		plan.Flow = append(plan.Flow, w)
+	}
+	if o.Kind == core.ObjectProject && st.Run != s.ProjectView.ProcessedDispatcherRun {
+		plan.Flow = append(plan.Flow, core.DispatcherRunWrite{Run: st.Run})
 	}
 	left := endedWithoutResult(s, st.Run)
 	for _, c := range st.Carried {
@@ -122,7 +131,7 @@ func carriedGone(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted, c c
 		}
 	case core.CarriedDispatcherEntry:
 		if i := slices.IndexFunc(s.ProjectView.DispatcherQueue, func(e core.DispatcherEntry) bool {
-			return c.No > 0 && e.No == c.No && e.Session == ""
+			return e.Running && e.Session == "" && carriesEntry(c, e)
 		}); i >= 0 {
 			e := s.ProjectView.DispatcherQueue[i]
 			e.Session = st.Session
@@ -180,6 +189,20 @@ func retakenStart(s *core.Snapshot, o core.ObjectRef, st core.SessionStarted) []
 		rec.StartCommit = st.StartCommit
 	}
 	return []core.FlowWrite{core.WorktreeWrite{Unit: idOf(o), Record: rec}}
+}
+
+// carriesEntry reports whether c names dispatcher entry e: by e's number,
+// or, for an entry the plan of the start formed, by "batches/" and e's batch
+// numbers joined by commas.
+func carriesEntry(c core.CarriedItem, e core.DispatcherEntry) bool {
+	if c.No != 0 {
+		return e.No == c.No
+	}
+	nos := make([]string, len(e.Batches))
+	for i, no := range e.Batches {
+		nos[i] = strconv.FormatInt(no, 10)
+	}
+	return c.Ref == "batches/"+strings.Join(nos, ",")
 }
 
 func idOf(o core.ObjectRef) ids.ItemID { return ids.ItemID(o.ID) }
