@@ -94,7 +94,7 @@ func (l *Ledger) Decisions(ctx context.Context, tx *gorm.DB, items []ids.ItemID)
 }
 
 // DecisionsOf returns a DecisionsFunc that serves all: the decisions about
-// the items asked for, in the order of all, which is the registration order.
+// the items asked for, in the order of all.
 func DecisionsOf(all []port.DecisionValue) func(context.Context, *gorm.DB, []ids.ItemID) ([]port.DecisionValue, error) {
 	return func(_ context.Context, _ *gorm.DB, items []ids.ItemID) ([]port.DecisionValue, error) {
 		var out []port.DecisionValue

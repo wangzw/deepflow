@@ -133,6 +133,29 @@ type decision struct {
 	RejectedIssues []string
 }
 
+// Decisions returns the decisions about items, in the order they were
+// recorded, with At zero: the time of a decision is kept only by the change
+// that recorded it. A decision about no item is not returned.
+func (l *Ledger) Decisions(items []ids.ItemID) []port.DecisionValue {
+	out := []port.DecisionValue{}
+	for _, d := range l.decisions {
+		if d.Item == "" || !slices.Contains(items, d.Item) {
+			continue
+		}
+		v := port.DecisionValue{
+			ID: d.ID, Project: d.Project, Item: d.Item, Source: d.Source, Question: d.Question,
+			Options: slices.Clone(d.Options), Choice: d.Choice, Rationale: d.Rationale, Undo: d.Undo,
+			RejectedIssues: slices.Clone(d.RejectedIssues),
+		}
+		if d.Basis != nil {
+			b := *d.Basis
+			v.Basis = &b
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // fork returns a copy of l that can be written without changing l: records
 // are replaced, never changed in place, so the copy shares their contents.
 func (l *Ledger) fork() *Ledger {

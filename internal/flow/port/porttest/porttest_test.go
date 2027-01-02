@@ -474,7 +474,7 @@ func TestLedgerDecisions(t *testing.T) {
 		t.Fatalf("Decisions: %v", err)
 	}
 	if want := []port.DecisionValue{all[0], all[1], all[2]}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("Decisions(b, a) = %v, want registration order %v", got, want)
+		t.Fatalf("Decisions(b, a) = %v, want the order of all %v", got, want)
 	}
 	if got, _ := led.Decisions(ctx, nil, nil); len(got) != 0 {
 		t.Fatalf("Decisions(nil) = %v, want none", got)

@@ -249,3 +249,19 @@ func portSize(s *ledger.ChangeSize) *port.ChangeSize {
 	size := port.ChangeSize(*s)
 	return &size
 }
+
+func ledgerBasis(b *port.Basis) *ledger.Basis {
+	if b == nil {
+		return nil
+	}
+	basis := ledger.Basis(*b)
+	return &basis
+}
+
+func portBasis(b *ledger.Basis) *port.Basis {
+	if b == nil {
+		return nil
+	}
+	basis := port.Basis(*b)
+	return &basis
+}

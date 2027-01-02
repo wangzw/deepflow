@@ -296,7 +296,7 @@ func ledgerDecision(w port.RecordDecision) (ledger.DecisionInput, error) {
 	}
 	return ledger.DecisionInput{
 		Project: w.Project, Item: w.Item, Source: source, Question: w.Question, Options: w.Options, Choice: w.Choice,
-		Rationale: w.Rationale, Undo: w.Undo, Basis: (*ledger.Basis)(w.Basis), RejectedIssues: w.RejectedIssues, By: by,
+		Rationale: w.Rationale, Undo: w.Undo, Basis: ledgerBasis(w.Basis), RejectedIssues: w.RejectedIssues, By: by,
 	}, nil
 }
 
@@ -338,7 +338,7 @@ func ledgerCorrection(w port.Correct) (ledger.CorrectionInput, error) {
 	if f := w.DecisionFix; f != nil {
 		in.DecisionFix = &ledger.DecisionFix{
 			Question: f.Question, Options: f.Options, Choice: f.Choice, Rationale: f.Rationale, Undo: f.Undo,
-			Basis: (*ledger.Basis)(f.Basis),
+			Basis: ledgerBasis(f.Basis),
 		}
 	}
 	return in, nil

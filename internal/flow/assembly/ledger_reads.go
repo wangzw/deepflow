@@ -175,6 +175,37 @@ func (a *ledgerAdapter) DecisionSubject(ctx context.Context, tx *gorm.DB, id ids
 	return d.Project, d.Item, nil
 }
 
+// Decisions reads every page of the decisions of each item once, one item
+// at a time since the ledger's filter takes one; an empty item is skipped,
+// since the filter would read it as no filter.
+func (a *ledgerAdapter) Decisions(ctx context.Context, tx *gorm.DB, items []ids.ItemID) ([]port.DecisionValue, error) {
+	out := []port.DecisionValue{}
+	seen := make(map[ids.ItemID]bool, len(items))
+	for _, item := range items {
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		f := ledger.DecisionFilter{Item: item, Limit: pageLimit}
+		for {
+			page, err := a.ledger.Decisions(ctx, tx, f)
+			if err != nil {
+				return nil, portError("decisions", err)
+			}
+			values, err := convertAll(page.Decisions, portDecisionValue)
+			if err != nil {
+				return nil, unmappedResult("decisions", err)
+			}
+			out = append(out, values...)
+			if page.Next == "" {
+				break
+			}
+			f.Cursor = page.Next
+		}
+	}
+	return out, nil
+}
+
 func (a *ledgerAdapter) OriginTasks(ctx context.Context, tx *gorm.DB, origin port.Origin) ([]port.ItemInfo, error) {
 	if (origin.Requirement == "") == (origin.Report == "") {
 		return nil, fmt.Errorf("%w: an origin sets exactly one of requirement and report", port.ErrInvalid)
@@ -288,6 +319,20 @@ func portPendingValue(p ledger.PendingRecord) (port.PendingValue, error) {
 		v.Answered, v.AnsweredAt, v.Answer = true, &at, p.Answer.Text
 	}
 	return v, nil
+}
+
+// portDecisionValue converts a decision as corrected; the corrections and
+// the registrant are dropped.
+func portDecisionValue(d ledger.DecisionRecord) (port.DecisionValue, error) {
+	source, err := decisionSourceTable.portOf(d.Source)
+	if err != nil {
+		return port.DecisionValue{}, err
+	}
+	return port.DecisionValue{
+		ID: d.ID, Project: d.Project, Item: d.Item, Source: source, Question: d.Question, Options: slices.Clone(d.Options),
+		Choice: d.Choice, Rationale: d.Rationale, Undo: d.Undo, Basis: portBasis(d.Basis),
+		RejectedIssues: slices.Clone(d.RejectedIssues), At: d.RegisteredAt,
+	}, nil
 }
 
 // ledgerProposal converts a cycle proposal; a value outside the port's enums

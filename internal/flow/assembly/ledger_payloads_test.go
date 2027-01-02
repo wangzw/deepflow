@@ -159,3 +159,28 @@ func TestLedgerPayloadsRoundTrip(t *testing.T) {
 		}
 	})
 }
+
+// TestLedgerBasisBothWays checks that every kind of a decision's basis, none
+// included, converts to the other side's basis of the same meaning and back.
+func TestLedgerBasisBothWays(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		port   *port.Basis
+		ledger *ledger.Basis
+	}{
+		{"none", nil, nil},
+		{"grant", &port.Basis{Grant: "grant-1"}, &ledger.Basis{Grant: "grant-1"}},
+		{"pending", &port.Basis{Pending: "pend-1"}, &ledger.Basis{Pending: "pend-1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ledgerBasis(c.port); !reflect.DeepEqual(got, c.ledger) {
+				t.Errorf("ledgerBasis(%+v) = %+v, want %+v", c.port, got, c.ledger)
+			}
+			if got := portBasis(c.ledger); !reflect.DeepEqual(got, c.port) {
+				t.Errorf("portBasis(%+v) = %+v, want %+v", c.ledger, got, c.port)
+			}
+		})
+	}
+}

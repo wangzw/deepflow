@@ -680,6 +680,15 @@ func TestDecisions(t *testing.T) {
 	r.fails(port.RecordDecision{Project: "other", Item: u, Source: port.DecisionSourceUser, Question: "q", Choice: "c", By: by}, port.ErrForm)
 	r.ev(u, port.Cancelled{})
 	r.do(port.RecordDecision{Project: proj, Item: u, Source: port.DecisionSourceUser, Question: "q", Choice: "c", By: by})
+
+	got := r.l.Decisions([]ids.ItemID{u, "missing"})
+	if len(got) != 3 || got[0].ID != res.Decision || !slices.Equal(got[0].RejectedIssues, []string{"i1"}) ||
+		got[1].Source != port.DecisionSourceSession || !slices.Equal(got[1].Options, []string{"a"}) || !got[2].At.IsZero() {
+		t.Errorf("decisions about %s = %+v, want its three in the order recorded, without a time", u, got)
+	}
+	if got := r.l.Decisions(nil); len(got) != 0 {
+		t.Errorf("decisions about no item = %+v, want none", got)
+	}
 }
 
 func TestPendings(t *testing.T) {

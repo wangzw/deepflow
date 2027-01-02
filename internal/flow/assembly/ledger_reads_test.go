@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -315,6 +316,68 @@ func TestLedgerReadsMapFields(t *testing.T) {
 		}
 	})
 
+	t.Run("Decisions", func(t *testing.T) {
+		type pageKey struct {
+			item   ids.ItemID
+			cursor string
+		}
+		corrected := "sqlite"
+		pages := map[pageKey]ledger.DecisionPage{
+			{"unit-1", ""}: {Next: "next-1", Decisions: []ledger.DecisionRecord{{
+				ID: "dec-1", Project: "proj-a", Item: "unit-1", Source: ledger.DecisionSourceSession, Question: "which store",
+				Options: []string{"sqlite", "postgres"}, Choice: "sqlite", Rationale: "one file", Undo: "migrate",
+				Basis: &ledger.Basis{Grant: "grant-1"}, RegisteredAt: readAt,
+				Corrections: []ledger.CorrectionRecord{{At: readAt.Add(time.Hour), Reason: "typo", Decision: &ledger.DecisionFix{Choice: &corrected}}},
+			}}},
+			{"unit-1", "next-1"}: {Decisions: []ledger.DecisionRecord{{
+				ID: "dec-2", Project: "proj-a", Item: "unit-1", Source: ledger.DecisionSourceUser, Question: "adopt r-2",
+				Choice: "reject", Basis: &ledger.Basis{Pending: "pend-1"}, RejectedIssues: []string{"r-2"}, RegisteredAt: readAt.Add(time.Minute),
+			}}},
+			{"task-1", ""}: {Decisions: []ledger.DecisionRecord{{
+				ID: "dec-3", Project: "proj-a", Item: "task-1", Source: ledger.DecisionSourceUser, Question: "split", Choice: "no",
+				RegisteredAt: readAt.Add(2 * time.Minute),
+			}}},
+		}
+		first, second := ledger.DecisionFilter{Item: "unit-1", Limit: 1000}, ledger.DecisionFilter{Item: "unit-1", Cursor: "next-1", Limit: 1000}
+		readCase[[]port.DecisionValue]{
+			script: func(f *ledgertest.Fake) {
+				f.DecisionsFunc = func(_ context.Context, _ *gorm.DB, in ledger.DecisionFilter) (ledger.DecisionPage, error) {
+					return pages[pageKey{in.Item, in.Cursor}], nil
+				}
+			},
+			read: func(ctx context.Context, l port.Ledger, tx *gorm.DB) ([]port.DecisionValue, error) {
+				return l.Decisions(ctx, tx, []ids.ItemID{"unit-1", "", "task-1", "unit-1", "unit-9"})
+			},
+			want: []port.DecisionValue{
+				{
+					ID: "dec-1", Project: "proj-a", Item: "unit-1", Source: port.DecisionSourceSession, Question: "which store",
+					Options: []string{"sqlite", "postgres"}, Choice: "sqlite", Rationale: "one file", Undo: "migrate",
+					Basis: &port.Basis{Grant: "grant-1"}, At: readAt,
+				},
+				{
+					ID: "dec-2", Project: "proj-a", Item: "unit-1", Source: port.DecisionSourceUser, Question: "adopt r-2",
+					Choice: "reject", Basis: &port.Basis{Pending: "pend-1"}, RejectedIssues: []string{"r-2"}, At: readAt.Add(time.Minute),
+				},
+				{
+					ID: "dec-3", Project: "proj-a", Item: "task-1", Source: port.DecisionSourceUser, Question: "split", Choice: "no",
+					At: readAt.Add(2 * time.Minute),
+				},
+			},
+			calls: []ledgertest.Call{
+				{Method: "Decisions", Args: []any{first}},
+				{Method: "Decisions", Args: []any{second}},
+				{Method: "Decisions", Args: []any{ledger.DecisionFilter{Item: "task-1", Limit: 1000}}},
+				{Method: "Decisions", Args: []any{ledger.DecisionFilter{Item: "unit-9", Limit: 1000}}},
+			},
+		}.run(t)
+
+		f := &ledgertest.Fake{}
+		got, err := NewLedger(nil, f).Decisions(tenantCtx(t), nil, []ids.ItemID{""})
+		if err != nil || len(got) != 0 || len(f.Calls()) != 0 {
+			t.Errorf("Decisions of the empty item = %v, %v with calls %+v, want none without a call", got, err, f.Calls())
+		}
+	})
+
 	t.Run("OriginTasks", func(t *testing.T) {
 		byRequirement := ledger.ItemFilter{Kinds: []ledger.ItemKind{ledger.ItemTask}, Requirement: "req-1", Limit: 1000}
 		byRequirementNext := byRequirement
@@ -600,6 +663,18 @@ func TestLedgerReadsNotFound(t *testing.T) {
 	}
 }
 
+// TestLedgerDecisionsUnknownSource checks that a decision whose source has no
+// port value fails the read, naming the value.
+func TestLedgerDecisionsUnknownSource(t *testing.T) {
+	f := &ledgertest.Fake{DecisionsFunc: func(context.Context, *gorm.DB, ledger.DecisionFilter) (ledger.DecisionPage, error) {
+		return ledger.DecisionPage{Decisions: []ledger.DecisionRecord{{ID: "dec-1", Project: "proj-a", Item: "unit-1", Source: "oracle"}}}, nil
+	}}
+	got, err := NewLedger(nil, f).Decisions(tenantCtx(t), nil, []ids.ItemID{"unit-1"})
+	if err == nil || got != nil || !strings.Contains(err.Error(), "oracle") || errors.Is(err, port.ErrInvalid) {
+		t.Errorf("Decisions = %v, %v, want an error naming the source and without a port class", got, err)
+	}
+}
+
 func TestLedgerChangesLimit(t *testing.T) {
 	for _, limit := range []int{0, 1001, -1} {
 		f := &ledgertest.Fake{ChangesFunc: func(context.Context, *gorm.DB, ledger.ChangeQuery) (ledger.ChangePage, error) {
@@ -662,6 +737,10 @@ func TestLedgerReadsNeedTenant(t *testing.T) {
 		}},
 		{"DecisionSubject", func(ctx context.Context, l port.Ledger) error {
 			_, _, err := l.DecisionSubject(ctx, nil, "dec-1")
+			return err
+		}},
+		{"Decisions", func(ctx context.Context, l port.Ledger) error {
+			_, err := l.Decisions(ctx, nil, []ids.ItemID{"unit-1"})
 			return err
 		}},
 		{"OriginTasks", func(ctx context.Context, l port.Ledger) error {

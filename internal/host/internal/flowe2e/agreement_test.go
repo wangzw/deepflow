@@ -3,6 +3,7 @@ package flowe2e_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -48,7 +49,7 @@ func TestLedgerAdapterAgreesWithModel(t *testing.T) {
 	for _, seq := range agreementSequences {
 		t.Run(seq.name, func(t *testing.T) {
 			t.Parallel()
-			runSequence(t, seq.steps, seq.gate)
+			runSequence(t, seq.steps, seq.gate, false)
 		})
 	}
 }
@@ -72,9 +73,10 @@ type side struct {
 	// items holds the items the sequence created, by Ref.
 	items map[string]ids.ItemID
 	// results holds the result of each write, by step name.
-	results map[string]port.WriteResult
-	apply   func(w port.LedgerWrite, now time.Time) (port.WriteResult, error)
-	values  func(units, tasks []ids.ItemID) ([]port.UnitValues, []port.TaskValues, error)
+	results   map[string]port.WriteResult
+	apply     func(w port.LedgerWrite, now time.Time) (port.WriteResult, error)
+	values    func(units, tasks []ids.ItemID) ([]port.UnitValues, []port.TaskValues, error)
+	decisions func(items []ids.ItemID) ([]port.DecisionValue, error)
 	// pendings reads the pending items about project P itself.
 	pendings func() ([]port.PendingValue, error)
 }
@@ -107,16 +109,35 @@ func realSide(t *testing.T, r rig) *side {
 		return u, tv, err
 	}
 	s.pendings = func() ([]port.PendingValue, error) { return l.ProjectPendings(ctx, nil, projectP) }
+	s.decisions = func(items []ids.ItemID) ([]port.DecisionValue, error) {
+		return l.Decisions(ctx, nil, items)
+	}
 	return s
 }
 
-// modelSide is a new abstract ledger.
+// modelSide is a new abstract ledger. The abstract ledger gives a decision
+// without its time, which its side takes from the change that recorded it.
 func modelSide(t *testing.T) *side {
 	m := ledgermodel.New()
 	s := newSide(t)
+	recordedAt := map[ids.DecisionID]time.Time{}
 	s.apply = func(w port.LedgerWrite, now time.Time) (port.WriteResult, error) {
-		res, _, err := m.Apply(w, now)
+		res, changes, err := m.Apply(w, now)
+		for _, c := range changes {
+			for _, r := range c.Records {
+				if c.Kind == port.LedgerChangeDecisionRecorded && r.Kind == port.RecordKindDecision {
+					recordedAt[ids.DecisionID(r.ID)] = c.At
+				}
+			}
+		}
 		return res, err
+	}
+	s.decisions = func(items []ids.ItemID) ([]port.DecisionValue, error) {
+		ds := m.Decisions(items)
+		for i := range ds {
+			ds[i].At = recordedAt[ds[i].ID]
+		}
+		return ds, nil
 	}
 	s.values = func(units, tasks []ids.ItemID) ([]port.UnitValues, []port.TaskValues, error) {
 		var snap core.Snapshot
@@ -185,9 +206,10 @@ func (s *side) names() map[string]string {
 
 // runSequence applies steps to a new real ledger and a new abstract ledger.
 // After every step it compares the items the step changed and, when gate is
-// nil or names the step, the values of every unit and task created so far
-// and the pending items about project P.
-func runSequence(t *testing.T, steps []step, gate []string) {
+// nil or names the step, the values of every unit and task created so far,
+// the pending items about project P and, when decisions is set, the
+// decisions about every item created so far, in any order.
+func runSequence(t *testing.T, steps []step, gate []string, decisions bool) {
 	for _, name := range gate {
 		if !slices.ContainsFunc(steps, func(st step) bool { return st.name == name }) {
 			t.Fatalf("the gate names %q, which is no step of the sequence", name)
@@ -230,6 +252,14 @@ func runSequence(t *testing.T, steps []step, gate []string) {
 			if r, m := inAnyOrder(reflect.ValueOf(rp)), inAnyOrder(reflect.ValueOf(mp)); !reflect.DeepEqual(r, m) {
 				t.Errorf("after step %s, the pending items about %s: real ledger %s, model %s", st.name, projectP, show(r), show(m))
 			}
+			if decisions {
+				refs := slices.Sorted(maps.Keys(real.items))
+				rd := inAnyOrder(reflect.ValueOf(symbolic(real.decisionsOf(refs), rn)))
+				md := inAnyOrder(reflect.ValueOf(symbolic(model.decisionsOf(refs), mn)))
+				if !reflect.DeepEqual(rd, md) {
+					t.Errorf("after step %s, decisions: real ledger %s, model %s", st.name, show(rd), show(md))
+				}
+			}
 		}
 		if t.Failed() {
 			t.FailNow()
@@ -265,6 +295,15 @@ func (s *side) valuesOf(units, tasks []string) ([]port.UnitValues, []port.TaskVa
 		s.t.Fatalf("reading the values of units %v and tasks %v: %v", units, tasks, err)
 	}
 	return u, tv
+}
+
+func (s *side) decisionsOf(refs []string) []port.DecisionValue {
+	s.t.Helper()
+	ds, err := s.decisions(itemIDs(s, refs))
+	if err != nil {
+		s.t.Fatalf("reading the decisions about %v: %v", refs, err)
+	}
+	return ds
 }
 
 func itemIDs(s *side, refs []string) []ids.ItemID {
