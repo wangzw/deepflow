@@ -25,13 +25,18 @@ env:
 
 jobs:
   scheduled:
-    name: scheduled-${{ matrix.suite }}
+    name: scheduled-${{ matrix.suite }}${{ matrix.part && format('-{0}', matrix.part) || '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, browser, deepcheck, ledgerdeep, flowagree]
+        suite: [integration, browser, ledgerdeep, flowagree]
+        include:
+          - suite: deepcheck
+            part: train
+          - suite: deepcheck
+            part: rest
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,13 +71,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go-cache.outputs.buildcache }}
-          key: go-build-scheduled-${{ matrix.suite }}-${{ runner.os }}-${{ github.sha }}
+          key: go-build-scheduled-${{ matrix.suite }}${{ matrix.part && format('-{0}', matrix.part) || '' }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
-            go-build-scheduled-${{ matrix.suite }}-${{ runner.os }}-
+            go-build-scheduled-${{ matrix.suite }}${{ matrix.part && format('-{0}', matrix.part) || '' }}-${{ runner.os }}-
             go-build-unit-tests-${{ runner.os }}-
 
       - name: Run the suite
-        run: make ci-scheduled TAG=${{ matrix.suite }}
+        run: make ci-scheduled TAG=${{ matrix.suite }} PART=${{ matrix.part }}
 
   scheduled-dist:
     name: scheduled-dist-${{ matrix.arch }}
