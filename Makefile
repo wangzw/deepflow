@@ -11,6 +11,10 @@ SCHEDULED_TAG_LIST := $(subst $(comma), ,$(SCHEDULED_TAGS))
 # TestExploreDeep, and train2 every other test of the package.
 SCHEDULED_PART_PKG := ./internal/train/core
 SCHEDULED_TRAIN1 := ^TestExploreDeep$$/^part1$$
+# The package whose browser tests ci-scheduled TAG=browser PART=real runs alone, only the tests named
+# SCHEDULED_REAL_RUN selects; PART=views runs the browser tests of the other packages.
+SCHEDULED_REAL_PKG := ./internal/dashboard
+SCHEDULED_REAL_RUN := ^TestBrowserReal
 # The tests of the tag traindeep that a run of one shard selects: the full tier and the tests that check its table.
 # SHARD and OF reach them as TRAIN_EXPLORE_SHARD=<SHARD>/<OF>.
 SCHEDULED_TRAINDEEP_RUN := ^(TestExploreFull|TestFullTierTable|TestExplorerFindsFullSeededFaults|TestExploreLimitedWallReachability)$$
@@ -166,15 +170,21 @@ ci-unit-shard: ## Run one shard of ci-unit-tests: SHARD=<1..OF> OF=<shards> [DRY
 	$(GO_ENV) go test $(GO_TEST_FLAGS) -race -count=1 $$pkgs
 
 # ci-scheduled runs the tests of the packages that have a _test.go file whose //go:build line names the tag.
-ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|traindeep|flowagree|flowbench> [PART=<train1|train2|rest>] [SHARD=<n> OF=<shards>, traindeep]
+ci-scheduled: ## Run the suite of one scheduled build tag: TAG=<integration|browser|deepcheck|ledgerdeep|traindeep|flowagree|flowbench> [PART=<train1|train2|rest, deepcheck; views|real, browser>] [SHARD=<n> OF=<shards>, traindeep]
 ifeq ($(and $(filter 1,$(words $(TAG))),$(filter $(SCHEDULED_TAG_LIST),$(TAG))),)
 	@echo "ci-scheduled: TAG must be one of $(SCHEDULED_TAG_LIST): got '$(TAG)'" >&2; exit 2
 endif
 ifneq ($(if $(SHARD),1),$(if $(OF),1))
 	@echo "ci-scheduled: SHARD and OF go together: got SHARD='$(SHARD)' OF='$(OF)'" >&2; exit 2
 endif
-ifneq ($(filter-out train1 train2 rest,$(PART)),)
-	@echo "ci-scheduled: PART must be train1, train2 or rest: got '$(PART)'" >&2; exit 2
+ifneq ($(filter-out train1 train2 rest views real,$(PART)),)
+	@echo "ci-scheduled: PART must be train1, train2, rest, views or real: got '$(PART)'" >&2; exit 2
+endif
+ifneq ($(and $(filter views real,$(PART)),$(filter-out browser,$(TAG))),)
+	@echo "ci-scheduled: PART $(PART) needs TAG=browser: got '$(TAG)'" >&2; exit 2
+endif
+ifneq ($(and $(filter train1 train2 rest,$(PART)),$(filter browser,$(TAG))),)
+	@echo "ci-scheduled: PART $(PART) is not for TAG=browser, which has views and real" >&2; exit 2
 endif
 	@pkgs=$$(find . -mindepth 1 \( -name '.*' -o -name '_*' -o -name testdata \) -prune -o -name '*_test.go' -print \
 	  | xargs -r grep -lE '^//go:build (.*[^!A-Za-z0-9_])?$(TAG)([^A-Za-z0-9_]|$$)' \
@@ -184,6 +194,8 @@ endif
 	  train1) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)'); sel='-run $(SCHEDULED_TRAIN1)';; \
 	  train2) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_PART_PKG)'); sel='-skip $(SCHEDULED_TRAIN1)';; \
 	  rest) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fxv '$(SCHEDULED_PART_PKG)');; \
+	  views) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fxv '$(SCHEDULED_REAL_PKG)');; \
+	  real) pkgs=$$(printf '%s\n' "$$pkgs" | grep -Fx '$(SCHEDULED_REAL_PKG)'); sel='-run $(SCHEDULED_REAL_RUN)';; \
 	esac; \
 	if [ -z "$$pkgs" ]; then \
 	  echo "ci-scheduled: no package has tests under the tag $(TAG)$(if $(PART), in part $(PART))"; \

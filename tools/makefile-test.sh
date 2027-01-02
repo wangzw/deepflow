@@ -154,6 +154,55 @@ if grep -q 'example.test/mk/plain' "$work/scheduled-run.out"; then
   fail "scheduled-run: a package without tests under the tag ran"
 fi
 
+# 6b. TAG=browser has two parts: real runs the tests named TestBrowserReal... of
+# ./internal/dashboard, views the browser tests of every other package.
+mkdir -p -- "$co/internal/dashboard" "$co/viewpkg"
+cat >"$co/internal/dashboard/dashboard.go" <<'EOF'
+package dashboard
+EOF
+cat >"$co/internal/dashboard/dashboard_test.go" <<'EOF'
+//go:build browser
+
+package dashboard
+
+import "testing"
+
+func TestBrowserRealA(t *testing.T) {}
+
+func TestBrowserOther(t *testing.T) {}
+EOF
+cat >"$co/viewpkg/viewpkg.go" <<'EOF'
+package viewpkg
+EOF
+cat >"$co/viewpkg/viewpkg_test.go" <<'EOF'
+//go:build browser
+
+package viewpkg
+
+import "testing"
+
+func TestBrowserViews(t *testing.T) {}
+EOF
+expect_ok scheduled-real '--- PASS: TestBrowserRealA' ci-scheduled TAG=browser PART=real GO_TEST_FLAGS=-v
+for name in TestBrowserOther TestBrowserViews; do
+  if grep -q -- "$name" "$work/scheduled-real.out"; then
+    fail "scheduled-real: $name ran"
+  fi
+done
+expect_ok scheduled-views '--- PASS: TestBrowserViews' ci-scheduled TAG=browser PART=views GO_TEST_FLAGS=-v
+for name in TestBrowserRealA TestBrowserOther example.test/mk/internal/dashboard; do
+  if grep -q -- "$name" "$work/scheduled-views.out"; then
+    fail "scheduled-views: $name ran"
+  fi
+done
+expect_ok scheduled-browser-whole '--- PASS: TestBrowserOther' ci-scheduled TAG=browser GO_TEST_FLAGS=-v
+expect_fail scheduled-views-tag 'ci-scheduled: PART views needs TAG=browser' ci-scheduled TAG=integration PART=views
+expect_fail scheduled-real-tag 'ci-scheduled: PART real needs TAG=browser' ci-scheduled TAG=deepcheck PART=real
+for part in train1 train2 rest; do
+  expect_fail "scheduled-browser-$part" "ci-scheduled: PART $part is not for TAG=browser" ci-scheduled TAG=browser PART=$part
+done
+expect_fail scheduled-part-unknown 'ci-scheduled: PART must be train1, train2, rest, views or real' ci-scheduled TAG=browser PART=all
+
 # 7. Every Go target runs its commands with TMPDIR and GOTMPDIR set to a directory under
 # .workflow/tmp/ of the checkout, whatever TMPDIR is outside; the directories are gone after
 # the target. The Go tools are stand-ins that record what they see.
