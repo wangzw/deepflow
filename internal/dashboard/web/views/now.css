@@ -314,6 +314,10 @@
   padding: 0 0 var(--space-2) var(--space-5);
 }
 
+.now-wait-holds :is(.now-html, p) {
+  display: inline;
+}
+
 .now-running::before {
   content: "";
   display: inline-block;

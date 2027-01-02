@@ -156,6 +156,14 @@ func TestNowUnitRowsAndDetail(t *testing.T) {
 			if want := map[string]string{"en": "User pause", "zh": "用户暂停"}[lang]; p.Text(held+" .now-wait-holds .tag") != want {
 				t.Errorf("hold tag = %q, want %q", p.Text(held+" .now-wait-holds .tag"), want)
 			}
+			if p.Count(held+" .now-wait-holds .now-html") != 1 {
+				t.Error("the held row does not show the hold's reason")
+			} else {
+				checkContains(t, "held row", p.Text(held+" .now-wait-holds .now-html"), "Paused until the signing key is rotated.")
+			}
+			if got := nowAttr(p, held+" .now-wait-holds time", "data-time"); got != "2027-01-01T08:20:00Z" {
+				t.Errorf("held row's time mark = %q, want the hold's since", got)
+			}
 
 			limit := nowRow("waiting", "52")
 			if p.Count(`.row-attention[data-key="unit.project-a.52"]`) != 1 {
@@ -174,8 +182,17 @@ func TestNowUnitRowsAndDetail(t *testing.T) {
 			}
 
 			hostile := nowRow("started", "45")
-			if got := p.Text(hostile + " .now-unit-title"); got != "#45 Keep the <session> & cookies on refresh" {
-				t.Errorf("hostile title = %q, want it as text", got)
+			const title = "Keep the <session> & cookies on refresh"
+			if got := p.Text(hostile + " .now-expander"); got != title {
+				t.Errorf("hostile title button = %q, want the title alone as text", got)
+			}
+			if got := nowAttr(p, hostile+" .now-unit-title", "title"); got != title {
+				t.Errorf("title attribute = %q, want the whole title", got)
+			}
+			if p.Count(hostile+" .now-expander + a[href] + .pill") != 1 {
+				t.Error("the title button is not followed by the issue link and the status pill")
+			} else if got := p.Text(hostile + " .now-expander + a"); got != "#45" {
+				t.Errorf("issue link = %q, want #45", got)
 			}
 			if p.Count(`[data-key="now-started"] session`) != 0 {
 				t.Error("a title became an element")

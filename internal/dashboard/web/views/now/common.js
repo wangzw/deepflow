@@ -2,9 +2,9 @@
 // insertServerHTML. UI state lives in ctx.ui under "now.open.<row key>" and
 // "now.more.<list>"; a panel's signature must include what it reads there.
 //
-// Exports: nowPanel, panelRoot, timeMark, refNode, itemLabel, sessionLabel,
-// objectLabel, projectTag, icon, pill, isOpen, expander, shown, paged,
-// talkButton, serverHTML, columns.
+// Exports: nowPanel, panelRoot, timeMark, refNode, issueRef, itemLabel,
+// sessionLabel, objectLabel, projectTag, icon, pill, isOpen, expander, shown,
+// paged, talkButton, serverHTML, columns.
 
 import { ATTR, CLASS, signature } from "../../lib/contract.js";
 import { el, insertServerHTML, svg } from "../../lib/dom.js";
@@ -92,19 +92,29 @@ function linkKey(scope, item) {
 }
 
 /**
- * An item label or unit: its issue as {@link refNode} (`#<id>` without an
- * issue), then its title as text. `scope` names where the label sits, so
- * that its link's focus key is unique on the page.
+ * The issue of an item label or unit as {@link refNode}, or `#<id>` as text
+ * without an issue. `scope` names where it sits, so that its link's focus
+ * key is unique on the page.
+ *
+ * @param {{id: string, project: string, issue: {text: string, url: string}|null}} item
+ * @param {string} scope
+ * @returns {HTMLElement|string}
+ */
+export function issueRef(item, scope) {
+  return item.issue === null
+    ? `#${item.id}`
+    : refNode({ text: item.issue.text === "" ? `#${item.id}` : item.issue.text, url: item.issue.url }, linkKey(scope, item));
+}
+
+/**
+ * An item label or unit: its {@link issueRef}, then its title as text.
  *
  * @param {{id: string, project: string, issue: {text: string, url: string}|null, title: string}} item
- * @param {string} scope
+ * @param {string} scope As for {@link issueRef}.
  * @returns {HTMLElement}
  */
 export function itemLabel(item, scope) {
-  const number = item.issue === null
-    ? `#${item.id}`
-    : refNode({ text: item.issue.text === "" ? `#${item.id}` : item.issue.text, url: item.issue.url }, linkKey(scope, item));
-  return el("span", { class: "now-item" }, number, item.title === "" ? null : [" ", item.title]);
+  return el("span", { class: "now-item" }, issueRef(item, scope), item.title === "" ? null : [" ", item.title]);
 }
 
 /**

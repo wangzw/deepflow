@@ -6,7 +6,7 @@
 import { ATTR, CLASS } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
 import {
-  expander, isOpen, nowPanel, paged, panelRoot, pill, projectTag, shown, talkButton, timeMark,
+  expander, isOpen, issueRef, nowPanel, paged, panelRoot, pill, projectTag, serverHTML, shown, talkButton, timeMark,
 } from "./common.js";
 import { itemText, partitionUnits, projectName, projectTagsShown, waitText } from "./model.js";
 import { messages as detailMessages, unitDetail } from "./unit-detail.js";
@@ -37,9 +37,12 @@ function reworkPill(ctx, u) {
 }
 
 function holdMarks(ctx, u) {
-  const marks = u.holds.map((h) => h.kind === "iteration-limit"
-    ? pill(term(ctx, HOLD_KINDS, h.kind), { tone: "warn" })
-    : el("span", { class: CLASS.tag }, term(ctx, HOLD_KINDS, h.kind)));
+  const marks = u.holds.map((h) => [
+    h.kind === "iteration-limit"
+      ? pill(term(ctx, HOLD_KINDS, h.kind), { tone: "warn" })
+      : el("span", { class: CLASS.tag }, term(ctx, HOLD_KINDS, h.kind)),
+    " ", serverHTML(h.reason_html), " ", timeMark(ctx, h.since, "since"), " ",
+  ]);
   if (u.attention.includes("iteration-limit") && !u.holds.some((h) => h.kind === "iteration-limit")) {
     marks.push(pill(term(ctx, HOLD_KINDS, "iteration-limit"), { tone: "warn" }));
   }
@@ -79,7 +82,7 @@ function waitingDetail(ctx, u) {
   }
   const holds = holdMarks(ctx, u);
   if (holds.length > 0) {
-    parts.push(el("span", { class: "now-wait-holds" }, holds));
+    parts.push(el("div", { class: "now-wait-holds" }, holds));
   }
   return parts.length === 0 ? null : el("div", { class: "now-wait" }, parts);
 }
@@ -91,7 +94,8 @@ function unitRow(ctx, state, u, waiting) {
   const warnStatus = u.status === "boarding-problem" || u.attention.includes("boarding-problem");
   return el("div", { class: [CLASS.row, "now-unit", attention ? CLASS.rowAttention : null], [ATTR.key]: key },
     el("div", { class: "now-unit-head" },
-      expander(ctx, key, el("span", { class: "now-unit-title" }, itemText(u))),
+      expander(ctx, key, el("span", { class: "now-unit-title", title: u.title }, u.title)),
+      issueRef(u, key),
       pill(term(ctx, UNIT_STATUSES, u.status), { tone: warnStatus ? "warn" : null, stage: u.stage }),
       waiting ? null : reworkPill(ctx, u),
       u.running ? el("span", { class: "now-running" }, ctx.t("Session running")) : null,
