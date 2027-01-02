@@ -309,13 +309,16 @@ func (r *propsRig) enter(e propsEntry) {
 }
 
 // choose clicks the element matching selector unless its attribute attr is
-// already chosen, and waits until it is.
+// already chosen, and waits until it is. The element is scrolled to the
+// middle of the window first: the click lands where the element shows, and
+// the sticky header covers an element the page has scrolled under it.
 func (r *propsRig) choose(selector, attr, chosen string) {
 	r.t.Helper()
 	if r.s.Count(selector) == 0 {
 		r.t.Fatalf("%s, %s: no element matches %s", r.lang, r.at, selector)
 	}
 	if r.s.Attr(selector, attr) != chosen {
+		r.s.Eval(fmt.Sprintf(`void document.querySelector(%s).scrollIntoView({ block: "center" })`, jsString(selector)), nil)
 		r.s.Click(selector)
 		r.s.Wait(fmt.Sprintf(`document.querySelector(%s)?.getAttribute(%s) === %s`, jsString(selector), jsString(attr), jsString(chosen)))
 	}

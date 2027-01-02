@@ -48,7 +48,7 @@ function statusTag(ctx, status) {
 function cells(ctx, label, status, usage, units) {
   const sum = tokenSum(usage.tokens);
   return [
-    el("td", null, refLink(label.issue)),
+    el("td", null, refLink(label.issue, `usage.issue.${label.kind}.${label.id}`)),
     el("td", null, statusTag(ctx, status)),
     el("td", null, el("span", { title: ctx.fmt.number(sum) }, ctx.fmt.tokens(sum))),
     el("td", null, ctx.fmt.cost(usage.cost_micro_usd)),

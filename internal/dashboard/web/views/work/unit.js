@@ -2,8 +2,8 @@
 // layout. The open state of a card is the UI key `work.open` (an array of unit
 // ids), so a rebuilt panel keeps it.
 
-import { el, insertServerHTML } from "../../lib/dom.js";
-import { itemText, messages as commonMessages, projectName, refLink, sessionText, vocab, waitNode } from "./common.js";
+import { el } from "../../lib/dom.js";
+import { itemText, messages as commonMessages, projectName, reasonHTML, refLink, sessionText, vocab, waitNode } from "./common.js";
 
 export const styles = ["views/work/unit.css"];
 
@@ -46,17 +46,17 @@ function dependency(ctx, dep) {
     el("span", { class: "work-met" }, el("span", { "aria-hidden": "true" }, dep.met ? "✓ " : "✗ "), ctx.t(dep.met ? "Met" : "Not met")));
 }
 
-function hold(ctx, h) {
+function hold(ctx, h, key) {
   return el("li", { class: "work-hold" },
     el("span", { class: ["pill", h.kind === "iteration-limit" && "pill-warn"] }, vocab(ctx, "hold", h.kind)),
     h.by_user ? el("span", { class: "tag" }, ctx.t("Set by the user")) : null,
     " ", ctx.time(el("span", { class: "work-time" }), h.since, "since"),
-    insertServerHTML(el("div", { class: "work-reason" }), h.reason_html));
+    reasonHTML(h.reason_html, key));
 }
 
-function question(ctx, q) {
+function question(ctx, q, key) {
   return el("li", { class: "work-question" },
-    insertServerHTML(el("div", { class: "work-reason" }), q.html),
+    reasonHTML(q.html, key),
     el("span", { class: "work-meta" },
       q.by === null ? null : [ctx.t("Asked by {who}", { who: sessionText(ctx, q.by) }), " "],
       ctx.time(el("span", { class: "work-time" }), q.asked_at, "ago")));
@@ -76,17 +76,17 @@ function detail(ctx, unit) {
   const items = unit.work_items;
   const tokens = unit.tokens;
   const rows = [
-    field(ctx, "Task", refLink(unit.task.issue, itemText(unit.task))),
+    field(ctx, "Task", refLink(unit.task.issue, itemText(unit.task), undefined, `unit:${unit.id}:task`)),
     unit.demand === null ? null : field(ctx, "Demand", unit.demand.title),
-    unit.issue === null ? null : field(ctx, "Issue", refLink(unit.issue, itemText(unit))),
+    unit.issue === null ? null : field(ctx, "Issue", refLink(unit.issue, itemText(unit), undefined, `unit:${unit.id}:detail-issue`)),
     field(ctx, "Priority", vocab(ctx, "priority", unit.priority)),
     field(ctx, "Work items", el("span", { class: "work-items" },
       items.total > 0 ? el("progress", { class: "progress", value: items.done, max: items.total }) : null,
       ctx.t("{done} / {total}", { done: items.done, total: items.total }))),
     unit.waiting === null ? null : field(ctx, "Waiting", waiting(ctx, unit.waiting)),
     unit.dependencies.length === 0 ? null : field(ctx, "Dependencies", list("work-deps-list", unit.dependencies, (d) => dependency(ctx, d))),
-    unit.holds.length === 0 ? null : field(ctx, "Holds", list("work-holds", unit.holds, (h) => hold(ctx, h))),
-    unit.questions.length === 0 ? null : field(ctx, "Questions", list("work-questions", unit.questions, (q) => question(ctx, q))),
+    unit.holds.length === 0 ? null : field(ctx, "Holds", list("work-holds", unit.holds, (h, i) => hold(ctx, h, `unit:${unit.id}:hold:${i}`))),
+    unit.questions.length === 0 ? null : field(ctx, "Questions", list("work-questions", unit.questions, (q, i) => question(ctx, q, `unit:${unit.id}:question:${i}`))),
     unit.blocks.length === 0 ? null : field(ctx, "Blocks", list("work-blocks", unit.blocks, (b) => el("li", { class: "work-blocked" }, itemText(b)))),
     tokens === null ? null : field(ctx, "Tokens", el("ul", { class: "work-tokens" },
       [["Input", tokens.input], ["Output", tokens.output], ["Cache read", tokens.cache_read], ["Cache write", tokens.cache_write]]

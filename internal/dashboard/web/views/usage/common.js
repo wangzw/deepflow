@@ -1,6 +1,7 @@
 // Helpers the panels of the usage view share: category names, the measures,
 // percentages and links to the code hosting platform.
 
+import { ATTR } from "../../lib/contract.js";
 import { el } from "../../lib/dom.js";
 
 /** English names of the usage categories, in the block's order. */
@@ -78,12 +79,14 @@ export function percent(ctx, fraction) {
 
 /**
  * Returns a link to a platform object when its URL is absolute http or https,
- * its text otherwise, and nothing when there is no reference.
+ * its text otherwise, and nothing when there is no reference. `focusKey` is
+ * the link's `data-focus-key`.
  *
  * @param {{text: string, url: string}|null} ref
+ * @param {string} focusKey
  * @returns {HTMLElement|string|null}
  */
-export function refLink(ref) {
+export function refLink(ref, focusKey) {
   if (ref === null) {
     return null;
   }
@@ -94,21 +97,22 @@ export function refLink(ref) {
     url = null;
   }
   return url !== null && LINK_PROTOCOLS.has(url.protocol)
-    ? el("a", { href: url.href, rel: "noopener noreferrer" }, ref.text)
+    ? el("a", { href: url.href, rel: "noopener noreferrer", [ATTR.focusKey]: focusKey }, ref.text)
     : ref.text;
 }
 
 /**
  * Returns the table in a box that scrolls sideways when the container is
  * narrower than the table; it takes the keyboard focus so the scrolling
- * works without a mouse.
+ * works without a mouse. Its focus key `usage.scroll.<label>` comes from the
+ * name, so each box on the page needs its own name.
  *
  * @param {HTMLElement} table
  * @param {string} label The name of the region.
  * @returns {HTMLElement}
  */
 export function scrollBox(table, label) {
-  return el("div", { class: "usage-scroll", role: "region", tabindex: "0", "aria-label": label }, table);
+  return el("div", { class: "usage-scroll", role: "region", tabindex: "0", "aria-label": label, [ATTR.focusKey]: `usage.scroll.${label}` }, table);
 }
 
 /**

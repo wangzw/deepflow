@@ -4,8 +4,8 @@
 // projects blocks and the stream project; it reads no `state.now`.
 
 import { signature } from "../../lib/contract.js";
-import { el, insertServerHTML } from "../../lib/dom.js";
-import { itemText, messages as commonMessages, projectName, refLink, showProject, vocab, waitNode } from "./common.js";
+import { el } from "../../lib/dom.js";
+import { itemText, messages as commonMessages, projectName, reasonHTML, refLink, showProject, vocab, waitNode } from "./common.js";
 
 export const styles = ["views/work/train.css"];
 
@@ -62,9 +62,9 @@ function blocker(ctx, b, scope) {
     el("span", { class: "work-train-unit" }, el("span", { class: "work-blocked-by" }, ctx.t("Blocked by"), " "), unitLine(b.unit, `${scope}:blocker`)),
     ctx.time(el("span", { class: "work-time" }), b.since, "since"),
     el("span", { class: "work-segments-waiting" }, ctx.t("Segments waiting: {n}", { n: b.segments_waiting })),
-    el("ul", { class: "work-holds" }, b.holds.map((h) => el("li", { class: "work-hold" },
+    el("ul", { class: "work-holds" }, b.holds.map((h, i) => el("li", { class: "work-hold" },
       el("span", { class: "pill pill-warn" }, vocab(ctx, "hold", h.kind)),
-      insertServerHTML(el("div", { class: "work-reason" }), h.reason_html)))));
+      reasonHTML(h.reason_html, `${scope}:blocker:${b.unit.id}:hold:${i}`)))));
 }
 
 function stateText(ctx, project, branch) {

@@ -1,7 +1,8 @@
 // Helpers the parts of the work view share: the texts of the closed
-// vocabularies, object and unit texts, links, ordering and the project tag rule.
+// vocabularies, object and unit texts, links, server HTML, ordering and the
+// project tag rule.
 
-import { el } from "../../lib/dom.js";
+import { el, insertServerHTML } from "../../lib/dom.js";
 
 /** Stages in column order. */
 export const STAGES = Object.freeze(["queued", "in-progress", "in-review", "ready", "done"]);
@@ -154,6 +155,21 @@ export function refLink(ref, text, cls, focusKey) {
   return href === null
     ? el("span", { class: cls }, text)
     : el("a", { class: cls, href, rel: "noopener noreferrer", "data-focus-key": focusKey }, text);
+}
+
+/**
+ * A `div` of class `work-reason` holding server HTML through
+ * insertServerHTML. Its links get the focus keys `<key>:link:<n>`, so `key`
+ * must be unique on the page.
+ *
+ * @param {string} html
+ * @param {string} key
+ * @returns {HTMLElement}
+ */
+export function reasonHTML(html, key) {
+  const box = insertServerHTML(el("div", { class: "work-reason" }), html);
+  box.querySelectorAll("a").forEach((a, i) => a.setAttribute("data-focus-key", `${key}:link:${i}`));
+  return box;
 }
 
 /**
