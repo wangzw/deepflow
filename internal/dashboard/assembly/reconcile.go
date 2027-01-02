@@ -2,6 +2,8 @@ package assembly
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strconv"
 	"time"
@@ -12,6 +14,10 @@ import (
 	"github.com/wangzw/deepflow/internal/dashboard"
 	"github.com/wangzw/deepflow/internal/reconcile"
 )
+
+// reconcileWindow is the most record changes one read of the recent anomalies
+// takes.
+const reconcileWindow = 1000
 
 // reconcileReads is what the adapters read of reconcile.
 type reconcileReads interface {
@@ -84,16 +90,48 @@ var (
 
 func reconcileFailure(op string, err error) error { return failure("reconcile", op, err) }
 
+// reconcileObject converts o. A sandbox loses its identifier; a project
+// object without one takes its project, by which labels find the name.
 func reconcileObject(o reconcile.Object) (dashboard.ObjectRef, error) {
 	kind, ok := reconcileObjectKinds[o.Kind]
 	if !ok {
 		return dashboard.ObjectRef{}, reconcileUnmapped("object kind")
 	}
 	ref := dashboard.ObjectRef{Kind: kind, ID: o.ID, Project: o.Project}
-	if kind == dashboard.ObjectSandbox {
+	switch {
+	case kind == dashboard.ObjectSandbox:
 		ref.ID = ""
+	case kind == dashboard.ObjectProject && ref.ID == "":
+		ref.ID = string(o.Project)
 	}
 	return ref, nil
+}
+
+// anomalyKey is key as the page gets it: an argument that is a sandbox is
+// replaced by a digest of it, the same for the same sandbox and different for
+// different ones, so the key stays unique without naming the sandbox.
+func anomalyKey(key reconcile.CauseKey, affected []reconcile.Affected) string {
+	if !sandboxArgument(key, affected) {
+		return string(key)
+	}
+	sum := sha256.Sum256([]byte(key.Argument()))
+	return key.Name() + ":" + hex.EncodeToString(sum[:16])
+}
+
+// sandboxArgument reports whether key's argument is a sandbox: key is
+// reconcile's key of an unrecorded sandbox, or its argument is the identifier
+// of an affected sandbox.
+func sandboxArgument(key reconcile.CauseKey, affected []reconcile.Affected) bool {
+	arg := key.Argument()
+	if arg == "" {
+		return false
+	}
+	if k, err := reconcile.SandboxUnrecordedKey(ids.SandboxID(arg)); err == nil && k == key {
+		return true
+	}
+	return slices.ContainsFunc(affected, func(af reconcile.Affected) bool {
+		return af.Object.Kind == reconcile.ObjectSandbox && af.Object.ID == arg
+	})
 }
 
 func timePtr(t time.Time) *time.Time {
@@ -141,17 +179,21 @@ func waitParts(f reconcile.WaitFact) (reconcileWait, error) {
 	return w, nil
 }
 
-// endParts converts the end of a chain of waits. Its class must be the one
-// its kind belongs to.
+// endParts converts the end of a chain of waits. A kind that the table does
+// not know, or a class that is not the one its kind belongs to, becomes
+// WaitOther with a detail that names the kind or the class only.
 func endParts(e reconcile.End) (reconcileWait, error) {
+	w := reconcileWait{since: timePtr(e.Since)}
 	kind, ok := reconcileEndKinds[e.Kind]
-	if !ok {
-		return reconcileWait{}, reconcileUnmapped("end kind")
+	switch {
+	case !ok:
+		w.kind, w.detail = dashboard.WaitOther, "end kind "+e.Kind.String()
+		return w, nil
+	case e.Class != e.Kind.Class():
+		w.kind, w.detail = dashboard.WaitOther, "end class "+e.Class.String()
+		return w, nil
 	}
-	if !e.Class.Valid() || e.Class != e.Kind.Class() {
-		return reconcileWait{}, reconcileUnmapped("end class")
-	}
-	w := reconcileWait{kind: kind, since: timePtr(e.Since)}
+	w.kind = kind
 	switch {
 	case e.Kind == reconcile.EndUserAnswer:
 		if e.Pending != "" {
@@ -205,7 +247,7 @@ func (a reconcileAnomalies) CurrentAnomalies(ctx context.Context, tx *gorm.DB) (
 			return dashboard.AnomalyFacts{}, reconcileUnmapped("source")
 		}
 		fact := dashboard.AnomalyFact{
-			Key: string(an.Key), Source: source, StopsDispatch: an.StopsDispatch, Since: an.Since,
+			Key: anomalyKey(an.Key, an.Affected), Source: source, StopsDispatch: an.StopsDispatch, Since: an.Since,
 			Affected: make([]dashboard.AffectedFact, 0, len(an.Affected)),
 		}
 		if an.Known != nil {
@@ -240,7 +282,7 @@ func newRecentAnomalies(r reconcileReads) dashboard.RecentAnomaliesPort {
 // RecentAnomalies returns the newest appearances and clearings of anomalies.
 // Positions advance by one per change, so the newest n changes lie after
 // position last-n; the window doubles until enough changes of the project
-// are found or it reaches the first position.
+// are found, it reaches the first position or it holds 1,000 changes.
 func (a reconcileRecent) RecentAnomalies(ctx context.Context, tx *gorm.DB, project ids.ProjectID, limit int) ([]dashboard.AnomalyEventFact, error) {
 	if limit <= 0 {
 		return nil, nil
@@ -249,13 +291,13 @@ func (a reconcileRecent) RecentAnomalies(ctx context.Context, tx *gorm.DB, proje
 	if err != nil {
 		return nil, reconcileFailure("read last position", err)
 	}
-	window := uint64(limit)
+	window := min(uint64(limit), reconcileWindow)
 	for {
 		var after reconcile.Position
 		if uint64(last) > window {
 			after = last - reconcile.Position(window)
 		}
-		got, err := a.reads.RecordsSince(ctx, tx, after, int(min(window, uint64(1<<31-1))))
+		got, err := a.reads.RecordsSince(ctx, tx, after, int(min(window, reconcileWindow)))
 		if err != nil {
 			return nil, reconcileFailure("read records", err)
 		}
@@ -263,15 +305,16 @@ func (a reconcileRecent) RecentAnomalies(ctx context.Context, tx *gorm.DB, proje
 		if err != nil {
 			return nil, err
 		}
-		if len(events) >= limit || after == 0 {
+		if len(events) >= limit || after == 0 || window >= reconcileWindow {
 			return events[:min(limit, len(events))], nil
 		}
-		window *= 2
+		window = min(window*2, reconcileWindow)
 	}
 }
 
 // anomalyEvents converts the changes, oldest first, to the events of project,
-// newest first.
+// newest first. First is the first affected object of the project the event
+// is filed under, of any project when it is filed under none.
 func anomalyEvents(changes []reconcile.RecordChange, project ids.ProjectID) ([]dashboard.AnomalyEventFact, error) {
 	events := make([]dashboard.AnomalyEventFact, 0, len(changes))
 	for _, c := range changes {
@@ -279,7 +322,9 @@ func anomalyEvents(changes []reconcile.RecordChange, project ids.ProjectID) ([]d
 		if !ok {
 			continue
 		}
-		fact := dashboard.AnomalyEventFact{ID: strconv.FormatUint(uint64(c.Pos), 10), Key: string(c.Record.Key), Project: eventProject}
+		fact := dashboard.AnomalyEventFact{
+			ID: strconv.FormatUint(uint64(c.Pos), 10), Key: anomalyKey(c.Record.Key, c.Record.Affected), Project: eventProject,
+		}
 		switch c.Kind {
 		case reconcile.RecordAppeared:
 			fact.Kind, fact.At = dashboard.RecentAnomalyAppeared, c.Record.AppearedAt
@@ -291,8 +336,10 @@ func anomalyEvents(changes []reconcile.RecordChange, project ids.ProjectID) ([]d
 		default:
 			return nil, reconcileUnmapped("change kind")
 		}
-		if len(c.Record.Affected) > 0 {
-			first, err := reconcileObject(c.Record.Affected[0].Object)
+		if i := slices.IndexFunc(c.Record.Affected, func(af reconcile.Affected) bool {
+			return eventProject == "" || af.Object.Project == eventProject
+		}); i >= 0 {
+			first, err := reconcileObject(c.Record.Affected[i].Object)
 			if err != nil {
 				return nil, err
 			}
@@ -305,9 +352,11 @@ func anomalyEvents(changes []reconcile.RecordChange, project ids.ProjectID) ([]d
 }
 
 // recordProject reports whether an anomaly counts for project, and the project
-// the event is filed under: project itself when given, otherwise the first
-// project among the affected objects. An anomaly with no project at all counts
-// for every project.
+// the event is filed under. With project given, the anomaly counts when one of
+// its affected objects belongs to project and is filed under project; with
+// project empty, it counts and is filed under the first project among its
+// affected objects. An anomaly none of whose objects has a project counts for
+// every project and is filed under none.
 func recordProject(r reconcile.Record, project ids.ProjectID) (ids.ProjectID, bool) {
 	var first ids.ProjectID
 	for _, af := range r.Affected {
