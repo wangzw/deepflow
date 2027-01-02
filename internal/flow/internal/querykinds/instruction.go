@@ -40,6 +40,7 @@ func instructionKind() querykind.Kind {
 			setFilter("deleted", "deleted_at", "whether the instruction was deleted"),
 		},
 		key:   []keyColumn{textKey("project_id"), intKey("no")},
+		ownID: "id",
 		keyOf: func(r directiveRow) []string { return projectNumber(r.Project, r.No) },
 		summary: func(r directiveRow) (string, string, time.Time) {
 			status := "added"

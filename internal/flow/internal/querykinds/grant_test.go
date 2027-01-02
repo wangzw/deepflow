@@ -63,6 +63,16 @@ func TestGrantKind(t *testing.T) {
 	if err != nil || rec["grant"] != "" || rec["words"] != "old grant" {
 		t.Errorf("p3:1: got %#v, %v; want the grant stored before identifiers", rec, err)
 	}
-	wantNotFound(t, f, f.ctxA, k, "p1:3", "p1", "p1:01", "g-1")
-	wantNotFound(t, f, f.ctxB, k, "p2:1")
+	for own, id := range map[string]string{"g-1": "p1:1", "g-2": "p1:2", "g-3": "p2:1"} {
+		got, getErr := f.get(t, f.ctxA, k, own)
+		if getErr != nil || got["id"] != id || got["grant"] != own {
+			t.Errorf("Get %q: got %#v, %v; want the grant listed as %s", own, got, getErr, id)
+		}
+	}
+	rec, err = f.get(t, f.ctxB, k, "g-1")
+	if err != nil || rec["id"] != "p1:1" || rec["words"] != "other tenant" {
+		t.Errorf("Get g-1 in tenant B: got %#v, %v; want tenant B's own grant", rec, err)
+	}
+	wantNotFound(t, f, f.ctxA, k, "p1:3", "p1", "p1:01", "g-4", "")
+	wantNotFound(t, f, f.ctxB, k, "p2:1", "g-2")
 }

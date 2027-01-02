@@ -37,7 +37,11 @@ type table[R any] struct {
 	// ':'.
 	key []keyColumn
 	// keyOf returns the values of row's key, an integer in decimal.
-	keyOf   func(row R) []string
+	keyOf func(row R) []string
+	// ownID, when set, is a column of the main table that holds the row's
+	// own identifier, unique in the tenant while not empty: Get accepts it
+	// besides the identifier made of the key.
+	ownID   string
 	summary func(row R) (title, status string, at time.Time)
 	// record returns row's record without the field id, which the table adds.
 	record func(row R) querykind.Record
@@ -137,17 +141,21 @@ func (t table[R]) List(ctx context.Context, tx *gorm.DB, req querykind.ListReque
 }
 
 func (t table[R]) Get(ctx context.Context, tx *gorm.DB, id string) (querykind.Record, error) {
-	values, ok := t.keyValues(strings.SplitN(id, ":", len(t.key)))
-	if !ok {
-		return nil, querykind.ErrNotFound
-	}
 	db, err := scoped(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	q := t.from(db)
-	for i, c := range t.key {
-		q = q.Where(c.name+" = ?", values[i])
+	if t.ownID != "" && id != "" && !strings.Contains(id, ":") {
+		q = q.Where(t.ownID+" = ?", id)
+	} else {
+		values, ok := t.keyValues(strings.SplitN(id, ":", len(t.key)))
+		if !ok {
+			return nil, querykind.ErrNotFound
+		}
+		for i, c := range t.key {
+			q = q.Where(c.name+" = ?", values[i])
+		}
 	}
 	var rows []R
 	if err = q.Limit(1).Find(&rows).Error; err != nil {

@@ -46,6 +46,16 @@ func TestInstructionKind(t *testing.T) {
 		"control": "c-1", "added_at": "2027-01-01T00:01:00Z", "deleted_at": "2027-01-01T01:00:00Z",
 		"delete_control": "c-d",
 	})
-	wantNotFound(t, f, f.ctxA, k, "p1:3", "p3:1", "i-1")
-	wantNotFound(t, f, f.ctxB, k, "p1:2")
+	for own, id := range map[string]string{"i-1": "p1:1", "i-2": "p1:2", "i-3": "p2:1"} {
+		got, getErr := f.get(t, f.ctxA, k, own)
+		if getErr != nil || got["id"] != id || got["instruction"] != own {
+			t.Errorf("Get %q: got %#v, %v; want the instruction listed as %s", own, got, getErr, id)
+		}
+	}
+	rec, err := f.get(t, f.ctxB, k, "i-1")
+	if err != nil || rec["id"] != "p1:1" || rec["words"] != "other tenant" {
+		t.Errorf("Get i-1 in tenant B: got %#v, %v; want tenant B's own instruction", rec, err)
+	}
+	wantNotFound(t, f, f.ctxA, k, "p1:3", "p3:1", "i-4", "")
+	wantNotFound(t, f, f.ctxB, k, "p1:2", "i-2")
 }

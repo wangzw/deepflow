@@ -52,6 +52,7 @@ func grantKind() querykind.Kind {
 			textFilter("source", "source", "whether the user granted it or it answers a pending item", []string{"user", "pending"}),
 		},
 		key:   []keyColumn{textKey("project_id"), intKey("no")},
+		ownID: "id",
 		keyOf: func(r grantRow) []string { return projectNumber(r.Project, r.No) },
 		summary: func(r grantRow) (string, string, time.Time) {
 			status := "granted"
