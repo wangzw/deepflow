@@ -8,6 +8,7 @@ import (
 	"github.com/vislake/speed/pkg/sandbox"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
+	"github.com/wangzw/deepflow/internal/exec"
 )
 
 // Destroy implements exec.Sandboxes. The record is destroyed and its unfinished commands ended in
@@ -37,6 +38,18 @@ func (s *Service) Destroy(ctx context.Context, id ids.SandboxID) error {
 		s.forget(ctx, id, b)
 	}
 	return first
+}
+
+// DestroyDedicated implements exec.Sandboxes.
+func (s *Service) DestroyDedicated(ctx context.Context, project ids.ProjectID) error {
+	rec, err := s.resolve(ctx, exec.DedicatedOf(project))
+	if errors.Is(err, exec.ErrNoSuchSandbox) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.Destroy(ctx, rec.ID)
 }
 
 // markDestroyed records the sandbox destroyed at at, unless it already is, and ends its unfinished

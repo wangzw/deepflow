@@ -35,13 +35,14 @@ func TestTenantRequired(t *testing.T) {
 	r := h.request("key-2")
 	calls := func(ctx context.Context) map[string]func() error {
 		return map[string]func() error{
-			"Create":        func() error { _, err := h.svc.Create(ctx, r); return err },
-			"Resume":        func() error { return h.svc.Resume(ctx, exec.ByID(rec.ID)) },
-			"Suspend":       func() error { return h.svc.Suspend(ctx, exec.ByID(rec.ID)) },
-			"Destroy":       func() error { return h.svc.Destroy(ctx, rec.ID) },
-			"List":          func() error { _, err := h.svc.List(ctx, exec.ListQuery{}); return err },
-			"EnsureRunning": func() error { return h.svc.EnsureRunning(ctx, rec.ID) },
-			"Observe":       func() error { return h.svc.Observe(ctx, rec.ID) },
+			"Create":           func() error { _, err := h.svc.Create(ctx, r); return err },
+			"Resume":           func() error { return h.svc.Resume(ctx, exec.ByID(rec.ID)) },
+			"Suspend":          func() error { return h.svc.Suspend(ctx, exec.ByID(rec.ID)) },
+			"Destroy":          func() error { return h.svc.Destroy(ctx, rec.ID) },
+			"DestroyDedicated": func() error { return h.svc.DestroyDedicated(ctx, rec.Project) },
+			"List":             func() error { _, err := h.svc.List(ctx, exec.ListQuery{}); return err },
+			"EnsureRunning":    func() error { return h.svc.EnsureRunning(ctx, rec.ID) },
+			"Observe":          func() error { return h.svc.Observe(ctx, rec.ID) },
 		}
 	}
 
@@ -58,7 +59,7 @@ func TestTenantRequired(t *testing.T) {
 
 	other := h.enter("tenant-b")
 	for name, call := range calls(other) {
-		if name == "Create" || name == "List" {
+		if name == "Create" || name == "List" || name == "DestroyDedicated" {
 			continue
 		}
 		t.Run("another tenant/"+name, func(t *testing.T) {

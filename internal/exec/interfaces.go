@@ -39,6 +39,11 @@ type Sandboxes interface {
 	// Errors: ErrNoSuchSandbox, ErrBackendUnavailable.
 	Destroy(ctx context.Context, id ids.SandboxID) error
 
+	// DestroyDedicated destroys the project's undestroyed dedicated sandbox as Destroy does, whether or
+	// not the sandbox module still has it. It returns nil when the project has none.
+	// Errors: ErrInvalidRequest, ErrBackendUnavailable.
+	DestroyDedicated(ctx context.Context, project ids.ProjectID) error
+
 	// List returns every sandbox the sandbox module has now for this tenant, with exec's record status.
 	// Errors: ErrInvalidRequest, ErrBackendUnavailable when the backend cannot be reached; stored state
 	// is never returned in its place.

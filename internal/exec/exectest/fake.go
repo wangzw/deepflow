@@ -38,6 +38,7 @@ const (
 	MethodResume             Method = "Sandboxes.Resume"
 	MethodSuspend            Method = "Sandboxes.Suspend"
 	MethodDestroy            Method = "Sandboxes.Destroy"
+	MethodDestroyDedicated   Method = "Sandboxes.DestroyDedicated"
 	MethodListSandboxes      Method = "Sandboxes.List"
 	MethodStart              Method = "Commands.Start"
 	MethodGet                Method = "Commands.Get"

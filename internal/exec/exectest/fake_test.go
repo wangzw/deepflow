@@ -145,6 +145,33 @@ func TestFakeSandboxLifecycle(t *testing.T) {
 	mustNoErr(t, err)
 }
 
+// TestFakeDestroyDedicated checks that DestroyDedicated destroys the project's dedicated sandbox even
+// when the sandbox module lost it, answers nil when there is none, and takes injected failures.
+func TestFakeDestroyDedicated(t *testing.T) {
+	f := New()
+	sb := f.Sandboxes()
+	proj := ids.New[ids.ProjectID]()
+	f.AddProject(proj)
+	ded := createReq("d1")
+	ded.Kind, ded.Project = exec.KindDedicated, proj
+	id, err := sb.Create(ctx, ded)
+	mustNoErr(t, err)
+	mustNoErr(t, f.LoseSandbox(id))
+
+	mustNoErr(t, sb.DestroyDedicated(ctx, proj))
+	if r, _ := f.SandboxRecord(id); r.State != exec.SandboxDestroyed {
+		t.Fatalf("state = %s, want destroyed", r.State)
+	}
+	mustNoErr(t, sb.DestroyDedicated(ctx, proj))
+	ded.Key = "d2"
+	_, err = sb.Create(ctx, ded)
+	mustNoErr(t, err)
+
+	wantIs(t, sb.DestroyDedicated(ctx, ""), exec.ErrInvalidRequest)
+	f.FailNext(MethodDestroyDedicated, exec.ErrBackendUnavailable)
+	wantIs(t, sb.DestroyDedicated(ctx, proj), exec.ErrBackendUnavailable)
+}
+
 func TestFakeSandboxList(t *testing.T) {
 	f := New()
 	sb := f.Sandboxes()

@@ -242,7 +242,7 @@ func TestExecProjectSandbox(t *testing.T) {
 
 // TestExecDestroyProjectSandbox checks that the project's dedicated sandbox is
 // destroyed and no other sandbox, that a project without one gives nil, and
-// that the errors of the list and of the destroy come back as the port's.
+// that an error of the destroy comes back as the port's.
 func TestExecDestroyProjectSandbox(t *testing.T) {
 	ctx := context.Background()
 	r := newExecRig(t)
@@ -275,24 +275,34 @@ func TestExecDestroyProjectSandbox(t *testing.T) {
 	if err = r.adapter.DestroyProjectSandbox(ctx, r.project); err != nil {
 		t.Errorf("DestroyProjectSandbox with none left = %v", err)
 	}
-	var destroys int
-	for _, m := range r.fake.Calls() {
-		if m == exectest.MethodDestroy {
-			destroys++
-		}
-	}
-	if destroys != 1 {
-		t.Errorf("Destroy called %d times, want once", destroys)
-	}
 
 	r2 := newExecRig(t)
 	r2.sandbox(t)
-	r2.fake.FailNext(exectest.MethodListSandboxes, exec.ErrBackendUnavailable)
-	checkExecErr(t, "DestroyProjectSandbox with a failed list",
-		r2.adapter.DestroyProjectSandbox(ctx, r2.project), port.ErrBackendUnavailable)
-	r2.fake.FailNext(exectest.MethodDestroy, exec.ErrBackendUnavailable)
+	r2.fake.FailNext(exectest.MethodDestroyDedicated, exec.ErrBackendUnavailable)
 	checkExecErr(t, "DestroyProjectSandbox with a failed destroy",
 		r2.adapter.DestroyProjectSandbox(ctx, r2.project), port.ErrBackendUnavailable)
+}
+
+// TestExecDestroyLostProjectSandbox checks that a dedicated sandbox the
+// sandbox backend lost is destroyed too, so that the project's next dedicated
+// sandbox can be created.
+func TestExecDestroyLostProjectSandbox(t *testing.T) {
+	ctx := context.Background()
+	r := newExecRig(t)
+	id := r.sandbox(t)
+	if err := r.fake.LoseSandbox(id); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.adapter.DestroyProjectSandbox(ctx, r.project); err != nil {
+		t.Fatalf("DestroyProjectSandbox = %v", err)
+	}
+	if rec, _ := r.fake.SandboxRecord(id); rec.State != exec.SandboxDestroyed {
+		t.Errorf("state of the lost sandbox = %q, want destroyed", rec.State)
+	}
+	next, err := r.adapter.CreateProjectSandbox(ctx, port.ProjectSandboxRequest{Key: "rebuild-key", Project: r.project, Root: execRoot})
+	if err != nil || next == "" || next == id {
+		t.Errorf("CreateProjectSandbox after the destroy = %q, %v; want a new sandbox", next, err)
+	}
 }
 
 func TestExecStartStep(t *testing.T) {

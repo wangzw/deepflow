@@ -2,6 +2,7 @@ package exectest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -245,6 +246,34 @@ func (v sandboxesView) Destroy(_ context.Context, id ids.SandboxID) error {
 	if s == nil {
 		return fmt.Errorf("%w: %s", exec.ErrNoSuchSandbox, id)
 	}
+	return f.destroy(s)
+}
+
+func (v sandboxesView) DestroyDedicated(_ context.Context, project ids.ProjectID) error {
+	f := v.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ref := exec.DedicatedOf(project)
+	if err := ref.Validate(); err != nil {
+		f.calls = append(f.calls, MethodDestroyDedicated)
+		return err
+	}
+	if err := f.enter(MethodDestroyDedicated); err != nil {
+		return err
+	}
+	s, err := f.resolve(ref)
+	if errors.Is(err, exec.ErrNoSuchSandbox) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.destroy(s)
+}
+
+// destroy records the sandbox destroyed, ends its unfinished commands and, unless the backend is
+// unreachable, removes it from the sandbox module; the caller holds f.mu.
+func (f *Fake) destroy(s *sandboxRec) error {
 	if s.state != exec.SandboxDestroyed {
 		now := f.now()
 		s.state = exec.SandboxDestroyed
@@ -252,7 +281,7 @@ func (v sandboxesView) Destroy(_ context.Context, id ids.SandboxID) error {
 		s.runningSince = nil
 		s.suspendedAt = nil
 		for _, c := range f.commands {
-			if c.info.Sandbox == id && c.info.State != exec.CommandFinished {
+			if c.info.Sandbox == s.id && c.info.State != exec.CommandFinished {
 				f.finish(c, exec.EndSandboxDestroyed, nil)
 			}
 		}

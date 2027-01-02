@@ -196,6 +196,105 @@ func TestDestroyIdempotent(t *testing.T) {
 	})
 }
 
+// TestDestroyDedicated checks that DestroyDedicated destroys the project's undestroyed dedicated
+// sandbox whether or not the sandbox module still has it, so that the project's next one can be
+// created, and that a project without one, or whose one is destroyed already, changes nothing.
+func TestDestroyDedicated(t *testing.T) {
+	dedicated := func(h *harness, ctx context.Context) (exec.CreateRequest, SandboxRecord) {
+		h.t.Helper()
+		r := h.request("key-1")
+		r.Kind = exec.KindDedicated
+		return r, h.create(ctx, r)
+	}
+	createNext := func(h *harness, ctx context.Context, r exec.CreateRequest, old ids.SandboxID) {
+		h.t.Helper()
+		r.Key = "key-2"
+		if id, err := h.svc.Create(ctx, r); err != nil || id == old {
+			h.t.Fatalf("Create of the next dedicated sandbox = %q, %v; want a new one", id, err)
+		}
+	}
+
+	t.Run("a sandbox the sandbox module lost", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		r, rec := dedicated(h, ctx)
+		if err := h.sandbox.Destroy(ctx, rec.BackendID); err != nil {
+			t.Fatal(err)
+		}
+		h.sandbox.FailNext(sandboxfake.MethodDestroy, sandbox.ErrSandboxNotFound)
+
+		if err := h.svc.DestroyDedicated(ctx, r.Project); err != nil {
+			t.Fatalf("DestroyDedicated: %v", err)
+		}
+		wantState(t, getRecord(t, h.records, ctx, rec.ID), StateDestroyed)
+		createNext(h, ctx, r, rec.ID)
+	})
+
+	t.Run("a sandbox the sandbox module still has", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		r, rec := dedicated(h, ctx)
+		session := r
+		session.Key, session.Kind, session.Labels = "session-key", exec.KindSession, map[string]string{"session": "s1"}
+		other := h.create(ctx, session)
+
+		if err := h.svc.DestroyDedicated(ctx, r.Project); err != nil {
+			t.Fatalf("DestroyDedicated: %v", err)
+		}
+		wantState(t, getRecord(t, h.records, ctx, rec.ID), StateDestroyed)
+		h.wantGone(ctx, rec.BackendID)
+		wantState(t, getRecord(t, h.records, ctx, other.ID), StateRunning)
+		createNext(h, ctx, r, rec.ID)
+	})
+
+	t.Run("a backend failure leaves the record destroyed", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		r, rec := dedicated(h, ctx)
+		h.sandbox.FailNext(sandboxfake.MethodDestroy, errDown)
+
+		wantErr(t, h.svc.DestroyDedicated(ctx, r.Project), exec.ErrBackendUnavailable)
+		wantState(t, getRecord(t, h.records, ctx, rec.ID), StateDestroyed)
+		createNext(h, ctx, r, rec.ID)
+	})
+
+	t.Run("none, or one destroyed already, changes nothing", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		r, rec := dedicated(h, ctx)
+		if err := h.svc.Destroy(ctx, rec.ID); err != nil {
+			t.Fatal(err)
+		}
+		at := *getRecord(t, h.records, ctx, rec.ID).DestroyedAt
+		h.clock.Advance(time.Minute)
+		mark, before := h.trace.mark(), h.sandboxCalls()
+
+		for name, p := range map[string]ids.ProjectID{"destroyed": r.Project, "none": ids.New[ids.ProjectID]()} {
+			if err := h.svc.DestroyDedicated(ctx, p); err != nil {
+				t.Errorf("DestroyDedicated of %s = %v", name, err)
+			}
+		}
+		wantTrace(t, h.trace.since(mark), nil)
+		if n := h.sandboxCalls(); n != before {
+			t.Fatalf("sandbox module calls = %d, want %d", n, before)
+		}
+		wantTime(t, "DestroyedAt", getRecord(t, h.records, ctx, rec.ID).DestroyedAt, at)
+	})
+
+	t.Run("another tenant's or an invalid project", func(t *testing.T) {
+		h := newHarness(t)
+		ctx := h.ctx()
+		r, rec := dedicated(h, ctx)
+
+		if err := h.svc.DestroyDedicated(h.enter("tenant-b"), r.Project); err != nil {
+			t.Fatalf("DestroyDedicated in another tenant = %v", err)
+		}
+		wantErr(t, h.svc.DestroyDedicated(ctx, ""), exec.ErrInvalidRequest)
+		wantState(t, getRecord(t, h.records, ctx, rec.ID), StateRunning)
+		h.wantBackend(ctx, rec.BackendID, sandbox.StateRunning)
+	})
+}
+
 // TestDestroyOrphans checks that Destroy also destroys the backend sandboxes labelled as the
 // sandbox's that crashed attempts left, and no other.
 func TestDestroyOrphans(t *testing.T) {
