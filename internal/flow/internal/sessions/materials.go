@@ -504,8 +504,11 @@ func (g *gatherer) credentials() error {
 func (g *gatherer) unitValues() (port.UnitValues, error) {
 	if g.unit == nil {
 		units, err := g.cfg.Ledger.Units(g.ctx, nil, []ids.ItemID{ids.ItemID(g.a.Object.ID)})
-		if err != nil || len(units) != 1 {
+		if err != nil {
 			return port.UnitValues{}, failed("reading the unit failed", err)
+		}
+		if len(units) != 1 {
+			return port.UnitValues{}, failedText("the unit is not in the ledger")
 		}
 		g.unit = &units[0]
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vislake/speed/pkg/clock/clocktest"
+	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/flow"
@@ -422,6 +423,14 @@ func TestPlanCopyCheck(t *testing.T) {
 	t.Run("version the ledger lacks", func(t *testing.T) {
 		e := newEnv(t)
 		notStarted(t, e, core.SessionBrief{Purpose: core.PurposeEngineerImplement, PlanVersion: 9}, core.StatusFailed, false, "")
+	})
+	t.Run("unit the ledger lacks", func(t *testing.T) {
+		e := newEnv(t)
+		e.ledger.UnitsFunc = func(context.Context, *gorm.DB, []ids.ItemID) ([]port.UnitValues, error) { return nil, nil }
+		o := notStarted(t, e, core.SessionBrief{Purpose: core.PurposeEngineerImplement, PlanVersion: 2}, core.StatusFailed, false, "")
+		if want := "the unit is not in the ledger"; o.Detail != want {
+			t.Errorf("Detail %q, want %q", o.Detail, want)
+		}
 	})
 	t.Run("no check for a collation", func(t *testing.T) {
 		e := newEnv(t)
