@@ -161,6 +161,10 @@ type UnitValues struct {
 	StartableAt *time.Time
 	// OpenWorkItems is the unit's work items that have not ended (条目).
 	OpenWorkItems []ids.ItemID
+	// WorkItemDependencies is the dependencies of the open work items, each
+	// with the work item as the waiting side, ordered by work item and then
+	// as registered (先后要求).
+	WorkItemDependencies []DependencyValue
 	// Pendings is the pending items whose subject is the unit
 	// (决策、待定事项).
 	Pendings []PendingValue

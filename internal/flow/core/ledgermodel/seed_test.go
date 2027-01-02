@@ -158,6 +158,15 @@ func TestSeedConstraintsAndHolds(t *testing.T) {
 	}
 }
 
+func TestSeedWorkItemDependencies(t *testing.T) {
+	s := coretest.NewSnapshot("p", t0, coretest.WithUnit(unitID, flow.UnitImplementing, coretest.WorkItemDependsOn("w1", otherC)))
+	_, out := seeded(t, s)
+	got := out.Units[unitID].Ledger.WorkItemDependencies
+	if len(got) != 1 || got[0].Dependency.Waiting != "w1" || got[0].Dependency.Counterpart != otherC || got[0].Value != port.ConstraintValueNotMet {
+		t.Errorf("work item dependencies = %+v", got)
+	}
+}
+
 func TestSeedMetConstraintOfAbsentCounterpart(t *testing.T) {
 	s := coretest.NewSnapshot("p", t0, coretest.WithUnit(unitID, flow.UnitImplementing, coretest.DependsOn(otherC), coretest.WaitsOn("c2")))
 	u := s.Units[unitID]
@@ -179,6 +188,16 @@ func TestSeedRefuses(t *testing.T) {
 		"met dependency on a counterpart the snapshot holds that has not reached it": func(s *core.Snapshot) {
 			s.Units[unitID].Ledger.Dependencies[0].Value = port.ConstraintValueMet
 			s.Units[unitID].Ledger.Dependencies[0].Dependency.Counterpart = "u2"
+			s.Units["u2"] = &core.UnitView{Ledger: port.UnitValues{ID: "u2", Project: "p", Status: port.StatusRegistered}}
+		},
+		"met work item dependency that the counterpart has not reached": func(s *core.Snapshot) {
+			l := &s.Units[unitID].Ledger
+			l.OpenWorkItems = []ids.ItemID{"w1"}
+			l.WorkItemDependencies = []port.DependencyValue{{
+				Dependency:      port.Dependency{Kind: port.ConstraintKindDependency, Waiting: "w1", Counterpart: "u2", Until: port.UntilSubmitted, Blocks: port.BlocksStart},
+				Value:           port.ConstraintValueMet,
+				CounterpartKind: port.ItemKindUnit, CounterpartProject: "p",
+			}}
 			s.Units["u2"] = &core.UnitView{Ledger: port.UnitValues{ID: "u2", Project: "p", Status: port.StatusRegistered}}
 		},
 		"current version that is not listed": func(s *core.Snapshot) {

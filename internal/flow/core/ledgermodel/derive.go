@@ -42,6 +42,13 @@ func (l *Ledger) unitValues(id ids.ItemID) (port.UnitValues, error) {
 	if v.Waits, err = l.constraintValues(id, port.ConstraintKindWait, live); err != nil {
 		return port.UnitValues{}, err
 	}
+	for _, w := range v.OpenWorkItems {
+		var deps []port.DependencyValue
+		if deps, err = l.constraintValues(w, port.ConstraintKindDependency, l.live(w)); err != nil {
+			return port.UnitValues{}, err
+		}
+		v.WorkItemDependencies = append(v.WorkItemDependencies, deps...)
+	}
 	if v.StartableAt, err = l.startableAt(id, live); err != nil {
 		return port.UnitValues{}, err
 	}
@@ -305,7 +312,7 @@ func returnsOf(live []event, subs []port.Submission) []port.Return {
 	return out
 }
 
-// constraintValues returns the live constraints of kind that unit id waits
+// constraintValues returns the live constraints of kind that item id waits
 // through, in the order registered, with their values.
 func (l *Ledger) constraintValues(id ids.ItemID, kind port.ConstraintKind, live []event) ([]port.DependencyValue, error) {
 	var out []port.DependencyValue

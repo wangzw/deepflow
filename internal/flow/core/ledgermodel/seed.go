@@ -295,9 +295,9 @@ func (d *seeder) unit(v port.UnitValues) error {
 		d.happen(v.ID, at, port.EventBoarded)
 	}
 	d.happen(v.ID, at, late...)
-	for _, dv := range slices.Concat(v.Dependencies, v.Waits) {
+	for _, dv := range slices.Concat(v.Dependencies, v.Waits, v.WorkItemDependencies) {
 		if dv.ArrangedAt != nil {
-			d.event(v.ID, *dv.ArrangedAt, event{Payload: port.DependencyArranged{Dependency: dv.Dependency}})
+			d.event(dv.Dependency.Waiting, *dv.ArrangedAt, event{Payload: port.DependencyArranged{Dependency: dv.Dependency}})
 		}
 	}
 	return d.records(v.ID, v.Holds, v.Pendings)
@@ -386,9 +386,9 @@ func copyOf[T any](v T) *T { return &v }
 // constraints records the live dependencies and waits of v. A counterpart
 // that the ledger lacks is added, with the events that give the value.
 func (d *seeder) constraints(v port.UnitValues) error {
-	for _, dv := range slices.Concat(v.Dependencies, v.Waits) {
+	for _, dv := range slices.Concat(v.Dependencies, v.Waits, v.WorkItemDependencies) {
 		c := dv.Dependency
-		if c.Waiting != v.ID {
+		if c.Waiting != v.ID && !slices.Contains(v.OpenWorkItems, c.Waiting) {
 			return refuse(v.ID, "a constraint is of item %q", c.Waiting)
 		}
 		if _, ok := d.l.items[c.Counterpart]; !ok {
@@ -523,15 +523,15 @@ func (d *seeder) verify(units, tasks []ids.ItemID) error {
 			[]any{
 				want.Status, stamp(want.StatusSince), issueText(want.Issue), versionsOf(want.Versions), want.Current, subs(want, true),
 				want.ValidSubmission, approvalID(want.ValidApproval), reviewIssueIDs(want.OpenIssues), want.OnTrain,
-				values(want.Dependencies), values(want.Waits), slices.Sorted(slices.Values(want.OpenWorkItems)),
+				values(want.Dependencies), values(want.Waits), values(want.WorkItemDependencies), slices.Sorted(slices.Values(want.OpenWorkItems)),
 			},
 			[]any{
 				got.Status, stamp(got.StatusSince), issueText(got.Issue), versionsOf(got.Versions), got.Current, subs(got, true),
 				got.ValidSubmission, approvalID(got.ValidApproval), reviewIssueIDs(got.OpenIssues), got.OnTrain,
-				values(got.Dependencies), values(got.Waits), got.OpenWorkItems,
+				values(got.Dependencies), values(got.Waits), values(got.WorkItemDependencies), got.OpenWorkItems,
 			},
 			"status", "status time", "issue", "versions", "current version", "submissions", "valid submission", "valid approval",
-			"open issues", "train state", "dependencies", "waits", "open work items",
+			"open issues", "train state", "dependencies", "waits", "work item dependencies", "open work items",
 		); field != "" {
 			return refuse(id, "the events give another %s", field)
 		}

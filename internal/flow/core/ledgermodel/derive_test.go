@@ -744,6 +744,38 @@ func TestUnitRecords(t *testing.T) {
 	}
 }
 
+// TestWorkItemDependencies checks that a unit shows the dependencies of its
+// open work items, with the work item as the waiting side, and not those of
+// an ended work item, of a removed dependency or of another unit's work item.
+func TestWorkItemDependencies(t *testing.T) {
+	b := newBook()
+	b.task("t")
+	b.unit("u", "t")
+	b.unit("v", "t")
+	b.unit("o", "t")
+	b.work("w1", "u")
+	b.work("w2", "u")
+	b.work("ow", "o")
+	kept := dep("w1", "v", port.UntilSubmitted, port.BlocksStart)
+	ended := dep("w2", "v", port.UntilSubmitted, port.BlocksStart)
+	removed := dep("w1", "o", port.UntilLanded, port.BlocksBoard)
+	b.at(1)
+	for _, d := range []port.Dependency{kept, ended, removed, dep("ow", "v", port.UntilLanded, port.BlocksBoard), wait("w1", "v")} {
+		b.constrain(d)
+	}
+	b.remove(removed)
+	b.at(2).ev("w2", port.PayloadFor(port.EventCompleted))
+
+	got := b.unitValues(t, "u").WorkItemDependencies
+	want := []port.DependencyValue{{
+		Dependency: kept, Reason: "r", Value: port.ConstraintValueNotMet, CounterpartKind: port.ItemKindUnit,
+		CounterpartProject: "p", RegisteredAt: tm(1),
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("WorkItemDependencies = %+v, want %+v", got, want)
+	}
+}
+
 // TestDeriveErrors checks that a derivation fails when a record it needs is
 // missing or an item is not of the kind asked for.
 func TestDeriveErrors(t *testing.T) {

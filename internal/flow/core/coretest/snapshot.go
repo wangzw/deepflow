@@ -30,6 +30,7 @@ package coretest
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/wangzw/deepflow/internal/base/ids"
@@ -306,6 +307,23 @@ func constraint(kind port.ConstraintKind, counterpart ids.ItemID) UnitEdit {
 			return
 		}
 		u.Ledger.Waits = append(u.Ledger.Waits, dv)
+	}
+}
+
+// WorkItemDependsOn adds the open work item work to the unit, if it is not
+// there, with a dependency of the work item on the counterpart.
+func WorkItemDependsOn(work, counterpart ids.ItemID) UnitEdit {
+	return func(u *core.UnitView) {
+		if !slices.Contains(u.Ledger.OpenWorkItems, work) {
+			u.Ledger.OpenWorkItems = append(u.Ledger.OpenWorkItems, work)
+		}
+		u.Ledger.WorkItemDependencies = append(u.Ledger.WorkItemDependencies, port.DependencyValue{
+			Dependency: port.Dependency{
+				Kind: port.ConstraintKindDependency, Waiting: work, Counterpart: counterpart,
+				Until: port.UntilSubmitted, Blocks: port.BlocksStart,
+			},
+			Value: port.ConstraintValueNotMet, CounterpartKind: port.ItemKindUnit, CounterpartProject: u.Ledger.Project,
+		})
 	}
 }
 
