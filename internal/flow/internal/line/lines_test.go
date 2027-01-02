@@ -474,6 +474,54 @@ func TestWakeStartsNewProjectLine(t *testing.T) {
 	}
 }
 
+// TestStartUpArmsFetchTimer checks that a project line's start-up pass puts
+// the timed fetch of the target branches due at once, for a new line and for
+// a restarted one whose entry has fired and gone, replaces an entry that is
+// due later, and leaves one already due.
+func TestStartUpArmsFetchTimer(t *testing.T) {
+	after := func(d time.Duration) *time.Duration { return &d }
+	for _, c := range []struct {
+		name   string
+		stored *time.Duration
+		pass   time.Duration
+		want   time.Duration
+	}{
+		{"new line", nil, 0, 0},
+		{"restarted line after the entry fired", nil, 5 * time.Minute, 5 * time.Minute},
+		{"later entry replaced", after(time.Hour), 0, 0},
+		{"entry already due kept", after(-time.Hour), 0, -time.Hour},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newLinesRig(t)
+			r.addPolicy(t, project)
+			r.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+				s := coretest.NewSnapshot(p, now)
+				s.ProjectView.Policy.Retention = 24 * time.Hour
+				return s, nil
+			}
+			if c.stored != nil {
+				err := r.store.Transact(r.ctx, func(ctx context.Context, tx *gorm.DB) error {
+					return r.store.PutTimer(ctx, tx, store.Timer{
+						Project: project, Key: core.FetchTimerKey, Kind: string(core.InputTimerFetchTargetBranch),
+						Object: store.Object{Kind: string(core.ObjectProject)}, DueAt: stepAt.Add(*c.stored), CreatedAt: stepAt,
+					})
+				})
+				if err != nil {
+					t.Fatalf("PutTimer: %v", err)
+				}
+			}
+			r.clock.Advance(c.pass)
+			r.start(t)
+			r.await(t, "the retention timer", func() bool { return r.timer(t, "action-records-expired") != nil })
+			x := r.timer(t, core.FetchTimerKey)
+			if x == nil || x.Kind != string(core.InputTimerFetchTargetBranch) || x.Object.Kind != string(core.ObjectProject) ||
+				!x.DueAt.Equal(stepAt.Add(c.want)) {
+				t.Errorf("fetch timer %+v, want one about the project due at %v", x, stepAt.Add(c.want))
+			}
+		})
+	}
+}
+
 // TestNewCheckerOptional checks that New builds lines from a Config without a
 // Checker, still refuses one without a part it needs, and that lines built
 // with a Checker check each input.

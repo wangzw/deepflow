@@ -145,7 +145,9 @@ func sameInput(a, b *core.Input) bool {
 // writes a stall record about the route's object (design-flow
 // "不会出现的输入"). Finish runs after the first read, which must show the
 // action unfinished; the Checker, when there is one, runs after Finish on
-// that first snapshot, and the input it returns is the one registered.
+// that first snapshot, and the input it returns is the one registered. After
+// the routes, the result of an action that needs the project sandbox puts
+// the sandbox idle timer (core.SandboxIdleTimer).
 func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, now time.Time, out *applied) (reg core.Registration, pre *core.Snapshot, err error) {
 	reg.Input = in
 	if reg.Routes, err = p.Router.Route(ctx, tx, in); err != nil {
@@ -190,6 +192,11 @@ func (p *processor) register(ctx context.Context, tx *gorm.DB, in core.Input, no
 		}
 		reg.Plans[i] = plan
 		stale = plan.Verdict == core.VerdictStall || len(plan.Ledger)+len(plan.Flow)+len(plan.Bound)+len(plan.Actions) > 0
+	}
+	if w, ok := core.SandboxIdleTimer(reg.Input, pre.ProjectView.Policy, now); ok {
+		if err = p.apply.flow(ctx, tx, p.project, w, now, out); err != nil {
+			return reg, nil, err
+		}
 	}
 	reg.Flow, reg.Actions, reg.Changed = slices.Clip(out.Flow), slices.Clip(out.Actions), slices.Clip(out.Changed)
 	return reg, pre, reg.Validate()

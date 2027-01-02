@@ -110,7 +110,7 @@ func RouteInput(in Input, r Resolver) ([]Route, error) {
 	case QuestionInput:
 		routes, err = rt.question(in.Kind, p.Question, in.Project)
 	case ActionResultInput:
-		routes = []Route{actionRoute(p, in.Project)}
+		routes = actionRoutes(in.Project, p)
 	case AssistantInput:
 		routes = []Route{otherRoute("它的运行已经结束", ref(ObjectSession, string(p.Session)))}
 	default:

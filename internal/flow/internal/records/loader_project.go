@@ -218,6 +218,9 @@ func (r *reading) projectView() error {
 	if err = r.held(); err != nil {
 		return err
 	}
+	if err = r.grantsAndInstructions(); err != nil {
+		return err
+	}
 	if err = r.faults(); err != nil {
 		return err
 	}
@@ -298,6 +301,35 @@ func (r *reading) held() error {
 			return err
 		}
 		r.s.ProjectView.Held = append(r.s.ProjectView.Held, core.HeldDelivery{Owner: owner, Delivery: v})
+	}
+	return nil
+}
+
+// grantsAndInstructions fills the grants and the instructions of the project
+// in the order of their numbers, revoked, expired and deleted ones included;
+// a row stored before identifiers has none and is left out.
+func (r *reading) grantsAndInstructions() error {
+	projects := []ids.ProjectID{r.s.Project}
+	grants, err := r.repo.Grants(r.ctx, r.tx, store.GrantFilter{Projects: projects})
+	if err != nil {
+		return err
+	}
+	p := &r.s.ProjectView
+	for _, g := range grants {
+		if g.ID != "" {
+			p.Grants = append(p.Grants, core.GrantRecord{
+				ID: flow.GrantID(g.ID), Until: g.ExpiresAt, Credentials: g.Credentials, Revoked: g.RevokedAt != nil,
+			})
+		}
+	}
+	directives, err := r.repo.Directives(r.ctx, r.tx, store.DirectiveFilter{Projects: projects, IncludeDeleted: true})
+	if err != nil {
+		return err
+	}
+	for _, d := range directives {
+		if d.ID != "" {
+			p.Instructions = append(p.Instructions, core.InstructionRecord{ID: flow.InstructionID(d.ID), Deleted: d.DeletedAt != nil})
+		}
 	}
 	return nil
 }

@@ -94,20 +94,21 @@ func TestWriteDemandRecords(t *testing.T) {
 		core.RequirementWrite{Requirement: "req-a", Spec: spec, Words: "add a page", Control: "conv-a:submit", Conversation: "conv-a"},
 		core.GrantWrite{
 			Grant: "grant-a", Words: "may push",
-			Terms: &flow.GrantTerms{Scope: "push", Until: ptr(at(90)), Credentials: []string{"deploy"}},
+			Terms:   &flow.GrantTerms{Scope: "push", Until: ptr(at(90)), Credentials: []string{"deploy"}},
+			Control: "conv-a:grant",
 		},
 		core.GrantWrite{
 			Grant: "grant-b", Words: "may comment", Pending: "pending-a",
-			Terms: &flow.GrantTerms{Scope: "comment", UntilRevoked: true},
+			Terms: &flow.GrantTerms{Scope: "comment", UntilRevoked: true}, Control: "conv-a:answer",
 		},
-		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units"},
-		core.PolicyWrite{Policy: policy},
+		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units", Control: "conv-a:add"},
+		core.PolicyWrite{Policy: policy, Control: "conv-a:policy"},
 		core.PauseWrite{At: at(2), Control: "conv-a:pause"},
 	)
 	r.apply(at(3),
 		core.RequirementWrite{Requirement: "req-a", Withdrawn: true},
-		core.GrantWrite{Grant: "grant-a", Revoked: true},
-		core.InstructionWrite{Instruction: "instruction-a", Deleted: true},
+		core.GrantWrite{Grant: "grant-a", Revoked: true, Control: "conv-a:revoke"},
+		core.InstructionWrite{Instruction: "instruction-a", Deleted: true, Control: "conv-a:delete"},
 		core.PauseWrite{At: at(4), Resumed: true, Control: "conv-a:resume"},
 	)
 	reqs, err := r.s.Requirements(r.ctx, nil, store.RequirementFilter{})
@@ -121,17 +122,19 @@ func TestWriteDemandRecords(t *testing.T) {
 		store.Grant{
 			ID: "grant-a", Project: project, No: 1, Words: "may push", Scope: "push", ExpiresAt: ptr(at(90)),
 			Credentials: []string{"deploy"}, Source: records.GrantByUser, GrantedAt: at(1), RevokedAt: ptr(at(3)),
+			Control: "conv-a:grant", RevokeControl: "conv-a:revoke",
 		},
 		store.Grant{
 			ID: "grant-b", Project: project, No: 2, Words: "may comment", Scope: "comment",
-			Source: records.GrantByPending, Pending: "pending-a", GrantedAt: at(1),
+			Source: records.GrantByPending, Pending: "pending-a", GrantedAt: at(1), Control: "conv-a:answer",
 		})
 	directives, err := r.s.Directives(r.ctx, nil, store.DirectiveFilter{IncludeDeleted: true})
 	same(t, "directives", directives, err, store.Directive{
 		ID: "instruction-a", Project: project, No: 1, Words: "prefer small units", AddedAt: at(1), DeletedAt: ptr(at(3)),
+		Control: "conv-a:add", DeleteControl: "conv-a:delete",
 	})
 	policies, err := r.s.Policies(r.ctx, nil, []ids.ProjectID{project})
-	same(t, "policies", policies, err, store.Policy{Project: project, Document: mustJSON(t, policy), UpdatedAt: at(1)})
+	same(t, "policies", policies, err, store.Policy{Project: project, Document: mustJSON(t, policy), Control: "conv-a:policy", UpdatedAt: at(1)})
 	pauses, err := r.s.Pauses(r.ctx, nil, store.PeriodFilter{})
 	same(t, "pauses", pauses, err, store.Pause{
 		Project: project, No: 1, StartedAt: at(2), EndedAt: ptr(at(4)), PauseControl: "conv-a:pause", ResumeControl: "conv-a:resume",

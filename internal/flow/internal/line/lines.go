@@ -373,19 +373,30 @@ func (ln *line) next(ctx context.Context) (entry, bool, error) {
 }
 
 // startUp is a project line's start-up pass (processor.settle), followed by
-// a transaction that arms the project's retention timer when it has none.
+// a transaction that arms the project's retention timer when it has none and
+// puts the timed fetch of its target branches due at once, unless that entry
+// is already due.
 func (ln *line) startUp(ctx context.Context) error {
 	p := ln.proc
 	if err := p.settle(ctx); err != nil {
 		return err
 	}
 	return ln.commit(ctx, nil, func(ctx context.Context, tx *gorm.DB, now time.Time, out *applied) error {
-		filter := store.TimerFilter{Projects: []ids.ProjectID{p.project}, Kinds: []string{string(core.InputTimerActionRecordsExpired)}}
-		timers, err := p.Store.Timers(ctx, tx, filter)
-		if err != nil || len(timers) > 0 {
+		projects := []ids.ProjectID{p.project}
+		timers, err := p.Store.Timers(ctx, tx, store.TimerFilter{Projects: projects, Kinds: []string{string(core.InputTimerActionRecordsExpired)}})
+		if err != nil {
 			return err
 		}
-		return p.apply.flow(ctx, tx, p.project, expiryTimer(now), now, out)
+		if len(timers) == 0 {
+			if err = p.apply.flow(ctx, tx, p.project, expiryTimer(now), now, out); err != nil {
+				return err
+			}
+		}
+		timers, err = p.Store.Timers(ctx, tx, store.TimerFilter{Projects: projects, Kinds: []string{string(core.InputTimerFetchTargetBranch)}})
+		if err != nil || slices.ContainsFunc(timers, func(t store.Timer) bool { return t.Key == core.FetchTimerKey && !t.DueAt.After(now) }) {
+			return err
+		}
+		return p.apply.flow(ctx, tx, p.project, core.FetchTimer(now), now, out)
 	})
 }
 

@@ -242,7 +242,8 @@ func deliveryView(d store.Delivery) (core.Delivery, error) {
 }
 
 // advancing fills the unfinished advancing action of each item and report
-// held and of the project.
+// held and of the project, and the project's other unfinished actions about
+// the project in the order they were recorded.
 func (r *reading) advancing() error {
 	objects := append(slices.Clone(r.objects), store.Object{Kind: string(flow.ObjectProject)})
 	for id := range r.s.Reports {
@@ -253,11 +254,14 @@ func (r *reading) advancing() error {
 		return err
 	}
 	for _, a := range actions {
-		if !a.Advancing {
-			continue
-		}
 		id, ref := a.Object.ID, &core.ActionRef{
 			Kind: core.ActionKind(a.Kind), Key: a.Key, Object: core.ObjectRef{Kind: core.ObjectKind(a.Object.Kind), ID: a.Object.ID},
+		}
+		if !a.Advancing {
+			if ref.Object.Kind == core.ObjectProject && a.Project == r.s.Project {
+				r.s.ProjectView.Unfinished = append(r.s.ProjectView.Unfinished, *ref)
+			}
+			continue
 		}
 		switch own := a.Project == r.s.Project; ref.Object.Kind {
 		case core.ObjectUnit:

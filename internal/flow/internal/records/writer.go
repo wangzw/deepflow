@@ -80,7 +80,7 @@ func (wr *Writer) Write(ctx context.Context, tx *gorm.DB, project ids.ProjectID,
 	case core.InstructionWrite:
 		err = a.instruction(w)
 	case core.PolicyWrite:
-		err = a.policy(w.Policy)
+		err = a.policy(w)
 	case core.PauseWrite:
 		err = a.pause(w)
 	case core.DispatchStopWrite:
@@ -203,7 +203,7 @@ func (a *applier) grant(w core.GrantWrite) error {
 		}
 		_, _, err := a.repo.AddGrant(a.ctx, a.tx, store.Grant{
 			ID: string(w.Grant), Project: a.project, Words: w.Words, Scope: t.Scope, ExpiresAt: t.Until,
-			Credentials: t.Credentials, Source: source, Pending: w.Pending, GrantedAt: a.at,
+			Credentials: t.Credentials, Source: source, Pending: w.Pending, Control: w.Control, GrantedAt: a.at,
 		})
 		if err != nil {
 			return err
@@ -212,13 +212,13 @@ func (a *applier) grant(w core.GrantWrite) error {
 	if !w.Revoked {
 		return nil
 	}
-	_, err := a.repo.RevokeGrant(a.ctx, a.tx, a.project, string(w.Grant), a.at, "")
+	_, err := a.repo.RevokeGrant(a.ctx, a.tx, a.project, string(w.Grant), a.at, w.Control)
 	return err
 }
 
 func (a *applier) instruction(w core.InstructionWrite) error {
 	if w.Words != "" {
-		d := store.Directive{ID: string(w.Instruction), Project: a.project, Words: w.Words, AddedAt: a.at}
+		d := store.Directive{ID: string(w.Instruction), Project: a.project, Words: w.Words, Control: w.Control, AddedAt: a.at}
 		if _, _, err := a.repo.AddDirective(a.ctx, a.tx, d); err != nil {
 			return err
 		}
@@ -226,16 +226,16 @@ func (a *applier) instruction(w core.InstructionWrite) error {
 	if !w.Deleted {
 		return nil
 	}
-	_, err := a.repo.DeleteDirective(a.ctx, a.tx, a.project, string(w.Instruction), a.at, "")
+	_, err := a.repo.DeleteDirective(a.ctx, a.tx, a.project, string(w.Instruction), a.at, w.Control)
 	return err
 }
 
-func (a *applier) policy(p flow.Policy) error {
-	doc, err := json.Marshal(p)
+func (a *applier) policy(w core.PolicyWrite) error {
+	doc, err := json.Marshal(w.Policy)
 	if err != nil {
 		return err
 	}
-	return a.repo.PutPolicy(a.ctx, a.tx, store.Policy{Project: a.project, Document: doc, UpdatedAt: a.at})
+	return a.repo.PutPolicy(a.ctx, a.tx, store.Policy{Project: a.project, Document: doc, Control: w.Control, UpdatedAt: a.at})
 }
 
 func (a *applier) pause(w core.PauseWrite) error {

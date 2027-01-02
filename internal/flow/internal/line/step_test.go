@@ -474,6 +474,63 @@ func TestStepFinishesActionAfterFirstLoad(t *testing.T) {
 	}
 }
 
+// TestStepArmsSandboxIdleTimer checks that registering the result of an
+// action that needs the project sandbox, ended done, failed or at its retry
+// limit, puts the sandbox idle timer due the policy's idle time after the
+// step, in the step's transaction, and that the result of a session start,
+// one without a place and a project whose idle time is zero put none.
+func TestStepArmsSandboxIdleTimer(t *testing.T) {
+	const idle = 10 * time.Minute
+	for _, c := range []struct {
+		name   string
+		kind   core.ActionKind
+		status core.ActionStatus
+		idle   time.Duration
+		armed  bool
+	}{
+		{"step action done", core.ActionCheckSubmission, core.StatusDone, idle, true},
+		{"step action failed", core.ActionCheckSubmission, core.StatusFailed, idle, true},
+		{"step action at the retry limit", core.ActionCheckSubmission, core.StatusRetryLimit, idle, true},
+		{"session start", core.ActionStartEngineer, core.StatusDone, idle, false},
+		{"no place", core.ActionCheckSubmission, core.StatusNoSandboxPlace, idle, false},
+		{"idle time zero", core.ActionCheckSubmission, core.StatusDone, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStepRig(t)
+			s.mustStep(t)
+			ref := core.ActionRef{Kind: c.kind, Key: ids.IdempotencyKey("advancing-" + string(unit)), Object: unitRef}
+			s.addInputs(t, coretest.ActionResult(project, at(50), ref, core.ActionOutcome{Status: c.status}))
+			s.router.Func = func(context.Context, *gorm.DB, core.Input) ([]core.Route, error) {
+				return []core.Route{unitRoute(unitRef, 0)}, nil
+			}
+			s.onUnits(t, planRule(core.Plan{Row: row, Verdict: core.VerdictApply}))
+			s.loader.Func = func(_ context.Context, _ *gorm.DB, p ids.ProjectID, _ core.Scope, now time.Time) (*core.Snapshot, error) {
+				snap := coretest.NewSnapshot(p, now, coretest.WithUnit(unit, flow.UnitImplementing, coretest.Advancing(ref.Kind)))
+				snap.ProjectView.Policy.ProjectSandboxIdle = c.idle
+				return snap, nil
+			}
+			s.ln = nil
+			if e := s.mustStep(t); e.Position != 2 {
+				t.Fatalf("entry %+v, want own input 2", e)
+			}
+			timers, err := s.store.Timers(s.ctx, nil, store.TimerFilter{Projects: []ids.ProjectID{project}, Kinds: []string{string(core.InputTimerSandboxIdle)}})
+			if err != nil {
+				t.Fatalf("Timers: %v", err)
+			}
+			if !c.armed {
+				if len(timers) != 0 {
+					t.Errorf("timers %+v, want none", timers)
+				}
+				return
+			}
+			if len(timers) != 1 || timers[0].Key != core.SandboxIdleTimerKey || timers[0].Object.Kind != string(core.ObjectProject) ||
+				!timers[0].DueAt.Equal(stepAt.Add(idle)) {
+				t.Errorf("timers %+v, want %s about the project due at %v", timers, core.SandboxIdleTimerKey, stepAt.Add(idle))
+			}
+		})
+	}
+}
+
 // TestStepRegistrationValidated checks that a registration that
 // core.Registration.Validate refuses, here with a trigger route naming a
 // table input, fails the input and commits nothing.

@@ -86,7 +86,8 @@ var (
 		ActionUnlinkUnitIssue: nameIssue, ActionCloseUnitIssue: nameClose, ActionCloseTaskIssue: nameClose,
 		ActionComputeChangeSize: "算出改动规模", ActionCleanUpBranchAndWorktree: "清理分支和 worktree",
 		ActionPauseProjectOnTrain: namePause, ActionResumeProjectOnTrain: namePause, ActionSetTrainParams: "设定列车参数",
-		ActionStopRun: nameSend, ActionInterruptRun: nameSend, ActionTerminateRun: nameSend, ActionDeliverUserMessage: nameSend,
+		ActionSetObservation: "设定观察参数",
+		ActionStopRun:        nameSend, ActionInterruptRun: nameSend, ActionTerminateRun: nameSend, ActionDeliverUserMessage: nameSend,
 		ActionDeliverToProject: nameSend, ActionUpdateRemoteRefs: nameFetch, ActionFetchTargetBranch: nameFetch,
 		ActionCreateProjectSandbox: nameSandbox, ActionResumeProjectSandbox: nameSandbox,
 		ActionSuspendProjectSandbox: nameSandbox, ActionRebuildProjectSandbox: nameSandbox,
@@ -313,4 +314,15 @@ func actionRoute(p ActionResultInput, project ids.ProjectID) Route {
 		t = TableReports
 	}
 	return Route{Table: t, Input: row, Object: a.Object}
+}
+
+// actionRoutes routes an action's result to its own route and, for a failed
+// result whose cause marks the project's dedicated sandbox as unusable, also
+// to 专用沙箱不能用 about the project.
+func actionRoutes(project ids.ProjectID, p ActionResultInput) []Route {
+	routes := []Route{actionRoute(p, project)}
+	if p.Outcome.Status == StatusFailed && p.Outcome.Cause == "project-sandbox:"+string(project) {
+		routes = append(routes, otherRoute("专用沙箱不能用", projectRef))
+	}
+	return routes
 }

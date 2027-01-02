@@ -115,6 +115,36 @@ func TestLoadProjectView(t *testing.T) {
 		core.BatchWrite{Batch: passed, Settled: true}, core.FaultWrite{Branch: "release", Ended: true})
 	r.action("start-dispatcher:a", core.ActionStartDispatcher, obj(flow.ObjectProject, ""), 7, false)
 	r.actionIn(otherProject, "start-dispatcher:b", core.ActionStartDispatcher, obj(flow.ObjectProject, ""), 8, false)
+	r.action("fetch-target-branch/a", core.ActionFetchTargetBranch, obj(flow.ObjectProject, ""), 9, false)
+	r.action("set-observation/a", core.ActionSetObservation, obj(flow.ObjectProject, ""), 10, true)
+	r.action("update-remote-refs/a", core.ActionUpdateRemoteRefs, obj(flow.ObjectTargetBranch, "main"), 11, false)
+	r.actionIn(otherProject, "fetch-target-branch/b", core.ActionFetchTargetBranch, obj(flow.ObjectProject, ""), 12, false)
+	grantTerms := &flow.GrantTerms{Scope: "push", Until: ptr(at(90)), Credentials: []string{"deploy"}}
+	r.apply(at(2),
+		core.GrantWrite{Grant: "grant-a", Terms: grantTerms, Words: "may push", Control: "conv-a:grant"},
+		core.GrantWrite{Grant: "grant-b", Terms: &flow.GrantTerms{Scope: "comment", UntilRevoked: true}, Words: "may comment", Control: "conv-a:grant-b"},
+		core.GrantWrite{Grant: "grant-a", Revoked: true, Control: "conv-a:revoke"},
+		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units", Control: "conv-a:add"},
+		core.InstructionWrite{Instruction: "instruction-b", Words: "prefer review", Control: "conv-a:add-b"},
+		core.InstructionWrite{Instruction: "instruction-a", Deleted: true, Control: "conv-a:delete"})
+	for _, stmt := range []string{
+		"INSERT INTO flow_grants (tenant_id, project_id, no, words, source, granted_at) VALUES ('tenant-one', ?, 90, 'old', 'user', ?)",
+		"INSERT INTO flow_directives (tenant_id, project_id, no, words, added_at) VALUES ('tenant-one', ?, 90, 'old', ?)",
+	} {
+		err := r.tx(func(_ context.Context, tx *gorm.DB) error { return tx.Exec(stmt, project, at(1)).Error })
+		if err != nil {
+			t.Fatalf("store a row from before identifiers: %v", err)
+		}
+	}
+	err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		if werr := r.w.Write(ctx, tx, otherProject, core.GrantWrite{Grant: "grant-o", Terms: grantTerms, Words: "other", Control: "conv-o:grant"}, at(2)); werr != nil {
+			return werr
+		}
+		return r.w.Write(ctx, tx, otherProject, core.InstructionWrite{Instruction: "instruction-o", Words: "other", Control: "conv-o:add"}, at(2))
+	})
+	if err != nil {
+		t.Fatalf("write another project's rows: %v", err)
+	}
 	l := ledgerItems{units: map[ids.ItemID]port.UnitValues{
 		"unit-u": unitValues("unit-u", "task-a", project, port.StatusStarted),
 		"unit-w": unitValues("unit-w", "task-a", project, port.StatusRegistered),
@@ -129,6 +159,14 @@ func TestLoadProjectView(t *testing.T) {
 		Advancing:       &core.ActionRef{Kind: core.ActionStartDispatcher, Key: "start-dispatcher:a", Object: core.ObjectRef{Kind: core.ObjectProject}},
 		DispatcherQueue: []core.DispatcherEntry{investigate}, Batches: []core.Batch{pending},
 		Faults: map[string]core.FaultRecord{"main": fault}, Urgent: map[string][]ids.ItemID{"main": {"unit-u", "unit-w"}},
+		Grants: []core.GrantRecord{
+			{ID: "grant-a", Until: ptr(at(90)), Credentials: []string{"deploy"}, Revoked: true},
+			{ID: "grant-b"},
+		},
+		Instructions: []core.InstructionRecord{{ID: "instruction-a", Deleted: true}, {ID: "instruction-b"}},
+		Unfinished: []core.ActionRef{
+			{Kind: core.ActionFetchTargetBranch, Key: "fetch-target-branch/a", Object: core.ObjectRef{Kind: core.ObjectProject}},
+		},
 	})
 	sameJSON(t, "branches", s.Branches, map[string]port.TargetBranchState{"main": main, "release": release})
 	if len(s.Units)+len(s.Tasks)+len(s.Reports) != 0 {

@@ -770,7 +770,9 @@ func actionCases() []routeCase {
 		act(core.ActionPauseProjectOnTrain, core.StatusDone, project, otherRoute("暂停和恢复", project)),
 		act(core.ActionCreateProjectSandbox, core.StatusNoSandboxPlace, project,
 			otherRoute("建立、恢复、挂起和另建专用沙箱，其中建立和恢复同样有没有名额和沙箱后端连不上两种", project)),
-		act(core.ActionFetchTargetBranch, core.StatusDone, objectOf(core.ObjectTargetBranch, "main"), otherRoute(fetch, objectOf(core.ObjectTargetBranch, "main"))),
+		act(core.ActionFetchTargetBranch, core.StatusDone, project, otherRoute(fetch, project)),
+		act(core.ActionUpdateRemoteRefs, core.StatusDone, objectOf(core.ObjectTargetBranch, "main"), otherRoute(fetch, objectOf(core.ObjectTargetBranch, "main"))),
+		act(core.ActionSetObservation, core.StatusDone, project, otherRoute("设定观察参数", project)),
 		act(core.ActionStopRun, core.StatusDone, objectOf(core.ObjectSession, string(rEngineer)),
 			otherRoute("停下的消息，中断和终止，投递", objectOf(core.ObjectSession, string(rEngineer)))),
 	}
@@ -903,6 +905,69 @@ func TestRouteServiceLineEndSession(t *testing.T) {
 	}
 	cases = append(cases, resultCase(core.ActionEndSession, engineer, core.ActionOutcome{Status: core.StatusDone}, otherRoute(start, engineer)))
 	checkRoutes(t, cases)
+}
+
+// TestRouteProjectSandboxFailure checks that a failed action result whose
+// cause is the project sandbox's marker routes to its own row and then to
+// 专用沙箱不能用 about the project, and that another cause, another status and
+// another project's marker route to the own row only.
+func TestRouteProjectSandboxFailure(t *testing.T) {
+	project := objectOf(core.ObjectProject, "")
+	const (
+		sandbox = "建立、恢复、挂起和另建专用沙箱，其中建立和恢复同样有没有名额和沙箱后端连不上两种"
+		fetch   = "更新远端跟踪引用，定时抓取也在内，发现下车之后合并段由外部合入的写明是哪些单元"
+		marker  = "project-sandbox:" + string(testProject)
+	)
+	unit := objectOf(core.ObjectUnit, string(rUnit))
+	result := func(k core.ActionKind, o core.ObjectRef, st core.ActionStatus, cause string) core.Input {
+		p := core.ActionResultInput{
+			Action:  core.ActionRef{Kind: k, Key: ids.IdempotencyKey(string(k) + ":1"), Object: o},
+			Outcome: core.ActionOutcome{Status: st, Cause: cause}, Try: 1,
+		}
+		return routed(core.InputActionResult, p)
+	}
+	unusable := otherRoute("专用沙箱不能用", project)
+	for _, c := range []struct {
+		name string
+		in   core.Input
+		want []core.Route
+	}{
+		{
+			"step action failed", result(core.ActionPrepareWorktree, unit, core.StatusFailed, marker),
+			[]core.Route{unitRoute("worktree 备好", rUnit), unusable},
+		},
+		{
+			"fetch failed", result(core.ActionFetchTargetBranch, project, core.StatusFailed, marker),
+			[]core.Route{otherRoute(fetch, project), unusable},
+		},
+		{
+			"sandbox action failed", result(core.ActionResumeProjectSandbox, project, core.StatusFailed, marker),
+			[]core.Route{otherRoute(sandbox, project), unusable},
+		},
+		{
+			"another cause", result(core.ActionPrepareWorktree, unit, core.StatusFailed, "sandbox-capacity"),
+			[]core.Route{unitRoute("worktree 备好", rUnit)},
+		},
+		{
+			"another project", result(core.ActionPrepareWorktree, unit, core.StatusFailed, "project-sandbox:other"),
+			[]core.Route{unitRoute("worktree 备好", rUnit)},
+		},
+		{
+			"retry limit", result(core.ActionResumeProjectSandbox, project, core.StatusRetryLimit, marker),
+			[]core.Route{otherRoute(sandbox, project)},
+		},
+		{
+			"done", result(core.ActionPrepareWorktree, unit, core.StatusDone, marker),
+			[]core.Route{unitRoute("worktree 备好", rUnit)},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := core.RouteInput(c.in, routingProject())
+			if err != nil || !reflect.DeepEqual(got, c.want) {
+				t.Errorf("RouteInput = %+v, %v\nwant %+v", got, err, c.want)
+			}
+		})
+	}
 }
 
 // TestRouteInputErrors checks that an invalid input and a failing read are

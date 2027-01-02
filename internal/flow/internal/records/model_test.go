@@ -57,7 +57,9 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.QueueWrite{Task: "task-a", Entry: entry}, core.MailboxWrite{Task: "task-a", Entry: mail},
 		core.EngineerItemWrite{Unit: "unit-a", Item: item}, core.DeliveryWrite{State: question, Item: "unit-a"},
 		core.ReportWrite{Record: report}, core.BatchWrite{Batch: batch}, core.DispatcherWrite{Entry: collate},
-		core.FaultWrite{Branch: "release", Record: fault})
+		core.FaultWrite{Branch: "release", Record: fault},
+		core.GrantWrite{Grant: "grant-a", Terms: &flow.GrantTerms{Scope: "push", Until: ptr(at(90)), Credentials: []string{"deploy"}}, Words: "may push", Control: "conv-a:grant"},
+		core.InstructionWrite{Instruction: "instruction-a", Words: "prefer small units", Control: "conv-a:add"})
 	tv := taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted))
 	tv.Origin = port.Origin{Requirement: "req-a"}
 	l := ledgerItems{
@@ -125,6 +127,10 @@ func TestModelApplyMatchesStore(t *testing.T) {
 		core.DispatcherWrite{Entry: core.DispatcherEntry{Kind: flow.DispatcherFaultInvestigation, Branch: "main", Since: at(50)}},
 		core.FaultWrite{Branch: "main", Record: core.FaultRecord{Step: core.FaultInvestigating, Since: at(50)}},
 		core.FaultWrite{Branch: "release", Ended: true},
+		core.GrantWrite{Grant: "grant-a", Revoked: true, Control: "conv-a:revoke"},
+		core.GrantWrite{Grant: "grant-b", Terms: &flow.GrantTerms{Scope: "comment", UntilRevoked: true}, Words: "may comment", Control: "conv-a:grant-b"},
+		core.InstructionWrite{Instruction: "instruction-a", Deleted: true, Control: "conv-a:delete"},
+		core.InstructionWrite{Instruction: "instruction-b", Words: "prefer review", Control: "conv-a:add-b"},
 	}}
 	if err = w.ApplyPlan(plan, unitRef("unit-a"), &modelcheck.Applied{}); err != nil {
 		t.Fatalf("ApplyPlan: %v", err)
