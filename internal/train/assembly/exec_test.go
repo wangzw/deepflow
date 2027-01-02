@@ -56,6 +56,15 @@ func (r *execRig) start(t *testing.T, key string) ids.CommandID {
 	return s.Command
 }
 
+// causelessUnknown leaves the outcome of every start unknown without a cause, which the double itself never does.
+type causelessUnknown struct{ exec.Commands }
+
+func (c causelessUnknown) Start(ctx context.Context, req exec.StartRequest) (exec.StartResult, error) {
+	res, err := c.Commands.Start(ctx, req)
+	res.Unknown, res.Cause = true, nil
+	return res, err
+}
+
 func TestExecAdapterStartStep(t *testing.T) {
 	t.Run("argv and fields", func(t *testing.T) {
 		r := newExecRig(t)
@@ -115,6 +124,14 @@ func TestExecAdapterStartStep(t *testing.T) {
 			t.Errorf("reason %q carries exec text", s.UnknownReason)
 		}
 	})
+	t.Run("unknown start without a cause", func(t *testing.T) {
+		r := newExecRig(t)
+		r.adapter.commands = causelessUnknown{r.fake.Commands()}
+		s, err := r.adapter.StartStep(ctx, r.step("k1"))
+		if err != nil || !s.Unknown || s.Command == "" || s.UnknownReason != "unspecified" {
+			t.Fatalf("StartStep = %+v, %v; want an unknown start for an unspecified reason", s, err)
+		}
+	})
 	t.Run("suspended sandbox", func(t *testing.T) {
 		r := newExecRig(t)
 		if err := r.fake.Sandboxes().Suspend(ctx, exec.ByID(r.sandbox)); err != nil {
@@ -138,9 +155,15 @@ func TestExecAdapterCommand(t *testing.T) {
 	}
 
 	running := r.start(t, "k-run")
-	if st := status(running); st.State != port.CommandRunning || !st.ConfirmedStarted || !st.BackendReachable || st.StartedAt.IsZero() {
+	if st := status(running); st.State != port.CommandRunning || !st.ConfirmedStarted || !st.BackendReachable ||
+		st.StartedAt.IsZero() || !st.EndedAt.IsZero() {
 		t.Errorf("running = %+v", st)
 	}
+	r.fake.SetBackendUnreachable(true)
+	if st := status(running); st.BackendReachable {
+		t.Errorf("running with the backend unreachable = %+v", st)
+	}
+	r.fake.SetBackendUnreachable(false)
 
 	exited := r.start(t, "k-exit")
 	_ = r.fake.Finish(exited, 3)
@@ -321,12 +344,13 @@ func TestExecAdapterErrors(t *testing.T) {
 		{exec.ErrNoQuota, port.ErrNoCapacity},
 		{exec.ErrNoSuchCommand, port.ErrCommandNotFound},
 		{context.Canceled, context.Canceled},
+		{context.DeadlineExceeded, context.DeadlineExceeded},
 	}
 	for name, call := range calls {
 		m := methods[name]
 		for _, c := range mapped {
 			r.fake.FailNext(m, c.in)
-			if err := call(); !errors.Is(err, c.want) {
+			if err := call(); !errors.Is(err, c.want) || err.Error() != c.want.Error() {
 				t.Errorf("%s: %v gave %v, want %v", name, c.in, err, c.want)
 			}
 		}
@@ -335,10 +359,14 @@ func TestExecAdapterErrors(t *testing.T) {
 		if err := call(); !errors.As(err, &mr) || mr.Directory != "/mnt/x" {
 			t.Errorf("%s: mount rejection gave %v", name, err)
 		}
-		r.fake.FailNext(m, errors.New(raw))
+		cause := errors.New(raw)
+		r.fake.FailNext(m, cause)
 		err := call()
 		if err == nil || strings.Contains(err.Error(), "secret-text") || strings.Contains(err.Error(), "/srv") || !strings.Contains(err.Error(), "train exec") {
 			t.Errorf("%s: unlisted error gave %v; want a fixed text without the cause's words", name, err)
+		}
+		if !errors.Is(err, cause) {
+			t.Errorf("%s: unlisted error %v does not unwrap to its cause", name, err)
 		}
 	}
 }

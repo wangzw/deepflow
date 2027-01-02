@@ -82,7 +82,7 @@ func (a *externalAdapter) SegmentConclusion(ctx context.Context, project ids.Pro
 	}
 	out, ok := conclusionOf(c.Conclusion)
 	if !ok {
-		return port.Conclusion{}, fixedError(op)
+		return port.Conclusion{}, fixedError(op, nil)
 	}
 	out.RequestOpen, out.ClosedByTrain = c.RequestOpen, c.ClosedByService
 	return out, nil
@@ -100,7 +100,7 @@ func (a *externalAdapter) TipConclusion(ctx context.Context, project ids.Project
 	}
 	out, ok := conclusionOf(c.Conclusion)
 	if !ok {
-		return port.Conclusion{}, fixedError(op)
+		return port.Conclusion{}, fixedError(op, nil)
 	}
 	return out, nil
 }
@@ -192,7 +192,7 @@ func (a *externalAdapter) FastForward(ctx context.Context, req port.FastForwardR
 	if r, ok := fastForwardResults[res.Outcome]; ok {
 		return r, nil
 	}
-	return "", fixedError(op)
+	return "", fixedError(op, nil)
 }
 
 func (a *externalAdapter) DeleteBranch(ctx context.Context, project ids.ProjectID, branch string, key ids.IdempotencyKey) error {
@@ -200,7 +200,7 @@ func (a *externalAdapter) DeleteBranch(ctx context.Context, project ids.ProjectI
 }
 
 // externalError translates an error of external into the port's; nil stays nil. An error of any other kind names op
-// and nothing else, so no text of external or the platform reaches a record.
+// and nothing else, so no text of external or the platform reaches a record, and unwraps to err.
 func externalError(op string, err error) error {
 	var limit *external.RateLimitError
 	var rejected *external.RejectedError
@@ -232,9 +232,9 @@ func externalError(op string, err error) error {
 	case errors.Is(err, external.ErrNotApplied):
 		return port.ErrNotApplied
 	}
-	return fixedError(op)
+	return fixedError(op, err)
 }
 
-func fixedError(op string) error {
-	return errors.New("train external: " + op + ": failed")
+func fixedError(op string, cause error) error {
+	return &opError{text: "train external: " + op + ": failed", cause: cause}
 }

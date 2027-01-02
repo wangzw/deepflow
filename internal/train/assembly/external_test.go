@@ -357,6 +357,41 @@ func TestExternalAdapterFastForward(t *testing.T) {
 	})
 }
 
+// TestExternalAdapterBranches checks that a branch tip is external's head of that branch, whether the branch exists
+// included, and that the search for a commit asks external about that commit on that branch and gives its answer.
+func TestExternalAdapterBranches(t *testing.T) {
+	r := newExternalRig(t)
+	r.fake.SetHead(r.project, "main", external.BranchHead{Head: "t7", Exists: true})
+	for branch, want := range map[string]port.Tip{"main": {Commit: "t7", Exists: true}, "gone": {}} {
+		tip, err := r.adapter.BranchTip(r.ctx, r.project, branch)
+		if err != nil || tip != want {
+			t.Errorf("BranchTip of %s = %+v, %v; want %+v", branch, tip, err, want)
+		}
+		if c := r.lastCall(t, externaltest.MethodHead); c.Project != r.project || !reflect.DeepEqual(c.Args, []any{branch}) {
+			t.Errorf("call = %+v, want Head of %s", c, branch)
+		}
+	}
+
+	r.fake.SetContains(r.project, "main", "u1", true)
+	for _, tc := range []struct {
+		branch, commit string
+		want           bool
+	}{
+		{"main", "u1", true},
+		{"main", "v1", false},
+		{"u1", "main", false},
+	} {
+		on, err := r.adapter.ContainsCommit(r.ctx, r.project, tc.branch, train.Commit(tc.commit))
+		if err != nil || on != tc.want {
+			t.Errorf("ContainsCommit(%s, %s) = %v, %v; want %v", tc.branch, tc.commit, on, err, tc.want)
+		}
+		if c := r.lastCall(t, externaltest.MethodContains); c.Project != r.project ||
+			!reflect.DeepEqual(c.Args, []any{tc.branch, tc.commit}) {
+			t.Errorf("call = %+v, want Contains of %s on %s", c, tc.commit, tc.branch)
+		}
+	}
+}
+
 type adapterCall struct {
 	method externaltest.Method
 	op     string
@@ -439,7 +474,7 @@ func sameError(got, want error) bool {
 }
 
 // TestExternalAdapterErrors checks that every method turns each listed error of external into the port's and any
-// other error into a fixed text naming the operation, with none of external's words.
+// other error into a fixed text naming the operation, with none of external's words, that unwraps to the error.
 func TestExternalAdapterErrors(t *testing.T) {
 	resume := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
 	listed := []struct {
@@ -479,7 +514,16 @@ func TestExternalAdapterErrors(t *testing.T) {
 			}
 			for _, cause := range unlisted {
 				r.fake.FailNext(call.method, cause)
-				wantFixedText(t, call.run(r), call.op)
+				err := call.run(r)
+				wantFixedText(t, err, call.op)
+				if !errors.Is(err, cause) {
+					t.Errorf("error %v does not unwrap to its cause %v", err, cause)
+				}
+			}
+			r.fake.FailNext(call.method, unlisted[1])
+			var reg *external.RegistrationError
+			if err := call.run(r); !errors.As(err, &reg) || reg.Reason != external.RefusedNoOrigin {
+				t.Errorf("error %v does not unwrap to external's registration error", err)
 			}
 		})
 	}

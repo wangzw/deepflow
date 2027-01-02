@@ -3,7 +3,6 @@ package assembly
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"time"
 
@@ -180,7 +179,7 @@ func (a *execAdapter) readItem(ctx context.Context, req port.OutputRequest, foll
 }
 
 // execError translates an error of exec into the port's. The error of any other kind names op and nothing else, so
-// no text of exec, its backend or a host path reaches a record.
+// no text of exec, its backend or a host path reaches a record, and unwraps to err.
 func execError(op string, err error) error {
 	var mount *exec.MountRejectedError
 	switch {
@@ -197,5 +196,5 @@ func execError(op string, err error) error {
 	case errors.Is(err, exec.ErrNoSuchCommand):
 		return port.ErrCommandNotFound
 	}
-	return fmt.Errorf("train exec: %s: %s", op, errclass.Of(err))
+	return &opError{text: "train exec: " + op + ": " + errclass.Of(err), cause: err}
 }
