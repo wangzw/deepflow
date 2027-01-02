@@ -1,9 +1,6 @@
 package assembly
 
 import (
-	"context"
-	"errors"
-
 	"gorm.io/gorm"
 
 	"github.com/wangzw/deepflow/internal/flow/port"
@@ -24,11 +21,7 @@ func NewLedger(db *gorm.DB, l ledger.Ledger) port.Ledger {
 	return &ledgerAdapter{db: db, ledger: l}
 }
 
-var _ port.LedgerReader = (*ledgerAdapter)(nil)
-
-// errNotConverted is returned by a port method the adapter does not convert.
-var errNotConverted = errors.New("assembly: the ledger adapter does not convert this method")
-
-func (a *ledgerAdapter) Write(context.Context, *gorm.DB, port.LedgerWrite) (port.WriteResult, error) {
-	return port.WriteResult{}, errNotConverted
-}
+var (
+	_ port.LedgerReader = (*ledgerAdapter)(nil)
+	_ port.Ledger       = (*ledgerAdapter)(nil)
+)
