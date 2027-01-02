@@ -21,15 +21,15 @@ import (
 )
 
 const (
-	planProject   ids.ProjectID = "0190a0b2-0000-7000-8000-000000000e01"
-	planTask      ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e02"
-	unitA         ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e03"
-	unitB         ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e04"
-	unitC         ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e05"
-	architect     ids.SessionID = "0190a0b2-0000-7000-8000-000000000e06"
-	architectRun  ids.RunID     = "0190a0b2-0000-7000-8000-000000000e07"
-	returnedRun   ids.RunID     = "0190a0b2-0000-7000-8000-000000000e08"
-	returnedLater ids.RunID     = "0190a0b2-0000-7000-8000-000000000e09"
+	planProject       ids.ProjectID = "0190a0b2-0000-7000-8000-000000000e01"
+	planTask          ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e02"
+	unitA             ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e03"
+	unitB             ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e04"
+	unitC             ids.ItemID    = "0190a0b2-0000-7000-8000-000000000e05"
+	plansArchitect    ids.SessionID = "0190a0b2-0000-7000-8000-000000000e06"
+	plansArchitectRun ids.RunID     = "0190a0b2-0000-7000-8000-000000000e07"
+	returnedRun       ids.RunID     = "0190a0b2-0000-7000-8000-000000000e08"
+	returnedLater     ids.RunID     = "0190a0b2-0000-7000-8000-000000000e09"
 )
 
 var (
@@ -106,8 +106,8 @@ func (f planFixture) snapshot() *core.Snapshot {
 	}
 	if f.architectRunning {
 		opts = append(opts,
-			coretest.WithSession(architect, port.SessionKindArchitect, core.ObjectRef{Kind: core.ObjectTask, ID: string(planTask)}),
-			coretest.WithSessionRun(architect, architectRun))
+			coretest.WithSession(plansArchitect, port.SessionKindArchitect, core.ObjectRef{Kind: core.ObjectTask, ID: string(planTask)}),
+			coretest.WithSessionRun(plansArchitect, plansArchitectRun))
 	}
 	opts = append(opts, coretest.WithProjectView(func(p *core.ProjectView) {
 		p.Policy.Loops.ActionRetries, p.Policy.Loops.InvalidResults = 3, 3
@@ -249,13 +249,13 @@ func TestModelPlansQuick(t *testing.T) {
 	runPlans(t, mutualWaits)
 }
 
-// failures is a testing.TB that keeps the errors reported to it.
-type failures struct {
+// plansFailures is a testing.TB that keeps the errors reported to it.
+type plansFailures struct {
 	testing.TB
 	errs []string
 }
 
-func (f *failures) Errorf(format string, args ...any) {
+func (f *plansFailures) Errorf(format string, args ...any) {
 	f.errs = append(f.errs, fmt.Sprintf(format, args...))
 }
 
@@ -303,7 +303,7 @@ func TestModelPlansCatchPlantedDefects(t *testing.T) {
 			sc := roundTrip.scenario(t)
 			tc.plant(&sc.Stages)
 			sc.Rows = nil
-			f := &failures{TB: t}
+			f := &plansFailures{TB: t}
 			st := modelcheck.Run(f, sc)
 			if len(f.errs) != 1 || !strings.Contains(f.errs[0], tc.want) {
 				t.Fatalf("reported %q, want one failure with %q", f.errs, tc.want)
