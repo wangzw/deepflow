@@ -358,12 +358,12 @@ func TestLoadTaskRecords(t *testing.T) {
 }
 
 // TestLoadClosure checks that a load holds, besides the items of its scope,
-// each unit's task and that task's units that have not ended, the
-// counterparts of the scope's dependencies, waits and unreleased holds in
-// any project, a work item standing for its unit, and the project's units
-// whose engineer counts as running: its engineer's run record holds a current
-// run, or an action to start it or to prepare its worktree is unfinished; and
-// no other item.
+// each unit's task and that task's units, ended ones included while the
+// task has not ended, the counterparts of the scope's dependencies, waits
+// and unreleased holds in any project, a work item standing for its unit,
+// and the project's units whose engineer counts as running: its engineer's
+// run record holds a current run, or an action to start it or to prepare
+// its worktree is unfinished; and no other item.
 func TestLoadClosure(t *testing.T) {
 	r := open(t)
 	a := unitValues("unit-a", "task-a", project, port.StatusStarted)
@@ -416,7 +416,7 @@ func TestLoadClosure(t *testing.T) {
 
 	s := r.load(l, agent, core.Scope{Units: []ids.ItemID{"unit-a"}, Tasks: []ids.ItemID{"task-c"}})
 	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)),
-		[]ids.ItemID{"unit-a", "unit-b", "unit-f", "unit-g", "unit-h", "unit-p", "unit-x", "unit-y"})
+		[]ids.ItemID{"unit-a", "unit-b", "unit-e", "unit-f", "unit-g", "unit-h", "unit-p", "unit-x", "unit-y"})
 	sameJSON(t, "tasks", slices.Sorted(maps.Keys(s.Tasks)), []ids.ItemID{"task-a", "task-c", "task-z"})
 	if u := s.Units["unit-x"]; u == nil || u.Ledger.Project != otherProject {
 		t.Errorf("counterpart unit-x: %+v, want the ledger values of project %s", u, otherProject)
@@ -539,10 +539,10 @@ func TestLoadQueueEntryUnits(t *testing.T) {
 		units: map[ids.ItemID]port.UnitValues{
 			"unit-a": unitValues("unit-a", "task-a", project, port.StatusStarted), "unit-e": paused,
 			"unit-o": unitValues("unit-o", "task-o", project, port.StatusStarted),
-			"unit-s": unitValues("unit-s", "task-a", project, port.StatusLanded),
+			"unit-s": unitValues("unit-s", "task-s", project, port.StatusLanded),
 		},
 		tasks: map[ids.ItemID]port.TaskValues{"task-a": taskValues("task-a", project, info("unit-a", "task-a", port.StatusStarted),
-			info("unit-e", "task-a", port.StatusLanded), info("unit-s", "task-a", port.StatusLanded))},
+			info("unit-e", "task-a", port.StatusLanded))},
 	}
 	r.apply(at(1),
 		core.QueueWrite{Task: "task-a", Entry: core.QueueEntry{Origin: flow.OriginQuestion, Units: []ids.ItemID{"unit-e", "unit-o"}, Since: at(1)}},

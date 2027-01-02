@@ -182,8 +182,8 @@ func TestLoadProjectView(t *testing.T) {
 }
 
 // TestLoadWholeProject checks that a whole-project load holds every open unit
-// and task of the project, its ended units whose records remain, and every
-// report the project received.
+// and task of the project, its ended units whose records remain, the ended
+// units of its open tasks, and every report the project received.
 func TestLoadWholeProject(t *testing.T) {
 	r := open(t)
 	report := func(id ids.ReportID, progress flow.ReportProgress) core.ReportWrite {
@@ -215,7 +215,7 @@ func TestLoadWholeProject(t *testing.T) {
 	l.open = []port.ItemInfo{infos[0], taskInfo("task-a", port.StatusStarted)}
 
 	s := r.load(l, agentRuns(), core.Scope{Whole: true})
-	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)), []ids.ItemID{"unit-a", "unit-e", "unit-g", "unit-h"})
+	sameJSON(t, "units", slices.Sorted(maps.Keys(s.Units)), []ids.ItemID{"unit-a", "unit-e", "unit-f", "unit-g", "unit-h"})
 	sameJSON(t, "tasks", slices.Sorted(maps.Keys(s.Tasks)), []ids.ItemID{"task-a"})
 	sameJSON(t, "reports", slices.Sorted(maps.Keys(s.Reports)), []ids.ReportID{"report-a", "report-b"})
 }

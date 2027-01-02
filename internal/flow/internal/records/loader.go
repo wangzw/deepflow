@@ -45,8 +45,9 @@ func NewLoader(repo store.Repository, ledger port.LedgerReader, agent port.Agent
 //
 //   - every open unit of project when scope includes the dispatcher, whose
 //     queue reads them;
-//   - the task of each unit of scope, and the units of each task so held
-//     that have not ended;
+//   - the task of each unit of scope, and the units of each task so held,
+//     the ended ones too while the task has not ended, as its rules read
+//     what they are, the pending items on them among it;
 //   - the items that the dependencies, the waits and the unreleased holds of
 //     scope's units and tasks name as counterpart, in any project, a work
 //     item standing for its unit;
@@ -170,7 +171,7 @@ func (r *reading) load(scope core.Scope) error {
 	}
 	for _, t := range r.s.Tasks {
 		for _, u := range t.Ledger.Units {
-			if !u.Status.Ended() {
+			if !u.Status.Ended() || !t.Ledger.Status.Ended() {
 				more = append(more, u.ID)
 			}
 		}
