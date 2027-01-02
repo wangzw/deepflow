@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/wangzw/deepflow/internal/base/ids"
 	"github.com/wangzw/deepflow/internal/ledger"
 )
 
@@ -27,67 +28,61 @@ var stateKindCondition = func() string {
 var endingKinds = []ledger.EventKind{ledger.EventLanded, ledger.EventCompleted, ledger.EventCancelled}
 
 // loadOpenGraph adds model.Scope.OpenGraph, the input of the cycle check
-// (design-ledger "检查成环"): every open item of the tenant, the constraints
-// that are not removed between two open items, and, for each open item whose
-// events the load has not read, its latest state-changing event that is not
-// deleted, complete with its corrections and the deletion of its cause. An
-// item is open when that event is not landed, completed or cancelled.
-//
-// The open items are a subquery, not a list of identifiers, so each read is
-// one statement whatever their number.
-func (l *loader) loadOpenGraph() error {
-	var items []itemRow
-	if err := l.tx.Where("id IN (?)", l.openItems()).Find(&items).Error; err != nil {
-		return fmt.Errorf("read the open items: %w", err)
-	}
-	var origins []unitOriginRow
-	if err := l.tx.Where("unit_id IN (?)", l.openItems()).Find(&origins).Error; err != nil {
-		return fmt.Errorf("read the origins of the open items: %w", err)
-	}
-	var events []eventRow
-	if err := l.openEvents().Find(&events).Error; err != nil {
-		return fmt.Errorf("read the events of the open items: %w", err)
-	}
-	var corrections []correctionRow
-	err := l.tx.Where("target_kind = ? AND target_id IN (?)", targetEvent, l.openEvents().Select("id")).
-		Find(&corrections).Error
-	if err != nil {
-		return fmt.Errorf("read the corrections of the open items' events: %w", err)
-	}
-	err = l.tx.Model(&eventRow{}).Where("id IN (?)", l.openEvents().Select("cause_event")).
-		Where("deleted_at IS NOT NULL").Pluck("id", &l.openCausesDeleted).Error
-	if err != nil {
-		return fmt.Errorf("read the deleted causes of the open items' events: %w", err)
-	}
-	// The counterpart is matched against the open items here rather than with
-	// a second subquery, which would evaluate the open items again.
+// (design-ledger "检查成环"), reached from s0 one step at a time: each step
+// reads the open items among those it newly reached, in groups of groupSize.
+func (l *loader) loadOpenGraph(s0 []ids.ItemID) error {
+	reached, open := newItemSet(s0...), newItemSet()
 	var constraints []constraintRow
-	err = l.tx.Where("waiting_id IN (?) AND removed_at IS NULL", l.openItems()).Find(&constraints).Error
-	if err != nil {
-		return fmt.Errorf("read the constraints of the open items: %w", err)
-	}
-
-	open := newItemSet()
-	var unread []itemRow
-	for _, r := range items {
-		open.add(r.ID)
-		if !l.itemsRead[r.ID] {
-			l.itemsRead[r.ID] = true
-			unread = append(unread, r)
+	for step := reached.list(); len(step) > 0; {
+		events, err := l.openEvents(step)
+		if err != nil {
+			return err
 		}
-	}
-	if err := l.addItems(unread, origins); err != nil {
-		return err
-	}
-	var latest []eventRow
-	for _, r := range events {
-		if !l.eventsRead[r.ItemID] {
-			l.eventsRead[r.ItemID], l.openOnly[r.ItemID] = true, true
-			latest = append(latest, r)
+		var items []ids.ItemID
+		var latest []eventRow
+		var targets []string
+		for _, e := range events {
+			items = append(items, e.ItemID)
+			if !l.eventsRead[e.ItemID] {
+				l.eventsRead[e.ItemID] = true
+				latest, targets = append(latest, e), append(targets, string(e.ID))
+			}
 		}
-	}
-	if err := l.addEvents(latest, corrections); err != nil {
-		return err
+		open.add(items...)
+		if err = l.loadItems(items); err != nil {
+			return err
+		}
+		corrections, err := selectIn[correctionRow](l.tx, "target_id", targets, func(q *gorm.DB) *gorm.DB {
+			return q.Where("target_kind = ?", targetEvent)
+		})
+		if err != nil {
+			return err
+		}
+		if err = l.addEvents(latest, corrections); err != nil {
+			return err
+		}
+		rows, err := selectIn[constraintRow](l.tx, "waiting_id", items, func(q *gorm.DB) *gorm.DB {
+			return q.Where("removed_at IS NULL")
+		})
+		if err != nil {
+			return err
+		}
+		children, err := pluck[ids.ItemID](l.tx, &itemRow{}, "id", "parent_id", items)
+		if err != nil {
+			return err
+		}
+		known := len(reached.list())
+		reached.add(children...)
+		for _, c := range rows {
+			reached.add(c.CounterpartID)
+		}
+		for _, id := range items {
+			if rec := l.book.Items[id]; rec.Kind == ledger.ItemWorkItem {
+				reached.add(rec.Parent)
+			}
+		}
+		constraints = append(constraints, rows...)
+		step = reached.list()[known:]
 	}
 	for _, c := range constraints {
 		if open.has(c.CounterpartID) && !l.constraintSeen[c.Seq] {
@@ -98,18 +93,24 @@ func (l *loader) loadOpenGraph() error {
 	return nil
 }
 
-// openEvents selects the latest state-changing event that is not deleted of
-// each open item: for each item of the tenant, the last entry of
-// ledger_events_state under it, kept when its kind does not end the item.
-func (l *loader) openEvents() *gorm.DB {
-	latest := l.stateEvents().Select("id").Where("item_id = ledger_items.id").Order("seq DESC").Limit(1)
-	return l.tx.Model(&eventRow{}).
-		Where("id IN (?)", l.tx.Model(&itemRow{}).Select("(?)", latest)).
-		Where("kind NOT IN ?", endingKinds)
+// openEvents returns the latest state-changing event that is not deleted of
+// each open item among items: the last entry of ledger_events_state under the
+// item, kept when its kind does not end the item.
+func (l *loader) openEvents(items []ids.ItemID) ([]eventRow, error) {
+	var out []eventRow
+	err := inGroups(items, func(group []ids.ItemID) error {
+		latest := l.stateEvents().Select("id").Where("item_id = ledger_items.id").Order("seq DESC").Limit(1)
+		var rows []eventRow
+		err := l.tx.Where("id IN (?)", l.tx.Model(&itemRow{}).Select("(?)", latest).Where("id IN ?", group)).
+			Where("kind NOT IN ?", endingKinds).Find(&rows).Error
+		if err != nil {
+			return fmt.Errorf("read the latest state-changing events: %w", err)
+		}
+		out = append(out, rows...)
+		return nil
+	})
+	return out, err
 }
-
-// openItems selects the identifiers of the open items.
-func (l *loader) openItems() *gorm.DB { return l.openEvents().Select("item_id") }
 
 // stateEvents selects the state-changing events that are not deleted, with the
 // terms of ledger_events_state.

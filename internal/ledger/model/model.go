@@ -60,8 +60,11 @@ type Scope struct {
 	// work item, and every unit of a task of T.
 	Closure bool
 	// OpenGraph adds, for the cycle check (design-ledger "检查成环"), every
-	// open item of the tenant and every constraint that is not removed whose
-	// waiting item and counterpart are both open. An item is open when its
+	// open item that S0 reaches, going between open items along the graph
+	// of steps: from an item to the counterparts of its constraints that
+	// are not removed, from a task to its units, from a unit to its work
+	// items and from a work item to its unit; and every constraint that is
+	// not removed from a reached item to an open one. An item is open when its
 	// latest state-changing event that is not deleted is not landed,
 	// completed or cancelled. An open item comes with that one event, unless
 	// the scope reaches it otherwise.

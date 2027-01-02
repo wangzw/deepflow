@@ -26,11 +26,11 @@ var groupSize = 500
 // and pending items; and the decisions the scope's session runs registered. An
 // identifier that names nothing is absent. Scope.Closure adds the objects a
 // write can affect (rule 2, loadClosure); Scope.OpenGraph adds the open items
-// and the constraints between them (rule 3, loadOpenGraph). Scope.Projects is
+// S0 reaches and their constraints (rule 3, loadOpenGraph). Scope.Projects is
 // not read.
 //
 // The number of statements does not depend on the number of identifiers up to
-// groupSize of each kind, nor on the number of open items. tx is the caller's
+// groupSize of each kind, nor on unreached open items. tx is the caller's
 // transaction, or nil for a read-only one of its own; a handle outside a
 // transaction is refused with dbtx.ErrNotTransaction, for an empty scope too.
 func (s *Store) Load(ctx context.Context, tx *gorm.DB, scope model.Scope) (*model.Book, error) {
@@ -56,7 +56,7 @@ func (s *Store) Load(ctx context.Context, tx *gorm.DB, scope model.Scope) (*mode
 			}
 		}
 		if scope.OpenGraph {
-			if err = l.loadOpenGraph(); err != nil {
+			if err = l.loadOpenGraph(s0); err != nil {
 				return err
 			}
 		}
@@ -97,19 +97,13 @@ type loader struct {
 	itemsRead, eventsRead, recordsRead map[ids.ItemID]bool
 	constraintRows                     []constraintRow
 	constraintSeen                     map[int64]bool
-
-	// openOnly holds the items whose one event the open graph supplied, and
-	// openCausesDeleted the deleted causes of those events, which the open
-	// graph reads with them.
-	openOnly          map[ids.ItemID]bool
-	openCausesDeleted []ids.EventID
 }
 
 func newLoader(tx *gorm.DB) *loader {
 	return &loader{
 		tx: tx, book: newBook(),
 		itemsRead: map[ids.ItemID]bool{}, eventsRead: map[ids.ItemID]bool{}, recordsRead: map[ids.ItemID]bool{},
-		constraintSeen: map[int64]bool{}, openOnly: map[ids.ItemID]bool{},
+		constraintSeen: map[int64]bool{},
 	}
 }
 
@@ -371,14 +365,10 @@ func compareConstraintRows(a, b constraintRow) int {
 }
 
 // markDeletedCauses sets CauseDeleted on each event whose cause event is
-// deleted, wherever the cause event is. The causes of the events the open
-// graph supplied are not listed here: the open graph read them.
+// deleted, wherever the cause event is.
 func (l *loader) markDeletedCauses() error {
 	causes := newSet[ids.EventID]()
-	for item, events := range l.book.Events {
-		if l.openOnly[item] {
-			continue
-		}
+	for _, events := range l.book.Events {
 		for _, e := range events {
 			if e.By.Cause.Event != "" {
 				causes.add(e.By.Cause.Event)
@@ -390,7 +380,6 @@ func (l *loader) markDeletedCauses() error {
 		return err
 	}
 	gone := newSet(deleted...)
-	gone.add(l.openCausesDeleted...)
 	for _, events := range l.book.Events {
 		for i := range events {
 			events[i].CauseDeleted = gone.has(events[i].By.Cause.Event)

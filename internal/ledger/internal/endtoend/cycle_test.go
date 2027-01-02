@@ -249,3 +249,81 @@ func cycCheck(t *testing.T, closing, control int) {
 		return nil
 	})
 }
+
+// TestCycleThroughEveryStep checks the cycle check on the real ledger for a
+// dependency of P's unit A on Q's task T: the cycle goes from A to T, to T's
+// unit B, to B's work item W, to P's work item V, which W waits for, from V to
+// its unit E and on to F, which E waits for and which waits for A to start.
+// Of the constraints on the cycle, the write's closure loads only F's. The
+// dependency is refused naming A, B, W, V, E and F in that order while V is
+// open, and accepted once V has completed, when only an ended item would
+// close the cycle.
+func TestCycleThroughEveryStep(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("V completed %t", completed), func(t *testing.T) {
+			led := newRig(t)
+			ctx := tenanttest.Enter(t, context.Background(), tenantA)
+			ref := func(r string) ledger.ItemRef { return ledger.ItemRef{Ref: r} }
+			create := func(in ledger.CreateInput) map[string]ids.ItemID {
+				var res ledger.CreateResult
+				led.commit(t, ctx, func(ctx context.Context, tx *gorm.DB) error {
+					var err error
+					res, err = led.w.CreateItems(ctx, tx, in)
+					return err
+				})
+				return res.Items
+			}
+			task := []ledger.NewTask{{
+				Ref: "task", Title: "Hold the units", Origin: ledger.Origin{Requirement: "requirement-r"}, TargetBranch: "main",
+			}}
+			p := create(ledger.CreateInput{
+				Project: projectP, Tasks: task, By: engine,
+				Units: []ledger.NewUnit{
+					{Ref: "a", Task: ref("task"), Title: "Add the dependency"},
+					{Ref: "e", Task: ref("task"), Title: "Wait for F to start"},
+					{Ref: "f", Task: ref("task"), Title: "Wait for A to start"},
+				},
+				WorkItems: []ledger.NewWorkItem{{Ref: "v", Unit: ref("e"), Number: "W1", Title: "Be awaited"}},
+				Dependencies: []ledger.NewDependency{
+					{Waiting: ref("e"), On: ref("f"), Until: ledger.UntilStarted, Blocks: ledger.BlocksStart, Reason: "It follows F."},
+					{Waiting: ref("f"), On: ref("a"), Until: ledger.UntilStarted, Blocks: ledger.BlocksStart, Reason: "It follows A."},
+				},
+			})
+			q := create(ledger.CreateInput{
+				Project: projectQ, Tasks: task, By: engine,
+				Units:     []ledger.NewUnit{{Ref: "b", Task: ref("task"), Title: "Land for the task"}},
+				WorkItems: []ledger.NewWorkItem{{Ref: "w", Unit: ref("b"), Number: "W1", Title: "Wait for V"}},
+				Dependencies: []ledger.NewDependency{{
+					Waiting: ref("w"), On: ledger.ItemRef{ID: p["v"]}, Until: ledger.UntilCompleted, Blocks: ledger.BlocksStart,
+					Reason: "It uses V.",
+				}},
+			})
+			if completed {
+				for _, kind := range []ledger.EventKind{ledger.EventStarted, ledger.EventCompleted} {
+					led.commit(t, ctx, func(ctx context.Context, tx *gorm.DB) error {
+						_, err := led.w.ReportWorkItem(ctx, tx, ledger.WorkItemInput{Item: p["v"], Kind: kind, Run: "run-v"})
+						return err
+					})
+				}
+			}
+
+			var err error
+			led.commit(t, ctx, func(ctx context.Context, tx *gorm.DB) error {
+				_, err = led.w.UpdateItem(ctx, tx, ledger.UpdateInput{
+					Item: p["a"], By: engine,
+					AddDependencies: []ledger.DependencySpec{{
+						On: q["task"], Until: ledger.UntilCompleted, Blocks: ledger.BlocksStart, Reason: "It needs the task done.",
+					}},
+				})
+				return nil
+			})
+			var ce *ledger.CycleError
+			switch want := []ids.ItemID{p["a"], q["b"], q["w"], p["v"], p["e"], p["f"]}; {
+			case completed && err != nil:
+				t.Errorf("UpdateItem with V completed: %v, want it accepted", err)
+			case !completed && (!errors.As(err, &ce) || !slices.Equal(ce.Items, want)):
+				t.Errorf("UpdateItem with V open: %v, want a *ledger.CycleError naming %v", err, want)
+			}
+		})
+	}
+}

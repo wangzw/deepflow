@@ -17,8 +17,6 @@ import (
 	"github.com/wangzw/deepflow/internal/ledger/model"
 )
 
-var openGraphScope = model.Scope{OpenGraph: true}
-
 // openGraph is one tenant's items in every status, in projects P and Q, with
 // constraints between them. P's task "reopened" was completed and reopened;
 // Q's task "still ended" was completed and its reopening deleted. Units of
@@ -29,12 +27,18 @@ var openGraphScope = model.Scope{OpenGraph: true}
 // start of "started" is corrected twice and caused by a deleted event of
 // "cancelled"; the creation of "registered" is caused by an event that is not
 // deleted. The open items also have holds, plan versions, a submission, a
-// decision and a pending item.
+// decision and a pending item. P's unit "entry", which depends on
+// "reopened", reaches every item of the tenant but "entry" itself.
 type openGraph struct {
 	p, q                                          ids.ProjectID
 	reopened, stillEnded                          ids.ItemID
 	registered, started, landed, cancelled, qOpen ids.ItemID
-	completed, undone, unstarted                  ids.ItemID
+	completed, undone, unstarted, entry           ids.ItemID
+}
+
+// scope names "entry" with the open graph.
+func (g openGraph) scope() model.Scope {
+	return model.Scope{Items: []ids.ItemID{g.entry}, OpenGraph: true}
 }
 
 func seedOpenGraph(t *testing.T, f *fixture) openGraph {
@@ -50,6 +54,7 @@ func seedOpenGraph(t *testing.T, f *fixture) openGraph {
 	g.completed = f.workItem(g.p, g.started, "1")
 	g.undone = f.workItem(g.p, g.started, "2")
 	g.unstarted = f.workItem(g.p, g.started, "3")
+	g.entry = f.unit(g.p, "", "entry", nil)
 
 	deleted := func(item ids.ItemID, kind ledger.EventKind) ledger.EventRecord {
 		e := f.event(item, kind, ledger.Cause{})
@@ -79,6 +84,7 @@ func seedOpenGraph(t *testing.T, f *fixture) openGraph {
 	deleted(g.undone, ledger.EventCompleted)
 	addEvents(f, g.unstarted, ledger.EventCreated)
 	deleted(g.unstarted, ledger.EventStarted)
+	addEvents(f, g.entry, ledger.EventCreated)
 
 	removed := func(key ledger.ConstraintKey) {
 		f.cseq++
@@ -101,6 +107,9 @@ func seedOpenGraph(t *testing.T, f *fixture) openGraph {
 		Until: ledger.UntilStarted, Blocks: ledger.BlocksPlan,
 	})
 	f.dependency(g.registered, g.qOpen, ledger.UntilStarted, ledger.BlocksPlan)
+	f.dependency(g.entry, g.reopened, ledger.UntilCompleted, ledger.BlocksStart)
+	f.dependency(g.qOpen, g.cancelled, ledger.UntilStarted, ledger.BlocksStart)
+	f.dependency(g.qOpen, g.stillEnded, ledger.UntilCompleted, ledger.BlocksBoard)
 
 	f.hold(g.registered, g.qOpen, false)
 	f.plan(g.started, 1)
@@ -112,7 +121,7 @@ func seedOpenGraph(t *testing.T, f *fixture) openGraph {
 
 // openItems are the items of g that are open.
 func (g openGraph) openItems() []ids.ItemID {
-	return []ids.ItemID{g.registered, g.started, g.qOpen, g.reopened, g.undone, g.unstarted}
+	return []ids.ItemID{g.registered, g.started, g.qOpen, g.reopened, g.undone, g.unstarted, g.entry}
 }
 
 // latestState returns the latest state-changing event of events that is not
@@ -128,15 +137,15 @@ func latestState(events []ledger.EventRecord) (ledger.EventRecord, bool) {
 
 func equalRecords(a, b any) bool { return equalDeep(reflect.ValueOf(a), reflect.ValueOf(b)) }
 
-// TestOpenGraphItems checks that the open graph holds every item whose latest
-// state-changing event that is not deleted is not landed, completed or
-// cancelled, in both projects, each record as a named load gives it, no other
-// item, no constraint that touches an ended item and none of the records a
-// named item comes with.
+// TestOpenGraphItems checks that the open graph reached from "entry" holds
+// every item whose latest state-changing event that is not deleted is not
+// landed, completed or cancelled, in both projects, each record as a named
+// load gives it, no other item, no constraint that touches an ended item and
+// none of the records a named item comes with.
 func TestOpenGraphItems(t *testing.T) {
 	tn := openLoadTenants(t)
 	g := seedOpenGraph(t, newFixture(t, tn.first))
-	book := mustLoad(t, tn.store, tn.ctx1, nil, openGraphScope)
+	book := mustLoad(t, tn.store, tn.ctx1, nil, g.scope())
 
 	cases := []struct {
 		name string
@@ -182,14 +191,16 @@ func TestOpenGraphItems(t *testing.T) {
 // TestOpenGraphStateEvents checks that each open item comes with exactly its
 // latest state-changing event that is not deleted, as a named load gives that
 // event: with its own corrections in order and whether its cause was deleted.
+// "entry", which the scope names, has only that event.
 func TestOpenGraphStateEvents(t *testing.T) {
 	tn := openLoadTenants(t)
 	g := seedOpenGraph(t, newFixture(t, tn.first))
-	book := mustLoad(t, tn.store, tn.ctx1, nil, openGraphScope)
+	book := mustLoad(t, tn.store, tn.ctx1, nil, g.scope())
 
 	want := map[ids.ItemID]ledger.EventKind{
 		g.registered: ledger.EventCreated, g.started: ledger.EventStarted, g.qOpen: ledger.EventStarted,
 		g.reopened: ledger.EventReopened, g.undone: ledger.EventStarted, g.unstarted: ledger.EventCreated,
+		g.entry: ledger.EventCreated,
 	}
 	checkKeys(t, "Events", book.Events, slices.Collect(maps.Keys(want))...)
 	named := mustLoad(t, tn.store, tn.ctx1, nil, model.Scope{Items: g.openItems()})
@@ -217,14 +228,75 @@ func TestOpenGraphStateEvents(t *testing.T) {
 // removed dependency and no cancelled wait.
 func TestOpenGraphConstraints(t *testing.T) {
 	tn := openLoadTenants(t)
-	seedOpenGraph(t, newFixture(t, tn.first))
-	book := mustLoad(t, tn.store, tn.ctx1, nil, openGraphScope)
+	g := seedOpenGraph(t, newFixture(t, tn.first))
+	book := mustLoad(t, tn.store, tn.ctx1, nil, g.scope())
 
 	want := []string{
-		"open in Q>started:landed", "registered>open in Q:", "registered>open in Q:started",
+		"entry>reopened:completed", "open in Q>started:landed", "registered>open in Q:", "registered>open in Q:started",
 		"registered>work item 2:completed", "started>registered:started",
 	}
 	if got := constraintNames(book); !slices.Equal(got, want) {
+		t.Errorf("constraints = %q\n want %q", got, want)
+	}
+}
+
+// TestOpenGraphReach checks that the open graph holds the open items reachable
+// from the named unit "seed" and no other open item. The reach goes through a
+// dependency to a unit of another project, from a task to its units, from a
+// unit to its work items, through a wait, and from a work item to its unit. It
+// does not go from a unit to its task, through an ended item or a removed
+// dependency, and it does not reach an unrelated unit. The group size is
+// lowered so that the first step of the reach spans two groups.
+func TestOpenGraphReach(t *testing.T) {
+	saved := groupSize
+	groupSize = 2
+	t.Cleanup(func() { groupSize = saved })
+	tn := openLoadTenants(t)
+	f := newFixture(t, tn.first)
+	p, q := f.projectID(), f.projectID()
+	created := func(id ids.ItemID, later ...ledger.EventKind) ids.ItemID {
+		addEvents(f, id, append([]ledger.EventKind{ledger.EventCreated}, later...)...)
+		return id
+	}
+	seed := created(f.unit(p, "", "seed", nil))
+	inQ := created(f.unit(q, "", "in Q", nil), ledger.EventStarted)
+	task := created(f.task(p, "task"))
+	ofTask := created(f.unit(p, task, "unit of task", nil))
+	landed := created(f.unit(p, task, "landed", nil), ledger.EventStarted, ledger.EventLanded)
+	work := created(f.workItem(p, ofTask, "1"))
+	waitedOn := created(f.unit(q, "", "waited on", nil))
+	otherTask := created(f.task(p, "other task"))
+	itsUnit := created(f.unit(p, otherTask, "its unit", nil), ledger.EventStarted)
+	sibling := created(f.unit(p, otherTask, "sibling", nil))
+	awaited := created(f.workItem(p, itsUnit, "2"))
+	cancelled := created(f.unit(p, "", "cancelled", nil), ledger.EventCancelled)
+	behind := created(f.unit(p, "", "behind cancelled", nil))
+	removed := created(f.unit(p, "", "removed", nil))
+	unrelated := created(f.unit(p, "", "unrelated", nil))
+
+	f.dependency(seed, inQ, ledger.UntilStarted, ledger.BlocksStart)
+	f.dependency(inQ, task, ledger.UntilCompleted, ledger.BlocksBoard)
+	f.wait(ofTask, waitedOn)
+	f.dependency(seed, awaited, ledger.UntilCompleted, ledger.BlocksStart)
+	f.dependency(seed, cancelled, ledger.UntilStarted, ledger.BlocksStart)
+	f.dependency(cancelled, behind, ledger.UntilStarted, ledger.BlocksStart)
+	f.cseq++
+	f.constraint(f.cseq, ledger.ConstraintKey{
+		Kind: ledger.ConstraintDependency, Waiting: seed, Counterpart: removed,
+		Until: ledger.UntilStarted, Blocks: ledger.BlocksStart,
+	}, true)
+
+	book := mustLoad(t, tn.store, tn.ctx1, nil, model.Scope{Items: []ids.ItemID{seed}, OpenGraph: true})
+	checkKeys(t, "Items", book.Items, seed, inQ, task, ofTask, work, waitedOn, itsUnit, awaited)
+	for _, id := range []ids.ItemID{landed, sibling, otherTask, cancelled, behind, removed, unrelated} {
+		if _, ok := book.Items[id]; ok {
+			t.Errorf("the open graph holds %s", itemName(book, id))
+		}
+	}
+	if got, want := constraintNames(book), sorted(
+		"in Q>task:completed", "seed>"+string(cancelled)+":started", "seed>"+string(removed)+":started removed",
+		"seed>in Q:started", "seed>work item 2:completed", "unit of task>waited on:",
+	); !slices.Equal(got, want) {
 		t.Errorf("constraints = %q\n want %q", got, want)
 	}
 }
@@ -253,8 +325,8 @@ func causedEvent(b *bulk, item ids.ItemID, kind ledger.EventKind, cause ids.Even
 // seedOpenGraphScale seeds n units across five projects. Every fifth one is
 // completed; the others are open, each started by a cause of its own, its
 // creation, with a correction of the start, and each depends on the open unit
-// before it and on a completed one. It returns the number of open units.
-func seedOpenGraphScale(t *testing.T, f *fixture, n int) int {
+// before it and on a completed one. It returns the open units in order.
+func seedOpenGraphScale(t *testing.T, f *fixture, n int) []ids.ItemID {
 	t.Helper()
 	b := &bulk{f: f}
 	projects := make([]ids.ProjectID, 5)
@@ -264,7 +336,7 @@ func seedOpenGraphScale(t *testing.T, f *fixture, n int) int {
 	var (
 		corrections    []correctionRow
 		previous, done ids.ItemID
-		open           int
+		open           []ids.ItemID
 	)
 	for i := range n {
 		u := b.item(ledger.ItemUnit, projects[i%len(projects)], "")
@@ -273,7 +345,7 @@ func seedOpenGraphScale(t *testing.T, f *fixture, n int) int {
 			done = u
 			continue
 		}
-		open++
+		open = append(open, u)
 		start := causedEvent(b, u, ledger.EventStarted, causedEvent(b, u, ledger.EventCreated, ""))
 		old := "before"
 		corrections = append(corrections, newCorrectionRow(targetEvent, string(start), 1, u, ledger.CorrectionRecord{
@@ -290,52 +362,57 @@ func seedOpenGraphScale(t *testing.T, f *fixture, n int) int {
 	return open
 }
 
-// TestOpenGraphStatementCountAndIndex checks that the open graph runs as many
-// statements for 10 units as for 75, whose 60 open units and their events'
-// causes are three groups of identifiers; that the statement reading the open
-// items finds them with the partial index on state-changing events; and that
-// no statement scans a table. The group size is lowered for the test: every
-// statement of the open graph reads each item of the tenant, and 750 units
-// under the race detector pass the database's slow statement threshold.
+// TestOpenGraphStatementCountAndIndex checks that the open graph follows its
+// reach and not the open items outside it: named the fifth open unit of a
+// chain, it runs as many statements for 10 units as for 75, whose 60 open
+// units are three groups of identifiers, and holds the first five open units,
+// the named unit's two constraints and the three between the units before it,
+// and each of those units with its corrected start; that the latest
+// state-changing events are read with the partial index on them; and that no
+// statement scans a table. The group size is lowered for the test.
 func TestOpenGraphStatementCountAndIndex(t *testing.T) {
 	saved := groupSize
 	groupSize = 20
 	t.Cleanup(func() { groupSize = saved })
 	tn := openLoadTenants(t)
-	seedOpenGraphScale(t, newFixture(t, tn.first), 10)
+	small := seedOpenGraphScale(t, newFixture(t, tn.first), 10)
 	open := seedOpenGraphScale(t, newFixture(t, tn.second), 75)
-	if open <= 2*groupSize {
-		t.Fatalf("the large fixture has %d open units, not more than two groups of %d", open, groupSize)
+	if len(open) <= 2*groupSize {
+		t.Fatalf("the large fixture has %d open units, not more than two groups of %d", len(open), groupSize)
 	}
 	record := recordQueries(t, tn.first)
+	fifth := func(units []ids.ItemID) model.Scope { return model.Scope{Items: units[4:5], OpenGraph: true} }
 
 	var large *model.Book
-	smallRun := record(func() { mustLoad(t, tn.store, tn.ctx1, nil, openGraphScope) })
-	largeRun := record(func() { large = mustLoad(t, tn.store, tn.ctx2, nil, openGraphScope) })
+	smallRun := record(func() { mustLoad(t, tn.store, tn.ctx1, nil, fifth(small)) })
+	largeRun := record(func() { large = mustLoad(t, tn.store, tn.ctx2, nil, fifth(open)) })
 	if len(smallRun) == 0 || len(smallRun) != len(largeRun) {
 		t.Errorf("statements for 10 units = %d, for 75 = %d, want equal", len(smallRun), len(largeRun))
 	}
-	if len(large.Items) != open || len(large.Constraints) != open-1 {
-		t.Errorf("loaded %d items and %d constraints, want %d and %d", len(large.Items), len(large.Constraints), open, open-1)
+	checkKeys(t, "Items", large.Items, open[:5]...)
+	if len(large.Constraints) != 5 {
+		t.Errorf("loaded %d constraints, want 5", len(large.Constraints))
 	}
-	for id, events := range large.Events {
-		if len(events) != 1 || events[0].Kind != ledger.EventStarted || len(events[0].Corrections) != 1 {
+	for _, id := range open[:4] {
+		if events := large.Events[id]; len(events) != 1 || events[0].Kind != ledger.EventStarted || len(events[0].Corrections) != 1 {
 			t.Errorf("%s: events %+v, want its corrected start", id, events)
 		}
 	}
 
-	var items []recorded
+	var latest []recorded
 	for _, s := range largeRun {
-		if strings.HasPrefix(s.sql, "SELECT * FROM `ledger_items`") {
-			items = append(items, s)
+		if strings.Contains(s.sql, "ORDER BY seq DESC LIMIT 1") {
+			latest = append(latest, s)
 		}
 	}
-	if len(items) != 1 || !checkPlans(t, tn.second, items)["ledger_events_state"] {
-		t.Errorf("the open items are not read once with ledger_events_state: %+v", items)
+	if len(latest) == 0 || !checkPlans(t, tn.second, latest)["ledger_events_state"] {
+		t.Errorf("the latest state-changing events are not read with ledger_events_state: %+v", latest)
 	}
 	want := []string{
-		"ledger_constraints_waiting", "ledger_events_state", "sqlite_autoindex_ledger_corrections_1",
-		"sqlite_autoindex_ledger_events_1", "sqlite_autoindex_ledger_items_1", "sqlite_autoindex_ledger_unit_origins_1",
+		"ledger_constraints_waiting", "ledger_corrections_item", "ledger_events_item_seq", "ledger_events_state",
+		"ledger_holds_item", "ledger_items_parent", "ledger_submissions_unit", "sqlite_autoindex_ledger_corrections_1",
+		"sqlite_autoindex_ledger_events_1", "sqlite_autoindex_ledger_items_1", "sqlite_autoindex_ledger_plan_versions_1",
+		"sqlite_autoindex_ledger_unit_origins_1",
 	}
 	if used := sortedKeys(checkPlans(t, tn.second, largeRun)); !slices.Equal(used, want) {
 		t.Errorf("indexes used = %q\n want %q", used, want)
@@ -386,19 +463,20 @@ func checkUnion(t *testing.T, book *model.Book, parts ...*model.Book) {
 	checkKeys(t, "Submissions", book.Submissions, submissions.list()...)
 }
 
-// TestOpenGraphWithNamedItems checks that the open graph and what a scope
-// names load as their union: the named items complete, ended ones included,
-// the other open items with their one event, and each record once, also when
-// the closure of a written item loads some open items again.
+// TestOpenGraphWithNamedItems checks that the open graph reached from "entry"
+// and what a scope names beside "entry" load as their union: the named items
+// complete, ended ones included, the other open items with their one event,
+// and each record once, also when the closure of a written item loads some
+// open items again.
 func TestOpenGraphWithNamedItems(t *testing.T) {
 	tn := openLoadTenants(t)
 	g := seedOpenGraph(t, newFixture(t, tn.first))
-	graph := mustLoad(t, tn.store, tn.ctx1, nil, openGraphScope)
+	graph := mustLoad(t, tn.store, tn.ctx1, nil, g.scope())
 
 	t.Run("named items", func(t *testing.T) {
 		scope := model.Scope{Items: []ids.ItemID{g.started, g.landed}}
 		named := mustLoad(t, tn.store, tn.ctx1, nil, scope)
-		scope.OpenGraph = true
+		scope.Items, scope.OpenGraph = append(scope.Items, g.entry), true
 		book := mustLoad(t, tn.store, tn.ctx1, nil, scope)
 		checkUnion(t, book, named, graph)
 		checkConsistent(t, book)
@@ -408,7 +486,7 @@ func TestOpenGraphWithNamedItems(t *testing.T) {
 		}
 	})
 	t.Run("closure", func(t *testing.T) {
-		closure := mustLoad(t, tn.store, tn.ctx1, nil, closureScope(g.registered))
+		closure := mustLoad(t, tn.store, tn.ctx1, nil, closureScope(g.registered, g.entry))
 		shared := 0
 		for id := range closure.Items {
 			if _, ok := graph.Items[id]; ok {
@@ -418,7 +496,7 @@ func TestOpenGraphWithNamedItems(t *testing.T) {
 		if shared < 2 {
 			t.Fatalf("the closure and the open graph share %d items, want overlapping loads", shared)
 		}
-		scope := closureScope(g.registered)
+		scope := closureScope(g.registered, g.entry)
 		scope.OpenGraph = true
 		book := mustLoad(t, tn.store, tn.ctx1, nil, scope)
 		checkUnion(t, book, closure, graph)
@@ -428,8 +506,9 @@ func TestOpenGraphWithNamedItems(t *testing.T) {
 
 // TestOpenGraphTenantScoped checks that the open graph reads one tenant's
 // rows: the same identifiers in the other tenant, with later state-changing
-// events and a constraint of their own, change nothing, and a context without
-// a tenant is refused.
+// events and constraints of their own, change nothing, and a context without
+// a tenant is refused. In tenant two "registered" is cancelled, so "started"
+// reaches "open in Q" only through a constraint of its own.
 func TestOpenGraphTenantScoped(t *testing.T) {
 	tn := openLoadTenants(t)
 	f1, f2 := newFixture(t, tn.first), newFixture(t, tn.second)
@@ -439,24 +518,27 @@ func TestOpenGraphTenantScoped(t *testing.T) {
 	}
 	addEvents(f1, one.qOpen, ledger.EventCancelled)
 	addEvents(f2, two.registered, ledger.EventCancelled)
-	f2.dependency(two.qOpen, two.undone, ledger.UntilCompleted, ledger.BlocksBoard)
+	f2.dependency(two.started, two.qOpen, ledger.UntilStarted, ledger.BlocksBoard)
+	f2.dependency(two.started, two.undone, ledger.UntilCompleted, ledger.BlocksBoard)
 
-	first := mustLoad(t, tn.store, tn.ctx1, nil, openGraphScope)
-	checkKeys(t, "tenant one's items", first.Items, one.registered, one.started, one.reopened, one.undone, one.unstarted)
+	first := mustLoad(t, tn.store, tn.ctx1, nil, one.scope())
+	checkKeys(t, "tenant one's items", first.Items,
+		one.registered, one.started, one.reopened, one.undone, one.unstarted, one.entry)
 	if got, want := constraintNames(first), []string{
-		"registered>work item 2:completed", "started>registered:started",
+		"entry>reopened:completed", "registered>work item 2:completed", "started>registered:started",
 	}; !slices.Equal(got, want) {
 		t.Errorf("tenant one's constraints = %q, want %q", got, want)
 	}
-	second := mustLoad(t, tn.store, tn.ctx2, nil, openGraphScope)
-	checkKeys(t, "tenant two's items", second.Items, two.started, two.qOpen, two.reopened, two.undone, two.unstarted)
+	second := mustLoad(t, tn.store, tn.ctx2, nil, two.scope())
+	checkKeys(t, "tenant two's items", second.Items,
+		two.started, two.qOpen, two.reopened, two.undone, two.unstarted, two.entry)
 	if got, want := constraintNames(second), []string{
-		"open in Q>started:landed", "open in Q>work item 2:completed",
+		"entry>reopened:completed", "open in Q>started:landed", "started>open in Q:started", "started>work item 2:completed",
 	}; !slices.Equal(got, want) {
 		t.Errorf("tenant two's constraints = %q, want %q", got, want)
 	}
 
-	if _, err := tn.store.Load(context.Background(), nil, openGraphScope); !errors.Is(err, tenant.ErrNoTenantInContext) {
+	if _, err := tn.store.Load(context.Background(), nil, one.scope()); !errors.Is(err, tenant.ErrNoTenantInContext) {
 		t.Errorf("Load without a tenant: error %v, want tenant.ErrNoTenantInContext", err)
 	}
 }
