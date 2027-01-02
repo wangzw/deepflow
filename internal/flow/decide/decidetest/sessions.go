@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/wangzw/deepflow/internal/agent/results/kinds"
@@ -54,7 +55,10 @@ const (
 // while its run has not ended, which ends the run as never started unless
 // the execution is a resend, whose run goes on; or with its result unknown.
 // Until it ends done or without a place other than on a resend, the session
-// and run it began are kept in World.Env under "decidetest.start <key>".
+// and run it began are kept in World.Env under "decidetest.start <key>". A
+// collation's start also keeps there, under "decidetest.handed <run>" until
+// the run ends, the members of the brief's batches as the start found them,
+// which the start hands the session.
 //
 // stop-run ends done and marks the run as asked to stop, a run the world no
 // longer holds left as it is. end-session ends done and ends the session, or
@@ -101,7 +105,46 @@ func beginStart(w *modelcheck.World, r modelcheck.ActionRecord) error {
 		w.Env = map[string]string{}
 	}
 	w.Env[startEnv(r.Action.Key)] = string(session) + " " + string(run)
+	if b.Purpose == core.PurposeDispatcherCollate {
+		w.Env[handedEnv(run)] = encodeMembers(batchMembers(w.Snapshot, b.Batches))
+	}
 	return nil
+}
+
+// handedEnv is the entry of World.Env that keeps the members a collation's
+// start handed its run, until the run ends.
+func handedEnv(run ids.RunID) string { return "decidetest.handed " + string(run) }
+
+// batchMembers returns the members of the batches of s numbered nos, in the
+// order of nos.
+func batchMembers(s *core.Snapshot, nos []int64) []flow.BatchUnit {
+	var members []flow.BatchUnit
+	for _, no := range nos {
+		if i := slices.IndexFunc(s.ProjectView.Batches, func(b core.Batch) bool { return b.No == no }); i >= 0 {
+			members = append(members, s.ProjectView.Batches[i].Members...)
+		}
+	}
+	return members
+}
+
+func encodeMembers(members []flow.BatchUnit) string {
+	parts := make([]string, len(members))
+	for i, m := range members {
+		parts[i] = string(m.Unit) + "@" + strconv.Itoa(m.Version)
+	}
+	return strings.Join(parts, " ")
+}
+
+// handedMembers returns the members the start of run handed it, none when
+// the world keeps none for it.
+func handedMembers(w *modelcheck.World, run ids.RunID) []flow.BatchUnit {
+	var members []flow.BatchUnit
+	for _, f := range strings.Fields(w.Env[handedEnv(run)]) {
+		unit, version, _ := strings.Cut(f, "@")
+		v, _ := strconv.Atoi(version)
+		members = append(members, flow.BatchUnit{Unit: ids.ItemID(unit), Version: v})
+	}
+	return members
 }
 
 func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.Outcome {
@@ -146,6 +189,7 @@ func startOutcomes(w *modelcheck.World, r modelcheck.ActionRecord) []modelcheck.
 // notStarted ends run as never started with o: agent records no run change
 // for it, so no input follows, and the object no longer shows the run.
 func notStarted(w *modelcheck.World, session ids.SessionID, run ids.RunID, o port.Outcome) error {
+	delete(w.Env, handedEnv(run))
 	of := w.Sessions[session]
 	if w.Runs[of] == run {
 		delete(w.Runs, of)
@@ -284,6 +328,7 @@ func runEvent(id ids.RunID, e runEnd) modelcheck.Event {
 				o.Result.Replies = append(o.Result.Replies, port.Reply{To: reply.To, Text: reply.Text})
 			}
 		}
+		delete(w.Env, handedEnv(id))
 		in, err := w.EndRun(id, o)
 		return []core.Input{in}, err
 	}}

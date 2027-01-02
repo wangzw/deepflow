@@ -113,8 +113,11 @@ func check(w *modelcheck.World, prop core.ConstraintProposal) (core.ConstraintCh
 // Verdicts are the conclusions a dispatcher session working on a collation
 // gives in the plan scenarios: each combination of Conclusions over the
 // adopted members of the collation's batches, a member being adopted while
-// its unit has not ended and its version there is pending or failed; a wait
-// or a conflict names the next adopted member, the last the first, and a
+// its unit has not ended and its version there is pending or failed. When no
+// member is adopted any more, the members the run's start handed the session
+// (SessionStarts) take their place, with the versions handed; a run handed
+// none gives no conclusion, since a result without units is not valid. A wait
+// or a conflict names the next member, the last the first, and a
 // single member gets neither. With Partial, while no adopted member has a
 // conclusion yet, one more result gives every member but the last a start
 // and the last none. A session gives its conclusions only once its queue
@@ -168,7 +171,10 @@ func (v Verdicts) results(w *modelcheck.World, s modelcheck.Session) []kinds.Res
 	}
 	members, concluded := adoptedMembers(w.Snapshot, queue[i])
 	if len(members) == 0 {
-		return []kinds.Result{planCheck(nil)}
+		members = handedMembers(w, w.Runs[s])
+	}
+	if len(members) == 0 {
+		return nil
 	}
 	var out []kinds.Result
 	var build func(k int, units []kinds.UnitConclusion)
