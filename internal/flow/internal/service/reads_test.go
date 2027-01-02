@@ -283,6 +283,48 @@ func TestRepliesOfMissingControl(t *testing.T) {
 	}
 }
 
+// TestRepliesAfterPruning checks that a reply whose tell passed the retention
+// still reads with its words after PruneControlResults.
+func TestRepliesAfterPruning(t *testing.T) {
+	r := open(t)
+	r.sessions(port.SessionInfo{ID: sessionA, Kind: port.SessionKindEngineer})
+	tell := r.addControl("conv:tell", flow.TellSession{Session: sessionA, Text: "hi"})
+	r.addControl("conv:newer", submit("newer"))
+	r.reply(tell, sessionA, records.ReplyBySession, "answer", 3)
+	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		c, err := r.s.ControlResult(ctx, tx, tell)
+		if err != nil {
+			return err
+		}
+		c.Final = true
+		_, err = r.s.PutControlResult(ctx, tx, c)
+		return err
+	}); err != nil {
+		t.Fatalf("finish the tell: %v", err)
+	}
+	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		c, err := r.s.ControlResult(ctx, tx, "conv:newer")
+		if err != nil {
+			return err
+		}
+		c.Final = true
+		_, err = r.s.PutControlResult(ctx, tx, c)
+		return err
+	}); err != nil {
+		t.Fatalf("finish the newer control: %v", err)
+	}
+	if err := r.tx(func(ctx context.Context, tx *gorm.DB) error {
+		_, err := r.s.PruneControlResults(ctx, tx, registered, at(100))
+		return err
+	}); err != nil {
+		t.Fatalf("prune: %v", err)
+	}
+	page, err := r.svc.Replies(r.ctx, nil, 0, 5)
+	if err != nil || len(page.Replies) != 1 || page.Replies[0].Words != "hi" || page.Replies[0].Text != "answer" {
+		t.Errorf("Replies after pruning = %+v, %v; want one reply with its words", page, err)
+	}
+}
+
 // TestReadsStoreFailure checks that an error of the store, or of the agent,
 // comes back from each read wrapping the failure without its text, with the
 // class of the failure named.

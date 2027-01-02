@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/wangzw/deepflow/internal/flow"
 )
@@ -54,4 +56,37 @@ func decodeCursor(list listKind, cursor string) (string, error) {
 		return "", refused
 	}
 	return key, nil
+}
+
+// timeKey returns the key part of t: text that sorts as t does.
+func timeKey(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
+
+// paged returns the page of list that follows cursor, which is empty for the
+// first page, and the cursor of the page after it, empty on the last. all
+// is in the list's order, key(e) increases along it, and key is what cursors
+// carry. A cursor that the list did not give out is flow.ErrInvalidRequest.
+func paged[T any](list listKind, all []T, cursor string, limit int, key func(T) string) ([]T, string, error) {
+	start := 0
+	if cursor != "" {
+		after, err := decodeCursor(list, cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		start = sort.Search(len(all), func(i int) bool { return key(all[i]) > after })
+	}
+	end := min(start+limit, len(all))
+	if end == len(all) {
+		return all[start:end], "", nil
+	}
+	return all[start:end], encodeCursor(list, key(all[end-1])), nil
+}
+
+// checkList returns invalid, the result of the query's Validate, or, when it
+// is nil, the refusal of cursor if list did not give it out.
+func checkList(list listKind, invalid error, cursor string) error {
+	if invalid != nil || cursor == "" {
+		return invalid
+	}
+	_, err := decodeCursor(list, cursor)
+	return err
 }

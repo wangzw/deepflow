@@ -130,7 +130,8 @@ func (s *Store) PutControlResult(ctx context.Context, tx *gorm.DB, c ControlResu
 
 // PruneControlResults deletes the final control results of project updated
 // before before, except the tenant's control result with the largest
-// position, then every control record whose control result no longer exists,
+// position and the results of tells whose words delivery has a reply, which
+// the reply stream reads the words from, then every control record whose control result no longer exists,
 // except the tenant's control record with the largest position, and returns
 // how many control results it deleted.
 func (s *Store) PruneControlResults(ctx context.Context, tx *gorm.DB, project ids.ProjectID, before time.Time) (int, error) {
@@ -144,8 +145,10 @@ func (s *Store) PruneControlResults(ctx context.Context, tx *gorm.DB, project id
 		if err != nil {
 			return false, err
 		}
-		res := tx.Where("project_id = ? AND final = ? AND updated_at < ? AND position < ?", project, true, before, top).
-			Delete(&controlResultRow{})
+		res := tx.Where("project_id = ? AND final = ? AND updated_at < ? AND position < ? AND NOT EXISTS ("+
+			"SELECT 1 FROM flow_deliveries d WHERE d.tenant_id = flow_control_results.tenant_id "+
+			"AND d.kind = ? AND d.ref = flow_control_results.id AND d.reply_at IS NOT NULL)",
+			project, true, before, top, deliveryKindWords).Delete(&controlResultRow{})
 		if res.Error != nil {
 			return false, res.Error
 		}
@@ -160,6 +163,10 @@ func (s *Store) PruneControlResults(ctx context.Context, tx *gorm.DB, project id
 	}
 	return n, nil
 }
+
+// deliveryKindWords is the kind of a delivery of a tell's words, which has the
+// tell's control as its ref.
+const deliveryKindWords = "words"
 
 func validControlResult(c ControlResult) error {
 	if err := need(c, "ID", "Kind"); err != nil {

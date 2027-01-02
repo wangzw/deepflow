@@ -411,3 +411,48 @@ func withoutRecord[Rec any](put func(context.Context, *gorm.DB, Rec) (Rec, error
 		return err
 	}
 }
+
+// TestPruneKeepsAnsweredTells checks that pruning keeps a final tell result
+// whose words delivery has a reply, however old, and still deletes a tell
+// without a reply, an answered delivery of another kind, and other results.
+func TestPruneKeepsAnsweredTells(t *testing.T) {
+	tn := openTenants(t)
+	s := newSeqStore(t, tn.db)
+	result := func(id ids.IdempotencyKey, kind string, position int64) *controlResultRow {
+		return &controlResultRow{ControlResult: ControlResult{
+			ID: id, Project: projectA, Kind: kind, Final: true, CreatedAt: at(0), UpdatedAt: at(1), Position: position,
+		}}
+	}
+	delivery := func(kind string, ref ids.IdempotencyKey, replied bool) *deliveryRow {
+		d := Delivery{Project: projectA, Kind: kind, Ref: string(ref), CreatedAt: at(0), UpdatedAt: at(1)}
+		if replied {
+			d.Reply = &Reply{Text: "answer", At: at(2), Position: int64(len(ref))}
+		}
+		row := newDeliveryRow(d)
+		return &row
+	}
+	seed(t, tn.db.WithContext(tn.first),
+		result("tell-answered", "tell-session", 1),
+		result("tell-unanswered", "tell-session", 2),
+		result("pause", "pause", 3),
+		result("other-kind-reply", "pause", 4),
+		result("newest", "pause", 5),
+		delivery("words", "tell-answered", true),
+		delivery("words", "tell-unanswered", false),
+		delivery("question", "other-kind-reply", true),
+	)
+	pruned, err := inTx(tn.first, s, func(ctx context.Context, tx *gorm.DB) (int, error) {
+		return s.PruneControlResults(ctx, tx, projectA, at(5))
+	})
+	if err != nil || pruned != 3 {
+		t.Errorf("PruneControlResults: %d, %v; want 3", pruned, err)
+	}
+	recs, _, err := s.ControlResultsAfter(tn.first, nil, 0, 10)
+	left := make([]ids.IdempotencyKey, len(recs))
+	for i, r := range recs {
+		left[i] = r.ID
+	}
+	if want := []ids.IdempotencyKey{"tell-answered", "newest"}; err != nil || !slices.Equal(left, want) {
+		t.Errorf("control results left: %v, %v; want %v", left, err, want)
+	}
+}
