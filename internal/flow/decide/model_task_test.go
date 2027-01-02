@@ -516,7 +516,7 @@ func taskCases(deep bool) []taskCase {
 		rows:         []string{rowVerifying, rowPassed, rowNoMore, rowMatter + "验收", rowAsked, rowEnded, rowStopped},
 		startedFirst: true,
 	}
-	c.ceiling, c.budgets = tier(76, 252, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
+	c.ceiling, c.budgets = tier(76, 169, map[string]int{decidetest.ClassRunStopped: 1}, restartStop)
 	cases = append(cases, c)
 
 	c = taskCase{
