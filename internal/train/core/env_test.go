@@ -22,7 +22,11 @@ const (
 	kindRelease
 	kindAlight
 	kindAlightHeld
+	// kindUpdate flips a unit's priority.
 	kindUpdate
+	// kindUntangle updates a unit's dependencies or urgent flag, the updates that can untangle an urgent entry from a
+	// regular one it depends on.
+	kindUntangle
 	kindAnswer
 	kindSuccess
 	kindFailure
@@ -49,7 +53,8 @@ const (
 
 var kindNames = [...]string{
 	kindSubmit: "submit", kindSubmitDependency: "submit dependency", kindHold: "hold", kindRelease: "release",
-	kindAlight: "alight", kindAlightHeld: "alight held", kindUpdate: "update", kindAnswer: "answer",
+	kindAlight: "alight", kindAlightHeld: "alight held", kindUpdate: "update", kindUntangle: "untangling update",
+	kindAnswer:  "answer",
 	kindSuccess: "result", kindFailure: "failure", kindRound: "round", kindTime: "time", kindPending: "pending",
 	kindExternalPush: "external push", kindTipPush: "segment tip push", kindBranchDeleted: "branch deleted",
 	kindRollback: "rollback", kindTargetDeleted: "target deleted", kindTargetRecreated: "target recreated",
@@ -108,19 +113,29 @@ type budget [budgetClasses]int
 
 // scenario is one exploration of the core: the units the caller submits, the event budgets, the train params and
 // the state ceiling. capacity, when set, is the platform's check capacity; otherwise the platform gives none.
-// allAnswers offers all six answers to each open report instead of fix and rebuild. apply and round are the entry
-// points explored, so a test can wrap them; nil means Apply and Round. unchecked is a property the search leaves
-// unchecked, so a seeded fault can show that another one finds it; zero checks every property.
+// allAnswers offers all six answers to each open report instead of fix and rebuild; waives offers a waive with a
+// reason and who waived besides them, and landAsLanded land as landed to a report that the content is on the base.
+// urgentUpdates adds updates of the urgent flag to those of a scenario with an update budget. pollStep adds a time
+// advance past the poll interval alone. failBehind gives a check request only the failures row 3 of the table of
+// "合并段失败" needs: in the infrastructure alone, each retryable, and in the tests or code only behind a segment
+// that failed the same check. apply and round are the entry points explored, so a test can wrap them;
+// nil means Apply and Round. unchecked is a property the search leaves unchecked, so a seeded fault can show that
+// another one finds it; zero checks every property.
 type scenario struct {
-	units      []scenarioUnit
-	budget     budget
-	params     TrainParams
-	capacity   *platformCapacity
-	allAnswers bool
-	ceiling    int
-	apply      func(State, Input, time.Time) Decision
-	round      func(State, time.Time) Decision
-	unchecked  int
+	units         []scenarioUnit
+	budget        budget
+	params        TrainParams
+	capacity      *platformCapacity
+	allAnswers    bool
+	waives        bool
+	landAsLanded  bool
+	urgentUpdates bool
+	pollStep      bool
+	failBehind    bool
+	ceiling       int
+	apply         func(State, Input, time.Time) Decision
+	round         func(State, time.Time) Decision
+	unchecked     int
 }
 
 // platformCapacity is how many checks the platform runs at once, and how many checks each check request runs.
@@ -128,12 +143,14 @@ type platformCapacity struct {
 	total, usage int
 }
 
-// scenarioUnit is a unit the caller submits.
+// scenarioUnit is a unit the caller submits. usage, when set, is how many checks each check request of the unit
+// runs on a platform that gives a capacity; otherwise the platform's usage.
 type scenarioUnit struct {
 	unit     UnitRef
 	priority Priority
 	urgent   bool
 	deps     []Dependency
+	usage    int
 }
 
 // world is a configuration of the exploration: the core state and its environment. A commit is named by the
@@ -238,16 +255,17 @@ func (sc *scenario) setCapacity(w *world) {
 		return
 	}
 	s := &w.State
-	running := 0
+	running, used := 0, 0
 	for i := range s.Segments {
 		g := &s.Segments[i]
 		if g.Status == SegmentChecking || g.Status == SegmentFailed && strings.HasPrefix(string(g.CheckKey), "retry/") {
 			running++
+			used += sc.usage(s, g)
 		}
 	}
 	claims := CapacityClaims(*s)
 	grant := 0
-	for i, start := range AllocateCapacity(claims, sc.capacity.total-running*sc.capacity.usage, running > 0) {
+	for i, start := range AllocateCapacity(claims, sc.capacity.total-used, running > 0) {
 		if start {
 			grant += claims[i].Usage
 		}
@@ -255,18 +273,39 @@ func (sc *scenario) setCapacity(w *world) {
 	s.Capacity = CapacityGrant{Provided: true, Grant: grant}
 }
 
-// requestChecks are the checks a check request of the environment runs: one, or as many as the platform's capacity
-// says.
-func (sc *scenario) requestChecks() []Check {
-	if sc.capacity == nil || sc.capacity.usage <= 1 {
+// usage is how many checks a check request of segment g runs on a platform that gives a capacity: the usage of its
+// unit, or the platform's.
+func (sc *scenario) usage(s *State, g *Segment) int {
+	if e := s.entryBySequence(g.Entry); e != nil {
+		if i := sc.unitIndex(e.Unit); i >= 0 && sc.units[i].usage > 0 {
+			return sc.units[i].usage
+		}
+	}
+	return sc.capacity.usage
+}
+
+// requestChecks are the checks the check request whose conclusion a reads runs: one, or as many as the usage of its
+// segment on a platform that gives a capacity.
+func (sc *scenario) requestChecks(w *world, a ReadConclusion) []Check {
+	n := 1
+	if sc.capacity != nil {
+		n = sc.capacity.usage
+		if g := w.State.segmentByKey(a.Key(), func(g *Segment) ActionKey { return g.CheckKey }); g != nil {
+			n = sc.usage(&w.State, g)
+		}
+	}
+	if n <= 1 {
 		return []Check{{Ref: "ci"}}
 	}
-	checks := make([]Check, sc.capacity.usage)
+	checks := make([]Check, n)
 	for i := range checks {
 		checks[i] = Check{Ref: CheckRef(fmt.Sprintf("ci-%d", i))}
 	}
 	return checks
 }
+
+// pollDetail describes the time advance of a scenario with pollStep.
+const pollDetail = "past the poll interval alone"
 
 // tick is how far a time advance moves the clock: past every timeout of the params.
 func (sc *scenario) tick() time.Duration {
@@ -296,8 +335,8 @@ func (sc *scenario) unitIndex(u UnitRef) int {
 func location(u UnitRef) BuildLocationRef { return BuildLocationRef("loc-" + u) }
 
 // next emits, in this order: the caller's operations on each unit, the pause and the resume of the project, the
-// answers to each open report, the results of each action in flight, a round, a time advance, and the changes
-// others make on the platform.
+// answers to each open report, the results of each action in flight, a round, a time advance, with pollStep a time
+// advance past the poll interval alone, and the changes others make on the platform.
 func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 	for i := range sc.units {
 		sc.operate(w, i, emit)
@@ -320,6 +359,16 @@ func (sc *scenario) next(w world, emit func(transition[world, step])) error {
 	later := w
 	later.Now = w.Now.Add(sc.tick())
 	emit(transition[world, step]{kind: kindTime, label: step{kind: kindTime}, to: later})
+	if sc.pollStep {
+		p := &sc.params
+		poll := p.PollInterval + time.Second
+		if poll >= min(p.FailureDeadline, p.StepTimeout) {
+			return fmt.Errorf("a time advance of %v past the poll interval reaches another timeout", poll)
+		}
+		sooner := w
+		sooner.Now = w.Now.Add(poll)
+		emit(transition[world, step]{kind: kindTime, label: step{kind: kindTime, detail: pollDetail}, to: sooner})
+	}
 	sc.external(w, emit)
 	return nil
 }
@@ -493,8 +542,8 @@ func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) 
 		return budgetResubmit
 	})
 	if sc.budget[budgetUpdate] > 0 {
-		for _, in := range sc.updates(w, i) {
-			sc.operation(w, kindUpdate, in, emit, func(d Decision, _ *world) budgetClass {
+		for _, up := range sc.updates(w, i) {
+			sc.operation(w, up.kind, up.in, emit, func(d Decision, _ *world) budgetClass {
 				e := d.State.latestEntry(u.unit)
 				if latest == nil || e.Priority == latest.Priority && e.Urgent == latest.Urgent &&
 					slices.Equal(e.Dependencies, latest.Dependencies) {
@@ -529,10 +578,16 @@ func (sc *scenario) operate(w world, i int, emit func(transition[world, step])) 
 	})
 }
 
-// updates returns the updates the caller makes to unit i: its priority flipped and, for a unit submitted with
-// dependencies, its dependencies switched between those and none. Each starts from the values of the unit's latest
-// boarding entry, or those it is submitted with.
-func (sc *scenario) updates(w world, i int) []Update {
+// callerUpdate is an update the caller makes and the kind of its transition.
+type callerUpdate struct {
+	kind edgeKind
+	in   Update
+}
+
+// updates returns the updates the caller makes to unit i: its priority flipped; for a unit submitted with
+// dependencies, its dependencies switched between those and none; in a scenario with urgentUpdates, its urgent flag
+// set or cancelled. Each starts from the values of the unit's latest boarding entry, or those it is submitted with.
+func (sc *scenario) updates(w world, i int) []callerUpdate {
 	u := sc.units[i]
 	now := Update{Unit: u.unit, Priority: u.priority, Dependencies: u.deps}
 	if e := w.State.latestEntry(u.unit); e != nil {
@@ -543,15 +598,21 @@ func (sc *scenario) updates(w world, i int) []Update {
 	if now.Priority == PriorityHigh {
 		flipped.Priority = PriorityRegular
 	}
-	if len(u.deps) == 0 {
-		return []Update{flipped}
+	ups := []callerUpdate{{kindUpdate, flipped}}
+	if len(u.deps) > 0 {
+		switched := now
+		switched.Dependencies = nil
+		if len(now.Dependencies) == 0 {
+			switched.Dependencies = u.deps
+		}
+		ups = append(ups, callerUpdate{kindUntangle, switched})
 	}
-	switched := now
-	switched.Dependencies = nil
-	if len(now.Dependencies) == 0 {
-		switched.Dependencies = u.deps
+	if sc.urgentUpdates {
+		toggled := now
+		toggled.Urgent = !now.Urgent
+		ups = append(ups, callerUpdate{kindUntangle, toggled})
 	}
-	return []Update{flipped, switched}
+	return ups
 }
 
 // pauseOrResume emits the caller's pause and resume of the project in every configuration of a scenario with a pause
@@ -586,9 +647,10 @@ func (sc *scenario) operation(w world, kind edgeKind, in Input, emit func(transi
 }
 
 // answer emits the answers the caller gives to open report n: a fix on the report's base, and rebuild; with
-// allAnswers also retry, waive with a reason and who waived, waive with neither, wait for ahead and land as landed.
-// The caller answers a report that the target branch is missing only once the read-only state shows the branch
-// exists: every earlier answer would bring the same report again.
+// allAnswers also retry, waive with a reason and who waived, waive with neither, wait for ahead and land as landed;
+// otherwise with waives a waive with a reason and who waived, and with landAsLanded land as landed to a report that
+// the content is on the base. The caller answers a report that the target branch is missing only once the
+// read-only state shows the branch exists: every earlier answer would bring the same report again.
 func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, step])) error {
 	r := w.State.reportByNumber(n)
 	if r == nil {
@@ -607,6 +669,13 @@ func (sc *scenario) answer(w world, n ReportNumber, emit func(transition[world, 
 	if sc.allAnswers {
 		answers = append(answers, RetryAnswer{Report: n}, WaiveAnswer{Report: n, Reason: "flaky", By: "run-1"},
 			WaiveAnswer{Report: n}, WaitForAheadAnswer{Report: n}, LandAsLandedAnswer{Report: n})
+	} else {
+		if sc.waives {
+			answers = append(answers, WaiveAnswer{Report: n, Reason: "flaky", By: "run-1"})
+		}
+		if sc.landAsLanded && r.Reason == ReasonContentOnBase {
+			answers = append(answers, LandAsLandedAnswer{Report: n})
+		}
 	}
 	for _, in := range answers {
 		d := sc.applyIn(w.State, in, w.Now)
@@ -632,8 +701,9 @@ var infrastructureFailures = [][]CheckFailure{
 
 // results emits every result the environment may give to flight i, with its effect on the platform. Failures and
 // pending reads spend the budget of their class; the result of the basic check on a build's base spends none,
-// since it runs at most once for each base. An observation of an existing target branch reads the recorded tip's
-// checks as not yet concluded, passed, failed in the tests or code, or failed in the infrastructure alone.
+// since it runs at most once for each base; failBehind narrows the check failures. An observation of an existing
+// target branch reads the recorded tip's checks as not yet concluded, passed, failed in the tests or code, or failed
+// in the infrastructure alone.
 func (sc *scenario) results(w world, i int, a Action, emit func(transition[world, step])) error {
 	success := func(in Input, effect func(*world)) { sc.result(w, i, kindSuccess, noBudget, in, effect, emit) }
 	failure := func(c budgetClass, in Input, effect func(*world)) { sc.result(w, i, kindFailure, c, in, effect, emit) }
@@ -690,22 +760,32 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 	case RetryCheck:
 		success(CheckRetried{Key: a.Key()}, nil)
 	case ReadConclusion:
-		success(CheckConcluded{Key: a.Key(), Conclusion: ConclusionPassed, Checks: sc.requestChecks()}, nil)
+		checks := sc.requestChecks(&w, a)
+		success(CheckConcluded{Key: a.Key(), Conclusion: ConclusionPassed, Checks: checks}, nil)
 		sc.result(w, i, kindPending, budgetPending, CheckConcluded{Key: a.Key(), Conclusion: ConclusionPending}, nil, emit)
 		var runs []Check
 		if sc.capacity != nil {
-			runs = sc.requestChecks()
+			runs = checks
 		}
 		for _, file := range []string{"changed", "elsewhere"} {
+			if sc.failBehind && !failedAhead(&w.State, a.Key(), "ci") {
+				continue
+			}
 			failure(budgetCheckFailure, CheckFailed{
 				Key: a.Key(), ChangedFiles: []string{"changed"}, Checks: runs,
 				Failures: []CheckFailure{{Check: "ci", Class: FailureTestOrCode, Retryable: true, Files: []string{file}, FilesKnown: true}},
 			}, nil)
 		}
-		for _, fs := range infrastructureFailures {
+		infrastructure := infrastructureFailures
+		if sc.failBehind {
+			infrastructure = infrastructure[:1]
+		}
+		for _, fs := range infrastructure {
 			failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, Checks: runs, Failures: fs}, nil)
 		}
-		failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, RequestClosed: true}, nil)
+		if !sc.failBehind {
+			failure(budgetInfrastructure, CheckFailed{Key: a.Key(), ChangedFiles: []string{"changed"}, RequestClosed: true}, nil)
+		}
 	case FastForward:
 		if w.Deleted || w.Tip != a.From {
 			success(FastForwardDone{Key: a.Key(), Outcome: FastForwardTipMoved}, nil)
@@ -755,6 +835,14 @@ func (sc *scenario) results(w world, i int, a Action, emit func(transition[world
 		return fmt.Errorf("the environment has no result for %T", a)
 	}
 	return nil
+}
+
+// failedAhead tells whether check failed on a segment on the train ahead of the one whose check key is key.
+func failedAhead(s *State, key ActionKey, check string) bool {
+	g := s.segmentByKey(key, func(g *Segment) ActionKey { return g.CheckKey })
+	return g != nil && slices.ContainsFunc(s.Segments, func(a Segment) bool {
+		return onTrain(a.Status) && a.Position < g.Position && slices.Contains(a.FailedChecks, check)
+	})
 }
 
 // tipFailures are the failures of the recorded tip's checks an observation may read, each with its budget class.
@@ -983,8 +1071,10 @@ func (sc *scenario) keyWriter(buf []byte) keyWriter {
 
 // expiry abstracts the times of report r to what the failure deadline reads of them: 0 when the deadline no
 // longer applies (the report is answered or its entry ended), 1 before the deadline, 2 once past it. The clock only
-// moves forward, so a report past the deadline stays past it; a time advance moves a running clock past the
-// deadline, so no other running time is reachable.
+// moves forward, so a report past the deadline stays past it. A time advance moves a running clock past the
+// deadline; one past the poll interval alone keeps it before the deadline, and where it would pass the deadline it
+// reaches what the full advance reaches, since both also pass the poll interval. So two running times before the
+// deadline behave alike.
 func expiry(w *world, r *TrainReport) byte {
 	e := w.State.entryBySequence(r.Entry)
 	if r.Answer != nil || e == nil || !e.unfinished() {
@@ -1836,5 +1926,166 @@ func checkKeyCovers(t *testing.T) {
 	}
 	if usage(0) != usage(1) || usage(1) == usage(2) {
 		t.Error("the canonical key does not reduce the check usage to at least 1")
+	}
+}
+
+// envVariant is a variant of the environment that a scenario enables, and how a transition out of a configuration
+// shows it.
+type envVariant struct {
+	name     string
+	produced func(sc *scenario, from *world, t *transition[world, step]) bool
+}
+
+// urgentFlagUpdated shows an accepted update that sets the urgent flag of a boarding entry, or cancels it.
+func urgentFlagUpdated(set bool) envVariant {
+	name := "urgent flag cancelled"
+	if set {
+		name = "urgent flag set"
+	}
+	return envVariant{name, func(_ *scenario, from *world, t *transition[world, step]) bool {
+		up, ok := t.label.input.(Update)
+		if !ok || t.kind != kindUntangle || t.label.reply == nil || t.label.reply.Err != nil {
+			return false
+		}
+		was, now := from.State.latestEntry(up.Unit), t.to.State.latestEntry(up.Unit)
+		return was != nil && was.Urgent != set && now.Urgent == set
+	}}
+}
+
+// landsAsLanded shows a boarding entry ending as landed on its base, at the answer to end as landed or later.
+func landsAsLanded(name string, atAnswer bool) envVariant {
+	return envVariant{name, func(_ *scenario, _ *world, t *transition[world, step]) bool {
+		_, answer := t.label.input.(LandAsLandedAnswer)
+		return answer == atAnswer && slices.ContainsFunc(t.label.events, func(ev Event) bool {
+			l, ok := ev.(Landed)
+			return ok && l.AsLanded
+		})
+	}}
+}
+
+// pollDueAlone shows a time advance that makes a conclusion read due and leaves every failure deadline as it was.
+func pollDueAlone(_ *scenario, from *world, t *transition[world, step]) bool {
+	if t.kind != kindTime || t.label.detail != pollDetail {
+		return false
+	}
+	for i := range from.State.Reports {
+		if expiry(from, &from.State.Reports[i]) != expiry(&t.to, &t.to.State.Reports[i]) {
+			return false
+		}
+	}
+	return slices.ContainsFunc(keptSegments(&from.State, from.Flights), func(i int) bool {
+		g := &from.State.Segments[i]
+		return !from.State.pollDue(g, from.Now) && t.to.State.pollDue(g, t.to.Now)
+	})
+}
+
+// usageChanges shows a passed conclusion whose request ran another number of checks than the last one concluded.
+func usageChanges(_ *scenario, from *world, t *transition[world, step]) bool {
+	in, ok := t.label.input.(CheckConcluded)
+	return ok && in.Conclusion == ConclusionPassed && from.State.Branch.CheckUsage > 0 &&
+		len(in.Checks) != from.State.Branch.CheckUsage
+}
+
+// startsAboveCapacity shows a check started for a claim whose usage is above the platform's whole capacity.
+func startsAboveCapacity(sc *scenario, from *world, t *transition[world, step]) bool {
+	return max(from.State.Branch.CheckUsage, 1) > sc.capacity.total && slices.ContainsFunc(t.label.actions, func(a Action) bool {
+		_, start := a.(StartCheck)
+		return start
+	})
+}
+
+// failsBehindSame shows a check failing in a file the segment changes while the same check failed on a segment ahead
+// of it, reported as unclear rather than as a failure in the change.
+func failsBehindSame(_ *scenario, from *world, t *transition[world, step]) bool {
+	in, ok := t.label.input.(CheckFailed)
+	s := &from.State
+	if !ok || in.RequestClosed || len(t.to.State.Reports) == len(s.Reports) {
+		return false
+	}
+	g := s.segmentByKey(in.Key, func(g *Segment) ActionKey { return g.CheckKey })
+	if g == nil || t.to.State.Reports[len(s.Reports)].Reason != ReasonCheckFailedUnclear {
+		return false
+	}
+	return slices.ContainsFunc(in.Failures, func(f CheckFailure) bool {
+		return f.Class == FailureTestOrCode && slices.Contains(f.Files, "changed") &&
+			slices.ContainsFunc(s.Segments, func(a Segment) bool {
+				return onTrain(a.Status) && a.Position < g.Position && slices.Contains(a.FailedChecks, f.Check)
+			})
+	})
+}
+
+// voids shows a segment voided for reason.
+func voids(reason VoidReason) envVariant {
+	return envVariant{"Voided " + string(reason), func(_ *scenario, _ *world, t *transition[world, step]) bool {
+		return slices.ContainsFunc(t.label.events, func(ev Event) bool {
+			v, ok := ev.(Voided)
+			return ok && v.Reason == reason
+		})
+	}}
+}
+
+// TestEnvironmentVariants checks that each variant a scenario enables in the environment is explored in a small
+// scenario of one or two units that passes every checker, the explanation of every round included. Each ceiling is
+// at most 1.2 times the states the scenario reached when its bounds were chosen.
+func TestEnvironmentVariants(t *testing.T) {
+	one, two := []scenarioUnit{regularUnit("a")}, []scenarioUnit{regularUnit("a"), regularUnit("b")}
+	for _, c := range []struct {
+		name     string
+		sc       scenario
+		variants []envVariant
+	}{
+		{
+			"urgent-updates",
+			scenario{units: one, budget: budget{budgetUpdate: 2}, urgentUpdates: true, ceiling: 104},
+			[]envVariant{urgentFlagUpdated(true), urgentFlagUpdated(false)},
+		},
+		{"land-as-landed", scenario{
+			units:  []scenarioUnit{regularUnit("a"), regularUnit("b", Dependency{Unit: "a", Step: DependencyBoarded})},
+			budget: budget{budgetNoChange: 1}, landAsLanded: true, ceiling: 1344,
+		}, []envVariant{
+			landsAsLanded("end as landed on a landed base", true), landsAsLanded("end as landed once the base lands", false),
+		}},
+		{"waived-landing-refused", scenario{
+			units: one, budget: budget{budgetCheckFailure: 1, budgetLandingRefused: 1}, waives: true, ceiling: 736,
+		}, []envVariant{voids(VoidWaivedLandingRefused)}},
+		{
+			"poll-step",
+			scenario{units: one, budget: budget{budgetPending: 1}, pollStep: true, ceiling: 30},
+			[]envVariant{{"poll interval passed alone", pollDueAlone}},
+		},
+		{"usages", scenario{
+			units:    []scenarioUnit{regularUnit("a"), {unit: "b", priority: PriorityRegular, usage: 3}},
+			capacity: &platformCapacity{total: 2, usage: 1}, ceiling: 270,
+		}, []envVariant{
+			{"usages differing by unit", usageChanges}, {"a claim above the whole capacity starting", startsAboveCapacity},
+		}},
+		{"failure-behind", scenario{
+			units: two, budget: budget{budgetInfrastructure: 1, budgetCheckFailure: 1}, failBehind: true, ceiling: 1308,
+		}, []envVariant{{"a check failing behind a segment it failed on", failsBehindSame}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			c.sc.params = quickParams()
+			plain := c.sc
+			explained := explainRounds(&c.sc)
+			seen := make([]bool, len(c.variants))
+			g, err := c.sc.checkObserved(func(from *world, tr *transition[world, step]) {
+				for i, v := range c.variants {
+					seen[i] = seen[i] || v.produced(&c.sc, from, tr)
+				}
+			})
+			t.Logf("%s: %v", c.name, g.stats)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := explained(); err != nil {
+				t.Fatal(explainViolation(plain, err))
+			}
+			for i, v := range c.variants {
+				if !seen[i] {
+					t.Errorf("no transition shows %s", v.name)
+				}
+			}
+		})
 	}
 }
