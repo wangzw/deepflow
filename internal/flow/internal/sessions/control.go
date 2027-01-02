@@ -59,7 +59,7 @@ func (stopRun) Recheck(*core.Snapshot, core.Action) (bool, error) { return true,
 
 // Execute asks the run of the payload to stop. agent answers nil for a run
 // that has already ended.
-func (h stopRun) Execute(ctx context.Context, a core.Action, _ string) (core.ActionOutcome, error) {
+func (h stopRun) Execute(ctx context.Context, a core.Action, _ core.Execution) (core.ActionOutcome, error) {
 	p, err := core.DecodeStopRun(a)
 	if err != nil {
 		return core.ActionOutcome{}, fmt.Errorf("sessions: %w", err)
@@ -78,7 +78,7 @@ func (endSession) Recheck(*core.Snapshot, core.Action) (bool, error) { return tr
 
 // Execute ends the session of the action's object. A session that has already
 // ended is done; one with a run in progress fails with CauseSessionRunning.
-func (h endSession) Execute(ctx context.Context, a core.Action, _ string) (core.ActionOutcome, error) {
+func (h endSession) Execute(ctx context.Context, a core.Action, _ core.Execution) (core.ActionOutcome, error) {
 	err := h.agent.End(ctx, ids.SessionID(a.Object.ID))
 	switch {
 	case err == nil, errors.Is(err, port.ErrSessionEnded):

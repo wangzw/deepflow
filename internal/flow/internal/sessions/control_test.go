@@ -39,7 +39,7 @@ func TestStopRunHandler(t *testing.T) {
 				t.Errorf("Kind %s", h.Kind())
 			}
 			// A service-level action has no project.
-			o, err := h.Execute(tenantCtx(t), core.StopRunAction("", session, run), execKey)
+			o, err := h.Execute(tenantCtx(t), core.StopRunAction("", session, run), core.Execution{Key: execKey})
 			if err != nil {
 				t.Fatalf("Execute: %v", err)
 			}
@@ -64,7 +64,7 @@ func TestStopRunHandler(t *testing.T) {
 		h, _ := NewStopRun(agent)
 		a := core.StopRunAction(testProject, session, run)
 		a.Payload = []byte(`{}`)
-		if _, err := h.Execute(tenantCtx(t), a, execKey); !errors.Is(err, core.ErrInvalid) {
+		if _, err := h.Execute(tenantCtx(t), a, core.Execution{Key: execKey}); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("Execute error %v, want ErrInvalid", err)
 		}
 		if len(agent.Calls()) != 0 {
@@ -100,7 +100,7 @@ func TestEndSessionHandler(t *testing.T) {
 				t.Errorf("Kind %s", h.Kind())
 			}
 			a := core.EndSessionAction(testProject, session)
-			o, err := h.Execute(tenantCtx(t), a, execKey)
+			o, err := h.Execute(tenantCtx(t), a, core.Execution{Key: execKey})
 			if err != nil {
 				t.Fatalf("Execute: %v", err)
 			}

@@ -291,7 +291,7 @@ func (h fakeHandler) Kind() core.ActionKind { return h.kind }
 
 func (fakeHandler) Recheck(*core.Snapshot, core.Action) (bool, error) { return true, nil }
 
-func (fakeHandler) Execute(context.Context, core.Action, string) (core.ActionOutcome, error) {
+func (fakeHandler) Execute(context.Context, core.Action, core.Execution) (core.ActionOutcome, error) {
 	return core.ActionOutcome{Status: core.StatusDone}, nil
 }
 
@@ -346,8 +346,8 @@ func TestHandlersRegistry(t *testing.T) {
 // can say it does not count toward the retry limit.
 func TestHandlerExecutionKeyAndUncounted(t *testing.T) {
 	execute, _ := reflect.TypeFor[core.Handler]().MethodByName("Execute")
-	if ft := execute.Type; ft.NumIn() != 3 || ft.In(1) != reflect.TypeFor[core.Action]() || ft.In(2).Kind() != reflect.String {
-		t.Errorf("Execute takes %v, want the context, the action and the execution key", ft)
+	if ft := execute.Type; ft.NumIn() != 3 || ft.In(1) != reflect.TypeFor[core.Action]() || ft.In(2) != reflect.TypeFor[core.Execution]() {
+		t.Errorf("Execute takes %v, want the context, the action and the execution", ft)
 	}
 
 	action := validInputs()["action"]

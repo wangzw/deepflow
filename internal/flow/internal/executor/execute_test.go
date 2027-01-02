@@ -183,6 +183,49 @@ func TestExecKeyAcrossCrashAndFailure(t *testing.T) {
 	})
 }
 
+// TestResendMarkedForHandler checks that the handler is told of a resend:
+// an execution under way at a crash and one whose start is unknown are
+// marked, a first execution and a retry after a failure are not.
+func TestResendMarkedForHandler(t *testing.T) {
+	resends := func(h *rigHandler) []bool {
+		var got []bool
+		for _, c := range h.called() {
+			got = append(got, c.resend)
+		}
+		return got
+	}
+	t.Run("crash, unknown start and failure", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newRig(t)
+			h := r.handler(core.ActionStartEngineer)
+			h.outcomes = []core.ActionOutcome{{Status: core.StatusStartUnknown}, {Status: core.StatusFailed}, rigDone}
+			a := rigAction(core.ActionStartEngineer, "unit-1")
+			r.record(r.ctx, a)
+			earlier := r.clock.Now().Add(-time.Minute)
+			r.put(a.Key, func(s *store.Action) { s.StartedAt = &earlier })
+			r.start()
+			r.at(a.Key)
+			r.at(a.Key)
+
+			if got, want := resends(h), []bool{true, true, false}; !slices.Equal(got, want) {
+				t.Errorf("resend marks %v, want %v", got, want)
+			}
+		})
+	})
+	t.Run("first execution", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := newRig(t)
+			h := r.handler(core.ActionStartEngineer)
+			r.record(r.ctx, rigAction(core.ActionStartEngineer, "unit-1"))
+			r.start()
+
+			if got, want := resends(h), []bool{false}; !slices.Equal(got, want) {
+				t.Errorf("resend marks %v, want %v", got, want)
+			}
+		})
+	})
+}
+
 // TestHandlerDefects checks that a handler error, a re-check error, a panic,
 // a missing handler and an invalid outcome each become a counted failure
 // with a fixed detail, logged with its class and nothing of the handler's

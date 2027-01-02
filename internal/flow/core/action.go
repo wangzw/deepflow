@@ -404,13 +404,23 @@ type Handler interface {
 	// session and records StatusNotExecuted when it returns false; a handler
 	// of another kind returns true. It is pure; an error is a defect.
 	Recheck(s *Snapshot, a Action) (bool, error)
-	// Execute carries out a once under execKey, the key of this execution:
+	// Execute carries out a once under ex.Key, the key of this execution:
 	// it is unchanged when the executor executes a again after a crash, and
 	// replaced once a failure of a is recorded (design-flow "错误与失败语义"),
 	// so the handler's steps resume after a crash and run afresh after a
 	// failure. ctx carries the tenant. An action failure is reported in the
 	// outcome's Status; a returned error is a defect of the handler.
-	Execute(ctx context.Context, a Action, execKey string) (ActionOutcome, error)
+	Execute(ctx context.Context, a Action, ex Execution) (ActionOutcome, error)
+}
+
+// Execution describes one execution of an action for its handler.
+type Execution struct {
+	// Key is the key of the execution.
+	Key string
+	// Resend reports that the execution resends one whose end is not known:
+	// one under way at a crash or one whose start is unknown. Its downstream
+	// call may already have happened under Key.
+	Resend bool
 }
 
 // Handlers maps each action kind to its handler. The zero value is empty and

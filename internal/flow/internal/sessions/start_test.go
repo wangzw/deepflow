@@ -37,7 +37,7 @@ func execute(t *testing.T, s *Starter, kind core.ActionKind, b core.SessionBrief
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := h.Execute(tenantCtx(t), action(t, kind, b), execKey)
+	o, err := h.Execute(tenantCtx(t), action(t, kind, b), core.Execution{Key: execKey})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestResumeEndedStartsNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Execute(tenantCtx(t), action(t, core.ActionStartEngineer, brief), execKey); !errors.Is(err, port.ErrInvalidRequest) {
+	if _, err := h.Execute(tenantCtx(t), action(t, core.ActionStartEngineer, brief), core.Execution{Key: execKey}); !errors.Is(err, port.ErrInvalidRequest) {
 		t.Errorf("Execute = %v, want a defect matching ErrInvalidRequest", err)
 	}
 	if n := len(calls[port.StartSession](agent, "Start")); n != 0 {

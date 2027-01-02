@@ -260,12 +260,12 @@ func (h startHandler) Recheck(snap *core.Snapshot, a core.Action) (bool, error) 
 	return h.s.cfg.Recheck(snap, a)
 }
 
-func (h startHandler) Execute(ctx context.Context, a core.Action, execKey string) (core.ActionOutcome, error) {
+func (h startHandler) Execute(ctx context.Context, a core.Action, ex core.Execution) (core.ActionOutcome, error) {
 	b, err := core.DecodeSessionBrief(a)
 	if err != nil {
 		return core.ActionOutcome{}, fmt.Errorf("sessions: %w", err)
 	}
-	started, o, err := h.s.Start(ctx, a, execKey, b)
+	started, o, err := h.s.Start(ctx, a, ex.Key, b)
 	switch {
 	case err != nil:
 		return core.ActionOutcome{}, err

@@ -83,7 +83,7 @@ func TestAgentAnswers(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				o, err := h.Execute(tenantCtx(t), action(t, core.ActionStartEngineer, brief), execKey)
+				o, err := h.Execute(tenantCtx(t), action(t, core.ActionStartEngineer, brief), core.Execution{Key: execKey})
 				if tc.defect != nil {
 					if !errors.Is(err, tc.defect) {
 						t.Errorf("Execute = %+v, %v; want a defect matching %v", o, err, tc.defect)
@@ -129,7 +129,7 @@ func TestDetailsCarryNoErrorText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return h.Execute(tenantCtx(t), action(t, core.ActionStartTriage, b), execKey)
+		return h.Execute(tenantCtx(t), action(t, core.ActionStartTriage, b), core.Execution{Key: execKey})
 	}
 
 	for name, tc := range map[string]struct {
