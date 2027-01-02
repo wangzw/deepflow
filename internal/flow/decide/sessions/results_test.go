@@ -308,14 +308,18 @@ func TestOtherRowsCarriedDeliveredRun(t *testing.T) {
 		first   core.DeliveryKind
 		in      func(ds []core.Delivery) *core.Snapshot
 	}{
-		{"unit", core.ActionStartEngineer, unitObj, port.SessionKindEngineer, core.PurposeEngineerImplement, core.DeliveryAnswer,
+		{
+			"unit", core.ActionStartEngineer, unitObj, port.SessionKindEngineer, core.PurposeEngineerImplement, core.DeliveryAnswer,
 			func(ds []core.Delivery) *core.Snapshot {
 				return unitIn(flow.UnitImplementing, 0, coretest.WithUnit(unit, flow.UnitImplementing, func(u *core.UnitView) { u.Flow.Deliveries = ds }))
-			}},
-		{"task", core.ActionStartArchitect, taskObj, port.SessionKindArchitect, core.PurposeArchitectWork, core.DeliveryQuestion,
+			},
+		},
+		{
+			"task", core.ActionStartArchitect, taskObj, port.SessionKindArchitect, core.PurposeArchitectWork, core.DeliveryQuestion,
 			func(ds []core.Delivery) *core.Snapshot {
 				return coretest.NewSnapshot(project, now, coretest.WithTask(task, flow.TaskDecomposing, func(v *core.TaskView) { v.Deliveries = ds }))
-			}},
+			},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			open := []core.Delivery{{Kind: c.first, Ref: "q-1"}, {Kind: core.DeliveryWords, Ref: "ctl-1"}}
