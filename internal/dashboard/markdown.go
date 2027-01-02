@@ -20,6 +20,10 @@ var mdParser = goldmark.New().Parser()
 const (
 	maxListDepth  = 2
 	maxQuoteDepth = 1
+	// Link targets take at most hrefBytes output bytes per source byte; a link
+	// is charged hrefEscape bytes per target byte, the most escaping writes.
+	hrefBytes  = 8
+	hrefEscape = 5
 )
 
 type markdownRenderer struct{}
@@ -93,10 +97,12 @@ type markdownWriter struct {
 	// end the offset where that content ends.
 	lines *text.Segments
 	end   int
+	// hrefs is what is left of the output bytes link targets may take.
+	hrefs int
 }
 
 func newMarkdownWriter(src []byte) *markdownWriter {
-	m := &markdownWriter{src: src}
+	m := &markdownWriter{src: src, hrefs: hrefBytes * len(src)}
 	m.w = bufio.NewWriter(&m.buf)
 	return m
 }
@@ -269,8 +275,7 @@ func (m *markdownWriter) inlines(parent ast.Node) {
 			m.inlines(c)
 			m.str("</" + tag + ">")
 		case *ast.Link:
-			if isWebURL(c.Destination) {
-				m.anchor(c.Destination, true, func() { m.inlines(c) })
+			if isWebURL(c.Destination) && m.anchor(c.Destination, true, func() { m.inlines(c) }) {
 				continue
 			}
 			m.source(m.src[c.Pos():m.linkEnd(c)])
@@ -278,8 +283,7 @@ func (m *markdownWriter) inlines(parent ast.Node) {
 			m.source(m.src[c.Pos():m.linkEnd(c)])
 		case *ast.AutoLink:
 			url := c.URL(m.src)
-			if c.AutoLinkType == ast.AutoLinkURL && isWebURL(url) {
-				m.anchor(url, false, func() { m.raw(c.Label(m.src)) })
+			if c.AutoLinkType == ast.AutoLinkURL && isWebURL(url) && m.anchor(url, false, func() { m.raw(c.Label(m.src)) }) {
 				continue
 			}
 			m.str("&lt;")
@@ -345,10 +349,17 @@ func (m *markdownWriter) labelEnd(l *ast.Link) int {
 	return min(pos.Start-1, limit)
 }
 
-func (m *markdownWriter) anchor(dest []byte, resolve bool, label func()) {
+// anchor writes a link to dest around label and reports true, or writes
+// nothing and reports false when dest passes what is left for link targets.
+func (m *markdownWriter) anchor(dest []byte, resolve bool, label func()) bool {
+	if hrefEscape*len(dest) > m.hrefs {
+		return false
+	}
+	m.hrefs -= hrefEscape * len(dest)
 	m.str(`<a href="` + html.EscapeString(string(util.URLEscape(dest, resolve))) + `">`)
 	label()
 	m.str("</a>")
+	return true
 }
 
 // isWebURL reports whether dest starts with http:// or https://, in any

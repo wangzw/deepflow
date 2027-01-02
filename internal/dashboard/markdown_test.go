@@ -80,6 +80,11 @@ func TestMarkdownBlockOutsideSet(t *testing.T) {
 		{"angle destination in source", "[x](<ftp://a b>)", "<p>[x](&lt;ftp://a b&gt;)</p>"},
 		{"reference link in source", "[x][r]\n\n[r]: mailto:a@b.c", "<p>[x][r]</p>"},
 		{"collapsed and shortcut references in source", "[r][] and [r]\n\n[r]: /rel", "<p>[r][] and [r]</p>"},
+		{
+			"reference links past the target limit in source",
+			"[r] [r] [r]\n\n[r]: http://" + strings.Repeat("&", 40),
+			"<p>" + strings.Repeat(`<a href="http://`+strings.Repeat("&amp;", 40)+`">r</a> `, 2) + "[r]</p>",
+		},
 		{"image title in source", `![a](http://e.com/a.png "t")`, "<p>![a](http://e.com/a.png &quot;t&quot;)</p>"},
 		{"image in a web link", `[![b](http://i "t")](http://c)`, `<p><a href="http://c">![b](http://i &quot;t&quot;)</a></p>`},
 		{"image ending an emphasised label", "[*a ![b](x)*](http://c)", `<p><a href="http://c"><em>a ![b](x)</em></a></p>`},
@@ -138,18 +143,18 @@ func TestMarkdownInline(t *testing.T) {
 var (
 	blockTag = regexp.MustCompile(`<(p|ul|ol|li|blockquote|pre)>`)
 	okTag    = regexp.MustCompile(`^(</?(p|ul|ol|li|blockquote|pre|code|strong|em|a)>|<br>|<a href="[Hh][Tt][Tt][Pp][Ss]?://[^"<>]+">)`)
-	href     = regexp.MustCompile(`<a href="[^"]*">`)
 )
 
-// checkLength checks that out has at most 16 bytes per byte of in plus 64,
-// link destinations left out, as a reference-style link repeats the
-// destination of its definition at every use. Escaping turns one byte into at
-// most 6 (`"` into &quot;), and a line opens at most a list item holding a
-// quote holding a list item, 61 bytes of tags for the 5 bytes of "- >-" and
-// its line end; 64 covers the tags of a text of a few bytes (">-" gives 43).
+// checkLength checks that out has at most 16 bytes per byte of in, plus the
+// link targets, at most 8 bytes per byte of the normalised source, plus 64.
+// Escaping turns one byte into at most 6 (`"` into &quot;), and a line opens
+// at most a list item holding a quote holding a list item, 61 bytes of tags
+// for the 5 bytes of "- >-" and its line end; 64 covers the tags of a text of
+// a few bytes (">-" gives 43).
 func checkLength(t *testing.T, in, out string) {
 	t.Helper()
-	if n := len(href.ReplaceAllString(out, `<a href="">`)); n > 16*len(in)+64 {
+	src, _ := markdownSource(in)
+	if n := len(out); n > 16*len(in)+8*len(src)+64 {
 		t.Errorf("output of %d bytes for an input of %d", n, len(in))
 	}
 }
@@ -184,6 +189,7 @@ func FuzzMarkdownAllowlist(f *testing.F) {
 		strings.Repeat(">", 3000) + " a\n" + strings.Repeat("b\n", 3000),
 		strings.Repeat("- ", 3000) + "a\n" + strings.Repeat("b\n", 3000),
 		strings.Repeat("> - ", 1500) + "a\n" + strings.Repeat("b\n", 3000),
+		"[r]: http://e.com/" + strings.Repeat("&", 1000) + "\n\n" + strings.Repeat("[r] ", 1000),
 	}
 	for _, s := range seeds {
 		f.Add(s)
