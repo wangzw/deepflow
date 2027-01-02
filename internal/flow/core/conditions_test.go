@@ -94,7 +94,7 @@ func TestHoldEffectOf(t *testing.T) {
 
 // TestUserPaused checks that an unreleased user-pause hold on the item, or on
 // its task for a unit, counts, and that released holds, other reasons, other
-// objects and a paused project do not.
+// objects, a paused project and a unit that has ended do not.
 func TestUserPaused(t *testing.T) {
 	snap := func(unit []coretest.UnitEdit, task []coretest.TaskEdit, opts ...coretest.Option) *core.Snapshot {
 		unit = append([]coretest.UnitEdit{coretest.OfTask(cdTask)}, unit...)
@@ -104,6 +104,7 @@ func TestUserPaused(t *testing.T) {
 		)...)
 	}
 	userPause := hold("h1", flow.HoldUserPause, false)
+	cancelled := func(u *core.UnitView) { u.Ledger.Status = port.StatusCancelled }
 	for _, tc := range []struct {
 		name string
 		s    *core.Snapshot
@@ -121,6 +122,8 @@ func TestUserPaused(t *testing.T) {
 		{"other reason", snap([]coretest.UnitEdit{unitHolds(hold("h1", flow.HoldHalted, false))}, nil), cdUnitRef, false},
 		{"task's iteration limit", snap(nil, []coretest.TaskEdit{taskHolds(hold("h1", flow.HoldIterationLimit, false))}), cdUnitRef, false},
 		{"project paused", snap(nil, nil, coretest.WithProjectView(paused)), cdUnitRef, false},
+		{"ended unit's own hold", snap([]coretest.UnitEdit{unitHolds(userPause), cancelled}, nil), cdUnitRef, false},
+		{"ended unit's task's hold", snap([]coretest.UnitEdit{cancelled}, []coretest.TaskEdit{taskHolds(userPause)}), cdUnitRef, false},
 		{"unit not in the snapshot", snap(nil, nil), core.ObjectRef{Kind: core.ObjectUnit, ID: "x"}, false},
 		{"project object", snap(nil, []coretest.TaskEdit{taskHolds(userPause)}), core.ObjectRef{Kind: core.ObjectProject}, false},
 	} {

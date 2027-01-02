@@ -404,6 +404,26 @@ func TestTaskTakeWithdrawsStale(t *testing.T) {
 	})
 }
 
+// TestTaskPausedUnitCancelled checks a unit the user paused and then
+// cancelled: its hold lost its effect when it ended, so the verifying task
+// does not wait at row 7 for its entries; the entry about it is handed and
+// its write-plan entry is taken out.
+func TestTaskPausedUnitCancelled(t *testing.T) {
+	cancelled := unit(unitA, flow.UnitEnded, userPause(false), func(u *core.UnitView) { u.Ledger.Status = port.StatusCancelled })
+	writePlan, question := entry(1, flow.OriginWritePlan, 1, unitA), entry(2, flow.OriginQuestion, 2, unitA)
+	s := taskSnap(flow.TaskVerifying, []coretest.TaskEdit{withQueue(writePlan, question)}, cancelled)
+	n, ok, err := rules(t, true).NextStep(s, taskObj)
+	if err != nil || !ok || n.Action == nil {
+		t.Fatalf("step %+v, %v, %v, want the entry handed", n, ok, err)
+	}
+	if b := decoded(t, n); b.Origin != flow.OriginQuestion || !slices.Contains(b.Carried, core.CarriedItem{Kind: core.CarriedQueueEntry, No: 2}) {
+		t.Errorf("brief %+v, want entry 2 handed", b)
+	}
+	if got := withdrawn(n.Flow); !slices.Equal(got, []int64{1}) {
+		t.Errorf("withdrawn %v, want the write-plan entry", got)
+	}
+}
+
 // TestTaskUnitAwaitingPlan checks the two rows of a unit awaiting its plan.
 func TestTaskUnitAwaitingPlan(t *testing.T) {
 	obj := core.ObjectRef{Kind: core.ObjectUnit, ID: string(unitA)}

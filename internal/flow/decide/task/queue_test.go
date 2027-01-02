@@ -297,6 +297,9 @@ func TestTaskQueueHeldBack(t *testing.T) {
 		"the pause is released": {entry(1, flow.OriginQuestion, 1, unitA), []coretest.Option{
 			unit(unitA, flow.UnitImplementing, userPause(true)),
 		}},
+		"the unit ended": {entry(1, flow.OriginQuestion, 1, unitA), []coretest.Option{
+			unit(unitA, flow.UnitEnded, userPause(false)),
+		}},
 		"the user's words": {entry(1, flow.OriginUserMessage, 1, unitA), []coretest.Option{paused}},
 		"no unit":          {entry(1, flow.OriginQuestion, 1), nil},
 		"unit not loaded":  {entry(1, flow.OriginQuestion, 1, unitC), nil},

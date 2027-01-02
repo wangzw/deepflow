@@ -46,12 +46,15 @@ func HoldEffectOf(reason flow.HoldReason, mark HoldMark) HoldEffect {
 
 // UserPaused reports whether the user paused object: an unreleased hold of
 // reason user-pause on the unit or the task, or, for a unit, on its task. A
-// project paused by the user is not included; see Snapshot.ProjectView.
+// unit that has ended is not paused: its holds lose their effect when it
+// ends, and its task's pause covers only the units that have not (design-flow
+// "停下来的办法", "搁置和暂停的判定表"). A project paused by the user is not
+// included; see Snapshot.ProjectView.
 func UserPaused(s *Snapshot, object ObjectRef) bool {
 	switch object.Kind {
 	case ObjectUnit:
 		u := s.Units[ids.ItemID(object.ID)]
-		return u != nil && (userPauseOpen(u.Ledger.Holds) || taskPaused(s, u.Ledger.Task))
+		return u != nil && !u.Ledger.Status.Ended() && (userPauseOpen(u.Ledger.Holds) || taskPaused(s, u.Ledger.Task))
 	case ObjectTask:
 		return taskPaused(s, ids.ItemID(object.ID))
 	}
