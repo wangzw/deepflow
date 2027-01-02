@@ -256,10 +256,11 @@ func TestSandboxAndCredentialRows(t *testing.T) {
 		h := newHarness(t, failState(3))
 		h.apply(submit("U"))
 		r := only[Restore](t, h.apply(StepFailed{Key: stepOf(h, StepReplay).Key()}))
+		before := *h.entry(1).Build
 		quiet(t, h.apply(blocked(r, BlockBackend)))
 		wantFailures(t, h.entry(1), 1, true, EntryBuilding)
-		if b := h.entry(1).Build; b.Redo || b.StepKey != "" {
-			t.Fatalf("build %+v", b)
+		if b := h.entry(1).Build; b.Step != before.Step || b.Redo != before.Redo || b.StepKey != "" {
+			t.Fatalf("build %+v, want %+v with no step in flight", b, before)
 		}
 		if got := only[Restore](t, h.round()); !reflect.DeepEqual(got, r) {
 			t.Fatalf("restore %+v, want %+v", got, r)
@@ -273,6 +274,22 @@ func TestSandboxAndCredentialRows(t *testing.T) {
 			t.Fatalf("restore %+v, want %+v", got, r)
 		}
 		wantFailures(t, h.entry(1), 1, true, EntryBuilding)
+	})
+
+	t.Run("a blocked restore after a basic check that did not switch back does not mark the build for redo", func(t *testing.T) {
+		h := newHarness(t, failState(3))
+		h.apply(submit("U"))
+		r := only[Restore](t, h.apply(BasicCheckDone{Key: stepOf(h, StepBasicCheck).Key(), NotSwitchedBack: true}))
+		if b := h.entry(1).Build; b.Redo || b.StepKey != r.Key() {
+			t.Fatalf("build %+v before the block", b)
+		}
+		quiet(t, h.apply(blocked(r, BlockBackend)))
+		if b := h.entry(1).Build; b.Redo || b.StepKey != "" || b.Step != StepBasicCheck {
+			t.Fatalf("build %+v, want the basic check without redo and no step in flight", b)
+		}
+		if got := only[Restore](t, h.round()); !reflect.DeepEqual(got, r) {
+			t.Fatalf("restore %+v, want %+v", got, r)
+		}
 	})
 
 	t.Run("the credential check is not a step on the build location: a hold yields and an alight ends at once", func(t *testing.T) {

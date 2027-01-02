@@ -89,8 +89,8 @@ func TestBuildOutcomeTable(t *testing.T) {
 				t.Fatalf("decision %+v", d)
 			}
 			wantFailures(t, h.entry(1), 1, true, EntryBuilding)
-			if b := h.entry(1).Build; b.Segment != 2 || b.Base != "T1" || b.Step != "" {
-				t.Fatalf("build %+v", b)
+			if b := h.entry(1).Build; b.Segment != 2 || b.Base != "T1" || b.Step != StepFetch || !b.Redo {
+				t.Fatalf("build %+v, want a new build at the fetch, to be issued as it is", b)
 			}
 			quiet(t, h.round())
 			quiet(t, h.apply(RestoreDone{Key: r.Key(), Restored: true}))
@@ -168,8 +168,8 @@ func TestBuildOutcomeTable(t *testing.T) {
 
 		h.apply(RebuildAnswer{Report: 1})
 		r = only[Restore](t, h.round())
-		if r.Key() != "restore/1/3" || h.entry(1).Build.Step != "" {
-			t.Fatalf("restore %+v, build %+v", r, h.entry(1).Build)
+		if b := h.entry(1).Build; r.Key() != "restore/1/3" || b.Step != StepFetch || !b.Redo {
+			t.Fatalf("restore %+v, build %+v, want a new build at the fetch, to be issued as it is", r, b)
 		}
 		h.apply(RestoreDone{Key: r.Key(), Restored: true})
 		if fetch := only[Fetch](t, h.round()); fetch.Key() != "fetch/1/3" {

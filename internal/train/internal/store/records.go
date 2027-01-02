@@ -211,7 +211,8 @@ type Build struct {
 	// CompareFetchedTip says the tip the fetch finds is compared with the
 	// target branch's recorded tip.
 	CompareFetchedTip bool
-	// Redo says the fetch or push named by Step failed and is done again.
+	// Redo says the step named by Step is issued as it is: the fetch a new
+	// build starts with, or a step that failed or was blocked and is redone.
 	Redo bool
 	// ChangedFiles are the files the replay changed.
 	ChangedFiles []string

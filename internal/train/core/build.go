@@ -106,14 +106,17 @@ func (d *decider) startBuild() {
 	d.advanceBuild(e)
 }
 
-// newBuild gives e a new build and allocates its segment identifier: an urgent build on the recorded tip, otherwise
-// a build on the next base.
+// newBuild gives e a new build, at its first step, the fetch, to be issued as it is, and allocates its segment
+// identifier: an urgent build on the recorded tip, otherwise a build on the next base.
 func (d *decider) newBuild(e *BoardingEntry, urgent bool) {
 	base := d.state.nextBase()
 	if urgent {
 		base = d.state.Branch.RecordedTip
 	}
-	e.Build = &Build{Segment: d.state.NextSegment, Base: base, Urgent: urgent, CompareFetchedTip: urgent || d.state.headSegment() == nil}
+	e.Build = &Build{
+		Segment: d.state.NextSegment, Base: base, Step: StepFetch, Redo: true, Urgent: urgent,
+		CompareFetchedTip: urgent || d.state.headSegment() == nil,
+	}
 	d.state.NextSegment++
 }
 
@@ -131,8 +134,6 @@ func (d *decider) advanceBuild(e *BoardingEntry) {
 		return
 	}
 	switch b.Step {
-	case "":
-		b.Step = StepFetch
 	case StepFetch:
 		b.Step = StepReplay
 	case StepReplay:
