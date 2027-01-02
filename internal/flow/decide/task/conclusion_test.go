@@ -323,10 +323,41 @@ func TestTaskConclusionEndedUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := []core.QueueEntry{taken(7, flow.OriginNeverMet, archRun, unitA)}
-	s := conclusionSnap(q, coretest.WithUnit(unitA, flow.UnitEnded, coretest.OfTask(theTask)))
+	s := conclusionSnap(q, coretest.WithUnit(unitA, flow.UnitEnded, coretest.OfTask(theTask)),
+		coretest.WithTask(theTask, flow.TaskAwaitingUnits, withQueue(q...), func(tv *core.TaskView) { tv.Unconcluded = []ids.RunID{otherRun} }))
 	p := conclude(t, r, s, conclusionIn("7", kinds.OutcomeCancel, nil), unitA, flow.UnitEnded)
 	if len(removed(p)) != 1 || len(p.Ledger) != 0 {
 		t.Errorf("plan %+v, want the entry taken out and no rule run", p)
+	}
+	if rec, ok := recordOf(p); !ok || !rec.ArchitectReturned || len(rec.Unconcluded) != 0 {
+		t.Errorf("task record %+v, %v, want returned with the marks cleared", rec, ok)
+	}
+}
+
+// TestTaskConclusionOtherMatter checks that a conclusion naming a matter
+// other than the entry the run took is no conclusion: the entry it took is
+// handed back to it, the run is marked, and the matter it named is left as
+// it is.
+func TestTaskConclusionOtherMatter(t *testing.T) {
+	r := rules(t, true)
+	if err := r.Matters.Add(flow.OriginNeverMet, "design-flow#交给 architect 的事和它的结论|依赖或等待不会满足", []kinds.Outcome{kinds.OutcomeCancel},
+		func(*core.Snapshot, core.Input, ids.ItemID, core.QueueEntry, kinds.Conclusion) core.Plan {
+			return core.Plan{Ledger: []port.LedgerWrite{port.RecordEvent{Item: unitB, Payload: port.Reopened{}}}}
+		}); err != nil {
+		t.Fatal(err)
+	}
+	q := []core.QueueEntry{taken(3, flow.OriginWritePlan, archRun, unitA), entry(5, flow.OriginNeverMet, 2, unitB)}
+	for _, unit := range []ids.ItemID{unitA, ""} {
+		p := conclude(t, r, conclusionSnap(q), conclusionIn("5", kinds.OutcomeCancel, nil), unit, flow.UnitAwaitingPlan)
+		if len(removed(p)) != 0 || len(p.Ledger) != 0 {
+			t.Errorf("route %q: plan %+v, want nothing concluded", unit, p)
+		}
+		if w := queueWrites(p.Flow); len(w) != 1 || w[0].Entry.No != 3 || w[0].Entry.Taken != archRun {
+			t.Errorf("route %q: queue writes %+v, want entry 3 handed back to the run", unit, w)
+		}
+		if rec, _ := recordOf(p); !slices.Equal(rec.Unconcluded, []ids.RunID{archRun}) {
+			t.Errorf("route %q: unconcluded %v, want the run", unit, rec.Unconcluded)
+		}
 	}
 }
 

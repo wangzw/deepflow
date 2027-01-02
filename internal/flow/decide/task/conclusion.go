@@ -127,14 +127,22 @@ func (d dispatcher) rule(row string, viaUnit, late bool) core.RegisterRule {
 
 // conclude is the dispatch: it finds the matter the conclusion is about,
 // and either takes the entry out and gives the matter's rule its turn, holds
-// the entry back, or gives it back to the architect.
+// the entry back, or gives it back to the architect. A run whose taking of
+// an entry is recorded concludes that entry only; a conclusion naming
+// another matter is none.
 func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task, unit ids.ItemID, t *core.TaskView, run ids.RunID, a *kinds.ArchitectResult, late bool) core.Plan {
 	c := a.Conclusion
 	handed := takenBy(t, run)
 	if unit != "" && handed != nil && len(handed.Units) > 0 && handed.Units[0] != unit {
 		return p
 	}
-	e, found := matterOf(s, t, task, c.Matter, in.At)
+	var e core.QueueEntry
+	var found bool
+	if handed != nil {
+		e, found = *handed, names(c.Matter, *handed)
+	} else {
+		e, found = matterOf(s, t, task, c.Matter, in.At)
+	}
 	if !found {
 		if handed != nil {
 			Rehand(s, task, *handed, run).AppendTo(&p)
@@ -148,6 +156,7 @@ func (d dispatcher) conclude(s *core.Snapshot, in core.Input, p core.Plan, task,
 			e.Taken = run
 			p.Flow = append(p.Flow, Withdraw(task, e))
 		}
+		p.Flow = append(p.Flow, returned(s, task, "")...)
 		return p
 	}
 	m, ok := d.matters.Lookup(e.Origin)
@@ -192,14 +201,15 @@ func takenBy(t *core.TaskView, run ids.RunID) *core.QueueEntry {
 	return nil
 }
 
-// matterOf finds the matter matter names: an entry of the queue of the
-// number, or the matter 拆解 or 验收 the task's state hands, which is an entry
-// of its origin when one is queued and otherwise is made here. The entry may
-// still be taken by an earlier run that did not conclude it, when the result
-// of the start that handed it again is read after the conclusion.
+// matterOf finds the matter matter names, for a run whose taking of an
+// entry is not recorded: an entry of the queue of the number, or the matter
+// 拆解 or 验收 the task's state hands, which is an entry of its origin when
+// one is queued and otherwise is made here. The entry may still be taken by
+// an earlier run that did not conclude it, when the result of the start that
+// handed it again is read after the conclusion.
 func matterOf(s *core.Snapshot, t *core.TaskView, task ids.ItemID, matter string, at time.Time) (core.QueueEntry, bool) {
 	for _, e := range t.Queue {
-		if matter == MatterID(e) || stateOrigin(e.Origin) && matter == string(e.Origin) {
+		if names(matter, e) {
 			return e, true
 		}
 	}
@@ -213,6 +223,12 @@ func matterOf(s *core.Snapshot, t *core.TaskView, task ids.ItemID, matter string
 		}
 	}
 	return core.QueueEntry{}, false
+}
+
+// names reports whether matter, as a conclusion names it, is e: its number,
+// or the origin of an entry of 拆解 or 验收.
+func names(matter string, e core.QueueEntry) bool {
+	return matter == MatterID(e) || stateOrigin(e.Origin) && matter == string(e.Origin)
 }
 
 func stateOrigin(o flow.QueueOrigin) bool { return o == flow.OriginDecompose || o == flow.OriginVerify }
