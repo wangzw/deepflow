@@ -1,0 +1,221 @@
+//go:build browser
+
+package webtest
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const usageView = "views/usage.js"
+
+var usageCategoryKeys = []string{"implementation", "review", "architect", "coordination"}
+
+func openUsage(t *testing.T, fixture, lang string) *Page {
+	t.Helper()
+	return Open(t, Options{View: usageView, Fixture: fixture, Lang: lang})
+}
+
+// usageCalls returns the arguments of every ctx call named name, each as a
+// compact JSON array.
+func usageCalls(t *testing.T, p *Page, name string) []string {
+	t.Helper()
+	var out []string
+	for _, c := range p.Calls() {
+		if c.Name != name {
+			continue
+		}
+		parts := make([]string, len(c.Args))
+		for i, a := range c.Args {
+			var b bytes.Buffer
+			if err := json.Compact(&b, a); err != nil {
+				t.Fatalf("argument %s of %s: %v", a, name, err)
+			}
+			parts[i] = b.String()
+		}
+		out = append(out, "["+strings.Join(parts, ",")+"]")
+	}
+	return out
+}
+
+func usageHasCall(t *testing.T, p *Page, name, args string) {
+	t.Helper()
+	if calls := usageCalls(t, p, name); !slices.Contains(calls, args) {
+		t.Errorf("%s calls = %q, want one with %s", name, calls, args)
+	}
+}
+
+func usageText(t *testing.T, p *Page, selector, want string) {
+	t.Helper()
+	if got := p.Text(selector); got != want {
+		t.Errorf("%s = %q, want %q", selector, got, want)
+	}
+}
+
+func usageCount(t *testing.T, p *Page, selector string, want int) {
+	t.Helper()
+	if got := p.Count(selector); got != want {
+		t.Errorf("elements matching %s = %d, want %d", selector, got, want)
+	}
+}
+
+func usagePanels(t *testing.T, p *Page, shown []string) {
+	t.Helper()
+	for _, key := range []string{"range", "totals", "categories", "empty"} {
+		want := 0
+		if slices.Contains(shown, key) {
+			want = 1
+		}
+		usageCount(t, p, fmt.Sprintf(`section[data-key=%q]`, key), want)
+	}
+}
+
+// usagePressed checks which button of a segmented control is pressed.
+func usagePressed(t *testing.T, p *Page, prefix string, values []string, chosen string) {
+	t.Helper()
+	for _, v := range values {
+		state := "false"
+		if v == chosen {
+			state = "true"
+		}
+		usageCount(t, p, fmt.Sprintf(`button[data-focus-key="%s.%s"][aria-pressed=%q]`, prefix, v, state), 1)
+	}
+}
+
+type usageTotals struct {
+	headline, exact, input, output, cacheRead, cacheWrite, cost, runs, duration string
+}
+
+func usageCheckTotals(t *testing.T, p *Page, want usageTotals) {
+	t.Helper()
+	usageText(t, p, ".usage-headline", want.headline)
+	usageCount(t, p, fmt.Sprintf(`.usage-headline[title=%q]`, want.exact), 1)
+	for key, value := range map[string]string{
+		"input": want.input, "output": want.output, "cache_read": want.cacheRead, "cache_write": want.cacheWrite,
+		"cost": want.cost, "runs": want.runs, "duration": want.duration,
+	} {
+		usageText(t, p, fmt.Sprintf(`.usage-figures [data-key=%q] dd`, key), value)
+	}
+}
+
+// usageCheckCategories checks the category rows, in order, with their names,
+// the shares as text and the progress values.
+func usageCheckCategories(t *testing.T, p *Page, names, shares, values []string) {
+	t.Helper()
+	usageCount(t, p, `section[data-key="categories"] tbody tr`, len(usageCategoryKeys))
+	for i, key := range usageCategoryKeys {
+		row := fmt.Sprintf(`section[data-key="categories"] tbody tr[data-key=%q]`, key)
+		usageCount(t, p, fmt.Sprintf(`section[data-key="categories"] tbody tr:nth-child(%d)[data-key=%q]`, i+1, key), 1)
+		usageText(t, p, row+" th", names[i])
+		usageText(t, p, row+" .usage-share", shares[i])
+		usageCount(t, p, fmt.Sprintf(`%s progress.progress[value=%q][max="1"]`, row, values[i]), 1)
+	}
+}
+
+func usageNoViolations(t *testing.T, p *Page) {
+	t.Helper()
+	if v := p.Violations(); len(v) != 0 {
+		t.Errorf("violations = %q, want none", v)
+	}
+}
+
+// TestBrowserUsageTotalsAndCategories checks the range, totals and
+// categories panels and that the chosen days and measure hold across an
+// update, in English and Chinese.
+func TestBrowserUsageTotalsAndCategories(t *testing.T) {
+	names := []string{"Implementation", "Review", "Architect", "Coordination"}
+	shares := []string{"50%", "25%", "16.7%", "8.3%"}
+	values := []string{"0.5", "0.25", "0.1667", "0.0833"}
+	days := []string{"1", "7", "30"}
+	metrics := []string{"tokens", "cost"}
+
+	t.Run("en", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "en")
+		usagePanels(t, p, []string{"range", "totals", "categories"})
+		usagePressed(t, p, "usage.days", days, "1")
+		usagePressed(t, p, "usage.metric", metrics, "tokens")
+		usageText(t, p, ".usage-period", "2027-01-01")
+		usageText(t, p, ".usage-estimate", "Estimated at public prices, not a bill")
+		usageText(t, p, ".usage-project", "Project A")
+		usageCheckTotals(t, p, usageTotals{
+			headline: "135.6K tokens", exact: "135,600", input: "14.4K", output: "3.6K", cacheRead: "108K",
+			cacheWrite: "9.6K", cost: "$0.49", runs: "12", duration: "18m",
+		})
+		usageText(t, p, ".usage-provisional .tag", "Provisional")
+		usageText(t, p, ".usage-provisional > span:last-child",
+			"Runs still going: 1, so far 11.3K tokens and $0.04, not included in the total")
+		usageText(t, p, ".usage-without", "Finished runs without usage: 1")
+		usageCount(t, p, ".usage-backfilled", 0)
+		usageText(t, p, ".usage-share-head", "Share of tokens")
+		usageCheckCategories(t, p, names, shares, values)
+
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		usageHasCall(t, p, "ui.set", `["usage.days",7]`)
+		usagePressed(t, p, "usage.days", days, "7")
+		usageText(t, p, ".usage-period", "2026-12-26 to 2027-01-01")
+		week := usageTotals{
+			headline: "542.4K tokens", exact: "542,400", input: "57.6K", output: "14.4K", cacheRead: "432K",
+			cacheWrite: "38.4K", cost: "$1.97", runs: "48", duration: "1h 12m",
+		}
+		usageCheckTotals(t, p, week)
+
+		// In every committed fixture the cost shares equal the token shares, so
+		// the rows keep their numbers and the column head names the measure.
+		p.Click(`button[data-focus-key="usage.metric.cost"]`)
+		usageHasCall(t, p, "ui.set", `["usage.metric","cost"]`)
+		usagePressed(t, p, "usage.metric", metrics, "cost")
+		usageText(t, p, ".usage-share-head", "Share of estimated cost")
+		usageCount(t, p, `section[data-key="categories"] progress[aria-label="Implementation: share of estimated cost"]`, 1)
+		usageCheckCategories(t, p, names, shares, values)
+
+		p.Apply("update.json")
+		usagePressed(t, p, "usage.days", days, "7")
+		usagePressed(t, p, "usage.metric", metrics, "cost")
+		usageText(t, p, ".usage-period", "2026-12-26 to 2027-01-01")
+		usageCheckTotals(t, p, week)
+		usageText(t, p, ".usage-share-head", "Share of estimated cost")
+
+		p.Click(`button[data-focus-key="usage.all-projects"]`)
+		usageHasCall(t, p, "navigate", `[{"project":null}]`)
+
+		p.Apply("snapshot-all.json")
+		usagePanels(t, p, []string{"range", "totals", "categories"})
+		usageCount(t, p, ".usage-project", 0)
+		usageCount(t, p, `button[data-focus-key="usage.all-projects"]`, 0)
+		usageText(t, p, ".usage-headline", "587.6K tokens")
+		usageNoViolations(t, p)
+	})
+
+	t.Run("zh", func(t *testing.T) {
+		p := openUsage(t, "snapshot.json", "zh")
+		usageCheckCategories(t, p, []string{"实施", "评审", "architect", "协调"}, shares, values)
+		usageText(t, p, ".usage-estimate", "按公开价格折算的估计，不是账单")
+		usageText(t, p, ".usage-provisional .tag", "暂计")
+		usageText(t, p, `button[data-focus-key="usage.metric.cost"]`, "折算的费用")
+		p.Click(`button[data-focus-key="usage.days.7"]`)
+		p.Click(`button[data-focus-key="usage.metric.cost"]`)
+		usageText(t, p, ".usage-period", "2026-12-26 至 2027-01-01")
+		usageText(t, p, ".usage-share-head", "折算的费用占比")
+		usageNoViolations(t, p)
+	})
+}
+
+// TestBrowserUsageEmpty checks that a period without usage shows the empty
+// panel after the range and builds neither the totals nor the categories.
+func TestBrowserUsageEmpty(t *testing.T) {
+	for _, c := range []struct{ lang, text string }{
+		{"en", "No usage in this period"},
+		{"zh", "这段时间没有用量"},
+	} {
+		t.Run(c.lang, func(t *testing.T) {
+			p := openUsage(t, "snapshot-empty.json", c.lang)
+			usagePanels(t, p, []string{"range", "empty"})
+			usageText(t, p, `section[data-key="empty"] .empty`, c.text)
+			usageNoViolations(t, p)
+		})
+	}
+}

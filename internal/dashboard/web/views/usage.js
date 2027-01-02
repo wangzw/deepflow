@@ -1,0 +1,38 @@
+// The usage view: the usage of the chosen 1, 7 or 30 days from the `usage`
+// block.
+
+import { MESSAGES as COMMON_MESSAGES, METRICS } from "./usage/common.js";
+import { MESSAGES as TOTALS_MESSAGES, categoriesPanel, emptyPanel, rangePanel, totalsPanel } from "./usage/totals.js";
+
+function hasUsage(summary) {
+  return summary.total.runs > 0 || summary.in_progress !== null || summary.without_usage > 0 || summary.back_filled > 0;
+}
+
+function scopeOf(state, range) {
+  const id = state.params.project;
+  if (range === null || range.project === null || id === null) {
+    return null;
+  }
+  const named = state.blocks.projects.projects.find((p) => p.id === id);
+  return { id, name: named === undefined ? id : named.name };
+}
+
+export default {
+  name: "usage",
+  slot: "main",
+  label: "Usage",
+  messages: { zh: { "Usage": "用量", ...COMMON_MESSAGES, ...TOTALS_MESSAGES } },
+  styles: ["views/usage.css"],
+  badge: () => null,
+  panels(state, ctx) {
+    const days = ctx.ui.get("usage.days", 1);
+    const chosen = ctx.ui.get("usage.metric", METRICS[0]);
+    const metric = METRICS.includes(chosen) ? chosen : METRICS[0];
+    const range = state.blocks.usage.ranges.find((r) => r.days === days) ?? null;
+    const top = rangePanel(ctx, { days, metric, range, scope: scopeOf(state, range) });
+    if (range === null || !hasUsage(range.summary)) {
+      return [top, emptyPanel(ctx)];
+    }
+    return [top, totalsPanel(ctx, range.summary), categoriesPanel(ctx, range.summary, metric)];
+  },
+};

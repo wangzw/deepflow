@@ -1,0 +1,113 @@
+/* Styles of the usage view (views/usage.js). A category takes the colour of
+   a stage through --stage-color on its series-<category> class. */
+
+.usage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.usage-estimate {
+  margin-block-start: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.usage-scope {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.usage-project {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.usage-all {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.usage-headline {
+  font-size: var(--text-21);
+  font-weight: 700;
+}
+
+.usage-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-block: var(--space-2);
+}
+
+.usage-figures dt {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.usage-figures dd {
+  font-weight: 600;
+}
+
+.usage-provisional,
+.usage-without,
+.usage-backfilled {
+  margin-block-start: var(--space-1);
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.usage-categories {
+  inline-size: 100%;
+}
+
+.usage-categories :is(th, td) {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+}
+
+.usage-categories :is(th, td):first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.usage-categories thead th {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.usage-categories tbody tr:last-child :is(th, td) {
+  border-block-end: 0;
+}
+
+.usage-share {
+  inline-size: 40%;
+}
+
+.usage-share > span {
+  display: block;
+  margin-block-end: var(--space-1);
+}
+
+.series-implementation {
+  --stage-color: var(--stage-in-progress);
+}
+
+.series-review {
+  --stage-color: var(--stage-done);
+}
+
+.series-architect {
+  --stage-color: var(--stage-ready);
+}
+
+.series-coordination {
+  --stage-color: var(--stage-queued);
+}
