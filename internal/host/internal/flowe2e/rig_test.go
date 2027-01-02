@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,8 +57,8 @@ type rigOption func(*rigSettings)
 type rigSettings struct {
 	// modules are registered and driven with the rig's own.
 	modules []core.Module
-	// database is the SQLite file the rig opens; empty means a new one in
-	// the rig's directory.
+	// database is the SQLite file the rig opens; empty means a copy of the
+	// migrated template database in the rig's directory.
 	database string
 }
 
@@ -78,6 +80,9 @@ func newRig(t testing.TB, opts ...rigOption) rig {
 	database := settings.database
 	if database == "" {
 		database = filepath.Join(dir, "deepflow.db")
+		if err := os.WriteFile(database, migratedTemplate(t), 0o600); err != nil {
+			t.Fatalf("rig: copying the migrated template database: %v", err)
+		}
 	}
 	path, err := writeRigConfig(dir, database)
 	if err != nil {
@@ -88,6 +93,7 @@ func newRig(t testing.TB, opts ...rigOption) rig {
 	modules := []core.Module{
 		config.Module(), jsonformat.Module(), filesource.Module(), log.Module(), sqlite.Module(),
 		changelogdb.Module(), clock.Module(), catalog.Module(), projectsModule(), ledgerassembly.Module(),
+		migrationCounterModule(),
 	}
 	modules = append(modules, settings.modules...)
 	names := make([]string, 0, len(modules))
@@ -139,6 +145,37 @@ func newRig(t testing.TB, opts ...rigOption) rig {
 	}
 }
 
+// template is the content of a SQLite file with every migration applied and
+// nothing else, built once per test binary.
+var template struct {
+	once sync.Once
+	raw  []byte
+}
+
+// migratedTemplate returns the content of a migrated, empty database. The
+// first call builds it with a rig of its own over t's directory and fails t
+// when that fails; every later call then fails its own t.
+func migratedTemplate(t testing.TB) []byte {
+	t.Helper()
+	template.once.Do(func() {
+		file := filepath.Join(t.TempDir(), "template.db")
+		r := newRig(t, func(s *rigSettings) { s.database = file })
+		out := filepath.Join(t.TempDir(), "migrated.db")
+		if err := r.DB.Exec("VACUUM INTO ?", out).Error; err != nil {
+			t.Fatalf("rig: writing the template database: %v", err)
+		}
+		raw, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatalf("rig: reading the template database: %v", err)
+		}
+		template.raw = raw
+	})
+	if template.raw == nil {
+		t.Fatalf("rig: the template database was not written: the first test that asked for it failed")
+	}
+	return template.raw
+}
+
 // writeRigConfig writes the configuration document into dir: speed's log
 // goes to a file there, the database is the SQLite file database.
 func writeRigConfig(dir, database string) (string, error) {
@@ -173,6 +210,22 @@ func projectsModule() core.Module {
 		Name:     "flowe2e.projects",
 		Provides: []core.Provision{{Token: (*external.Projects)(nil)}},
 		New:      func(context.Context, *core.Registry) (any, error) { return registeredProjects{}, nil },
+	}
+}
+
+// migrationRuns is how many times a rig of this test binary found migrations
+// pending and ran them.
+var migrationRuns atomic.Int64
+
+// migrationCounterModule declares a step that speed calls only when a run has
+// migrations pending, and counts those calls in migrationRuns.
+func migrationCounterModule() core.Module {
+	return core.Module{
+		Name: "flowe2e.migrationcounter",
+		Resources: []any{db.BeforeMigrate{Run: func(context.Context, []db.PlannedMigration) error {
+			migrationRuns.Add(1)
+			return nil
+		}}},
 	}
 }
 
