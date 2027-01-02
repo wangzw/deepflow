@@ -349,6 +349,36 @@ func TestCheckoutStepEndings(t *testing.T) {
 	})
 }
 
+// TestCheckoutLast checks that the checkouts are taken last before agent: a
+// start whose reads, material files or credentials fail runs no checkout
+// step, so its retry under the same key checks out afresh.
+func TestCheckoutLast(t *testing.T) {
+	failing := errors.New("database is locked")
+	for name, fail := range map[string]func(*env){
+		"grants":     func(e *env) { e.records.err = map[string]error{"Grants": failing} },
+		"directives": func(e *env) { e.records.err = map[string]error{"Directives": failing} },
+		"worktree":   func(e *env) { e.records.err = map[string]error{"Worktrees": failing} },
+		"material file": func(e *env) {
+			e.files.WriteFileFunc = func(context.Context, port.FileRef, []byte) error { return failing }
+		},
+		"credentials": func(e *env) { e.creds.err = failing },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.records.worktrees = []store.Worktree{{Project: testProject, Unit: testUnit, Path: testRoot + "/.workflow/worktrees/unit-1"}}
+			fail(e)
+			b := core.SessionBrief{
+				Purpose: core.PurposeEngineerImplement, Checkout: true, Worktree: true,
+				Materials: []core.Material{{Name: "notes.md", Text: "notes"}},
+			}
+			o := notStarted(t, e, b, core.StatusFailed, false, "")
+			if n := len(e.steps.Calls()); !o.NothingStarted || n != 0 {
+				t.Errorf("outcome %+v after %d checkout steps, want nothing started and none", o, n)
+			}
+		})
+	}
+}
+
 // TestWorktreePath checks that the unit's worktree path is in the message of
 // a run of a unit with a worktree.
 func TestWorktreePath(t *testing.T) {

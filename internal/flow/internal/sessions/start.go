@@ -115,8 +115,8 @@ func New(cfg Config) (*Starter, error) {
 // agent answered port.ErrKeyConflict, port.ErrInvalidRequest or
 // port.ErrUnknownSession.
 // Before agent, Start reads a resumed session's runs and takes the materials
-// in this order: the hook, the plan copy, the checkouts, the reads and
-// material files, the credentials. It opens no transaction and calls
+// in this order: the hook, the plan copy, the reads and material files, the
+// credentials, the checkouts. It opens no transaction and calls
 // everything with none.
 func (s *Starter) Start(ctx context.Context, a core.Action, ex core.Execution, b core.SessionBrief) (core.SessionStarted, *core.ActionOutcome, error) {
 	owner, err := ownerOf(a, b)

@@ -163,10 +163,12 @@ type gatherer struct {
 }
 
 // gather takes the materials of the start of b for a under execKey. A halt
-// gives the outcome of the execution; any other error is a defect.
+// gives the outcome of the execution; any other error is a defect. The
+// checkouts come last, so that a failure that started nothing ran no
+// checkout step under execKey and the retry checks out afresh.
 func (s *Starter) gather(ctx context.Context, a core.Action, execKey string, b core.SessionBrief) (gathered, *core.ActionOutcome, error) {
 	g := &gatherer{cfg: s.cfg, ctx: ctx, a: a, b: b, key: execKey, now: s.cfg.Clock.Now()}
-	for _, step := range []func() error{g.hook, g.planCopy, g.checkout, g.reads, g.files, g.credentials} {
+	for _, step := range []func() error{g.hook, g.planCopy, g.reads, g.files, g.credentials, g.checkout} {
 		if err := step(); err != nil {
 			if h, ok := errors.AsType[*halt](err); ok {
 				return gathered{}, h.o, nil
