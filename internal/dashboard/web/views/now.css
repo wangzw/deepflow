@@ -1,0 +1,556 @@
+/* The current view: layout and the parts the generic component classes do
+   not cover. Colours are the page's variables; nothing here writes a colour
+   literal. A container query cannot style its own container, so the element
+   that holds the strip and the columns (the main slot) is made an inline-size
+   container and the queries follow the width of the content area. */
+
+:has(> .now-strip, > .now-columns) {
+  container-type: inline-size;
+}
+
+/* Panels and their spacing */
+
+.banner,
+.now-strip,
+.now-columns,
+[data-key^="now-"].panel {
+  margin-block-end: calc(var(--space-3) + 2px);
+}
+
+.now-column > .panel {
+  margin-block-end: 0;
+}
+
+.now-panel-critical {
+  border-inline-start: 4px solid var(--critical);
+}
+
+.now-panel-warn {
+  border-inline-start: 4px solid var(--warn);
+}
+
+[data-key^="now-"].panel > :not(.panel-head) {
+  margin-inline: var(--space-4);
+}
+
+[data-key^="now-"].panel > :last-child {
+  margin-block-end: var(--space-3);
+}
+
+.now-icon {
+  flex: none;
+  vertical-align: -1px;
+}
+
+/* Banner */
+
+.banner {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.now-banner-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.now-banner-main > strong {
+  font-size: var(--text-28);
+  line-height: 1.2;
+}
+
+.now-banner-stage {
+  font-size: var(--text-16);
+  font-variant-numeric: tabular-nums;
+}
+
+.now-banner-item {
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-16);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.now-banner-count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-banner-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--text-13);
+}
+
+/* Stage strip: a route with one station per stage */
+
+.now-strip {
+  display: flex;
+  flex-direction: row;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.now-station {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "mark mark"
+    "count caption";
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+}
+
+.now-station:hover {
+  background: var(--surface-2);
+}
+
+.now-station-mark {
+  grid-area: mark;
+  inline-size: 100%;
+  block-size: 24px;
+  margin-block-end: var(--space-1);
+  overflow: visible;
+}
+
+.now-route {
+  stroke: var(--line-strong);
+  stroke-width: 2;
+}
+
+.now-station-dot {
+  fill: var(--stage-color, var(--stage-queued));
+  stroke: var(--stage-color, var(--stage-queued));
+  stroke-width: 2;
+}
+
+.now-station-empty .now-station-dot {
+  fill: var(--surface);
+}
+
+.now-station-warn .now-station-dot {
+  fill: var(--warn);
+  stroke: var(--warn);
+}
+
+.now-station-ring {
+  fill: none;
+  stroke: var(--stage-color, var(--stage-done));
+  stroke-width: 2;
+}
+
+.now-station-count {
+  grid-area: count;
+  font-size: var(--text-21);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-station-caption {
+  grid-area: caption;
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.now-station > .now-icon {
+  grid-area: caption;
+  justify-self: end;
+  color: var(--warn);
+}
+
+/* Two columns: the left one is one card, the right one separate cards */
+
+.now-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  align-items: start;
+  gap: calc(var(--space-3) + 2px);
+}
+
+.now-column-right {
+  display: grid;
+  gap: calc(var(--space-3) + 2px);
+}
+
+.now-column-left > .panel {
+  border-radius: 0;
+  border-block-end-width: 0;
+}
+
+.now-column-left > .panel:first-child {
+  border-start-start-radius: var(--radius-panel);
+  border-start-end-radius: var(--radius-panel);
+}
+
+.now-column-left > .panel:last-child {
+  border-end-start-radius: var(--radius-panel);
+  border-end-end-radius: var(--radius-panel);
+  border-block-end-width: 1px;
+}
+
+@container (max-width: 1080px) {
+  .now-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .now-strip {
+    flex-direction: column;
+  }
+
+  .now-station {
+    grid-template-columns: auto auto 1fr;
+    grid-template-areas: "mark count caption";
+    align-items: center;
+    padding-block: var(--space-2);
+  }
+
+  .now-station-mark {
+    inline-size: 32px;
+    block-size: 32px;
+    margin-block-end: 0;
+    transform: rotate(90deg);
+  }
+}
+
+/* Rows */
+
+.now-unit,
+.now-demand,
+.now-event,
+.now-branch,
+.now-stop,
+.now-anomaly,
+.now-pending-line,
+.now-pending-item,
+.now-task {
+  display: block;
+}
+
+.now-unit-head,
+.now-demand-head,
+.now-task-head,
+.now-event-head,
+.now-branch-head,
+.now-anomaly-head,
+.now-pending-head,
+.now-train-project-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-block-size: 38px;
+}
+
+.now-expander {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.now-arrow {
+  flex: none;
+  transition: transform 120ms;
+}
+
+.now-expander[aria-expanded="true"] > .now-arrow {
+  transform: rotate(90deg);
+}
+
+.now-unit-title,
+.now-demand-title,
+.now-task-title {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-wait,
+.now-wait-text,
+.now-wait-behind,
+.now-wait-since,
+.now-status-since,
+.now-running,
+.now-meta,
+.now-progress-text,
+.now-branch-counts,
+.now-branch-landing,
+.now-known,
+.now-event-outcome {
+  color: var(--ink-2);
+  font-size: var(--text-13);
+}
+
+.now-wait {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: 0 0 var(--space-2) var(--space-5);
+}
+
+.now-running::before {
+  content: "";
+  display: inline-block;
+  inline-size: 8px;
+  block-size: 8px;
+  margin-inline-end: var(--space-1);
+  border-radius: 50%;
+  background: var(--stage-done);
+}
+
+.now-progress-text,
+.now-status-since {
+  font-variant-numeric: tabular-nums;
+}
+
+.now-talk {
+  margin-inline-start: auto;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-13);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.now-pending-item > .now-talk {
+  display: block;
+}
+
+.now-met-yes {
+  color: var(--stage-done);
+}
+
+.now-met-no {
+  color: var(--warn-ink);
+}
+
+.now-new {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+/* Field table of an expanded unit */
+
+.now-unit-detail,
+.now-pending-detail,
+.now-anomaly-detail,
+.now-tasks {
+  margin-block-end: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.now-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+}
+
+.now-field {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.now-field > h4 {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+
+.now-detail-list,
+.now-task-units,
+.now-blockers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-detail-list > li,
+.now-task-units > li {
+  padding-block: var(--space-1);
+}
+
+.now-task-head {
+  padding-inline-start: var(--space-4);
+}
+
+.now-task-units {
+  padding-inline-start: var(--space-6);
+}
+
+.now-demand-head .progress,
+.now-task-head .progress {
+  flex: 0 0 9rem;
+  inline-size: 9rem;
+}
+
+.progress-track {
+  fill: var(--surface-2);
+}
+
+/* Attention panels */
+
+.now-pending-item,
+.now-stop {
+  padding-block: var(--space-3);
+}
+
+.now-question {
+  font-size: var(--text-21);
+  line-height: 1.3;
+}
+
+.now-html > :first-child {
+  margin-block-start: 0;
+}
+
+.now-html > :last-child {
+  margin-block-end: 0;
+}
+
+.now-html :is(pre, code) {
+  font-family: var(--font-mono);
+}
+
+.now-html pre {
+  overflow-x: auto;
+}
+
+.now-stop > h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--critical-ink);
+  font-size: var(--text-16);
+}
+
+.now-stop-action {
+  font-weight: 600;
+}
+
+.now-blocked > h4 {
+  color: var(--ink-2);
+  font-size: var(--text-12);
+}
+
+.now-acknowledged {
+  padding-block: var(--space-2);
+}
+
+.now-cause,
+.now-argument {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-cause {
+  font-weight: 600;
+}
+
+/* Merge train */
+
+.now-train-project-name {
+  font-size: var(--text-14);
+  font-weight: 700;
+}
+
+.now-branch-head {
+  padding-block: var(--space-1);
+}
+
+.now-branch-target {
+  font-family: var(--font-mono);
+}
+
+.now-blockers {
+  padding: 0 0 var(--space-2) var(--space-5);
+  color: var(--warn-ink);
+  font-size: var(--text-13);
+}
+
+.now-event-head {
+  padding-block: var(--space-1);
+}
+
+:is(.now-expander, .now-banner-item, .now-talk, .now-station):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.banner-critical .now-banner-item:focus-visible {
+  outline-color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now-arrow {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .now-route {
+    stroke: CanvasText;
+  }
+
+  .now-station-dot,
+  .now-station-ring {
+    stroke: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .now-station-dot {
+    fill: Highlight;
+  }
+
+  .now-station-empty .now-station-dot {
+    fill: Canvas;
+  }
+
+  .progress-track {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .now-panel-critical,
+  .now-panel-warn {
+    border-inline-start-color: CanvasText;
+  }
+
+  .now-new {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+}
