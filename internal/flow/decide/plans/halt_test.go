@@ -17,7 +17,7 @@ var (
 	engineerRun = ids.RunID("0190a0b2-0000-7000-8000-0000000000e5")
 )
 
-// TestHaltOnSubmittedPlan checks, for each state, how a returned plan halts a started unit and leaves an unstarted one alone.
+// TestHaltOnSubmittedPlan checks, for each state, how a returned plan halts a started unit and leaves an unstarted one alone, whether or not the plan file has a copy.
 func TestHaltOnSubmittedPlan(t *testing.T) {
 	halted := func(after int) port.PlaceHold {
 		return port.PlaceHold{
@@ -42,37 +42,43 @@ func TestHaltOnSubmittedPlan(t *testing.T) {
 		{state: flow.UnitOnTrain, halt: true, actions: []core.Action{train}},
 		{state: flow.UnitHandlingTrainReport, halt: true, actions: []core.Action{stop, train}},
 	} {
-		t.Run(string(c.state), func(t *testing.T) {
-			a := &kinds.ArchitectResult{Plans: []kinds.PlanFile{planFile(unitA, "plans/a.md")}}
-			in := returned(a, &core.Prepared{Copies: []core.PlanCopy{copyOf("plans/a.md", "aa")}})
-			edits := []coretest.UnitEdit{coretest.OfTask(task)}
-			switch c.state {
-			case flow.UnitAwaitingPlan:
-			case flow.UnitPlanPending:
-				edits = append(edits, versions(version(1, port.PlanVersionStatePending, hour(1))))
-			default:
-				edits = append(edits, versions(version(1, port.PlanVersionStateCurrent, hour(1))))
+		for _, found := range []bool{true, false} {
+			name, copied := string(c.state), copyOf("plans/a.md", "aa")
+			if !found {
+				name, copied = name+"/missing file", core.PlanCopy{Path: "plans/a.md"}
 			}
-			s := architectWorld(
-				coretest.WithSession(engineer, port.SessionKindEngineer, unitRef(unitA)), coretest.WithSessionRun(engineer, engineerRun),
-				coretest.WithUnit(unitA, c.state, edits...),
-			)
-			p := submitUnit(t, s, in, unitA, c.state)
-			var wantLedger []port.LedgerWrite
-			if c.halt {
-				wantLedger = []port.LedgerWrite{halted(1)}
-			}
-			var got []port.LedgerWrite
-			if len(p.Ledger) > 1 {
-				got = p.Ledger[1:]
-			}
-			if len(got)+len(wantLedger) > 0 && !reflect.DeepEqual(got, wantLedger) {
-				t.Errorf("writes after the version %+v, want %+v", got, wantLedger)
-			}
-			if len(p.Actions)+len(c.actions) > 0 && !reflect.DeepEqual(p.Actions, c.actions) {
-				t.Errorf("actions %+v, want %+v", p.Actions, c.actions)
-			}
-		})
+			t.Run(name, func(t *testing.T) {
+				a := &kinds.ArchitectResult{Plans: []kinds.PlanFile{planFile(unitA, "plans/a.md")}}
+				in := returned(a, &core.Prepared{Copies: []core.PlanCopy{copied}})
+				edits := []coretest.UnitEdit{coretest.OfTask(task)}
+				switch c.state {
+				case flow.UnitAwaitingPlan:
+				case flow.UnitPlanPending:
+					edits = append(edits, versions(version(1, port.PlanVersionStatePending, hour(1))))
+				default:
+					edits = append(edits, versions(version(1, port.PlanVersionStateCurrent, hour(1))))
+				}
+				s := architectWorld(
+					coretest.WithSession(engineer, port.SessionKindEngineer, unitRef(unitA)), coretest.WithSessionRun(engineer, engineerRun),
+					coretest.WithUnit(unitA, c.state, edits...),
+				)
+				p := submitUnit(t, s, in, unitA, c.state)
+				var wantLedger []port.LedgerWrite
+				if c.halt {
+					wantLedger = []port.LedgerWrite{halted(1)}
+				}
+				got := p.Ledger
+				if found && len(got) > 0 {
+					got = got[1:]
+				}
+				if len(got)+len(wantLedger) > 0 && !reflect.DeepEqual(got, wantLedger) {
+					t.Errorf("writes besides the version %+v, want %+v", got, wantLedger)
+				}
+				if len(p.Actions)+len(c.actions) > 0 && !reflect.DeepEqual(p.Actions, c.actions) {
+					t.Errorf("actions %+v, want %+v", p.Actions, c.actions)
+				}
+			})
+		}
 	}
 }
 

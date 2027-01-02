@@ -48,9 +48,11 @@ func dispatcherNext(s *core.Snapshot, allowed func(core.ActionKind) bool) (core.
 
 // validate decides the batch b, at stage validating: it fails when it
 // breaks a rule of design-flow "计划的生效", takes effect at once when there
-// is nothing to collate it with, and otherwise waits for collation in q.
+// is nothing to collate it with, and otherwise waits for collation in q. A
+// batch that holds no version and no reason is settled; one that holds only
+// reasons fails.
 func validate(s *core.Snapshot, b core.Batch, q *queue, w *writes) {
-	if len(b.Members) == 0 && b.Interfaces == 0 {
+	if len(b.Members) == 0 && b.Interfaces == 0 && len(b.Reasons) == 0 {
 		w.flow = append(w.flow, core.BatchWrite{Batch: b, Settled: true})
 		return
 	}

@@ -42,7 +42,8 @@ func fromCopy(in core.Input, f kinds.PlanFile, subject string) (planSource, stri
 	return planSource{}, fmt.Sprintf("the plan file %s of %s has no copy: the file does not exist", f.Path, subject)
 }
 
-// submitted is the rule of the cells of 交回新计划.
+// submitted is the rule of the cells of 交回新计划. A started unit is halted
+// whether or not its plan file has a copy.
 func submitted(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	unit := ids.ItemID(o.ID)
 	row := rowGeneral + string(inputSubmitted)
@@ -73,27 +74,28 @@ func submitted(s *core.Snapshot, in core.Input, o core.ObjectRef) core.Plan {
 	}
 	base := batchFor(s, task, run)
 	reasons := addReasons(base.Reasons, gateReasons(in)...)
+	var bound []core.BoundWrite
 	if missing != "" {
 		base.Reasons = addReasons(reasons, missing)
 		w.flow = append(w.flow, core.BatchWrite{Batch: base})
-		return w.plan(row)
-	}
-	depth := depthOf(in, string(unit))
-	after, _ := latest(u.Ledger.Versions)
-	w.ledger = append(w.ledger, src.register(unit))
-	bound := core.BoundWrite{After: 0, Flow: func(r []port.WriteResult) (core.FlowWrite, error) {
-		b := withMember(base, unit, r[0].Version, depth)
-		b.Reasons = reasons
-		return core.BatchWrite{Batch: b}, nil
-	}}
-	for _, b := range s.ProjectView.Batches {
-		if b.No != base.No && slices.ContainsFunc(b.Members, func(m flow.BatchUnit) bool { return m.Unit == unit }) {
-			w.flow = append(w.flow, core.BatchWrite{Batch: without(b, unit)})
+	} else {
+		depth := depthOf(in, string(unit))
+		w.ledger = append(w.ledger, src.register(unit))
+		bound = []core.BoundWrite{{After: 0, Flow: func(r []port.WriteResult) (core.FlowWrite, error) {
+			b := withMember(base, unit, r[0].Version, depth)
+			b.Reasons = reasons
+			return core.BatchWrite{Batch: b}, nil
+		}}}
+		for _, b := range s.ProjectView.Batches {
+			if b.No != base.No && slices.ContainsFunc(b.Members, func(m flow.BatchUnit) bool { return m.Unit == unit }) {
+				w.flow = append(w.flow, core.BatchWrite{Batch: without(b, unit)})
+			}
 		}
 	}
 	p := w.plan(row)
-	p.Bound = []core.BoundWrite{bound}
+	p.Bound = bound
 	if slices.Contains(startedStates, state) {
+		after, _ := latest(u.Ledger.Versions)
 		e := halt(s, unit, after.Version, engine(reasonHalted))
 		p.Ledger = append(p.Ledger, e.ledger...)
 		p.Actions = e.actions

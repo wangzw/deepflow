@@ -184,6 +184,27 @@ func TestDispatcherQueueValidates(t *testing.T) {
 			core.BatchWrite{Batch: core.Batch{No: 1, Task: task, Stage: flow.BatchFailed, Interfaces: 2, Reasons: []string{affected}}, Settled: true},
 		})
 	})
+	// A result whose only plan file is missing, or whose new units make a
+	// cycle, forms a batch with reasons and no version in it.
+	t.Run("reasons without members", func(t *testing.T) {
+		cycle := "the dependencies make a cycle through u1, u2"
+		s := coretest.NewSnapshot(project, now,
+			coretest.WithUnit(unitB, flow.UnitImplementing),
+			coretest.WithBatch(core.Batch{No: 1, Task: task, Stage: flow.BatchValidating, Reasons: []string{missing, cycle}}),
+		)
+		n := queueNext(t, s)
+		wantWrites(t, n.Ledger, n.Flow, nil, []core.FlowWrite{
+			planCheckFailed(task),
+			core.BatchWrite{Batch: core.Batch{No: 1, Task: task, Stage: flow.BatchFailed, Reasons: []string{missing, cycle}}, Settled: true},
+		})
+	})
+	t.Run("emptied without reasons", func(t *testing.T) {
+		s := coretest.NewSnapshot(project, now, coretest.WithBatch(core.Batch{No: 1, Task: task, Stage: flow.BatchValidating}))
+		n := queueNext(t, s)
+		wantWrites(t, n.Ledger, n.Flow, nil, []core.FlowWrite{
+			core.BatchWrite{Batch: core.Batch{No: 1, Task: task, Stage: flow.BatchValidating}, Settled: true},
+		})
+	})
 }
 
 // TestDispatcherQueueTakesEffectWithoutCollation checks that a batch that
