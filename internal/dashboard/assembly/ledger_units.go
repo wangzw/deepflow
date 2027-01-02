@@ -108,13 +108,16 @@ func (a unitsLedger) Records(ctx context.Context, tx *gorm.DB, units []ids.ItemI
 	out := make([]dashboard.UnitRecord, 0, len(order))
 	for _, id := range order {
 		rec := byID[id]
-		rec.WorkItems = len(work[id])
 		targets := map[ids.ItemID]bool{id: true}
 		for _, w := range work[id] {
 			targets[w.ID] = true
-			if w.Status == ledger.StatusCompleted || w.Status == ledger.StatusLanded {
+			switch w.Status {
+			case ledger.StatusCancelled:
+				continue
+			case ledger.StatusCompleted, ledger.StatusLanded:
 				rec.WorkItemsDone++
 			}
+			rec.WorkItems++
 		}
 		for _, c := range byWaiting[id] {
 			dep, err := dependencyFact(c)

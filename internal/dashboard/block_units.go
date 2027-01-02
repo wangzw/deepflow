@@ -46,9 +46,10 @@ type UnitDependencyFact struct {
 }
 
 // UnitRecord is what the ledger knows of a unit: its task, priority, how and
-// when it ended (nil while it has not), its work item counts, its dependencies
-// and waits, the unfinished units that an unmet dependency or wait of theirs
-// holds behind it (Blocks), and its holds.
+// when it ended (nil while it has not), how many of its work items were not
+// cancelled (WorkItems) and how many of those completed or landed
+// (WorkItemsDone), its dependencies and waits, the unfinished units that an
+// unmet dependency or wait of theirs holds behind it (Blocks), and its holds.
 type UnitRecord struct {
 	ID            ids.ItemID
 	Task          ids.ItemID
@@ -72,8 +73,9 @@ type UnitWaitFacts struct {
 	Via    []ids.ItemID
 }
 
-// UnitQuestionFact is a question, in Markdown, that a session asked about a
-// unit and that has no answer yet.
+// UnitQuestionFact is a question that a session asked about a unit and that
+// has no answer yet: who asked it and when. Text is empty: agent gives no
+// question's text.
 type UnitQuestionFact struct {
 	Text    string
 	AskedAt time.Time

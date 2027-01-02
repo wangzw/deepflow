@@ -326,6 +326,46 @@ func TestLedgerRecentEvents(t *testing.T) {
 	}
 }
 
+func TestLedgerRecentEventsSkipDeleted(t *testing.T) {
+	ctx := ledgerCtx(t)
+	changes := []ledger.Change{
+		eventChange(3, "unit-1", ledger.EventCancelled, "ev-3"),
+		eventChange(2, "unit-1", ledger.EventLanded, "ev-2"),
+		eventChange(1, "unit-1", ledger.EventCompleted, "ev-1"),
+	}
+	reads := map[ids.EventID]int{}
+	fake := &ledgertest.Fake{
+		RecentChangesFunc: func(_ context.Context, _ *gorm.DB, q ledger.RecentQuery) ([]ledger.Change, error) {
+			return changes[:min(q.Limit, len(changes))], nil
+		},
+		ItemsFunc: itemsFunc(ledgerItem("unit-1", ledger.ItemUnit, "u1")),
+		EventFunc: func(_ context.Context, _ *gorm.DB, id ids.EventID) (ledger.EventRecord, error) {
+			reads[id]++
+			ev := ledger.EventRecord{ID: id, By: ledger.By{Reason: "reason of " + string(id)}}
+			if id == "ev-3" {
+				ev.Deleted = &ledger.Deletion{Reason: "registered by mistake"}
+			}
+			return ev, nil
+		},
+	}
+	got, err := newRecentLedger(fake).RecentLedger(ctx, nil, "pr-1", 2)
+	if err != nil {
+		t.Fatalf("RecentLedger: %v", err)
+	}
+	var rows []string
+	for _, f := range got {
+		rows = append(rows, f.ID+": "+f.Detail)
+	}
+	if want := []string{"2: reason of ev-2", "1: reason of ev-1"}; !slices.Equal(rows, want) {
+		t.Errorf("RecentLedger = %q, want %q: a deleted event is no fact and the next one takes its place", rows, want)
+	}
+	for id, n := range reads {
+		if n != 1 {
+			t.Errorf("event %s read %d times, want once", id, n)
+		}
+	}
+}
+
 func TestLedgerRecentEventsFailures(t *testing.T) {
 	ctx := ledgerCtx(t)
 	raw := errors.New(rawLedgerFailure)

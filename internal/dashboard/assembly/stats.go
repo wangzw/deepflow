@@ -2,6 +2,7 @@ package assembly
 
 import (
 	"context"
+	"errors"
 	"math"
 
 	"gorm.io/gorm"
@@ -111,7 +112,8 @@ type usageStats struct{ stats stats.Service }
 func newUsageStats(s stats.Service) dashboard.UsageStats { return usageStats{stats: s} }
 
 // Usage asks stats for the service or, with a project, the project, over the
-// days of q, and gives back what stats answers.
+// days of q, and gives back what stats answers. A scope stats does not find
+// has no usage, as UnitsAgent takes it.
 func (a usageStats) Usage(ctx context.Context, tx *gorm.DB, q dashboard.UsageQuery) (dashboard.UsageFact, error) {
 	from, err := stats.ParseDate(string(q.From))
 	if err != nil {
@@ -126,7 +128,12 @@ func (a usageStats) Usage(ctx context.Context, tx *gorm.DB, q dashboard.UsageQue
 		scope = stats.ProjectScope(q.Project)
 	}
 	res, err := a.stats.Usage(ctx, tx, scope, &stats.DateRange{From: from, To: to})
-	if err != nil {
+	switch {
+	case errors.Is(err, stats.ErrNotFound) && q.Project == "":
+		res = stats.Result{Service: &stats.ServiceDetail{}}
+	case errors.Is(err, stats.ErrNotFound):
+		res = stats.Result{Project: &stats.ProjectDetail{}}
+	case err != nil:
 		return dashboard.UsageFact{}, failure("stats", "read usage", err)
 	}
 	summary, err := summaryOf(res.Summary)

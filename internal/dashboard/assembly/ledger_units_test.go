@@ -104,8 +104,8 @@ func TestLedgerUnitRecords(t *testing.T) {
 	if u1.Task != "task-1" || u1.Priority != dashboard.PriorityHigh || u1.Ended != nil || u1.EndedAt != nil {
 		t.Errorf("unit-1 = %+v", u1)
 	}
-	if u1.WorkItems != 3 || u1.WorkItemsDone != 1 {
-		t.Errorf("unit-1 work items = %d of %d, want 1 of 3", u1.WorkItemsDone, u1.WorkItems)
+	if u1.WorkItems != 2 || u1.WorkItemsDone != 1 {
+		t.Errorf("unit-1 work items = %d of %d, want 1 of 2: the cancelled one does not count", u1.WorkItemsDone, u1.WorkItems)
 	}
 	wantDeps := []dashboard.UnitDependencyFact{
 		{Kind: dashboard.DependencyKindDependency, On: "other-1", Step: "approved", Limit: dashboard.LimitStart, Met: false},

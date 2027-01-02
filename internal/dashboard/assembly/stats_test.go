@@ -176,7 +176,6 @@ func TestStatsUsageFailures(t *testing.T) {
 		text    string
 	}{
 		{"lower failure", "", "2026-03-01", svc, raw, "dashboard: stats: read usage"},
-		{"unknown project", "pr-2", "2026-03-01", svc, nil, "dashboard: stats: read usage"},
 		{"bad date", "", "yesterday", svc, nil, "dashboard: stats: read usage"},
 		{"unknown category", "", "2026-03-01", withCategory("planning"), nil, "dashboard: stats: map usage category"},
 		{"unknown part", "pr-1", "2026-03-01", project(stats.ProjectDetail{Parts: []stats.PartUsage{{Part: "other"}}}), nil, "dashboard: stats: map usage part"},
@@ -196,6 +195,23 @@ func TestStatsUsageFailures(t *testing.T) {
 				t.Errorf("%q does not reach its cause", err)
 			}
 		})
+	}
+}
+
+func TestStatsUsageNotFound(t *testing.T) {
+	ctx := ledgerCtx(t)
+	summary := dashboard.UsageSummary{Categories: []dashboard.CategoryUsage{}, PerDay: []dashboard.DayUsage{}}
+	for _, c := range []struct {
+		project ids.ProjectID
+		want    dashboard.UsageFact
+	}{
+		{"pr-2", dashboard.UsageFact{Summary: summary, Project: &dashboard.UsageProjectFact{Parts: []dashboard.PartUsage{}, Tasks: []dashboard.UsageTaskFact{}}}},
+		{"", dashboard.UsageFact{Summary: summary, Service: &dashboard.ServiceUsage{Projects: []dashboard.ProjectUsageLine{}}}},
+	} {
+		got, err := newUsageStats(&statstest.Fake{}).Usage(ctx, nil, dashboard.UsageQuery{Project: c.project, From: "2026-03-01", To: "2026-03-07"})
+		if err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("Usage(%q) of what stats does not find = %+v, %v; want the empty usage %+v", c.project, got, err, c.want)
+		}
 	}
 }
 

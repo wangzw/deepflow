@@ -171,13 +171,14 @@ type recentCandidate struct {
 }
 
 // RecentLedger returns the newest unit landed, unit ended, pending raised and
-// pending answered changes. Events of tasks and work items count among the
-// ledger's latest changes but are not facts, so the query widens until it has
-// limit facts or the ledger has no more.
+// pending answered changes. Events of tasks and work items, and deleted
+// events, count among the ledger's latest changes but are not facts, so the
+// query widens until it has limit facts or the ledger has no more.
 func (a recentLedger) RecentLedger(ctx context.Context, tx *gorm.DB, project ids.ProjectID, limit int) ([]dashboard.LedgerEventFact, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
+	events := make(map[ids.EventID]ledger.EventRecord)
 	var cands []recentCandidate
 	for n := min(limit, ledgerPage); ; n = min(n*2, ledgerPage) {
 		changes, err := a.ledger.RecentChanges(ctx, tx, ledger.RecentQuery{
@@ -189,12 +190,42 @@ func (a recentLedger) RecentLedger(ctx context.Context, tx *gorm.DB, project ids
 		if cands, err = a.candidates(ctx, tx, changes); err != nil {
 			return nil, err
 		}
+		if cands, err = a.withoutDeleted(ctx, tx, cands, limit, events); err != nil {
+			return nil, err
+		}
 		if len(cands) >= limit || len(changes) < n || n >= ledgerPage {
 			break
 		}
 	}
-	cands = cands[:min(len(cands), limit)]
 	return a.withDetails(ctx, tx, cands)
+}
+
+// withoutDeleted keeps at most limit of cands, in order, leaving out those
+// whose event was deleted; the reason of a kept event becomes its detail.
+// events holds the events already read, so each is read once.
+func (a recentLedger) withoutDeleted(ctx context.Context, tx *gorm.DB, cands []recentCandidate, limit int, events map[ids.EventID]ledger.EventRecord) ([]recentCandidate, error) {
+	out := make([]recentCandidate, 0, min(len(cands), limit))
+	for _, c := range cands {
+		if len(out) == limit {
+			break
+		}
+		if c.event != "" {
+			ev, ok := events[c.event]
+			if !ok {
+				var err error
+				if ev, err = a.ledger.Event(ctx, tx, c.event); err != nil {
+					return nil, failure("ledger", "read event", err)
+				}
+				events[c.event] = ev
+			}
+			if ev.Deleted != nil {
+				continue
+			}
+			c.fact.Detail = ev.By.Reason
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 func (a recentLedger) candidates(ctx context.Context, tx *gorm.DB, changes []ledger.Change) ([]recentCandidate, error) {
@@ -253,8 +284,8 @@ func recordID(c ledger.Change, kind ledger.RecordKind) string {
 	return ""
 }
 
-// withDetails fills in each fact's detail: the reason of a unit's event or of
-// a raised pending item, the user's answer to an answered one.
+// withDetails fills in the detail of each fact of a pending item: the reason
+// of a raised one, the user's answer to an answered one.
 func (a recentLedger) withDetails(ctx context.Context, tx *gorm.DB, cands []recentCandidate) ([]dashboard.LedgerEventFact, error) {
 	var want []ids.PendingID
 	for _, c := range cands {
@@ -275,13 +306,6 @@ func (a recentLedger) withDetails(ctx context.Context, tx *gorm.DB, cands []rece
 	out := make([]dashboard.LedgerEventFact, 0, len(cands))
 	for _, c := range cands {
 		f := c.fact
-		if c.event != "" {
-			ev, err := a.ledger.Event(ctx, tx, c.event)
-			if err != nil {
-				return nil, failure("ledger", "read event", err)
-			}
-			f.Detail = ev.By.Reason
-		}
 		if p, ok := byID[f.Pending]; ok {
 			f.Detail = p.By.Reason
 			if f.Kind == dashboard.RecentPendingAnswered && p.Answer != nil {
